@@ -1,0 +1,70 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/abd1a44a-d517-504f-b5c6-383cc4c55fc8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/abd1a44a-d517-504f-b5c6-383cc4c55fc8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AI Agent Signed In From a New Network",
+        "description": "Detects an established agent identity signing in from an autonomous system it has not used in the previous 14 days. Hosted agents normally run from a stable network, so a new one can mean a stolen blueprint credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let AgentSignIns = AADServicePrincipalSignInLogs\n    | where TimeGenerated > ago(14d)\n    | extend AgentInfo = parse_json(Agent)\n    | where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\")\n    | where ResultType == \"0\" and isnotempty(AutonomousSystemNumber);\nlet Established = AgentSignIns\n    | where TimeGenerated < ago(7d)\n    | summarize by ServicePrincipalId;\nlet KnownNetworks = AgentSignIns\n    | where TimeGenerated < ago(1h)\n    | summarize by ServicePrincipalId, AutonomousSystemNumber;\nAgentSignIns\n| where TimeGenerated > ago(1h)\n| where ServicePrincipalId in (Established)\n| join kind=leftanti KnownNetworks on ServicePrincipalId, AutonomousSystemNumber\n| summarize SignIns = count(), IPAddresses = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20) by ServicePrincipalName, ServicePrincipalId, AutonomousSystemNumber",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ServicePrincipalName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

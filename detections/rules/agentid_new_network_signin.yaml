@@ -1,0 +1,59 @@
+id: abd1a44a-d517-504f-b5c6-383cc4c55fc8
+name: AI Agent Signed In From a New Network
+description: >-
+  Detects an established agent identity signing in from an autonomous system it has not used
+  in the previous 14 days. Hosted agents normally run from a stable network, so a new one can
+  mean a stolen blueprint credential.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - DefenseEvasion
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - AADServicePrincipalSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AADServicePrincipalSignInLogs
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: ServicePrincipalName
+query: |
+  let AgentSignIns = AADServicePrincipalSignInLogs
+      | where TimeGenerated > ago(14d)
+      | extend AgentInfo = parse_json(Agent)
+      | where tostring(AgentInfo.agentType) in~ ("agenticAppInstance", "AgentIdentity")
+      | where ResultType == "0" and isnotempty(AutonomousSystemNumber);
+  let Established = AgentSignIns
+      | where TimeGenerated < ago(7d)
+      | summarize by ServicePrincipalId;
+  let KnownNetworks = AgentSignIns
+      | where TimeGenerated < ago(1h)
+      | summarize by ServicePrincipalId, AutonomousSystemNumber;
+  AgentSignIns
+  | where TimeGenerated > ago(1h)
+  | where ServicePrincipalId in (Established)
+  | join kind=leftanti KnownNetworks on ServicePrincipalId, AutonomousSystemNumber
+  | summarize SignIns = count(), IPAddresses = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20) by ServicePrincipalName, ServicePrincipalId, AutonomousSystemNumber
+false_positives:
+  - The agent moved to a new host or region.
+  - Local agents on laptops that change networks.
+references:
+  - https://learn.microsoft.com/en-us/entra/agent-id/sign-in-audit-logs-agents
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs

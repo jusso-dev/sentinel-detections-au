@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- **Seven experimental Microsoft Entra Agent ID rules** (`detections/rules/agentid_*.yaml`): blueprint secrets and credentials, agents that add credentials, permissions over agents, tenant-wide agent consent, new networks and Conditional Access blocks. Tested against sample data only.
+- **ISOC test plan** ([docs/isoc-test-plan.md](docs/isoc-test-plan.md)): what should deploy where, and a blank results table.
+- **KQL test harness**: samples can cover several tables and set `now`, and queries can use tabular `let`, `ago()`, `parse_json()` and `leftanti` or `leftsemi` joins.
+
 ### Fixed
 
 - **Credential Added to Microsoft Entra ID Application or Service Principal** (`identity_ai_service_app_credential_add` 1.0.1): the rule matched the documented operation name, which has a hyphen, and missed events logged with an en dash. It now matches on `Certificates and secrets management`.

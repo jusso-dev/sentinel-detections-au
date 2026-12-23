@@ -1,0 +1,41 @@
+id: 9c8157d1-c616-57ce-b630-72090717d376
+name: Tenant-Wide Consent to Let an AI Agent Act for Users
+description: 'Detects an access_agent delegated permission granted for all users. After this grant an
+  interactive agent can be used on behalf of anyone in the tenant without asking each person. ISM controls:
+  ISM-0580, ISM-1405, ISM-1657.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1528
+query: 'AuditLogs
+
+  | where OperationName =~ "Add delegated permission grant"
+
+  | where Result =~ "success"
+
+  | extend GrantDetail = tostring(TargetResources)
+
+  | where GrantDetail has "access_agent" and GrantDetail has "AllPrincipals"
+
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), ResourceName = tostring(TargetResources[0].displayName)
+
+  | project TimeGenerated, OperationName, InitiatingUser, ResourceName, GrantDetail, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: InitiatingUser

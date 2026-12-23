@@ -1,0 +1,52 @@
+rule: detections/rules/agentid_control_permission_granted.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: Blueprint credential permission granted
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-20T11:40:00Z'
+      OperationName: Add app role assignment to service principal
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com.au
+      TargetResources:
+      - displayName: Microsoft Graph
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: AppRole.Value
+          newValue: '"AgentIdentityBlueprint.AddRemoveCreds.All"'
+      CorrelationId: eeeeeeee-0000-0000-0000-000000000001
+negative_cases:
+- name: Read-only agent permission granted
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-20T11:40:00Z'
+      OperationName: Add app role assignment to service principal
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com.au
+      TargetResources:
+      - displayName: Microsoft Graph
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: AppRole.Value
+          newValue: '"AgentIdentity.Read.All"'
+      CorrelationId: eeeeeeee-0000-0000-0000-000000000001
+- name: Grant failed
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-20T11:40:00Z'
+      OperationName: Add app role assignment to service principal
+      Result: failure
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com.au
+      TargetResources:
+      - displayName: Microsoft Graph
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: AppRole.Value
+          newValue: '"AgentIdentity.ReadWrite.All"'
+      CorrelationId: eeeeeeee-0000-0000-0000-000000000001

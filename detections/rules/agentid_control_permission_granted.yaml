@@ -1,0 +1,48 @@
+id: 756be11b-13c6-55ab-a278-a65c26f7970e
+name: Permission to Control AI Agent Identities Granted
+description: >-
+  Detects an application permission grant that lets the holder create, change or add
+  credentials to agent identities or their blueprints across the tenant.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1098.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: InitiatingUser
+query: |
+  AuditLogs
+  | where OperationName =~ "Add app role assignment to service principal"
+  | where Result =~ "success"
+  | extend GrantDetail = tostring(TargetResources)
+  | where GrantDetail has_any ("AgentIdentityBlueprint.AddRemoveCreds.All", "AgentIdentityBlueprint.ReadWrite.All", "AgentIdentityBlueprint.UpdateAuthProperties.All", "AgentIdentityBlueprintPrincipal.ReadWrite.All", "AgentIdentity.ReadWrite.All", "AgentIdentity.Create.All", "AgentIdUser.ReadWrite.All")
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName)
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, GrantDetail, CorrelationId
+false_positives:
+  - Onboarding an approved agent management platform.
+references:
+  - https://learn.microsoft.com/en-us/graph/permissions-reference
+  - https://learn.microsoft.com/en-us/entra/agent-id/sign-in-audit-logs-agents

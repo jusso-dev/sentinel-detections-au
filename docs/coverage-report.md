@@ -14,9 +14,9 @@ hunting queries via `python -m pipeline.coverage`.
 | --- | ---: |
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 10 |
-| Canonical detection rules (Sentinel and/or Defender XDR) | 21 |
+| Canonical detection rules (Sentinel and/or Defender XDR) | 28 |
 | Threat hunting queries | 8 |
-| Unique MITRE ATT&CK Enterprise techniques covered | 35 |
+| Unique MITRE ATT&CK Enterprise techniques covered | 36 |
 | Unique ASD ISM controls referenced | 9 |
 
 ## MITRE ATT&CK Navigator layer
@@ -29,20 +29,27 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for System Monitoring | Centralised event log collection, protection and security monitoring | 29 |
+| `ISM-0580` | Guidelines for System Monitoring | Centralised event log collection, protection and security monitoring | 36 |
 | `ISM-0843` | Guidelines for System Hardening | Application control to prevent execution of unapproved executables and scripts | 7 |
 | `ISM-1144` | Guidelines for System Management | Vulnerability scanning and timely security patching of internet-facing systems | 4 |
-| `ISM-1405` | Guidelines for System Monitoring | Timely analysis of event logs to detect cyber security events and incidents | 29 |
+| `ISM-1405` | Guidelines for System Monitoring | Timely analysis of event logs to detect cyber security events and incidents | 36 |
 | `ISM-1504` | Guidelines for Authentication | Multi-factor authentication for remote access, privileged access and cloud services | 5 |
 | `ISM-1511` | Guidelines for System Management | Regular, protected and tested backups to support recovery from destructive attacks | 1 |
 | `ISM-1621` | Guidelines for System Hardening | Restricting and auditing PowerShell and scripting interpreter execution | 8 |
-| `ISM-1657` | Guidelines for Authentication | Protecting credentials, privileged accounts and identity infrastructure from theft | 9 |
+| `ISM-1657` | Guidelines for Authentication | Protecting credentials, privileged accounts and identity infrastructure from theft | 16 |
 | `ISM-1690` | Guidelines for System Management | Rapid patching of critical vulnerabilities in online services and edge appliances | 4 |
 
 ### Detections and hunting queries by ISM control
 
 #### `ISM-0580`: Centralised event log collection, protection and security monitoring
 
+- **Detection:** [AI Agent Added a Credential to an Application](../detections/rules/agentid_agent_changes_credentials.yaml) (`T1098.001`)
+- **Detection:** [AI Agent Repeatedly Blocked by Conditional Access](../detections/rules/agentid_blocked_by_conditional_access.yaml) (`T1078.004`)
+- **Detection:** [Credential Added to an Agent Identity Blueprint](../detections/rules/agentid_blueprint_credential_added.yaml) (`T1098.001`)
+- **Detection:** [Agent Identity Blueprint Signed In With a Client Secret](../detections/rules/agentid_blueprint_secret_signin.yaml) (`T1078.004`)
+- **Detection:** [Permission to Control AI Agent Identities Granted](../detections/rules/agentid_control_permission_granted.yaml) (`T1098.003`)
+- **Detection:** [AI Agent Signed In From a New Network](../detections/rules/agentid_new_network_signin.yaml) (`T1078.004`)
+- **Detection:** [Tenant-Wide Consent to Let an AI Agent Act for Users](../detections/rules/agentid_tenant_wide_agent_consent.yaml) (`T1528`)
 - **Detection:** [Password-Protected Archive Staging for Data Exfiltration](../detections/rules/apt_archive_staging_exfil.yaml) (`T1560.001`)
 - **Detection:** [LSASS Memory Dump via Comsvcs or Native Dump Utilities](../detections/rules/apt_lsass_memory_access.yaml) (`T1003.001`)
 - **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112`)
@@ -92,6 +99,13 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 #### `ISM-1405`: Timely analysis of event logs to detect cyber security events and incidents
 
+- **Detection:** [AI Agent Added a Credential to an Application](../detections/rules/agentid_agent_changes_credentials.yaml) (`T1098.001`)
+- **Detection:** [AI Agent Repeatedly Blocked by Conditional Access](../detections/rules/agentid_blocked_by_conditional_access.yaml) (`T1078.004`)
+- **Detection:** [Credential Added to an Agent Identity Blueprint](../detections/rules/agentid_blueprint_credential_added.yaml) (`T1098.001`)
+- **Detection:** [Agent Identity Blueprint Signed In With a Client Secret](../detections/rules/agentid_blueprint_secret_signin.yaml) (`T1078.004`)
+- **Detection:** [Permission to Control AI Agent Identities Granted](../detections/rules/agentid_control_permission_granted.yaml) (`T1098.003`)
+- **Detection:** [AI Agent Signed In From a New Network](../detections/rules/agentid_new_network_signin.yaml) (`T1078.004`)
+- **Detection:** [Tenant-Wide Consent to Let an AI Agent Act for Users](../detections/rules/agentid_tenant_wide_agent_consent.yaml) (`T1528`)
 - **Detection:** [Password-Protected Archive Staging for Data Exfiltration](../detections/rules/apt_archive_staging_exfil.yaml) (`T1560.001`)
 - **Detection:** [LSASS Memory Dump via Comsvcs or Native Dump Utilities](../detections/rules/apt_lsass_memory_access.yaml) (`T1003.001`)
 - **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112`)
@@ -147,6 +161,13 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 #### `ISM-1657`: Protecting credentials, privileged accounts and identity infrastructure from theft
 
+- **Detection:** [AI Agent Added a Credential to an Application](../detections/rules/agentid_agent_changes_credentials.yaml) (`T1098.001`)
+- **Detection:** [AI Agent Repeatedly Blocked by Conditional Access](../detections/rules/agentid_blocked_by_conditional_access.yaml) (`T1078.004`)
+- **Detection:** [Credential Added to an Agent Identity Blueprint](../detections/rules/agentid_blueprint_credential_added.yaml) (`T1098.001`)
+- **Detection:** [Agent Identity Blueprint Signed In With a Client Secret](../detections/rules/agentid_blueprint_secret_signin.yaml) (`T1078.004`)
+- **Detection:** [Permission to Control AI Agent Identities Granted](../detections/rules/agentid_control_permission_granted.yaml) (`T1098.003`)
+- **Detection:** [AI Agent Signed In From a New Network](../detections/rules/agentid_new_network_signin.yaml) (`T1078.004`)
+- **Detection:** [Tenant-Wide Consent to Let an AI Agent Act for Users](../detections/rules/agentid_tenant_wide_agent_consent.yaml) (`T1528`)
 - **Detection:** [LSASS Memory Dump via Comsvcs or Native Dump Utilities](../detections/rules/apt_lsass_memory_access.yaml) (`T1003.001`)
 - **Detection:** [High-Risk OAuth Permission Consent Granted in Microsoft Entra ID](../detections/rules/identity_ai_high_risk_oauth_consent.yaml) (`T1528, T1550.001`)
 - **Detection:** [Credential Added to Microsoft Entra ID Application or Service Principal](../detections/rules/identity_ai_service_app_credential_add.yaml) (`T1098.001`)
@@ -196,10 +217,11 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1059.006` | Python | execution | 1 |
 | `T1059.007` | JavaScript | execution | 1 |
 | `T1069.002` | Domain Groups | discovery | 1 |
-| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 1 |
+| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 4 |
 | `T1087.002` | Domain Account | discovery | 1 |
 | `T1090.001` | Internal Proxy | command-and-control | 1 |
-| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 1 |
+| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 3 |
+| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 1 |
 | `T1105` | Ingress Tool Transfer | command-and-control | 3 |
 | `T1110` | Brute Force | credential-access | 1 |
 | `T1112` | Modify Registry | defense-impairment, persistence | 1 |
@@ -210,7 +232,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1218.005` | Mshta | stealth | 1 |
 | `T1490` | Inhibit System Recovery | impact | 1 |
 | `T1505.003` | Web Shell | persistence | 2 |
-| `T1528` | Steal Application Access Token | credential-access | 2 |
+| `T1528` | Steal Application Access Token | credential-access | 3 |
 | `T1543.003` | Windows Service | persistence, privilege-escalation | 1 |
 | `T1550.001` | Application Access Token | lateral-movement | 1 |
 | `T1555.003` | Credentials from Web Browsers | credential-access | 1 |

@@ -12,6 +12,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ TOKEN_SPEC = [
     ("SKIP", r"[ \t\r\n]+"),
     ("COMMENT", r"//[^\n]*"),
     ("STRING", r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''),
+    ("TIMESPAN", r"\d+[dhms]\b"),
     ("NUMBER", r"-?\d+(?:\.\d+)?"),
     ("OP", r"==|!=|=~|!~|<=|>=|<|>"),
     ("LPAREN", r"\("),
@@ -34,6 +36,17 @@ TOKEN_SPEC = [
     ("IDENT", r"!?[A-Za-z_][A-Za-z0-9_~-]*"),
 ]
 MASTER_RE = re.compile("|".join(f"(?P<{name}>{pat})" for name, pat in TOKEN_SPEC))
+
+
+NOW_KEY = "$now"
+TIMESPAN_UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds"}
+
+
+class _Table(list):
+    """Rows bound by a tabular `let`, usable as a source, a join side or an `in (...)` list."""
+
+    def first_column(self) -> list[Any]:
+        return [next(iter(row.values()), None) for row in self]
 
 
 @dataclass(frozen=True)
@@ -66,6 +79,25 @@ def _unquote(raw: str) -> str:
     if quote == '"':
         return bytes(inner, "utf-8").decode("unicode_escape")
     return inner.replace("\\'", "'").replace("\\\\", "\\")
+
+
+def _parse_time(val: Any) -> datetime | None:
+    if isinstance(val, datetime):
+        return val
+    if not val:
+        return None
+    parsed = datetime.fromisoformat(str(val).replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _parse_json(val: Any) -> Any:
+    """KQL parse_json returns the input unchanged when it is not valid JSON."""
+    if not isinstance(val, str):
+        return val
+    try:
+        return json.loads(val)
+    except json.JSONDecodeError:
+        return val
 
 
 def _to_str(val: Any) -> str:
@@ -200,6 +232,12 @@ class _ExprParser:
             return _to_str(left).lower() == _to_str(right).lower()
         if op == "!~":
             return _to_str(left).lower() != _to_str(right).lower()
+        if isinstance(left, datetime) or isinstance(right, datetime):
+            ltime, rtime = _parse_time(left), _parse_time(right)
+            if ltime is None or rtime is None:
+                return False
+            order = (ltime > rtime) - (ltime < rtime)
+            return {"<": order < 0, "<=": order <= 0, ">": order > 0, ">=": order >= 0}[op]
         lnum = float(left) if left is not None else 0.0
         rnum = float(right) if right is not None else 0.0
         if op == "<":
@@ -213,6 +251,11 @@ class _ExprParser:
         raise ValueError(f"Unsupported operator: {op}")
 
     def _apply_list_op(self, kw: str, left: Any, items: list[Any]) -> bool:
+        items = [
+            v
+            for item in items
+            for v in (item.first_column() if isinstance(item, _Table) else [item])
+        ]
         if kw in ("in", "!in"):
             res = left in items
             return res if kw == "in" else not res
@@ -262,6 +305,9 @@ class _ExprParser:
         if tok.kind == "STRING":
             self.consume()
             return _unquote(tok.value)
+        if tok.kind == "TIMESPAN":
+            self.consume()
+            return timedelta(**{TIMESPAN_UNITS[tok.value[-1]]: int(tok.value[:-1])})
         if tok.kind == "NUMBER":
             self.consume()
             return float(tok.value) if "." in tok.value else int(tok.value)
@@ -304,6 +350,10 @@ class _ExprParser:
     def _call_function(self, name: str, args: list[Any]) -> Any:
         if name == "tostring":
             return _to_str(args[0]) if args else ""
+        if name == "ago":
+            return self.env[NOW_KEY] - args[0]
+        if name == "parse_json":
+            return _parse_json(args[0]) if args else None
         if name == "tolower":
             return _to_str(args[0]).lower() if args else ""
         if name == "toupper":
@@ -472,11 +522,29 @@ def _eval_agg(fn_expr: str, rows: list[dict[str, Any]], env: dict[str, Any]) -> 
     raise ValueError(f"Unsupported summarize aggregation function: {fn_name}")
 
 
-def evaluate_kql(query: str, tables: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """Execute a KQL query against in-memory table rows."""
+def _apply_join(
+    rows: list[dict[str, Any]], body: str, env: dict[str, Any]
+) -> list[dict[str, Any]]:
+    match = re.match(
+        r"^kind\s*=\s*(leftanti|leftsemi)\s+([A-Za-z_][A-Za-z0-9_]*)\s+on\s+(.+)$", body, re.S
+    )
+    if not match or not isinstance(env.get(match.group(2)), _Table):
+        raise ValueError(f"Only leftanti and leftsemi joins to a 'let' table are supported: {body}")
+    keys = [k.strip() for k in match.group(3).split(",")]
+    seen = {tuple(r.get(k) for k in keys) for r in env[match.group(2)]}
+    keep = match.group(1) == "leftsemi"
+    return [r for r in rows if (tuple(r.get(k) for k in keys) in seen) is keep]
+
+
+def evaluate_kql(
+    query: str,
+    tables: dict[str, list[dict[str, Any]]],
+    now: datetime | str | None = None,
+) -> list[dict[str, Any]]:
+    """Execute a KQL query against in-memory table rows. `now` anchors ago()."""
     cleaned = _strip_comments_only(query)
     statements = [s.strip() for s in _split_top_level_preserving_strings(cleaned, ";") if s.strip()]
-    env: dict[str, Any] = {}
+    env: dict[str, Any] = {NOW_KEY: _parse_time(now) or datetime.now(UTC)}
     tabular: str | None = None
 
     for stmt in statements:
@@ -484,16 +552,22 @@ def evaluate_kql(query: str, tables: dict[str, list[dict[str, Any]]]) -> list[di
         if let_match:
             var_name = let_match.group(1)
             rhs = let_match.group(2).strip()
-            env[var_name] = rhs
+            is_tabular = len(_split_top_level_preserving_strings(rhs, "|")) > 1
+            env[var_name] = _Table(_run_pipeline(rhs, tables, env)) if is_tabular else rhs
         else:
             tabular = stmt
 
-    if tabular is None:
-        return []
+    return [] if tabular is None else _run_pipeline(tabular, tables, env)
 
+
+def _run_pipeline(
+    tabular: str, tables: dict[str, list[dict[str, Any]]], env: dict[str, Any]
+) -> list[dict[str, Any]]:
     segments = [s.strip() for s in _split_top_level_preserving_strings(tabular, "|") if s.strip()]
-    table_name = segments[0]
-    rows: list[dict[str, Any]] = [dict(r) for r in tables.get(table_name, [])]
+    source = env.get(segments[0])
+    if not isinstance(source, _Table):
+        source = tables.get(segments[0], [])
+    rows: list[dict[str, Any]] = [dict(r) for r in source]
 
     for seg in segments[1:]:
         op_match = re.match(r"^([A-Za-z][A-Za-z0-9-]*)\s*(.*)$", seg, re.S)
@@ -531,6 +605,8 @@ def evaluate_kql(query: str, tables: dict[str, list[dict[str, Any]]]) -> list[di
                         item[c] = r.get(c)
                 projected.append(item)
             rows = projected
+        elif op == "join":
+            rows = _apply_join(rows, body, env)
         elif op in ("take", "limit"):
             rows = rows[: int(body)]
         elif op == "count":
@@ -558,6 +634,8 @@ def _format_kql_literal(value: Any, kql_type: str) -> str:
         return '""' if kql_type == "string" else "dynamic(null)"
     if kql_type == "bool":
         return "true" if value else "false"
+    if kql_type == "datetime":
+        return f"datetime({value})"
     if kql_type in ("long", "real"):
         return str(value)
     if kql_type == "dynamic":
@@ -576,7 +654,8 @@ def render_datatable_kql(table_name: str, rows: list[dict[str, Any]], rule_query
         for k, v in r.items():
             if k not in seen:
                 seen.add(k)
-                columns.append((k, _infer_kql_type(v)))
+                is_time = k in ("TimeGenerated", "Timestamp")
+                columns.append((k, "datetime" if is_time else _infer_kql_type(v)))
 
     schema_decl = ", ".join(f"{name}:{ktype}" for name, ktype in columns)
     row_literals: list[str] = []
@@ -615,7 +694,9 @@ def run_harness(repo_root: Path) -> list[str]:
             continue
 
         sample = yaml.safe_load(sample_file.read_text(encoding="utf-8"))
-        table_name = sample["table"]
+        # A single-table sample lists rows under `rows`; a multi-table one maps table to rows.
+        table_name = sample.get("table")
+        now = sample.get("now")
         threshold = int(rule.get("trigger_threshold", 0))
         query = rule["query"]
 
@@ -628,11 +709,13 @@ def run_harness(repo_root: Path) -> list[str]:
 
         for case in pos_cases:
             case_name = case["name"]
-            rows = case.get("rows") or []
-            dt_kql = render_datatable_kql(table_name, rows, query)
+            case_tables = case.get("tables") or {table_name: case.get("rows") or []}
+            dt_kql = query
+            for name, rows in case_tables.items():
+                dt_kql = render_datatable_kql(name, rows, dt_kql)
             errors.extend(validate_kql(dt_kql, f"{slug} [datatable positive: {case_name}]"))
             try:
-                hits = evaluate_kql(query, {table_name: rows})
+                hits = evaluate_kql(query, case_tables, now)
             except Exception as exc:
                 errors.append(f"{slug} [positive: {case_name}]: execution error: {exc}")
                 continue
@@ -643,11 +726,13 @@ def run_harness(repo_root: Path) -> list[str]:
 
         for case in neg_cases:
             case_name = case["name"]
-            rows = case.get("rows") or []
-            dt_kql = render_datatable_kql(table_name, rows, query)
+            case_tables = case.get("tables") or {table_name: case.get("rows") or []}
+            dt_kql = query
+            for name, rows in case_tables.items():
+                dt_kql = render_datatable_kql(name, rows, dt_kql)
             errors.extend(validate_kql(dt_kql, f"{slug} [datatable negative: {case_name}]"))
             try:
-                hits = evaluate_kql(query, {table_name: rows})
+                hits = evaluate_kql(query, case_tables, now)
             except Exception as exc:
                 errors.append(f"{slug} [negative: {case_name}]: execution error: {exc}")
                 continue
