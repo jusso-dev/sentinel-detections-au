@@ -21,6 +21,411 @@
   },
   "resources": [
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/685a1bac-b954-592f-8945-a81c4d8f4a99')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/685a1bac-b954-592f-8945-a81c4d8f4a99')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AI Agent Added a Credential to an Application",
+        "description": "Detects an agent identity adding a credential to an application or blueprint. Agents are recognised from their own sign-ins as well as from the audit record, because published samples show audit events that label an agent initiator as notAgentic. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let KnownAgents = AADServicePrincipalSignInLogs\n    | where TimeGenerated > ago(14d)\n    | extend AgentInfo = parse_json(Agent)\n    | where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\")\n    | summarize by ServicePrincipalId;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName has \"Certificates and secrets management\" or OperationName has \"Add service principal credentials\"\n| where Result =~ \"success\"\n| extend InitiatorId = tostring(InitiatedBy.app.servicePrincipalId), InitiatorType = tostring(InitiatedBy.app.agentType)\n| where InitiatorId in (KnownAgents) or InitiatorType in~ (\"agenticAppInstance\", \"agentIdentityBlueprintPrincipal\", \"agenticApp\")\n| extend InitiatingAgent = tostring(InitiatedBy.app.displayName), TargetName = tostring(TargetResources[0].displayName), TargetId = tostring(TargetResources[0].id)\n| project TimeGenerated, OperationName, InitiatingAgent, InitiatorId, InitiatorType, TargetName, TargetId, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1098.001"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "InitiatingAgent"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/dc808ea8-5d86-5adc-875d-dd432bf4dce0')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/dc808ea8-5d86-5adc-875d-dd432bf4dce0')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AI Agent Repeatedly Blocked by Conditional Access",
+        "description": "Detects an agent identity that Conditional Access blocked at least five times in an hour, which suggests a policy gap or an agent operating outside its approved conditions. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AADServicePrincipalSignInLogs\n| extend AgentInfo = parse_json(Agent)\n| where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\", \"agentIdentityBlueprintPrincipal\")\n| where ConditionalAccessStatus =~ \"failure\"\n| summarize Blocks = count(), Resources = make_set(ResourceDisplayName, 20), IPAddresses = make_set(IPAddress, 20) by ServicePrincipalName, ServicePrincipalId\n| where Blocks >= 5",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ServicePrincipalName"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/faccfc09-f115-5f36-a847-58890f54a25b')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/faccfc09-f115-5f36-a847-58890f54a25b')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Credential Added to an Agent Identity Blueprint",
+        "description": "Detects a new secret, certificate or other credential on an agent identity blueprint. Whoever holds a blueprint credential can act as every agent created from it, so this deserves faster review than an ordinary application credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let KnownBlueprints = AADServicePrincipalSignInLogs\n    | where TimeGenerated > ago(14d)\n    | extend AgentInfo = parse_json(Agent)\n    | where tostring(AgentInfo.agentType) in~ (\"agentIdentityBlueprintPrincipal\", \"agenticApp\")\n    | summarize by ServicePrincipalName;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName has \"Certificates and secrets management\" or (OperationName =~ \"Update application\" and tostring(TargetResources) has \"FederatedIdentityCredentials\")\n| where Result =~ \"success\"\n| extend BlueprintName = tostring(TargetResources[0].displayName), BlueprintId = tostring(TargetResources[0].id), TargetType = tostring(TargetResources[0].agentType)\n// The sign-in log has no application object ID, so older or unlabelled records are matched by name.\n| where TargetType in~ (\"agenticApp\", \"agentIdentityBlueprintPrincipal\") or BlueprintName in (KnownBlueprints)\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName)\n| project TimeGenerated, OperationName, BlueprintName, BlueprintId, TargetType, InitiatingUser, InitiatingApp, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1098.001"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "InitiatingUser"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "BlueprintName"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/3d6e9ae1-0f68-5984-91ec-d1e4ef7bd471')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/3d6e9ae1-0f68-5984-91ec-d1e4ef7bd471')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Agent Identity Blueprint Signed In With a Client Secret",
+        "description": "Detects a Microsoft Entra agent identity blueprint authenticating with a client secret. Microsoft recommends a managed identity as a federated credential in production, because one blueprint secret can obtain tokens for every agent created from it. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AADServicePrincipalSignInLogs\n| extend AgentInfo = parse_json(Agent)\n| where tostring(AgentInfo.agentType) in~ (\"agentIdentityBlueprintPrincipal\", \"agenticApp\")\n| where ResultType == \"0\" and ClientCredentialType =~ \"clientSecret\"\n| summarize SignIns = count() by ServicePrincipalName, AppId, ServicePrincipalCredentialKeyId, IPAddress",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ServicePrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/756be11b-13c6-55ab-a278-a65c26f7970e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/756be11b-13c6-55ab-a278-a65c26f7970e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Permission to Control AI Agent Identities Granted",
+        "description": "Detects an application permission grant that lets the holder create, change or add credentials to agent identities or their blueprints across the tenant. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AuditLogs\n| where OperationName =~ \"Add app role assignment to service principal\"\n| where Result =~ \"success\"\n| extend GrantDetail = tostring(TargetResources)\n| where GrantDetail has_any (\"AgentIdentityBlueprint.AddRemoveCreds.All\", \"AgentIdentityBlueprint.ReadWrite.All\", \"AgentIdentityBlueprint.UpdateAuthProperties.All\", \"AgentIdentityBlueprintPrincipal.ReadWrite.All\", \"AgentIdentity.ReadWrite.All\", \"AgentIdentity.Create.All\", \"AgentIdUser.ReadWrite.All\")\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, GrantDetail, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1098.003"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "InitiatingUser"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/abd1a44a-d517-504f-b5c6-383cc4c55fc8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/abd1a44a-d517-504f-b5c6-383cc4c55fc8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AI Agent Signed In From a New Network",
+        "description": "Detects an established agent identity signing in from an autonomous system it has not used in the previous 14 days. Hosted agents normally run from a stable network, so a new one can mean a stolen blueprint credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let AgentSignIns = AADServicePrincipalSignInLogs\n    | where TimeGenerated > ago(14d)\n    | extend AgentInfo = parse_json(Agent)\n    | where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\")\n    | where ResultType == \"0\" and isnotempty(AutonomousSystemNumber);\nlet Established = AgentSignIns\n    | where TimeGenerated < ago(7d)\n    | summarize by ServicePrincipalId;\nlet KnownNetworks = AgentSignIns\n    | where TimeGenerated < ago(1h)\n    | summarize by ServicePrincipalId, AutonomousSystemNumber;\nAgentSignIns\n| where TimeGenerated > ago(1h)\n| where ServicePrincipalId in (Established)\n| join kind=leftanti KnownNetworks on ServicePrincipalId, AutonomousSystemNumber\n| summarize SignIns = count(), IPAddresses = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20) by ServicePrincipalName, ServicePrincipalId, AutonomousSystemNumber",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ServicePrincipalName"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9c8157d1-c616-57ce-b630-72090717d376')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9c8157d1-c616-57ce-b630-72090717d376')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Tenant-Wide Consent to Let an AI Agent Act for Users",
+        "description": "Detects an access_agent delegated permission granted for all users. After this grant an interactive agent can be used on behalf of anyone in the tenant without asking each person. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AuditLogs\n| where OperationName =~ \"Add delegated permission grant\"\n| where Result =~ \"success\"\n| extend GrantDetail = tostring(TargetResources)\n| where GrantDetail has \"access_agent\" and GrantDetail has \"AllPrincipals\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), ResourceName = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, ResourceName, GrantDetail, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1528"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "InitiatingUser"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6d4e0e1b-8b6a-4f3d-9c2a-1a0b3c4d5e09')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6d4e0e1b-8b6a-4f3d-9c2a-1a0b3c4d5e09')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/dc808ea8-5d86-5adc-875d-dd432bf4dce0')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/dc808ea8-5d86-5adc-875d-dd432bf4dce0')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AI Agent Repeatedly Blocked by Conditional Access",
+        "description": "Detects an agent identity that Conditional Access blocked at least five times in an hour, which suggests a policy gap or an agent operating outside its approved conditions. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "Low",
+        "enabled": false,
+        "query": "AADServicePrincipalSignInLogs\n| extend AgentInfo = parse_json(Agent)\n| where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\", \"agentIdentityBlueprintPrincipal\")\n| where ConditionalAccessStatus =~ \"failure\"\n| summarize Blocks = count(), Resources = make_set(ResourceDisplayName, 20), IPAddresses = make_set(IPAddress, 20) by ServicePrincipalName, ServicePrincipalId\n| where Blocks >= 5",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ServicePrincipalName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

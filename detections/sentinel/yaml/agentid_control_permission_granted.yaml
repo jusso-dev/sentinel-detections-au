@@ -1,0 +1,43 @@
+id: 756be11b-13c6-55ab-a278-a65c26f7970e
+name: Permission to Control AI Agent Identities Granted
+description: 'Detects an application permission grant that lets the holder create, change or add credentials
+  to agent identities or their blueprints across the tenant. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Experimental
+kind: Scheduled
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098.003
+query: 'AuditLogs
+
+  | where OperationName =~ "Add app role assignment to service principal"
+
+  | where Result =~ "success"
+
+  | extend GrantDetail = tostring(TargetResources)
+
+  | where GrantDetail has_any ("AgentIdentityBlueprint.AddRemoveCreds.All", "AgentIdentityBlueprint.ReadWrite.All",
+  "AgentIdentityBlueprint.UpdateAuthProperties.All", "AgentIdentityBlueprintPrincipal.ReadWrite.All",
+  "AgentIdentity.ReadWrite.All", "AgentIdentity.Create.All", "AgentIdUser.ReadWrite.All")
+
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName)
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, GrantDetail, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: InitiatingUser

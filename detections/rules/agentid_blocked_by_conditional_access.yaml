@@ -1,0 +1,46 @@
+id: dc808ea8-5d86-5adc-875d-dd432bf4dce0
+name: AI Agent Repeatedly Blocked by Conditional Access
+description: >-
+  Detects an agent identity that Conditional Access blocked at least five times in an hour,
+  which suggests a policy gap or an agent operating outside its approved conditions.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Low
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - AADServicePrincipalSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AADServicePrincipalSignInLogs
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: ServicePrincipalName
+query: |
+  AADServicePrincipalSignInLogs
+  | extend AgentInfo = parse_json(Agent)
+  | where tostring(AgentInfo.agentType) in~ ("agenticAppInstance", "AgentIdentity", "agentIdentityBlueprintPrincipal")
+  | where ConditionalAccessStatus =~ "failure"
+  | summarize Blocks = count(), Resources = make_set(ResourceDisplayName, 20), IPAddresses = make_set(IPAddress, 20) by ServicePrincipalName, ServicePrincipalId
+  | where Blocks >= 5
+false_positives:
+  - A new Conditional Access policy that wasn't tested against agents.
+references:
+  - https://learn.microsoft.com/en-us/entra/agent-id/sign-in-audit-logs-agents
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs

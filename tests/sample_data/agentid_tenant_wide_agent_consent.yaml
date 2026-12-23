@@ -1,0 +1,58 @@
+rule: detections/rules/agentid_tenant_wide_agent_consent.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: access_agent granted for all users
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-20T11:40:00Z'
+      OperationName: Add delegated permission grant
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com.au
+      TargetResources:
+      - displayName: SOC Agent Blueprint
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: DelegatedPermissionGrant.Scope
+          newValue: '"access_agent"'
+        - displayName: DelegatedPermissionGrant.ConsentType
+          newValue: '"AllPrincipals"'
+      CorrelationId: eeeeeeee-0000-0000-0000-000000000001
+negative_cases:
+- name: access_agent granted for one user
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-20T11:40:00Z'
+      OperationName: Add delegated permission grant
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com.au
+      TargetResources:
+      - displayName: SOC Agent Blueprint
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: DelegatedPermissionGrant.Scope
+          newValue: '"access_agent"'
+        - displayName: DelegatedPermissionGrant.ConsentType
+          newValue: '"Principal"'
+      CorrelationId: eeeeeeee-0000-0000-0000-000000000001
+- name: Unrelated tenant-wide grant
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-20T11:40:00Z'
+      OperationName: Add delegated permission grant
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com.au
+      TargetResources:
+      - displayName: SOC Agent Blueprint
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: DelegatedPermissionGrant.Scope
+          newValue: '"User.Read"'
+        - displayName: DelegatedPermissionGrant.ConsentType
+          newValue: '"AllPrincipals"'
+      CorrelationId: eeeeeeee-0000-0000-0000-000000000001

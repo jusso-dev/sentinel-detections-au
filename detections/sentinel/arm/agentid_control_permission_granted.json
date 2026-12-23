@@ -1,0 +1,70 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/756be11b-13c6-55ab-a278-a65c26f7970e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/756be11b-13c6-55ab-a278-a65c26f7970e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Permission to Control AI Agent Identities Granted",
+        "description": "Detects an application permission grant that lets the holder create, change or add credentials to agent identities or their blueprints across the tenant. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AuditLogs\n| where OperationName =~ \"Add app role assignment to service principal\"\n| where Result =~ \"success\"\n| extend GrantDetail = tostring(TargetResources)\n| where GrantDetail has_any (\"AgentIdentityBlueprint.AddRemoveCreds.All\", \"AgentIdentityBlueprint.ReadWrite.All\", \"AgentIdentityBlueprint.UpdateAuthProperties.All\", \"AgentIdentityBlueprintPrincipal.ReadWrite.All\", \"AgentIdentity.ReadWrite.All\", \"AgentIdentity.Create.All\", \"AgentIdUser.ReadWrite.All\")\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, GrantDetail, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1098.003"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "InitiatingUser"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

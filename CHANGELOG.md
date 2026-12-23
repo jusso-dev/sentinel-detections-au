@@ -4,6 +4,14 @@ All notable changes to `sentinel-detections-au` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Seven experimental Microsoft Entra Agent ID rules** (`detections/rules/agentid_*.yaml`): blueprint secrets and credentials, agents that add credentials, permissions over agents, tenant-wide agent consent, new networks and Conditional Access blocks. Tested against sample data only.
+- **ISOC test plan** ([docs/isoc-test-plan.md](docs/isoc-test-plan.md)): what should deploy where, and a blank results table.
+- **KQL test harness**: samples can cover several tables and set `now`, and queries can use tabular `let`, `ago()`, `parse_json()` and `leftanti` or `leftsemi` joins.
+
 ## [1.0.0] - 2026-11-22
 
 ### Added

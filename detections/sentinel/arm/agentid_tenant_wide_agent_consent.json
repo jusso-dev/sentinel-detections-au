@@ -1,0 +1,66 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9c8157d1-c616-57ce-b630-72090717d376')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9c8157d1-c616-57ce-b630-72090717d376')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Tenant-Wide Consent to Let an AI Agent Act for Users",
+        "description": "Detects an access_agent delegated permission granted for all users. After this grant an interactive agent can be used on behalf of anyone in the tenant without asking each person. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "AuditLogs\n| where OperationName =~ \"Add delegated permission grant\"\n| where Result =~ \"success\"\n| extend GrantDetail = tostring(TargetResources)\n| where GrantDetail has \"access_agent\" and GrantDetail has \"AllPrincipals\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), ResourceName = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, ResourceName, GrantDetail, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1528"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "InitiatingUser"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+id: dc808ea8-5d86-5adc-875d-dd432bf4dce0
+name: AI Agent Repeatedly Blocked by Conditional Access
+description: 'Detects an agent identity that Conditional Access blocked at least five times in an hour,
+  which suggests a policy gap or an agent operating outside its approved conditions. ISM controls: ISM-0580,
+  ISM-1405, ISM-1657.'
+severity: Low
+status: Experimental
+kind: Scheduled
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1078.004
+query: 'AADServicePrincipalSignInLogs
+
+  | extend AgentInfo = parse_json(Agent)
+
+  | where tostring(AgentInfo.agentType) in~ ("agenticAppInstance", "AgentIdentity", "agentIdentityBlueprintPrincipal")
+
+  | where ConditionalAccessStatus =~ "failure"
+
+  | summarize Blocks = count(), Resources = make_set(ResourceDisplayName, 20), IPAddresses = make_set(IPAddress,
+  20) by ServicePrincipalName, ServicePrincipalId
+
+  | where Blocks >= 5
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AADServicePrincipalSignInLogs
+entityMappings:
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: ServicePrincipalName
