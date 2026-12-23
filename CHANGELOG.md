@@ -4,6 +4,12 @@ All notable changes to `sentinel-detections-au` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Credential Added to Microsoft Entra ID Application or Service Principal** (`identity_ai_service_app_credential_add` 1.0.1): the rule matched the documented operation name, which has a hyphen, and missed events logged with an en dash. It now matches on `Certificates and secrets management`.
+
 ## [1.0.0] - 2026-11-22
 
 ### Added
