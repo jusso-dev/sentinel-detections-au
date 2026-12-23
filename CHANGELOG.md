@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **ISOC test plan** ([docs/isoc-test-plan.md](docs/isoc-test-plan.md)): what should deploy where, and a blank results table.
 - **KQL test harness**: samples can cover several tables and set `now`, and queries can use tabular `let`, `ago()`, `parse_json()` and `leftanti` or `leftsemi` joins.
 
+### Fixed
+
+- **Credential Added to Microsoft Entra ID Application or Service Principal** (`identity_ai_service_app_credential_add` 1.0.1): the rule matched the documented operation name, which has a hyphen, and missed events logged with an en dash. It now matches on `Certificates and secrets management`.
+
 ## [1.0.0] - 2026-11-22
 
 ### Added
