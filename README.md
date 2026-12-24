@@ -21,6 +21,8 @@ See [deploy/README.md](deploy/README.md) for Microsoft Sentinel ARM and least-pr
 
 The pack also has experimental rules for AI agents that use Microsoft Entra Agent ID (`agentid_*`). See [docs/isoc-test-plan.md](docs/isoc-test-plan.md) to test the pack in Microsoft Defender ISOC.
 
+To hunt for attacks run by AI agents, such as those using ARTEX, see [docs/ai-threat-hunting.md](docs/ai-threat-hunting.md).
+
 ## Layout
 
 ```

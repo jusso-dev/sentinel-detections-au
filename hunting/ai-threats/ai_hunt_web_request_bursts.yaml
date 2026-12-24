@@ -1,0 +1,54 @@
+id: 966223d7-7288-4d57-8a20-cfb108e20a42
+name: AI Threats Machine-Speed Web Request Bursts and ARTEX User Agents
+description: >-
+  Hunts Sentinel web logs for one client IP address that requests 100 or more distinct paths with 50
+  or more client errors in one clock minute, or that uses a default ARTEX user agent.
+author: sentinel-detections-au
+tactics:
+  - Reconnaissance
+techniques:
+  - T1595.002
+  - T1595.003
+ism_controls:
+  - ISM-0580
+  - ISM-1144
+  - ISM-1405
+tables:
+  - W3CIISLog
+  - AppServiceHTTPLogs
+  - AGWAccessLogs
+query: |
+  union isfuzzy=true
+      (W3CIISLog
+      | project TimeGenerated, LogSource = "IIS", ClientIP = cIP, Path = csUriStem,
+          Status = tostring(scStatus), UserAgent = csUserAgent, Target = Computer),
+      (AppServiceHTTPLogs
+      | project TimeGenerated, LogSource = "App Service", ClientIP = CIp, Path = CsUriStem,
+          Status = tostring(ScStatus), UserAgent, Target = CsHost),
+      (AGWAccessLogs
+      | project TimeGenerated, LogSource = "Application Gateway", ClientIP = ClientIp,
+          Path = tostring(split(coalesce(OriginalRequestUriWithArgs, RequestUri), "?")[0]),
+          Status = tostring(HttpStatus), UserAgent, Target = Host)
+  | extend AgentType = case(
+      UserAgent has_any ("artex", "norma"), "ARTEX default",
+      UserAgent matches regex @"^(curl|Wget|python-requests|Python-urllib|Go-http-client)/",
+          "Tool default",
+      UserAgent has_any ("HeadlessChrome", "Nmap"), "Tool default",
+      "Other")
+  | summarize Requests = count(), DistinctPaths = dcount(Path),
+      ClientErrors = countif(Status startswith "4"),
+      ArtexAgentRequests = countif(AgentType == "ARTEX default"),
+      ToolAgentRequests = countif(AgentType == "Tool default"),
+      UserAgents = make_set(UserAgent, 10), Targets = make_set(Target, 10)
+      by ClientIP, LogSource, bin(TimeGenerated, 1m)
+  | where ArtexAgentRequests > 0 or (DistinctPaths >= 100 and ClientErrors >= 50)
+  | order by ArtexAgentRequests desc, DistinctPaths desc
+false_positives:
+  - Legitimate automation that uses curl, Wget, Python clients or headless Chromium.
+  - A proxy in front of Application Gateway, because the log records the IP address of the immediate client.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/w3ciislog
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/appservicehttplogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwaccesslogs
+  - https://learn.microsoft.com/en-us/azure/application-gateway/rewrite-url-portal

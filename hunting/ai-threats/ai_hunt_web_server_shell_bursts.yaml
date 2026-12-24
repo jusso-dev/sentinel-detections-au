@@ -1,0 +1,40 @@
+id: e3adbf0a-1b0d-475d-81c7-8f7dd46fe8cf
+name: AI Threats Web Server Process Running Bursts of Shell Commands
+description: >-
+  Hunts for web server processes that start 10 or more distinct shell or download tool commands
+  in one five-minute block, a pace that suggests automated or agentic exploitation of a web application.
+author: sentinel-detections-au
+tactics:
+  - InitialAccess
+  - Execution
+  - Persistence
+techniques:
+  - T1190
+  - T1059
+  - T1505.003
+ism_controls:
+  - ISM-0580
+  - ISM-1144
+  - ISM-1405
+  - ISM-1690
+tables:
+  - DeviceProcessEvents
+query: |
+  let WebServerProcesses = dynamic(["w3wp.exe", "httpd", "apache2", "nginx", "lighttpd", "java", "node"]);
+  let ShellsAndTools = dynamic(["sh", "bash", "dash", "zsh", "cmd.exe", "powershell.exe",
+      "pwsh", "pwsh.exe", "curl", "wget", "nc", "ncat", "certutil.exe", "python3", "perl"]);
+  DeviceProcessEvents
+  | where InitiatingProcessFileName in~ (WebServerProcesses)
+      or InitiatingProcessFileName startswith "php"
+  | where FileName in~ (ShellsAndTools)
+  | summarize DistinctCommands = dcount(ProcessCommandLine), Tools = make_set(FileName, 20),
+      SampleCommands = make_set(ProcessCommandLine, 25), FirstSeen = min(Timestamp),
+      LastSeen = max(Timestamp)
+      by DeviceId, DeviceName, InitiatingProcessFileName, bin(Timestamp, 5m)
+  | where DistinctCommands >= 10
+  | order by DistinctCommands desc
+false_positives:
+  - CI/CD build and deployment servers that run shells under Java or Node.js.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
