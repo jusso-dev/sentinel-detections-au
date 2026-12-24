@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - **Seven experimental Microsoft Entra Agent ID rules** (`detections/rules/agentid_*.yaml`): blueprint secrets and credentials, agents that add credentials, permissions over agents, tenant-wide agent consent, new networks and Conditional Access blocks. Tested against sample data only.
 - **ISOC test plan** ([docs/isoc-test-plan.md](docs/isoc-test-plan.md)): what should deploy where, and a blank results table.
+- **AI threat hunting pack** (`hunting/ai-threats/`) and [guide](docs/ai-threat-hunting.md): eight queries for agentic attack frameworks such as ARTEX and for local AI agents with risky settings, with Microsoft's advice on triage, logging and hardening. Checked against documented schemas only, not run in a live tenant.
 - **KQL test harness**: samples can cover several tables and set `now`, and queries can use tabular `let`, `ago()`, `parse_json()` and `leftanti` or `leftsemi` joins.
 
 ### Fixed

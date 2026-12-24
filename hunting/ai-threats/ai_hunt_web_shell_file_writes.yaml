@@ -1,0 +1,38 @@
+id: 06b040c0-aa23-4b21-b2f5-fab55bfa7eb5
+name: AI Threats Script Files Written by Web or Database Server Processes
+description: >-
+  Hunts for script files such as PHP, JSP and ASPX created, changed or renamed by web server or
+  database processes. Returns any write by a database process, or three or more files in 10 minutes.
+author: sentinel-detections-au
+tactics:
+  - Persistence
+techniques:
+  - T1505.003
+ism_controls:
+  - ISM-0580
+  - ISM-1144
+  - ISM-1405
+tables:
+  - DeviceFileEvents
+query: |
+  let ScriptExtensions = dynamic(["php", "phtml", "jsp", "jspx", "asp", "aspx", "ashx", "asmx"]);
+  let WebServerProcesses = dynamic(["w3wp.exe", "httpd", "apache2", "nginx", "lighttpd", "java", "node"]);
+  let DatabaseProcesses = dynamic(["mysqld", "mariadbd", "postgres", "sqlservr", "sqlservr.exe"]);
+  DeviceFileEvents
+  | where ActionType in ("FileCreated", "FileModified", "FileRenamed")
+  | extend Extension = tolower(extract(@"\.([^.]+)$", 1, FileName))
+  | where Extension in (ScriptExtensions)
+  | where InitiatingProcessFileName in~ (WebServerProcesses)
+      or InitiatingProcessFileName in~ (DatabaseProcesses)
+      or InitiatingProcessFileName startswith "php"
+  | summarize Files = dcount(FileName), FileNames = make_set(FileName, 25),
+      Folders = make_set(FolderPath, 10),
+      DatabaseWrites = countif(InitiatingProcessFileName in~ (DatabaseProcesses))
+      by DeviceId, DeviceName, InitiatingProcessFileName, bin(Timestamp, 10m)
+  | where DatabaseWrites > 0 or Files >= 3
+  | order by DatabaseWrites desc, Files desc
+false_positives:
+  - CMS and application updates that write scripts to web folders.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicefileevents-table

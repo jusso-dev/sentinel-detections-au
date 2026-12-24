@@ -1,0 +1,46 @@
+id: d7a6d839-87d4-491e-ae33-752893ff1c97
+name: AI Threats Local AI Agents With Risky Settings
+description: >-
+  Lists local AI agents that act without asking the user for approval, or whose host process is not
+  trusted. This is a posture check, not evidence of an attack. Needs Defender for Endpoint Plan 2.
+author: sentinel-detections-au
+tactics:
+  - Execution
+techniques:
+  - T1059
+ism_controls:
+  - ISM-0580
+  - ISM-0843
+  - ISM-1405
+tables:
+  - AgentsInfo
+query: |
+  AgentsInfo
+  | where Platform == "LocalAgents"
+  // Microsoft's schema page lists AgentName, but its local agent guide uses Name. Accept either.
+  | extend Agent = coalesce(column_ifexists("AgentName", ""), column_ifexists("Name", ""))
+  | summarize arg_max(Timestamp, Agent, Version, LifecycleStatus, RawAgentInfo)
+      by AgentId
+  | where LifecycleStatus !in~ ("Deleted", "Uninstalled")
+  | extend AgentMetadata = RawAgentInfo.localAgentMetadata
+  | extend AutoApprove = tostring(AgentMetadata.autoApprove),
+           TrustedProcess = tostring(AgentMetadata.trustedProcess),
+           Vendor = tostring(AgentMetadata.vendor),
+           Process = tostring(AgentMetadata.relatedProcess),
+           Device = tostring(AgentMetadata.deviceName),
+           Account = tostring(AgentMetadata.accountName)
+  | where AutoApprove =~ "true" or TrustedProcess =~ "false"
+  | extend RiskReason = case(
+      AutoApprove =~ "true" and TrustedProcess =~ "false",
+          "Acts without approval, and the host process isn't trusted",
+      AutoApprove =~ "true",
+          "Acts without approval",
+      "The host process isn't trusted")
+  | project Agent, Vendor, Version, Process, Device, Account,
+            AutoApprove, TrustedProcess, RiskReason, LastSeen = Timestamp
+  | sort by Device asc, Agent asc
+false_positives:
+  - Approved developer or test devices where automatic approval is an accepted setting.
+references:
+  - https://learn.microsoft.com/en-us/defender-endpoint/discover-local-ai-agents
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-agentsinfo-table

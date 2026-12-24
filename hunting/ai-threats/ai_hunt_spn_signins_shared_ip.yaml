@@ -1,0 +1,37 @@
+id: 599bd714-537a-4cec-81d4-8dc74ea48108
+name: AI Threats One IP Address Signing In as Several Service Principals
+description: >-
+  Hunts for one IP address that tries three or more service principals in an hour with at least one
+  success and one failure, or that uses a default ARTEX user agent. Needs Microsoft Entra ID P2.
+author: sentinel-detections-au
+tactics:
+  - InitialAccess
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - EntraIdSpnSignInEvents
+query: |
+  EntraIdSpnSignInEvents
+  | where IsManagedIdentity == false
+  | summarize ServicePrincipals = dcount(ServicePrincipalId),
+      SucceededFor = dcountif(ServicePrincipalId, ErrorCode == 0),
+      FailedSignIns = countif(ErrorCode != 0),
+      InvalidOrExpiredSecret = countif(ErrorCode in (7000215, 7000222)),
+      ArtexUserAgent = countif(UserAgent has_any ("artex", "norma")),
+      Applications = make_set(ServicePrincipalName, 20),
+      Resources = make_set(ResourceDisplayName, 20), UserAgents = make_set(UserAgent, 10),
+      FirstSeen = min(Timestamp), LastSeen = max(Timestamp)
+      by IPAddress, bin(Timestamp, 1h)
+  | where (ServicePrincipals >= 3 and SucceededFor >= 1 and FailedSignIns >= 1)
+      or ArtexUserAgent > 0
+  | order by ServicePrincipals desc
+false_positives:
+  - Multi-tenant SaaS or monitoring apps that sign in as several service principals from shared egress IP addresses.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-entraidspnsigninevents-table
+  - https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes

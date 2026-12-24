@@ -1,0 +1,29 @@
+id: 1a121a69-866b-468b-8803-8eaf43a74b33
+name: AI Threats Bulk Key Vault Secret Reads Across Vaults
+description: >-
+  Hunts for one identity that reads 20 or more secrets across three or more key vaults within 15
+  minutes. Needs Defender for Key Vault, and the CloudKeyVaultEvents table is in preview.
+author: sentinel-detections-au
+tactics:
+  - CredentialAccess
+techniques:
+  - T1555.006
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - CloudKeyVaultEvents
+query: |
+  CloudKeyVaultEvents
+  | where Timestamp > ago(14d)
+  | where ActivityName == "SecretGet" and HttpStatusCode == 200
+  | summarize SecretGets = count(), VaultCount = dcount(AzureResourceId),
+      IPs = make_set(IPAddress, 20)
+      by bin(Timestamp, 15m), AccountObjectId, AccountTenantId
+  | where SecretGets >= 20 and VaultCount >= 3
+false_positives:
+  - Secrets synchronisation and backup services that read many vaults.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/10/21/storm-0940-uses-artex-agentic-ai-connectwise-supply-chain-compromise/
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudkeyvaultevents-table
