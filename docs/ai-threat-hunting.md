@@ -18,6 +18,8 @@ Attackers can easily change IP addresses and the default user agents (`artex-enr
 
 Set a time range before you run a query. Only query 7 sets its own.
 
+Queries 1 to 7 count events in fixed clock blocks, as Microsoft's versions do. A burst that crosses a boundary, such as 10:14 to 10:16 in a 15-minute block, is split and can fall below the threshold. Lower the threshold or widen the block if you need to rule something out.
+
 | # | Query | Run it in | Needs | Common false positives |
 |---:|---|---|---|---|
 | 1 | [Web server processes running bursts of shell commands](../hunting/ai-threats/ai_hunt_web_server_shell_bursts.yaml) | Defender XDR | Defender for Endpoint on web servers | Build and deployment servers running shells under Java or Node.js |
@@ -30,6 +32,12 @@ Set a time range before you run a query. Only query 7 sets its own.
 | 8 | [Local AI agents with risky settings](../hunting/ai-threats/ai_hunt_local_agents_risky_settings.yaml) | Defender XDR | [Defender for Endpoint Plan 2](https://learn.microsoft.com/en-us/defender-endpoint/discover-local-ai-agents) | Approved developer or test devices |
 
 Queries 1 to 6 come from Microsoft's [ARTEX guide for defenders](https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/), and query 7 from its [Storm-0940 post](https://www.microsoft.com/en-us/security/blog/2026/10/21/storm-0940-uses-artex-agentic-ai-connectwise-supply-chain-compromise/). Query 8 builds on Microsoft's [local AI agent guide](https://learn.microsoft.com/en-us/defender-endpoint/discover-local-ai-agents) and checks settings, not attacks.
+
+This pack changes three of Microsoft's queries:
+
+- **Query 2** counts files by folder and name, so the same filename in three folders counts as three files.
+- **Query 3** also matches Windows paths that use backslashes, and keeps accounts from different domains apart.
+- **Query 5** counts Application Gateway paths [before any URL rewrite](https://learn.microsoft.com/en-us/azure/application-gateway/rewrite-url-portal).
 
 **Windows gap in queries 1 and 2:** the process lists match IIS, SQL Server and PHP on Windows, but not names such as `java.exe`, `node.exe`, `httpd.exe`, `nginx.exe` or `mysqld.exe`. Add those if you run them.
 
