@@ -1,0 +1,79 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d4d7d4d4-29a9-519d-a1b2-89d522f15509')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d4d7d4d4-29a9-519d-a1b2-89d522f15509')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "High-Privilege Application Permission Granted",
+        "description": "Detects an application permission that can take over the tenant or read all mail and files being granted to a service principal. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "High",
+        "enabled": true,
+        "query": "AuditLogs\n| where OperationName in~ (\"Add app role assignment to service principal\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| where tostring(TargetResources) has_any (\"RoleManagement.ReadWrite.Directory\", \"AppRoleAssignment.ReadWrite.All\", \"Application.ReadWrite.All\", \"Directory.ReadWrite.All\", \"PrivilegedAccess.ReadWrite.AzureADGroup\", \"Policy.ReadWrite.ConditionalAccess\", \"UserAuthenticationMethod.ReadWrite.All\", \"Mail.ReadWrite\", \"Mail.Read\", \"Mail.Send\", \"Files.ReadWrite.All\", \"Files.Read.All\", \"Sites.FullControl.All\", \"full_access_as_app\", \"Exchange.ManageAsApp\")\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1098.003"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "InitiatingUser"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

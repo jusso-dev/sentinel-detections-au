@@ -1,0 +1,43 @@
+id: 2e611894-7781-5714-a773-13f5e5f1847e
+name: Tampering With Microsoft Defender Attempted
+description: 'Detects tamper protection stopping a change to Microsoft Defender settings. ISM controls:
+  ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: 'DeviceEvents
+
+  | where ActionType == "TamperingAttempt"
+
+  | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
+  InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields,
+  ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName

@@ -1,0 +1,68 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/7d79729c-875c-56c3-ac6e-4e215986f21c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/7d79729c-875c-56c3-ac6e-4e215986f21c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Device With Alerts Across Several Attack Stages",
+        "description": "Detects a device with alerts from three or more attack categories in a day. Together they matter more than each alert alone. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AlertEvidence\n| where isnotempty(DeviceId) and EntityType =~ \"Machine\"\n| summarize Stages = dcount(Categories), Alerts = dcount(AlertId), Titles = make_set(Title, 20), StageList = make_set(Categories, 10), arg_max(TimeGenerated, AlertId) by DeviceId, DeviceName\n| where Stages >= 3 and Alerts >= 3\n| project TimeGenerated, DeviceId, DeviceName, AlertId, Stages, Alerts, StageList, Titles",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1204",
+          "T1547"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/195022aa-936d-51e4-bbb1-5d6f989e307a')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/195022aa-936d-51e4-bbb1-5d6f989e307a')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "DNS Lookup of a Known Malicious Domain",
+        "description": "Detects a DNS query for a domain in your threat intelligence. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where ObservableKey =~ \"domain-name:value\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id\n| where IsActive == true and IsDeleted != true and Confidence >= 50\n| where isnull(ValidUntil) or ValidUntil > now()\n| project Domain = tolower(ObservableValue);\nASimDnsActivityLogs\n| where TimeGenerated >= ago(1h)\n| extend Domain = tolower(DnsQuery)\n| where isnotempty(Domain)\n| join kind=leftsemi Indicators on Domain\n| project TimeGenerated, ClientIP = SrcIpAddr, Domain, DnsQueryTypeName, DnsResponseName",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1071"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1071.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "Domain"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

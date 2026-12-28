@@ -1,0 +1,64 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "27e24ceb-29d8-5460-b12b-42b7a4675381",
+  "displayName": "Account Added to the Local Administrators Group",
+  "description": "Detects an account being added to the local Administrators group of a device. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceEvents\n| where ActionType == \"UserAccountAddedToLocalGroup\"\n| where tostring(AdditionalFields) has_any (\"Administrators\", \"S-1-5-32-544\")\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Account Added to the Local Administrators Group",
+      "description": "Detects an account being added to the local Administrators group of a device. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+      "severity": "medium",
+      "recommendedActions": "Confirm the change with the support team. Remove the account if nobody approved it (ISM controls: ISM-0580, ISM-1405, ISM-1650).",
+      "tactics": [
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1098",
+              "subTechniques": [
+                "T1098.007"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "PrivilegeEscalation",
+          "techniques": [
+            {
+              "technique": "T1098",
+              "subTechniques": [
+                "T1098.007"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
+          }
+        ]
+      }
+    }
+  }
+}

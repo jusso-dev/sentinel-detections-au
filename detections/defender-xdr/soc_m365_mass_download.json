@@ -1,0 +1,49 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "c93c4097-5529-51e7-8c81-c1f310b8c810",
+  "displayName": "Mass Download From SharePoint or OneDrive",
+  "description": "Detects one account downloading two hundred or more different files in a short time. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "CloudAppEvents\n| where ActionType in (\"FileDownloaded\", \"FileSyncDownloadedFull\")\n| summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(Timestamp, ReportId, IPAddress, CountryCode) by AccountObjectId, AccountDisplayName\n| where Items >= 200\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items, Samples"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Mass Download From SharePoint or OneDrive",
+      "description": "Detects one account downloading two hundred or more different files in a short time. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "high",
+      "recommendedActions": "Contact the user, review where the activity came from, and revoke sessions if they do not recognise it. Preserve the audit log for a data breach assessment (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "Collection",
+          "techniques": [
+            {
+              "technique": "T1530"
+            },
+            {
+              "technique": "T1213",
+              "subTechniques": [
+                "T1213.002"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "ips": [
+          {
+            "addressColumn": "IPAddress"
+          }
+        ]
+      }
+    }
+  }
+}

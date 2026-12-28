@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ba709fa2-06c5-50f8-837f-0e998efba0cb')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ba709fa2-06c5-50f8-837f-0e998efba0cb')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Device Logon Brute Force Followed by Success",
+        "description": "Detects many failed logons to a device from one address that end in a successful logon. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "DeviceLogonEvents\n| where isnotempty(RemoteIP) and LogonType in (\"Network\", \"RemoteInteractive\")\n| summarize Failures = countif(ActionType == \"LogonFailed\"), LastSuccess = maxif(TimeGenerated, ActionType == \"LogonSuccess\"), FirstFailure = minif(TimeGenerated, ActionType == \"LogonFailed\"), Accounts = make_set(AccountName, 25), arg_max(TimeGenerated, ReportId) by DeviceId, DeviceName, RemoteIP\n| where Failures >= 20 and LastSuccess > FirstFailure\n| project TimeGenerated, ReportId, DeviceId, DeviceName, RemoteIP, Failures, FirstFailure, LastSuccess, Accounts",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1110.001"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "RemoteIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

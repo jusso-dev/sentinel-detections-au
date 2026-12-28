@@ -1,0 +1,47 @@
+id: 16e3e31c-02d1-5432-80f2-a81381ec2568
+name: Unusual Number of Virtual Machines Created
+description: 'Detects one identity creating ten or more virtual machines or scale sets in an hour, as
+  in cryptocurrency mining on a stolen account. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+- DefenseEvasion
+relevantTechniques:
+- T1496.001
+- T1578.002
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Compute/virtualMachines/write", "Microsoft.Compute/virtualMachineScaleSets/write",
+  "Microsoft.MachineLearningServices/workspaces/computes/write")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | summarize Created = dcount(ResourceId), Resources = make_set(ResourceId, 50), arg_max(TimeGenerated,
+  CallerIpAddress) by Caller, SubscriptionId
+
+  | where Created >= 10
+
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Created, Resources
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

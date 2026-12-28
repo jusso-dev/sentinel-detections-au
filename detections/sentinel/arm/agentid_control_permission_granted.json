@@ -18,7 +18,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Permission to Control AI Agent Identities Granted",
-        "description": "Detects an application permission grant that lets the holder create, change or add credentials to agent identities or their blueprints across the tenant. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an application permission grant that lets the holder create, change or add credentials to agent identities or their blueprints across the tenant. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": false,
         "query": "AuditLogs\n| where OperationName =~ \"Add app role assignment to service principal\"\n| where Result =~ \"success\"\n| extend GrantDetail = tostring(TargetResources)\n| where GrantDetail has_any (\"AgentIdentityBlueprint.AddRemoveCreds.All\", \"AgentIdentityBlueprint.ReadWrite.All\", \"AgentIdentityBlueprint.UpdateAuthProperties.All\", \"AgentIdentityBlueprintPrincipal.ReadWrite.All\", \"AgentIdentity.ReadWrite.All\", \"AgentIdentity.Create.All\", \"AgentIdUser.ReadWrite.All\")\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, GrantDetail, CorrelationId",

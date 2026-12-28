@@ -1,0 +1,56 @@
+id: 1c3e54df-0118-53e9-b06c-083f59208c1e
+name: Linux Scheduled Job Created in a System Folder
+description: Detects a new or changed cron file, or a systemd timer, made by an interactive or web
+  process.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - Execution
+techniques:
+  - T1053.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - DeviceFileEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceFileEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+defender_xdr:
+  recommended_actions: Read the job, remove it if it is not approved, and find the process that wrote
+    it.
+query: |
+  DeviceFileEvents
+  | where ActionType in ("FileCreated", "FileModified")
+  | where FolderPath startswith "/etc/cron" or FolderPath startswith "/var/spool/cron" or (FolderPath startswith "/etc/systemd/system" and FileName endswith ".timer")
+  | where InitiatingProcessFileName in~ ("bash", "sh", "dash", "zsh", "python", "python3", "perl", "php", "curl", "wget", "tee", "crontab", "java", "node", "nginx", "apache2", "httpd")
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, ActionType, FileName, FolderPath, InitiatingProcessFileName, InitiatingProcessCommandLine
+false_positives:
+  - Administrators who edit cron by hand.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicefileevents-table
+  - https://attack.mitre.org/techniques/T1053/003/

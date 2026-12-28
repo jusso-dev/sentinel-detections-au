@@ -1,0 +1,79 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d813fe5b-fcb6-569b-a3a5-15caf5a3b00f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d813fe5b-fcb6-569b-a3a5-15caf5a3b00f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "eDiscovery Search Started or Exported",
+        "description": "Detects an eDiscovery or content search being started or exported. It can read every mailbox and site. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "CloudAppEvents\n| where ActionType in (\"SearchCreated\", \"SearchStarted\", \"SearchExported\", \"SearchExportDownloaded\", \"New-ComplianceSearch\", \"Start-ComplianceSearch\", \"New-ComplianceSearchAction\")\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Collection"
+        ],
+        "techniques": [
+          "T1114",
+          "T1213"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1114.002"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "AccountObjectId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

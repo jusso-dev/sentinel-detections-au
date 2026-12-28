@@ -1,0 +1,75 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/5aa6db86-0fda-55c4-b64d-fc518fc0297d')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/5aa6db86-0fda-55c4-b64d-fc518fc0297d')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Firewall Traffic Allowed to a Known Malicious Address",
+        "description": "Detects allowed firewall traffic to an address in your threat intelligence. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where ObservableKey =~ \"ipv4-addr:value\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id\n| where IsActive == true and IsDeleted != true and Confidence >= 50\n| where isnull(ValidUntil) or ValidUntil > now()\n| project DestinationIP = tolower(ObservableValue);\nCommonSecurityLog\n| where TimeGenerated >= ago(1h)\n| where DeviceAction !in~ (\"deny\", \"denied\", \"drop\", \"dropped\", \"block\", \"blocked\")\n| where isnotempty(DestinationIP)\n| join kind=leftsemi Indicators on DestinationIP\n| project TimeGenerated, DeviceVendor, DeviceProduct, SourceIP, DestinationIP, DestinationPort, DeviceAction",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1071"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIP"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DestinationIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

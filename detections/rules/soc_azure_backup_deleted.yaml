@@ -1,0 +1,47 @@
+id: 6d663f44-b77b-53a7-9891-eb8d057f4faa
+name: Azure Backup Protection Removed
+description: Detects a Recovery Services or Backup vault, protected item or backup instance being
+  deleted.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1490
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1511
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+query: |
+  AzureActivity
+  | where OperationNameValue in~ ("Microsoft.RecoveryServices/vaults/delete", "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete", "Microsoft.DataProtection/backupVaults/delete", "Microsoft.DataProtection/backupVaults/backupInstances/delete")
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+false_positives:
+  - Retiring a workload.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://attack.mitre.org/techniques/T1490/

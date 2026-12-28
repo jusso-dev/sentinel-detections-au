@@ -1,0 +1,65 @@
+id: de57cd69-1f97-5414-8250-5a6552607697
+name: Active Directory Reconnaissance Through Directory Queries
+description: Detects LDAP queries used to find accounts that can be roasted, delegated or abused,
+  or a full list of domain trusts.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Discovery
+techniques:
+  - T1087.002
+  - T1069.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - IdentityQueryEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - IdentityQueryEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: AccountUpn
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+defender_xdr:
+  recommended_actions: Check which process ran the query on the source device and whether the account
+    normally administers Active Directory.
+query: |
+  IdentityQueryEvents
+  | where ActionType == "LDAP query"
+  | where Query has_any ("servicePrincipalName=*", "userAccountControl:1.2.840.113556.1.4.803:=4194304", "userAccountControl:1.2.840.113556.1.4.803:=524288", "msDS-AllowedToDelegateTo", "ms-Mcs-AdmPwd", "objectClass=trustedDomain", "adminCount=1")
+  | project Timestamp, ReportId, AccountObjectId, AccountUpn, AccountName, DeviceName, IPAddress, DestinationDeviceName, Query
+false_positives:
+  - Identity management, vulnerability scanning and directory audit tools.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-identityqueryevents-table
+  - https://attack.mitre.org/techniques/T1087/002/
+  - https://attack.mitre.org/techniques/T1069/002/

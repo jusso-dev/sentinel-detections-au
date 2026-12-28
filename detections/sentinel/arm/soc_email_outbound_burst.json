@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4c2fdbec-fa78-53e4-b95b-92b153461a9e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4c2fdbec-fa78-53e4-b95b-92b153461a9e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Mailbox Sending an Unusual Volume of External Email",
+        "description": "Detects one mailbox sending to two hundred or more external recipients in a short time. ISM controls: ISM-0580, ISM-1405, ISM-1504.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "EmailEvents\n| where EmailDirection == \"Outbound\"\n| summarize Recipients = dcount(RecipientEmailAddress), Subjects = make_set(Subject, 10), arg_max(TimeGenerated, ReportId, NetworkMessageId) by SenderFromAddress, SenderObjectId\n| where Recipients >= 200\n| project TimeGenerated, ReportId, AccountObjectId = SenderObjectId, NetworkMessageId, SenderFromAddress, Recipients, Subjects",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1534"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "AccountObjectId"
+              }
+            ]
+          },
+          {
+            "entityType": "MailMessage",
+            "fieldMappings": [
+              {
+                "identifier": "NetworkMessageId",
+                "columnName": "NetworkMessageId"
+              }
+            ]
+          },
+          {
+            "entityType": "MailMessage",
+            "fieldMappings": [
+              {
+                "identifier": "Sender",
+                "columnName": "SenderFromAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

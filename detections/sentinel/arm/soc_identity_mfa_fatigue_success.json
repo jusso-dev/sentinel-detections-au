@@ -1,0 +1,71 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f9552d6a-0354-53c6-93a2-88433a15c5f3')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f9552d6a-0354-53c6-93a2-88433a15c5f3')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "MFA Prompt Bombing Followed by an Approved Sign-In",
+        "description": "Detects a user who rejects or ignores several multi-factor authentication prompts and then completes a sign-in, which suggests a prompt was approved under pressure. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.",
+        "severity": "High",
+        "enabled": true,
+        "query": "SigninLogs\n| summarize Denied = countif(ResultType == \"500121\"), LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstDenied = minif(TimeGenerated, ResultType == \"500121\"), IPAddresses = make_set(IPAddress, 10) by UserPrincipalName\n| where Denied >= 4 and LastSuccess > FirstDenied\n| project TimeGenerated = LastSuccess, UserPrincipalName, Denied, FirstDenied, IPAddresses",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1621",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

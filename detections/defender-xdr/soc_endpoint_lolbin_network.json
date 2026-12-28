@@ -1,0 +1,62 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "b1e7b0ea-0498-53be-ac49-991963669288",
+  "displayName": "System Utility Connecting to the Internet",
+  "description": "Detects built-in Windows utilities that rarely need the internet connecting to a public address. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceNetworkEvents\n| where ActionType == \"ConnectionSuccess\" and RemoteIPType == \"Public\"\n| where InitiatingProcessFileName in~ (\"regsvr32.exe\", \"mshta.exe\", \"certutil.exe\", \"wscript.exe\", \"cscript.exe\", \"installutil.exe\", \"msbuild.exe\", \"regasm.exe\", \"regsvcs.exe\", \"wmic.exe\", \"cmstp.exe\", \"notepad.exe\", \"dllhost.exe\", \"finger.exe\")\n| where not(RemoteUrl endswith \".microsoft.com\" or RemoteUrl endswith \".windowsupdate.com\" or RemoteUrl endswith \".digicert.com\")\n| project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "System Utility Connecting to the Internet",
+      "description": "Detects built-in Windows utilities that rarely need the internet connecting to a public address. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "medium",
+      "recommendedActions": "Isolate the device, collect an investigation package, and review what the account did before and after this event (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "CommandAndControl",
+          "techniques": [
+            {
+              "technique": "T1105"
+            }
+          ]
+        },
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1218"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "ips": [
+          {
+            "addressColumn": "RemoteIP"
+          }
+        ],
+        "urls": [
+          {
+            "addressColumn": "RemoteUrl"
+          }
+        ]
+      }
+    }
+  }
+}

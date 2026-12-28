@@ -1,0 +1,46 @@
+id: b8d9ea8b-04b3-5966-bab8-0cc2851190d9
+name: Bulk Deletion of Entra ID Users
+description: Detects one identity deleting ten or more users in an hour, which can lock staff out
+  or hide activity.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1531
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: InitiatingUser
+query: |
+  AuditLogs
+  | where OperationName in~ ("Delete user", "Hard Delete user")
+  | where Result =~ "success"
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))
+  | summarize Targets = dcount(Target), TargetList = make_set(Target, 50), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp
+  | where Targets >= 10
+  | project TimeGenerated = LastSeen, InitiatingUser, InitiatingApp, Targets, TargetList
+false_positives:
+  - Offboarding scripts and directory synchronisation changes.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://attack.mitre.org/techniques/T1531/

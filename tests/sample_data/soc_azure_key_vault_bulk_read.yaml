@@ -1,0 +1,30 @@
+rule: detections/rules/soc_azure_key_vault_bulk_read.yaml
+table: AZKVAuditLogs
+positive_cases:
+  - name: Twenty-five secrets read
+    rows:
+      - _repeat: 25
+        TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: SecretGet
+        HttpStatusCode: 200
+        CallerIpAddress: 203.0.113.30
+        Identity:
+          claim:
+            appid: app-1
+            oid: oid-1
+        ResultType: Success
+        RequestUri: https://kv.vault.azure.net/secrets/s{i}
+negative_cases:
+  - name: One secret read often
+    rows:
+      - _repeat: 25
+        TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: SecretGet
+        HttpStatusCode: 200
+        CallerIpAddress: 203.0.113.30
+        Identity:
+          claim:
+            appid: app-1
+            oid: oid-1
+        ResultType: Success
+        RequestUri: https://kv.vault.azure.net/secrets/s1

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ce5116e1-dfca-511c-b521-ae9c57934bd8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ce5116e1-dfca-511c-b521-ae9c57934bd8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "High-Risk User Detected by Entra ID Protection",
+        "description": "Detects any high-level Microsoft Entra ID Protection risk event that has not been resolved. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": true,
+        "query": "AADUserRiskEvents\n| where RiskLevel =~ \"high\"\n| where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n| summarize RiskEvents = make_set(RiskEventType, 10), arg_max(TimeGenerated, IpAddress, RiskState) by UserPrincipalName\n| project TimeGenerated, UserPrincipalName, IpAddress, RiskEvents, RiskState",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

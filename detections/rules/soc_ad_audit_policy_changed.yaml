@@ -1,0 +1,46 @@
+id: 0a2b1041-6ad8-5d8b-82bd-f6f365740b35
+name: Windows Audit Policy Changed
+description: Detects a user account changing the system audit policy, which can stop security events
+  from being recorded.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+query: |
+  SecurityEvent
+  | where EventID == 4719
+  | where SubjectUserName !endswith "$"
+  | project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, AuditPolicyChanges, SubcategoryGuid
+false_positives:
+  - Administrators testing audit settings on a single server.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityevent
+  - https://attack.mitre.org/techniques/T1685/001/

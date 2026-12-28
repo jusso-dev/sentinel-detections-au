@@ -1,0 +1,49 @@
+id: 1acdbf66-b0bb-564b-8a8f-edf626217e46
+name: External Teams Message Posing as the Help Desk
+description: Detects an external Microsoft Teams sender whose name claims to be IT support or security,
+  or whose message was classed as malicious.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - DefenseEvasion
+techniques:
+  - T1566.003
+  - T1684.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - MessageEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - MessageEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+defender_xdr:
+  recommended_actions: Contact the recipient, block the external domain in Teams, and check for remote
+    support sessions.
+query: |
+  MessageEvents
+  | where IsExternalThread == true
+  | where ThreatTypes has_any ("Phish", "Malware") or SenderDisplayName has_any ("help desk", "helpdesk", "service desk", "IT support", "tech support", "Microsoft support", "Microsoft security", "security team", "administrator")
+  | project Timestamp, ReportId, TeamsMessageId, SenderDisplayName, SenderEmailAddress, AccountObjectId = SenderObjectId, ThreatTypes, DeliveryAction, RecipientDetails
+false_positives:
+  - Your managed service provider, if it messages from its own tenant.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-messageevents-table
+  - https://attack.mitre.org/techniques/T1566/003/
+  - https://attack.mitre.org/techniques/T1684/001/

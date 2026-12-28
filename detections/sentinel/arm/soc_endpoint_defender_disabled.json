@@ -1,0 +1,96 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/015c5be2-316b-508b-a815-10fa35cf7011')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/015c5be2-316b-508b-a815-10fa35cf7011')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Microsoft Defender Antivirus Protection Turned Off by Command",
+        "description": "Detects commands that disable Microsoft Defender Antivirus features or remove its signatures. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+        "severity": "High",
+        "enabled": true,
+        "query": "DeviceProcessEvents\n| where (ProcessCommandLine has \"Set-MpPreference\" and ProcessCommandLine has_any (\"DisableRealtimeMonitoring\", \"DisableBehaviorMonitoring\", \"DisableIOAVProtection\", \"DisableScriptScanning\", \"DisableBlockAtFirstSeen\", \"MAPSReporting\", \"SubmitSamplesConsent\"))\n    or (FileName =~ \"MpCmdRun.exe\" and ProcessCommandLine has \"RemoveDefinitions\")\n    or ProcessCommandLine has_all (\"Uninstall-WindowsFeature\", \"Windows-Defender\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1562.001"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

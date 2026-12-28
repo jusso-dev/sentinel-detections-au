@@ -1,0 +1,46 @@
+id: 30f0faa6-ecec-55fd-b4d7-98326ccca286
+name: Defender for Endpoint Sensor Stopped Reporting
+description: Detects an onboarded device whose Defender for Endpoint sensor is inactive, misconfigured
+  or not sending data.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: P1D
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - DeviceInfo
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceInfo
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+defender_xdr:
+  recommended_actions: Confirm the device is meant to be online, then repair or re-onboard the sensor.
+query: |
+  DeviceInfo
+  | summarize arg_max(Timestamp, ReportId, OnboardingStatus, SensorHealthState, OSPlatform, IsExcluded) by DeviceId, DeviceName
+  | where OnboardingStatus =~ "Onboarded" and IsExcluded != true
+  | where isnotempty(SensorHealthState) and SensorHealthState !~ "Active"
+  | project Timestamp, ReportId, DeviceId, DeviceName, OSPlatform, SensorHealthState
+false_positives:
+  - Devices that are switched off or retired.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceinfo-table
+  - https://attack.mitre.org/techniques/T1685/

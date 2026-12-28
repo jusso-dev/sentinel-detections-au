@@ -1,0 +1,54 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "54a60094-a0bf-51c5-b2bf-48edf4ae145b",
+  "displayName": "External Sharing Policy Changed in SharePoint",
+  "description": "Detects changes to tenant or site sharing settings, which can open files to anonymous or external users. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "CloudAppEvents\n| where ActionType == \"SharingPolicyChanged\"\n| extend Details = tostring(RawEventData)\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "External Sharing Policy Changed in SharePoint",
+      "description": "Detects changes to tenant or site sharing settings, which can open files to anonymous or external users. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+      "severity": "high",
+      "recommendedActions": "Confirm the change is approved and check for links created after it (ISM controls: ISM-0580, ISM-1405, ISM-1228).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "Exfiltration",
+          "techniques": [
+            {
+              "technique": "T1567"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "ips": [
+          {
+            "addressColumn": "IPAddress"
+          }
+        ]
+      }
+    }
+  }
+}

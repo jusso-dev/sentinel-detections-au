@@ -1,0 +1,43 @@
+id: 1b297a91-9d6d-5bf9-b48f-a78a21e0056a
+name: Microsoft Defender Disabled Through the Registry
+description: 'Detects registry policy values that disable Microsoft Defender Antivirus or its tamper protection.
+  ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+- T1112
+query: "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n|\
+  \ where RegistryKey contains \"\\\\Microsoft\\\\Windows Defender\"\n| where (RegistryValueName in~ (\"\
+  DisableAntiSpyware\", \"DisableAntiVirus\", \"DisableRealtimeMonitoring\", \"DisableBehaviorMonitoring\"\
+  , \"DisableOnAccessProtection\", \"DisableScanOnRealtimeEnable\", \"DisableIOAVProtection\") and RegistryValueData\
+  \ in (\"1\", \"0x1\", \"0x00000001\"))\n    or (RegistryValueName =~ \"TamperProtection\" and RegistryValueData\
+  \ in (\"0\", \"4\", \"0x0\", \"0x4\"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName =\
+  \ InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType,\
+  \ RegistryKey, RegistryValueName, RegistryValueData, ReportId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceRegistryEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: RegistryKey
+  fieldMappings:
+  - identifier: Key
+    columnName: RegistryKey

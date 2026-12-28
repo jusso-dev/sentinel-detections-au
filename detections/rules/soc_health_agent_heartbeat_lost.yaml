@@ -1,0 +1,38 @@
+id: 8dbe8238-a6fc-504b-9704-63b9caa2a099
+name: Server Monitoring Agent Stopped Reporting
+description: Detects a server whose monitoring agent has sent no heartbeat for one hour.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - Heartbeat
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+query: |
+  Heartbeat
+  | where TimeGenerated >= ago(1d)
+  | summarize arg_max(TimeGenerated, OSType, ResourceId, ComputerIP) by Computer
+  | where TimeGenerated < ago(1h) and TimeGenerated >= ago(2h)
+  | project TimeGenerated, Computer, OSType, ComputerIP, ResourceId
+false_positives:
+  - Planned maintenance and servers that shut down overnight.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/heartbeat
+  - https://attack.mitre.org/techniques/T1685/002/

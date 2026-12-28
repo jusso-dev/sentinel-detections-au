@@ -1,0 +1,55 @@
+id: c8a4784d-f1f3-51a6-a9c1-dac7c130e2e1
+name: User Account Control Bypass Through a Registry Hijack
+description: Detects the registry changes used by the fodhelper, computerdefaults and event viewer
+  bypasses.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - PrivilegeEscalation
+techniques:
+  - T1548.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceRegistryEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceRegistryEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: RegistryKey
+    field_mappings:
+      - identifier: Key
+        column_name: RegistryKey
+defender_xdr:
+  recommended_actions: Isolate the device, collect an investigation package, and review what the
+    account did before and after this event.
+query: |
+  DeviceRegistryEvents
+  | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
+  | where RegistryKey contains "\\ms-settings\\shell\\open\\command" or RegistryKey contains "\\mscfile\\shell\\open\\command" or RegistryKey contains "\\Classes\\exefile\\shell\\open\\command" or RegistryKey contains "\\Folder\\shell\\open\\command"
+  | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+false_positives:
+  - None expected.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceregistryevents-table
+  - https://attack.mitre.org/techniques/T1548/002/

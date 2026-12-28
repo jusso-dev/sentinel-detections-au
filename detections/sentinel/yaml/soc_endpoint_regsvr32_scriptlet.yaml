@@ -1,0 +1,48 @@
+id: d287e66c-b2a8-54dd-92f4-20646478bb15
+name: Regsvr32 Loading a Remote or Scriptlet File
+description: 'Detects regsvr32.exe loading a scriptlet or a remote file, known as Squiblydoo. ISM controls:
+  ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1218.010
+query: 'DeviceProcessEvents
+
+  | where FileName =~ "regsvr32.exe"
+
+  | where ProcessCommandLine has_any ("scrobj.dll", "http:", "https:") or ProcessCommandLine has ".sct"
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName,
+  ProcessCommandLine, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine

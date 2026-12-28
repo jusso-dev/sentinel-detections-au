@@ -1,0 +1,50 @@
+id: 7d79729c-875c-56c3-ac6e-4e215986f21c
+name: Device With Alerts Across Several Attack Stages
+description: Detects a device with alerts from three or more attack categories in a day. Together
+  they matter more than each alert alone.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: P1D
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+  - Persistence
+techniques:
+  - T1204
+  - T1547
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AlertEvidence
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - AlertEvidence
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+defender_xdr:
+  recommended_actions: Investigate the device as one incident and isolate it unless the alerts are
+    explained.
+query: |
+  AlertEvidence
+  | where isnotempty(DeviceId) and EntityType =~ "Machine"
+  | summarize Stages = dcount(Categories), Alerts = dcount(AlertId), Titles = make_set(Title, 20), StageList = make_set(Categories, 10), arg_max(Timestamp, AlertId) by DeviceId, DeviceName
+  | where Stages >= 3 and Alerts >= 3
+  | project Timestamp, DeviceId, DeviceName, AlertId, Stages, Alerts, StageList, Titles
+false_positives:
+  - Security testing on a lab device.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-alertevidence-table
+  - https://attack.mitre.org/techniques/T1204/
+  - https://attack.mitre.org/techniques/T1547/

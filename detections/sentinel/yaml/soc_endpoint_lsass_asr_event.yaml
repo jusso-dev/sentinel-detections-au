@@ -1,0 +1,46 @@
+id: 31e06404-30a2-5224-9db3-3f9e8b51aa76
+name: Credential Theft From LSASS Blocked or Audited by Attack Surface Reduction
+description: 'Detects the attack surface reduction rule for LSASS credential theft blocking or auditing
+  a process. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1003.001
+query: 'DeviceEvents
+
+  | where ActionType in ("AsrLsassCredentialTheftBlocked", "AsrLsassCredentialTheftAudited")
+
+  | where not(InitiatingProcessFolderPath contains "\\Program Files" and InitiatingProcessFileName has_any
+  ("update", "setup"))
+
+  | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
+  InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields,
+  ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName

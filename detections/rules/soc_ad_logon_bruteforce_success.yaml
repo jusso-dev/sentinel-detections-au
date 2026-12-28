@@ -1,0 +1,57 @@
+id: e52f6d59-8907-5347-8119-f6ce590d9000
+name: Windows Logon Brute Force Followed by Success
+description: Detects many failed Windows network or remote desktop logons for an account from one
+  address, followed by a success.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+  - InitialAccess
+techniques:
+  - T1110.001
+  - T1078.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: TargetUserName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IpAddress
+query: |
+  SecurityEvent
+  | where EventID in (4624, 4625) and LogonType in (3, 10)
+  | where isnotempty(IpAddress) and IpAddress !in ("-", "127.0.0.1", "::1")
+  | summarize Failures = countif(EventID == 4625), LastSuccess = maxif(TimeGenerated, EventID == 4624), FirstFailure = minif(TimeGenerated, EventID == 4625) by Computer, TargetUserName, IpAddress
+  | where Failures >= 15 and LastSuccess > FirstFailure
+  | project TimeGenerated = LastSuccess, Computer, TargetUserName, IpAddress, Failures, FirstFailure
+false_positives:
+  - Services and mapped drives that keep an old password.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityevent
+  - https://attack.mitre.org/techniques/T1110/001/
+  - https://attack.mitre.org/techniques/T1078/002/

@@ -1,0 +1,46 @@
+id: f2cc0ff7-2905-5985-918b-f104d4893a06
+name: Bulk Reading of Key Vault Secrets
+description: Detects one identity reading twenty or more different secrets, keys or certificates
+  in an hour.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1555.006
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AZKVAuditLogs
+required_data_connectors:
+  - connector_id: AzureKeyVault
+    data_types:
+      - AZKVAuditLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+query: |
+  AZKVAuditLogs
+  | where OperationName in ("SecretGet", "KeyGet", "CertificateGet", "SecretBackup", "KeyBackup", "CertificateBackup")
+  | where HttpStatusCode == 200
+  | extend ObjectId = tostring(Identity.claim.oid), AppId = tostring(Identity.claim.appid)
+  | summarize Items = dcount(RequestUri), Uris = make_set(RequestUri, 50), LastSeen = max(TimeGenerated) by CallerIpAddress, ObjectId, AppId
+  | where Items >= 20
+  | project TimeGenerated = LastSeen, CallerIpAddress, ObjectId, AppId, Items, Uris
+false_positives:
+  - Deployment pipelines and secret scanning tools.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azkvauditlogs
+  - https://attack.mitre.org/techniques/T1555/006/

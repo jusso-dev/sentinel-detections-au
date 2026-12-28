@@ -1,0 +1,53 @@
+id: 68b94567-b6d3-5566-bf23-ab7d51c11f0f
+name: Microsoft 365 Audit Logging Disabled
+description: Detects the unified audit log or mailbox auditing being turned off or bypassed.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - CloudAppEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - CloudAppEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+defender_xdr:
+  recommended_actions: Turn auditing back on at once and investigate the administrator account that
+    made the change.
+query: |
+  CloudAppEvents
+  | extend Details = tostring(RawEventData)
+  | where (ActionType == "Set-AdminAuditLogConfig" and Details has_all ("UnifiedAuditLogIngestionEnabled", "False"))
+      or (ActionType == "Set-Mailbox" and Details has_all ("AuditEnabled", "False"))
+      or (ActionType == "Set-OrganizationConfig" and Details has_all ("AuditDisabled", "True"))
+      or (ActionType == "Set-MailboxAuditBypassAssociation" and Details has_all ("AuditBypassEnabled", "True"))
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
+false_positives:
+  - None expected.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://attack.mitre.org/techniques/T1685/002/

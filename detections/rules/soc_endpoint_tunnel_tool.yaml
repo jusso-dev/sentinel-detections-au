@@ -1,0 +1,61 @@
+id: e2da4b41-1059-5833-aa94-7797ff60c6f4
+name: Tunnelling Tool Exposing an Internal Host
+description: Detects tunnelling tools that publish an internal service or proxy traffic through the
+  device.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1572
+  - T1090
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+defender_xdr:
+  recommended_actions: Block the destination, isolate the device, and check which internal services
+    were reachable through it.
+query: |
+  DeviceProcessEvents
+  | where (FileName in~ ("ngrok.exe", "cloudflared.exe", "chisel.exe", "frpc.exe", "plink.exe", "ligolo-ng.exe", "gost.exe", "devtunnel.exe") and ProcessCommandLine has_any ("tunnel", "tcp", "http", "client", "server", "-R", "-connect", "-L", "-c", "host"))
+      or ProcessCommandLine has_all ("chisel", "client")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - Developers who test webhooks through a tunnel.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1572/
+  - https://attack.mitre.org/techniques/T1090/

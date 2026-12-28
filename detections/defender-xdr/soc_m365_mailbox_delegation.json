@@ -1,0 +1,57 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "79a9190a-4c1f-592a-8b47-e261f582b26b",
+  "displayName": "Full Access or Send As Granted on a Mailbox",
+  "description": "Detects a user being given full access or send as rights on a mailbox. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "CloudAppEvents\n| where ActionType in (\"Add-MailboxPermission\", \"Add-RecipientPermission\", \"Add-MailboxFolderPermission\")\n| extend Details = tostring(RawEventData)\n| where Details has_any (\"FullAccess\", \"SendAs\", \"Owner\", \"Editor\")\n| where Details !has \"NT AUTHORITY\"\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Full Access or Send As Granted on a Mailbox",
+      "description": "Detects a user being given full access or send as rights on a mailbox. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+      "severity": "medium",
+      "recommendedActions": "Confirm the change with the account owner by phone. If they did not make it, undo it, disable the account and revoke its sessions (ISM controls: ISM-0580, ISM-1405, ISM-1650).",
+      "tactics": [
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1098",
+              "subTechniques": [
+                "T1098.002"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "PrivilegeEscalation",
+          "techniques": [
+            {
+              "technique": "T1098",
+              "subTechniques": [
+                "T1098.002"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "ips": [
+          {
+            "addressColumn": "IPAddress"
+          }
+        ]
+      }
+    }
+  }
+}

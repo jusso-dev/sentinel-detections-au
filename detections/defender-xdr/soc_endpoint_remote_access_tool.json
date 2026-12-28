@@ -1,0 +1,50 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "84ecc5b5-b494-58d4-8630-3e645d4ce9db",
+  "displayName": "Remote Access Tool Running",
+  "description": "Detects common remote access tools that attackers install for hands-on access. Remove the tools you have approved from the list. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where FileName in~ (\"anydesk.exe\", \"atera_agent.exe\", \"ateraagent.exe\", \"splashtopstreamer.exe\", \"srservice.exe\", \"screenconnect.clientservice.exe\", \"screenconnect.windowsclient.exe\", \"rustdesk.exe\", \"ngrok.exe\", \"meshagent.exe\", \"supremo.exe\", \"rutserv.exe\", \"remoteutilities.exe\", \"tacticalrmm.exe\", \"netsupport.exe\", \"client32.exe\", \"dwagent.exe\", \"ultraviewer_desktop.exe\", \"action1_agent.exe\", \"simplehelpcustomer.exe\", \"level-windows-amd64.exe\")\n| summarize Executions = count(), Commands = make_set(ProcessCommandLine, 5), arg_max(Timestamp, ReportId, AccountName, AccountSid) by DeviceId, DeviceName, FileName\n| extend InitiatingProcessFileName = \"\", ProcessCommandLine = tostring(Commands[0])\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Remote Access Tool Running",
+      "description": "Detects common remote access tools that attackers install for hands-on access. Remove the tools you have approved from the list. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "medium",
+      "recommendedActions": "Ask the user and the support team whether the tool is approved. If not, isolate the device and remove the tool (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "CommandAndControl",
+          "techniques": [
+            {
+              "technique": "T1219"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

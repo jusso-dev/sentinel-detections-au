@@ -1,0 +1,49 @@
+id: a7da720e-e16e-5ba0-8980-eb28160707ad
+name: Domain Federation or Authentication Settings Changed
+description: Detects changes to domain federation or authentication type. A rogue federated domain
+  lets an attacker sign in as any user.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - PrivilegeEscalation
+techniques:
+  - T1484.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: InitiatingUser
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+query: |
+  AuditLogs
+  | where OperationName in~ ("Set federation settings on domain", "Set domain authentication", "Add unverified domain", "Verify domain")
+  | where Result =~ "success"
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+false_positives:
+  - Planned domain onboarding or an identity provider migration.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://attack.mitre.org/techniques/T1484/002/

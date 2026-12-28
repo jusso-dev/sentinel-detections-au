@@ -1,0 +1,49 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "1acdbf66-b0bb-564b-8a8f-edf626217e46",
+  "displayName": "External Teams Message Posing as the Help Desk",
+  "description": "Detects an external Microsoft Teams sender whose name claims to be IT support or security, or whose message was classed as malicious. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "MessageEvents\n| where IsExternalThread == true\n| where ThreatTypes has_any (\"Phish\", \"Malware\") or SenderDisplayName has_any (\"help desk\", \"helpdesk\", \"service desk\", \"IT support\", \"tech support\", \"Microsoft support\", \"Microsoft security\", \"security team\", \"administrator\")\n| project Timestamp, ReportId, TeamsMessageId, SenderDisplayName, SenderEmailAddress, AccountObjectId = SenderObjectId, ThreatTypes, DeliveryAction, RecipientDetails"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "External Teams Message Posing as the Help Desk",
+      "description": "Detects an external Microsoft Teams sender whose name claims to be IT support or security, or whose message was classed as malicious. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "high",
+      "recommendedActions": "Contact the recipient, block the external domain in Teams, and check for remote support sessions (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "InitialAccess",
+          "techniques": [
+            {
+              "technique": "T1566",
+              "subTechniques": [
+                "T1566.003"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1656"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "1b297a91-9d6d-5bf9-b48f-a78a21e0056a",
+  "displayName": "Microsoft Defender Disabled Through the Registry",
+  "description": "Detects registry policy values that disable Microsoft Defender Antivirus or its tamper protection. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where RegistryKey contains \"\\\\Microsoft\\\\Windows Defender\"\n| where (RegistryValueName in~ (\"DisableAntiSpyware\", \"DisableAntiVirus\", \"DisableRealtimeMonitoring\", \"DisableBehaviorMonitoring\", \"DisableOnAccessProtection\", \"DisableScanOnRealtimeEnable\", \"DisableIOAVProtection\") and RegistryValueData in (\"1\", \"0x1\", \"0x00000001\"))\n    or (RegistryValueName =~ \"TamperProtection\" and RegistryValueData in (\"0\", \"4\", \"0x0\", \"0x4\"))\n| project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Microsoft Defender Disabled Through the Registry",
+      "description": "Detects registry policy values that disable Microsoft Defender Antivirus or its tamper protection. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Restore the policy, turn on tamper protection, and find what ran while protection was off (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            },
+            {
+              "technique": "T1112"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "registryValues": [
+          {
+            "keyColumn": "RegistryKey",
+            "valueNameColumn": "RegistryValueName"
+          }
+        ]
+      }
+    }
+  }
+}

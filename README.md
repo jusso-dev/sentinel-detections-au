@@ -19,6 +19,8 @@ All rules are tested against sample data in CI and packaged for one-step deploym
 
 See [deploy/README.md](deploy/README.md) for Microsoft Sentinel ARM and least-privilege Microsoft Graph Defender XDR deployment steps, [docs/architecture.md](docs/architecture.md) for pipeline diagrams, and [docs/coverage-report.md](docs/coverage-report.md) for ASD ISM and ATT&CK coverage.
 
+The `soc_*` rules are a baseline for any SOC: identity, Active Directory, endpoint, email, Microsoft 365, Azure, network and SOC health. See [docs/soc-baseline.md](docs/soc-baseline.md) for the packs, the data each needs and what to tune first.
+
 The pack also has experimental rules for AI agents that use Microsoft Entra Agent ID (`agentid_*`). See [docs/isoc-test-plan.md](docs/isoc-test-plan.md) to test the pack in Microsoft Defender ISOC.
 
 To hunt for attacks run by AI agents, such as those using ARTEX, see [docs/ai-threat-hunting.md](docs/ai-threat-hunting.md).
@@ -41,6 +43,7 @@ tests/           Unit tests and datatable sample data
 
 - [microsoft-security-logging-guide](https://github.com/jusso-dev/microsoft-security-logging-guide): which Microsoft security logs matter and how to get them into Sentinel
 - [soc-ready-logging](https://github.com/jusso-dev/soc-ready-logging)
+- [drover](https://github.com/jusso-dev/drover): bulk Microsoft Sentinel content management, used by [drover.yaml](drover.yaml)
 - [junction](https://github.com/jusso-dev/junction): Microsoft API runtime (Graph, Defender, Sentinel)
 
 ## Disclaimer

@@ -1,0 +1,62 @@
+id: 53c56e31-a1b0-5b10-b010-340895622bb9
+name: Device Connected to a Known Malicious Address
+description: Detects a device connecting to an address in your threat intelligence.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1071
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - DeviceNetworkEvents
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceNetworkEvents
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: RemoteIP
+  - entity_type: URL
+    field_mappings:
+      - identifier: Url
+        column_name: RemoteUrl
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated >= ago(14d)
+  | where ObservableKey =~ "ipv4-addr:value"
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id
+  | where IsActive == true and IsDeleted != true and Confidence >= 50
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | project RemoteIP = tolower(ObservableValue);
+  DeviceNetworkEvents
+  | where TimeGenerated >= ago(1h)
+  | where ActionType == "ConnectionSuccess" and RemoteIPType == "Public"
+  | join kind=leftsemi Indicators on RemoteIP
+  | project TimeGenerated, DeviceId, DeviceName, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort
+false_positives:
+  - Shared hosting addresses and stale indicators. Raise the confidence limit if this is noisy.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicenetworkevents-table
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1071/

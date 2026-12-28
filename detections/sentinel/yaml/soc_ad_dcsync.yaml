@@ -1,0 +1,42 @@
+id: a6689313-f0ba-50be-a513-21db3ca40f49
+name: 'DCSync: Directory Replication Requested by a User Account'
+description: 'Detects a non-machine account using directory replication rights, which returns password
+  hashes for every account in the domain. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1003.006
+query: 'SecurityEvent
+
+  | where EventID == 4662
+
+  | where Properties has_any ("1131f6aa-9c07-11d1-f79f-00c04fc2dcd2", "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2",
+  "89e95b76-444d-4c62-991a-0facbeda640c")
+
+  | where SubjectUserName !endswith "$" and SubjectUserName !startswith "MSOL_"
+
+  | project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, ObjectName, Properties
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: SubjectUserName

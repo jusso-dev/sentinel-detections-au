@@ -1,0 +1,35 @@
+id: 1bb3bfcf-b14b-5f29-ae85-2902b8e50bf9
+name: Microsoft Sentinel Analytics Rule Failing
+description: Detects an analytics rule that failed to run three or more times in a day, so its detections
+  are missing.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: production
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - SentinelHealth
+query: |
+  SentinelHealth
+  | where SentinelResourceType =~ "Analytics Rule"
+  | where Status =~ "Failure"
+  | summarize Failures = count(), Reasons = make_set(Reason, 5), arg_max(TimeGenerated, Description) by SentinelResourceName, SentinelResourceKind
+  | where Failures >= 3
+  | project TimeGenerated, SentinelResourceName, SentinelResourceKind, Failures, Reasons, Description
+false_positives:
+  - Short service outages.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/sentinelhealth
+  - https://attack.mitre.org/techniques/T1685/002/

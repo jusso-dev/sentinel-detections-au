@@ -1,0 +1,43 @@
+id: d6226c6e-d85e-548e-b0e3-c2959d5beed5
+name: Successful Sign-In From an Anonymising Network
+description: 'Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy,
+  Tor or a known malicious address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+severity: Medium
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- CommandAndControl
+relevantTechniques:
+- T1078.004
+- T1090.003
+query: 'SigninLogs
+
+  | where ResultType == "0"
+
+  | extend RiskEvents = strcat(tostring(column_ifexists("RiskEventTypes_V2", "")), " ", RiskEventTypes)
+
+  | where RiskEvents has_any ("anonymizedIPAddress", "maliciousIPAddress", "nationStateIP")
+
+  | project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEvents, RiskLevelDuringSignIn
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

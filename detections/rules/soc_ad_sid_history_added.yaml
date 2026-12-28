@@ -1,0 +1,51 @@
+id: e0c8d87a-df36-5841-aed4-25f345629236
+name: SID History Added to an Account
+description: Detects SID history being added to an account, which can give it the rights of a privileged
+  account without group membership.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - PrivilegeEscalation
+  - DefenseEvasion
+techniques:
+  - T1134.005
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: TargetUserName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+query: |
+  SecurityEvent
+  | where EventID in (4765, 4766)
+  | project TimeGenerated, Computer, EventID, TargetUserName, SubjectUserName, SubjectDomainName
+false_positives:
+  - Active Directory domain migrations.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityevent
+  - https://attack.mitre.org/techniques/T1134/005/

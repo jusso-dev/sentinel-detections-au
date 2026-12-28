@@ -1,0 +1,30 @@
+id: 2b5704e6-931b-5fe0-80df-9e7bef860675
+name: Log Source Stopped Sending Data
+description: 'Detects a table that received data in the past fortnight and has now been silent for a day.
+  ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: P1D
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.008
+query: 'Usage
+
+  | where TimeGenerated >= ago(14d)
+
+  | summarize LastSeen = max(TimeGenerated), ActiveHours = count() by DataType
+
+  | where ActiveHours >= 100
+
+  | where LastSeen < ago(1d) and LastSeen >= ago(2d)
+
+  | project TimeGenerated = LastSeen, DataType, ActiveHours
+
+  '
+version: 1.0.0

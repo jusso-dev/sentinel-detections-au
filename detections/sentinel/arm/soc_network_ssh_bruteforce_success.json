@@ -1,0 +1,80 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/88894682-ebac-51a9-a00a-78a08b426909')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/88894682-ebac-51a9-a00a-78a08b426909')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "SSH Brute Force Followed by a Successful Logon",
+        "description": "Detects many failed SSH logons to a Linux host from one address, followed by a success. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "Syslog\n| where Facility in (\"auth\", \"authpriv\") and ProcessName startswith \"sshd\"\n| where SyslogMessage has_any (\"Failed password\", \"Invalid user\", \"Accepted password\", \"Accepted publickey\")\n| extend SourceIP = extract(\"from ([0-9a-fA-F.:]+)\", 1, SyslogMessage)\n| where isnotempty(SourceIP)\n| summarize Failures = countif(SyslogMessage has_any (\"Failed password\", \"Invalid user\")), LastSuccess = maxif(TimeGenerated, SyslogMessage startswith \"Accepted\"), FirstFailure = minif(TimeGenerated, SyslogMessage has_any (\"Failed password\", \"Invalid user\")) by Computer, SourceIP\n| where Failures >= 20 and LastSuccess > FirstFailure\n| project TimeGenerated = LastSuccess, Computer, SourceIP, Failures, FirstFailure",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1110",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1110.001"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "2e611894-7781-5714-a773-13f5e5f1847e",
+  "displayName": "Tampering With Microsoft Defender Attempted",
+  "description": "Detects tamper protection stopping a change to Microsoft Defender settings. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceEvents\n| where ActionType == \"TamperingAttempt\"\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Tampering With Microsoft Defender Attempted",
+      "description": "Detects tamper protection stopping a change to Microsoft Defender settings. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device, collect an investigation package, and review what the account did before and after this event (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
+          }
+        ]
+      }
+    }
+  }
+}

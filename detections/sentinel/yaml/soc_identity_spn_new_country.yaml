@@ -1,0 +1,48 @@
+id: 2f0c8af2-9b0a-5d17-8dee-8bed575171f7
+name: Service Principal Signed In From a New Country
+description: 'Detects a service principal with an established history that signs in from a country it
+  has not used in the previous fortnight. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Persistence
+relevantTechniques:
+- T1078.004
+query: 'let History = AADServicePrincipalSignInLogs
+
+  | where TimeGenerated < ago(1h) and ResultType == "0" and isnotempty(Location)
+
+  | project ServicePrincipalId, Location;
+
+  AADServicePrincipalSignInLogs
+
+  | where TimeGenerated >= ago(1h) and ResultType == "0" and isnotempty(Location)
+
+  | join kind=leftsemi History on ServicePrincipalId
+
+  | join kind=leftanti History on ServicePrincipalId, Location
+
+  | project TimeGenerated, ServicePrincipalName, ServicePrincipalId, AppId, IPAddress, Location, ResourceDisplayName
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AADServicePrincipalSignInLogs
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: ServicePrincipalName

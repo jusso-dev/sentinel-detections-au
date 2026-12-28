@@ -1,0 +1,82 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6ad98099-e842-5161-aafb-ad44ebf2ee17')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6ad98099-e842-5161-aafb-ad44ebf2ee17')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Burst of Reconnaissance Commands on One Device",
+        "description": "Detects one account running five or more different discovery commands on a device in a short time. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "DeviceProcessEvents\n| where FileName in~ (\"whoami.exe\", \"net.exe\", \"net1.exe\", \"nltest.exe\", \"ipconfig.exe\", \"systeminfo.exe\", \"quser.exe\", \"qwinsta.exe\", \"tasklist.exe\", \"arp.exe\", \"route.exe\", \"netstat.exe\", \"dsquery.exe\", \"nslookup.exe\", \"klist.exe\", \"cmdkey.exe\")\n| where AccountName !~ \"system\" and AccountName !endswith \"$\"\n| summarize Tools = dcount(tolower(FileName)), Commands = make_set(ProcessCommandLine, 25), arg_max(TimeGenerated, ReportId, AccountSid) by DeviceId, DeviceName, AccountName\n| where Tools >= 5\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, AccountSid, Tools, Commands",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery"
+        ],
+        "techniques": [
+          "T1087",
+          "T1069",
+          "T1482",
+          "T1033"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1087.002",
+          "T1069.002"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

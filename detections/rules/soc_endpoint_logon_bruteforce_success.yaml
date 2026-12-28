@@ -1,0 +1,52 @@
+id: ba709fa2-06c5-50f8-837f-0e998efba0cb
+name: Device Logon Brute Force Followed by Success
+description: Detects many failed logons to a device from one address that end in a successful logon.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1110.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - DeviceLogonEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceLogonEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: RemoteIP
+defender_xdr:
+  recommended_actions: Isolate the source, reset the account that logged on, and review what it did
+    on the device.
+query: |
+  DeviceLogonEvents
+  | where isnotempty(RemoteIP) and LogonType in ("Network", "RemoteInteractive")
+  | summarize Failures = countif(ActionType == "LogonFailed"), LastSuccess = maxif(Timestamp, ActionType == "LogonSuccess"), FirstFailure = minif(Timestamp, ActionType == "LogonFailed"), Accounts = make_set(AccountName, 25), arg_max(Timestamp, ReportId) by DeviceId, DeviceName, RemoteIP
+  | where Failures >= 20 and LastSuccess > FirstFailure
+  | project Timestamp, ReportId, DeviceId, DeviceName, RemoteIP, Failures, FirstFailure, LastSuccess, Accounts
+false_positives:
+  - Vulnerability scanners and services with an old password.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicelogonevents-table
+  - https://attack.mitre.org/techniques/T1110/001/

@@ -1,0 +1,48 @@
+id: 5676cbaa-7448-56a3-ad80-ba34bd788b90
+name: Mass Deletion of Azure Resources
+description: Detects one identity deleting ten or more different Azure resources in an hour.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1485
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1511
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+query: |
+  AzureActivity
+  | where OperationNameValue endswith "/delete"
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+  | summarize Deleted = dcount(ResourceId), Resources = make_set(ResourceId, 50), arg_max(TimeGenerated, CallerIpAddress) by Caller, SubscriptionId
+  | where Deleted >= 10
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Deleted, Resources
+false_positives:
+  - Tearing down test environments.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://attack.mitre.org/techniques/T1485/

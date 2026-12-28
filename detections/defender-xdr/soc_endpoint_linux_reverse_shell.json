@@ -1,0 +1,54 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "ae82460e-c571-5cc8-b960-c51c9b831c63",
+  "displayName": "Linux or macOS Reverse Shell",
+  "description": "Detects command lines that connect a shell to a remote host. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where ProcessCommandLine has \"/dev/tcp/\"\n    or (FileName in~ (\"nc\", \"ncat\", \"netcat\", \"nc.traditional\") and ProcessCommandLine has_any (\"-e\", \"-c\", \"/bin/sh\", \"/bin/bash\"))\n    or (ProcessCommandLine has_all (\"socket\", \"subprocess\") and ProcessCommandLine has_any (\"dup2\", \"pty.spawn\"))\n    or ProcessCommandLine has_all (\"socat\", \"exec\", \"tcp\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Linux or macOS Reverse Shell",
+      "description": "Detects command lines that connect a shell to a remote host. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device and find the process that started the shell. On a web server, look for a web shell (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1059",
+              "subTechniques": [
+                "T1059.004",
+                "T1059.006"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

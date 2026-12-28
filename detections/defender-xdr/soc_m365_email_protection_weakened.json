@@ -1,0 +1,46 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "542725cb-b07a-5c78-8931-60641d21f19a",
+  "displayName": "Email Threat Protection Policy Removed or Disabled",
+  "description": "Detects anti-phishing, Safe Links, Safe Attachments, malware or spam filter policies being removed or disabled. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "CloudAppEvents\n| where ActionType in (\"Disable-AntiPhishRule\", \"Remove-AntiPhishRule\", \"Remove-AntiPhishPolicy\", \"Disable-SafeLinksRule\", \"Remove-SafeLinksRule\", \"Remove-SafeLinksPolicy\", \"Disable-SafeAttachmentRule\", \"Remove-SafeAttachmentRule\", \"Remove-SafeAttachmentPolicy\", \"Disable-MalwareFilterRule\", \"Remove-MalwareFilterRule\", \"Disable-HostedContentFilterRule\", \"Remove-HostedContentFilterRule\", \"Set-DkimSigningConfig\")\n| extend Details = tostring(RawEventData)\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Email Threat Protection Policy Removed or Disabled",
+      "description": "Detects anti-phishing, Safe Links, Safe Attachments, malware or spam filter policies being removed or disabled. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+      "severity": "high",
+      "recommendedActions": "Restore the policy and investigate the administrator account that changed it (ISM controls: ISM-0580, ISM-1405, ISM-1228).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "ips": [
+          {
+            "addressColumn": "IPAddress"
+          }
+        ]
+      }
+    }
+  }
+}

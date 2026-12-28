@@ -1,0 +1,49 @@
+id: 09bb3123-a18d-504b-b911-d9093ec72ac7
+name: Application Reading Many Mailboxes
+description: 'Detects an application, rather than a user, reading mail in many mailboxes, as with a stolen
+  application credential. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Collection
+relevantTechniques:
+- T1114.002
+query: 'CloudAppEvents
+
+  | where ActionType == "MailItemsAccessed"
+
+  | extend GraphClientAppId = tostring(RawEventData.ClientAppId), Mailbox = tostring(RawEventData.MailboxOwnerUPN),
+  LogonType = tostring(RawEventData.LogonType)
+
+  | extend ClientAppId = iff(isnotempty(GraphClientAppId), GraphClientAppId, tostring(RawEventData.AppId))
+
+  | where isnotempty(ClientAppId) and isnotempty(Mailbox)
+
+  | summarize Mailboxes = dcount(Mailbox), MailboxList = make_set(Mailbox, 25), arg_max(TimeGenerated,
+  ReportId, IPAddress, AccountObjectId) by ClientAppId
+
+  | where Mailboxes >= 10
+
+  | project TimeGenerated, ReportId, AccountObjectId, IPAddress, ClientAppId, Mailboxes, MailboxList
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

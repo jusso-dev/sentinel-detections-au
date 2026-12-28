@@ -1,0 +1,38 @@
+rule: detections/rules/soc_ad_identity_ldap_recon.yaml
+table: IdentityQueryEvents
+positive_cases:
+  - name: Query lists roastable accounts
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountUpn: jcitizen@example.com.au
+        AccountName: jcitizen
+        AccountDomain: example.local
+        AccountSid: S-1-5-21-1-1-1-1105
+        DeviceName: ws-au-01.example.local
+        IPAddress: 192.0.2.51
+        DestinationDeviceName: dc01.example.local
+        Application: Active Directory
+        Protocol: Kerberos
+        ReportId: c-1
+        AdditionalFields: {}
+        ActionType: LDAP query
+        Query: (&(objectClass=user)(servicePrincipalName=*))
+negative_cases:
+  - name: Query looks up one user
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountUpn: jcitizen@example.com.au
+        AccountName: jcitizen
+        AccountDomain: example.local
+        AccountSid: S-1-5-21-1-1-1-1105
+        DeviceName: ws-au-01.example.local
+        IPAddress: 192.0.2.51
+        DestinationDeviceName: dc01.example.local
+        Application: Active Directory
+        Protocol: Kerberos
+        ReportId: c-1
+        AdditionalFields: {}
+        ActionType: LDAP query
+        Query: (sAMAccountName=jcitizen)

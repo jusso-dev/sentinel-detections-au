@@ -1,0 +1,51 @@
+id: cce6b275-c9c3-5ccb-b3ba-4674f24cc8df
+name: Accessibility Tool Replaced With a Debugger
+description: 'Detects a debugger set on a sign-in screen accessibility tool, which opens a system shell
+  before logon. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1546.008
+- T1546.012
+query: 'DeviceRegistryEvents
+
+  | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
+
+  | where RegistryKey contains "\\Image File Execution Options\\"
+
+  | where RegistryKey has_any ("sethc.exe", "utilman.exe", "osk.exe", "narrator.exe", "magnify.exe", "displayswitch.exe",
+  "atbroker.exe")
+
+  | where RegistryValueName =~ "Debugger"
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName,
+  InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceRegistryEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: RegistryKey
+  fieldMappings:
+  - identifier: Key
+    columnName: RegistryKey

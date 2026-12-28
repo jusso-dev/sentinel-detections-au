@@ -1,0 +1,40 @@
+id: d4210795-7e4f-57c6-9bfc-3d98e56f7f1f
+name: Azure Backup Security Settings Changed
+description: 'Detects changes to vault security settings, which include soft delete and immutability.
+  ISM controls: ISM-0580, ISM-1405, ISM-1511.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1490
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.RecoveryServices/vaults/backupconfig/write", "Microsoft.RecoveryServices/vaults/backupResourceGuardProxies/delete")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

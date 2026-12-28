@@ -1,0 +1,53 @@
+id: d813fe5b-fcb6-569b-a3a5-15caf5a3b00f
+name: eDiscovery Search Started or Exported
+description: Detects an eDiscovery or content search being started or exported. It can read every
+  mailbox and site.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Collection
+techniques:
+  - T1114.002
+  - T1213
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - CloudAppEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - CloudAppEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+defender_xdr:
+  recommended_actions: Confirm the case with the legal or records team. If it is unknown, remove
+    the role and review the search results.
+query: |
+  CloudAppEvents
+  | where ActionType in ("SearchCreated", "SearchStarted", "SearchExported", "SearchExportDownloaded", "New-ComplianceSearch", "Start-ComplianceSearch", "New-ComplianceSearchAction")
+  | extend Details = tostring(RawEventData)
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
+false_positives:
+  - Legal, privacy and records staff doing approved searches.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://attack.mitre.org/techniques/T1114/002/
+  - https://attack.mitre.org/techniques/T1213/

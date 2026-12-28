@@ -1,0 +1,37 @@
+id: bce620d0-ee81-53a5-aa38-17340086eb56
+name: Same Entity Alerted by Several Security Products
+description: Detects one host or user named in alerts from two or more security products in a day.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+  - InitialAccess
+techniques:
+  - T1204
+  - T1078
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - SecurityAlert
+query: |
+  SecurityAlert
+  | where isnotempty(CompromisedEntity) and AlertSeverity in~ ("Medium", "High")
+  | where ProductName !in~ ("Azure Sentinel", "Microsoft Sentinel")
+  | summarize Products = dcount(ProductName), ProductList = make_set(ProductName, 10), Alerts = dcount(SystemAlertId), AlertNames = make_set(AlertName, 20), LastSeen = max(TimeGenerated) by CompromisedEntity
+  | where Products >= 2
+  | project TimeGenerated = LastSeen, CompromisedEntity, Products, ProductList, Alerts, AlertNames
+false_positives:
+  - Security testing on a lab device.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityalert
+  - https://attack.mitre.org/techniques/T1204/
+  - https://attack.mitre.org/techniques/T1078/

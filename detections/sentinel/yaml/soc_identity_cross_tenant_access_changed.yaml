@@ -1,0 +1,45 @@
+id: d1945941-262c-55b0-80d6-3df01a91ed8f
+name: Cross-Tenant Access or Synchronisation Partner Added
+description: 'Detects a new partner in cross-tenant access settings or cross-tenant synchronisation, which
+  can give another tenant lasting access. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- PrivilegeEscalation
+relevantTechniques:
+- T1484.002
+query: 'AuditLogs
+
+  | where OperationName in~ ("Add a partner to cross-tenant access setting", "Create a partner cross-tenant
+  identity sync setting", "Add a domain-based partner to cross-tenant access setting", "Reset the cross-tenant
+  access default setting")
+
+  | where Result =~ "success"
+
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
+  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: InitiatingUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

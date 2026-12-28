@@ -1,0 +1,57 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "572219ad-bf43-5cee-b191-1792dafe286f",
+  "displayName": "SharePoint Site Collection Administrator Added",
+  "description": "Detects a new SharePoint or OneDrive site collection administrator, who can read all content in the site. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "CloudAppEvents\n| where ActionType == \"SiteCollectionAdminAdded\"\n| extend Details = tostring(RawEventData)\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "SharePoint Site Collection Administrator Added",
+      "description": "Detects a new SharePoint or OneDrive site collection administrator, who can read all content in the site. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+      "severity": "medium",
+      "recommendedActions": "Confirm the change with the account owner by phone. If they did not make it, undo it, disable the account and revoke its sessions (ISM controls: ISM-0580, ISM-1405, ISM-1650).",
+      "tactics": [
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1098",
+              "subTechniques": [
+                "T1098.003"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "PrivilegeEscalation",
+          "techniques": [
+            {
+              "technique": "T1098",
+              "subTechniques": [
+                "T1098.003"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "ips": [
+          {
+            "addressColumn": "IPAddress"
+          }
+        ]
+      }
+    }
+  }
+}

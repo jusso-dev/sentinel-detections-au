@@ -1,0 +1,53 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "903f4e3d-a873-5d96-b471-2abfa626d716",
+  "displayName": "Cryptocurrency Miner Running",
+  "description": "Detects command lines and file names of common cryptocurrency miners. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where FileName in~ (\"xmrig.exe\", \"xmrig\", \"minerd\", \"ethminer.exe\", \"nbminer.exe\", \"t-rex.exe\", \"phoenixminer.exe\")\n    or ProcessCommandLine has_any (\"stratum+tcp://\", \"stratum+ssl://\", \"--donate-level\", \"--coin=monero\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Cryptocurrency Miner Running",
+      "description": "Detects command lines and file names of common cryptocurrency miners. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "medium",
+      "recommendedActions": "Remove the miner and find how it got there. The same access could be used for worse (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Impact",
+          "techniques": [
+            {
+              "technique": "T1496",
+              "subTechniques": [
+                "T1496.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

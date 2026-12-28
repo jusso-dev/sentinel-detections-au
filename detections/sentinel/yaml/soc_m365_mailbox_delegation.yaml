@@ -1,0 +1,45 @@
+id: 79a9190a-4c1f-592a-8b47-e261f582b26b
+name: Full Access or Send As Granted on a Mailbox
+description: 'Detects a user being given full access or send as rights on a mailbox. ISM controls: ISM-0580,
+  ISM-1405, ISM-1650.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098.002
+query: 'CloudAppEvents
+
+  | where ActionType in ("Add-MailboxPermission", "Add-RecipientPermission", "Add-MailboxFolderPermission")
+
+  | extend Details = tostring(RawEventData)
+
+  | where Details has_any ("FullAccess", "SendAs", "Owner", "Editor")
+
+  | where Details !has "NT AUTHORITY"
+
+  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress,
+  CountryCode, ObjectName, Details
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

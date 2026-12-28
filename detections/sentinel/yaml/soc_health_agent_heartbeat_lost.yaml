@@ -1,0 +1,33 @@
+id: 8dbe8238-a6fc-504b-9704-63b9caa2a099
+name: Server Monitoring Agent Stopped Reporting
+description: 'Detects a server whose monitoring agent has sent no heartbeat for one hour. ISM controls:
+  ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P1D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.008
+query: 'Heartbeat
+
+  | where TimeGenerated >= ago(1d)
+
+  | summarize arg_max(TimeGenerated, OSType, ResourceId, ComputerIP) by Computer
+
+  | where TimeGenerated < ago(1h) and TimeGenerated >= ago(2h)
+
+  | project TimeGenerated, Computer, OSType, ComputerIP, ResourceId
+
+  '
+version: 1.0.0
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer

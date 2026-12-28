@@ -1,0 +1,58 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1bb3bfcf-b14b-5f29-ae85-2902b8e50bf9')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1bb3bfcf-b14b-5f29-ae85-2902b8e50bf9')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Microsoft Sentinel Analytics Rule Failing",
+        "description": "Detects an analytics rule that failed to run three or more times in a day, so its detections are missing. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": true,
+        "query": "SentinelHealth\n| where SentinelResourceType =~ \"Analytics Rule\"\n| where Status =~ \"Failure\"\n| summarize Failures = count(), Reasons = make_set(Reason, 5), arg_max(TimeGenerated, Description) by SentinelResourceName, SentinelResourceKind\n| where Failures >= 3\n| project TimeGenerated, SentinelResourceName, SentinelResourceKind, Failures, Reasons, Description",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1562.008"
+        ]
+      }
+    }
+  ]
+}

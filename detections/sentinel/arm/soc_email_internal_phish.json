@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ad4f137a-1635-5302-915e-dec2a508a595')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ad4f137a-1635-5302-915e-dec2a508a595')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Internal Account Sending Phishing or Malware",
+        "description": "Detects an internal or outbound message classed as phishing or malware, which usually means the sending mailbox is compromised. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": true,
+        "query": "EmailEvents\n| where EmailDirection in (\"Intra-org\", \"Outbound\")\n| where ThreatTypes has_any (\"Phish\", \"Malware\")\n| summarize Messages = dcount(NetworkMessageId), Recipients = dcount(RecipientEmailAddress), Subjects = make_set(Subject, 10), arg_max(TimeGenerated, ReportId, NetworkMessageId, RecipientEmailAddress) by SenderFromAddress, SenderObjectId\n| project TimeGenerated, ReportId, AccountObjectId = SenderObjectId, NetworkMessageId, SenderFromAddress, RecipientEmailAddress, Messages, Recipients, Subjects",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1534"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "AccountObjectId"
+              }
+            ]
+          },
+          {
+            "entityType": "MailMessage",
+            "fieldMappings": [
+              {
+                "identifier": "NetworkMessageId",
+                "columnName": "NetworkMessageId"
+              }
+            ]
+          },
+          {
+            "entityType": "MailMessage",
+            "fieldMappings": [
+              {
+                "identifier": "Sender",
+                "columnName": "SenderFromAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

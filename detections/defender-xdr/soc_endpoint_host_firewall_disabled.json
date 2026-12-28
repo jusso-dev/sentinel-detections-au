@@ -1,0 +1,53 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "84f747d5-11b6-54f4-8859-cea24b100319",
+  "displayName": "Windows Firewall Disabled",
+  "description": "Detects the Windows host firewall being turned off by command. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where ProcessCommandLine has_all (\"advfirewall\", \"state\", \"off\")\n    or ProcessCommandLine has_all (\"firewall\", \"set\", \"opmode\", \"disable\")\n    or (ProcessCommandLine has_all (\"Set-NetFirewallProfile\", \"Enabled\") and ProcessCommandLine has_any (\"False\", \"0\"))\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Windows Firewall Disabled",
+      "description": "Detects the Windows host firewall being turned off by command. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "medium",
+      "recommendedActions": "Turn the firewall back on and check which connections were made while it was off (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.004"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

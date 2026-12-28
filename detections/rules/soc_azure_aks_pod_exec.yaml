@@ -1,0 +1,43 @@
+id: 91883785-be7b-55cc-8ff1-16453c0c2f31
+name: Interactive Command Run in a Kubernetes Pod
+description: Detects a user opening a shell in, or attaching to, a pod in an AKS cluster.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+techniques:
+  - T1609
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AKSAudit
+required_data_connectors:
+  - connector_id: AzureKubernetes
+    data_types:
+      - AKSAudit
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIP
+query: |
+  AKSAudit
+  | where Verb in ("create", "get")
+  | extend Resource = tostring(ObjectRef.resource), Subresource = tostring(ObjectRef.subresource), Namespace = tostring(ObjectRef.namespace), Pod = tostring(ObjectRef.name), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0])
+  | where Resource == "pods" and Subresource in ("exec", "attach")
+  | where UserName !startswith "system:"
+  | project TimeGenerated, UserName, SourceIP, Namespace, Pod, Subresource, UserAgent
+false_positives:
+  - Developers who debug in non-production clusters.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aksaudit
+  - https://attack.mitre.org/techniques/T1609/

@@ -1,0 +1,55 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "04cdcaad-1262-5431-a914-cfb055d3d945",
+  "displayName": "One Device Connecting to Many Hosts Over Administrative Ports",
+  "description": "Detects a process connecting to many internal hosts over file sharing, Remote Desktop or WinRM ports, as in lateral movement or ransomware deployment. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceNetworkEvents\n| where RemotePort in (445, 3389, 5985, 5986, 135)\n| where RemoteIPType == \"Private\" and ActionType in (\"ConnectionSuccess\", \"ConnectionAttempt\", \"ConnectionFailed\")\n| summarize Hosts = dcount(RemoteIP), Ports = make_set(RemotePort, 5), arg_max(Timestamp, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName\n| where Hosts >= 30\n| project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, Hosts, Ports"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "One Device Connecting to Many Hosts Over Administrative Ports",
+      "description": "Detects a process connecting to many internal hosts over file sharing, Remote Desktop or WinRM ports, as in lateral movement or ransomware deployment. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "high",
+      "recommendedActions": "Isolate the source device and check the contacted hosts for new services or logons (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "LateralMovement",
+          "techniques": [
+            {
+              "technique": "T1021",
+              "subTechniques": [
+                "T1021.002"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "Discovery",
+          "techniques": [
+            {
+              "technique": "T1018"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ]
+      }
+    }
+  }
+}

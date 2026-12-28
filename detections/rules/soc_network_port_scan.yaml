@@ -1,0 +1,47 @@
+id: 6cc695b3-31a0-52a9-8f30-6d828cdb14b5
+name: Port Scan Through a Firewall
+description: Detects one address trying fifty or more ports on a single host in an hour.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Discovery
+techniques:
+  - T1046
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-2185
+tables:
+  - CommonSecurityLog
+required_data_connectors:
+  - connector_id: CefAma
+    data_types:
+      - CommonSecurityLog
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIP
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: DestinationIP
+query: |
+  CommonSecurityLog
+  | where isnotempty(SourceIP) and isnotempty(DestinationIP) and isnotempty(DestinationPort)
+  | summarize Ports = dcount(DestinationPort), SamplePorts = make_set(DestinationPort, 25), LastSeen = max(TimeGenerated) by SourceIP, DestinationIP, DeviceVendor, DeviceProduct
+  | where Ports >= 50
+  | project TimeGenerated = LastSeen, SourceIP, DestinationIP, DeviceVendor, DeviceProduct, Ports, SamplePorts
+false_positives:
+  - Vulnerability scanners.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/commonsecuritylog
+  - https://attack.mitre.org/techniques/T1046/

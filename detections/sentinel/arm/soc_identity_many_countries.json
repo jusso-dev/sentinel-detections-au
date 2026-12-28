@@ -1,0 +1,69 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/571c152b-2ff5-5471-8b94-8d91a877c32d')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/571c152b-2ff5-5471-8b94-8d91a877c32d')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Account Signed In From Three or More Countries in a Day",
+        "description": "Detects an account with successful sign-ins from three or more countries within a day, consistent with a stolen password or session. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "SigninLogs\n| where ResultType == \"0\" and isnotempty(Location)\n| summarize Countries = dcount(Location), CountryList = make_set(Location, 20), IPAddresses = make_set(IPAddress, 20), LastSeen = max(TimeGenerated) by UserPrincipalName\n| where Countries >= 3\n| project TimeGenerated = LastSeen, UserPrincipalName, Countries, CountryList, IPAddresses",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

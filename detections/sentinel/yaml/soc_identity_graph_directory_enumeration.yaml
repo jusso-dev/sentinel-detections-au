@@ -1,0 +1,42 @@
+id: 99d21661-8875-562d-92ca-44abe585a3ab
+name: Broad Microsoft Graph Directory Enumeration
+description: 'Detects one user calling Microsoft Graph to list most of the directory object types in an
+  hour, as reconnaissance tools do. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+relevantTechniques:
+- T1087.004
+- T1069.003
+query: 'MicrosoftGraphActivityLogs
+
+  | where isnotempty(UserId) and RequestMethod =~ "GET" and ResponseStatusCode == 200
+
+  | extend ObjectType = iff(RequestUri has "servicePrincipals", "servicePrincipals", iff(RequestUri has
+  "applications", "applications", iff(RequestUri has "directoryRoles" or RequestUri has "roleManagement",
+  "roles", iff(RequestUri has "conditionalAccess", "conditionalAccess", iff(RequestUri has "groups", "groups",
+  iff(RequestUri has "devices", "devices", iff(RequestUri has "users", "users", "")))))))
+
+  | where isnotempty(ObjectType)
+
+  | summarize ObjectTypes = dcount(ObjectType), Types = make_set(ObjectType, 10), Requests = count(),
+  LastSeen = max(TimeGenerated) by UserId, AppId, IPAddress
+
+  | where ObjectTypes >= 6 and Requests >= 50
+
+  | project TimeGenerated = LastSeen, UserId, AppId, IPAddress, ObjectTypes, Types, Requests
+
+  '
+version: 1.0.0
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

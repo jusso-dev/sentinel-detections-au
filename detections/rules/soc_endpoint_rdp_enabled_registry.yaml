@@ -1,0 +1,59 @@
+id: 1de54c79-47fd-5813-81cf-0e399c389125
+name: Remote Desktop Enabled Through the Registry
+description: Detects Remote Desktop being turned on, or its network level authentication being turned
+  off, through the registry.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - LateralMovement
+  - DefenseEvasion
+techniques:
+  - T1021.001
+  - T1112
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceRegistryEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceRegistryEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: RegistryKey
+    field_mappings:
+      - identifier: Key
+        column_name: RegistryKey
+defender_xdr:
+  recommended_actions: Confirm the change is approved and check recent remote logons to the device.
+query: |
+  DeviceRegistryEvents
+  | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
+  | where (RegistryValueName =~ "fDenyTSConnections" or RegistryValueName =~ "UserAuthentication")
+  | where RegistryKey contains "\\Terminal Server"
+  | where RegistryValueData in ("0", "0x0", "0x00000000")
+  | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+false_positives:
+  - Server build processes.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceregistryevents-table
+  - https://attack.mitre.org/techniques/T1021/001/
+  - https://attack.mitre.org/techniques/T1112/

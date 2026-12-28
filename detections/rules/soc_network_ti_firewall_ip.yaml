@@ -1,0 +1,59 @@
+id: 5aa6db86-0fda-55c4-b64d-fc518fc0297d
+name: Firewall Traffic Allowed to a Known Malicious Address
+description: Detects allowed firewall traffic to an address in your threat intelligence.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1071
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - CommonSecurityLog
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: CefAma
+    data_types:
+      - CommonSecurityLog
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIP
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: DestinationIP
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated >= ago(14d)
+  | where ObservableKey =~ "ipv4-addr:value"
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id
+  | where IsActive == true and IsDeleted != true and Confidence >= 50
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | project DestinationIP = tolower(ObservableValue);
+  CommonSecurityLog
+  | where TimeGenerated >= ago(1h)
+  | where DeviceAction !in~ ("deny", "denied", "drop", "dropped", "block", "blocked")
+  | where isnotempty(DestinationIP)
+  | join kind=leftsemi Indicators on DestinationIP
+  | project TimeGenerated, DeviceVendor, DeviceProduct, SourceIP, DestinationIP, DestinationPort, DeviceAction
+false_positives:
+  - Shared hosting addresses and stale indicators. Raise the confidence limit if this is noisy.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/commonsecuritylog
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1071/

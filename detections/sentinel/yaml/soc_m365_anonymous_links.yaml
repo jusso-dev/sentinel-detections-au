@@ -1,0 +1,43 @@
+id: 104ad16b-8b2d-50a1-957d-1708b02c0665
+name: Many Anonymous Sharing Links Created
+description: 'Detects one account creating ten or more sharing links that work without signing in. ISM
+  controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Exfiltration
+relevantTechniques:
+- T1567
+query: 'CloudAppEvents
+
+  | where ActionType in ("AnonymousLinkCreated")
+
+  | summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(TimeGenerated, ReportId,
+  IPAddress, CountryCode) by AccountObjectId, AccountDisplayName
+
+  | where Items >= 10
+
+  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items,
+  Samples
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

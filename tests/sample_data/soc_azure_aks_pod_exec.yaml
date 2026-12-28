@@ -1,0 +1,38 @@
+rule: detections/rules/soc_azure_aks_pod_exec.yaml
+table: AKSAudit
+positive_cases:
+  - name: Shell opened in a pod
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Verb: create
+        ObjectRef:
+          resource: pods
+          subresource: exec
+          namespace: prod
+          name: web-1
+        User:
+          username: jcitizen@example.com.au
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 101
+        RequestObject: {}
+        UserAgent: kubectl
+negative_cases:
+  - name: Pod logs read
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Verb: create
+        ObjectRef:
+          resource: pods
+          subresource: log
+          namespace: prod
+          name: web-1
+        User:
+          username: jcitizen@example.com.au
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 101
+        RequestObject: {}
+        UserAgent: kubectl

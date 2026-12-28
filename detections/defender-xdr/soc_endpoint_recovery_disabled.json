@@ -1,0 +1,50 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "e5e93a9b-e376-5330-9c80-243a01670cd4",
+  "displayName": "System Recovery Disabled With Bcdedit or Wbadmin",
+  "description": "Detects boot recovery being turned off or backup catalogues being deleted, typically just before encryption. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1511.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where (FileName =~ \"bcdedit.exe\" and ProcessCommandLine has_any (\"recoveryenabled\", \"ignoreallfailures\", \"safeboot\"))\n    or (FileName =~ \"wbadmin.exe\" and ProcessCommandLine has \"delete\")\n    or (FileName =~ \"reagentc.exe\" and ProcessCommandLine has \"disable\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "System Recovery Disabled With Bcdedit or Wbadmin",
+      "description": "Detects boot recovery being turned off or backup catalogues being deleted, typically just before encryption. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1511.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device now and check the rest of the network for the same command (ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1511).",
+      "tactics": [
+        {
+          "tactic": "Impact",
+          "techniques": [
+            {
+              "technique": "T1490"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -30,9 +30,32 @@ python -m pipeline.render
 python -m pipeline.package
 ```
 
-## Option 2: Deploy to Microsoft Defender XDR via Microsoft Graph
+## Option 2: Bulk import to Microsoft Sentinel with Drover
 
-The script [deploy/deploy_defender_xdr.py](deploy_defender_xdr.py) deploys rendered rules from `detections/defender-xdr/*.json` using the official [Microsoft Graph security detectionRule API](https://learn.microsoft.com/en-us/graph/api/security-detectionrule-post).
+[Drover](https://github.com/jusso-dev/drover) reads [drover.yaml](../drover.yaml) at the root of this repository. It shows what will change before it changes anything, and you can run it again to update rules. Every rule file sets `enabled: false`, so once you have enabled rules, add `--skip-existing-enabled` to later runs. Without it, Drover disables them again. Delete the line of any pack you do not collect data for.
+
+```bash
+export SENTINEL_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000000
+export SENTINEL_RESOURCE_GROUP=rg-sentinel-au
+export SENTINEL_WORKSPACE_NAME=law-sentinel-au
+
+# 1. Compile every rule against the tables in your own workspace
+drover schema export schema.json
+drover validate drover.yaml --schema schema.json
+
+# 2. Preview, then import (rules arrive disabled)
+drover apply drover.yaml --dry-run
+drover apply drover.yaml
+
+# 3. Estimate alert volume before you enable anything
+drover backtest drover.yaml --days 7
+```
+
+Assign the **Microsoft Sentinel Contributor** role, as for option 1.
+
+## Option 3: Deploy to Microsoft Defender XDR via Microsoft Graph
+
+The script [deploy/deploy_defender_xdr.py](deploy_defender_xdr.py) deploys rendered rules from `detections/defender-xdr/*.json` using the official [Microsoft Graph security detectionRule API](https://learn.microsoft.com/en-us/graph/api/security-rulesroot-post-detectionrules).
 
 ### Least-privilege permissions
 
@@ -55,4 +78,6 @@ export GRAPH_ACCESS_TOKEN="$(az account get-access-token --tenant 00000000-0000-
 python deploy/deploy_defender_xdr.py --rules-dir detections/defender-xdr --apply
 ```
 
-Pass `--update` to update existing rules matching `displayName`, and `--enable` only when ready to activate rules immediately.
+Use `--include` to import one pack at a time, for example `--include 'soc_endpoint_*'`. A rule the service rejects is listed under `failed`, the rest still import, and the script exits with code 1.
+
+Pass `--update` to update existing rules matching the rule id or `displayName`, and `--enable` only when ready to activate rules immediately.

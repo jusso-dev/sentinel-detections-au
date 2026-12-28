@@ -1,0 +1,59 @@
+id: b28b62ff-6f4c-59df-8a8a-174a237f728f
+name: Remote Desktop Logon From a Public Address
+description: Detects a successful Remote Desktop logon from a public IP address, so the service is
+  exposed to the internet.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - LateralMovement
+techniques:
+  - T1133
+  - T1021.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - DeviceLogonEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceLogonEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: RemoteIP
+defender_xdr:
+  recommended_actions: Block the service at the network edge, isolate the device, and reset the password
+    of the account.
+query: |
+  DeviceLogonEvents
+  | where ActionType == "LogonSuccess" and LogonType == "RemoteInteractive"
+  | where RemoteIPType == "Public"
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, RemoteIP, RemoteDeviceName, IsLocalAdmin
+false_positives:
+  - None expected. Put Remote Desktop behind a gateway or VPN.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicelogonevents-table
+  - https://attack.mitre.org/techniques/T1133/
+  - https://attack.mitre.org/techniques/T1021/001/

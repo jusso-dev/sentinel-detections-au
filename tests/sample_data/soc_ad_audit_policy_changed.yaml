@@ -1,0 +1,26 @@
+rule: detections/rules/soc_ad_audit_policy_changed.yaml
+table: SecurityEvent
+positive_cases:
+  - name: User removes auditing
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Computer: dc01.example.local
+        SubjectUserName: jcitizen
+        SubjectDomainName: EXAMPLE
+        TargetUserName: ''
+        IpAddress: 192.0.2.50
+        EventData: ''
+        EventID: 4719
+        AuditPolicyChanges: '%%8448, %%8450'
+negative_cases:
+  - name: Group Policy applies auditing as the machine account
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Computer: dc01.example.local
+        SubjectUserName: SRV01$
+        SubjectDomainName: EXAMPLE
+        TargetUserName: ''
+        IpAddress: 192.0.2.50
+        EventData: ''
+        EventID: 4719
+        AuditPolicyChanges: '%%8449'

@@ -1,0 +1,50 @@
+id: 1de54c79-47fd-5813-81cf-0e399c389125
+name: Remote Desktop Enabled Through the Registry
+description: 'Detects Remote Desktop being turned on, or its network level authentication being turned
+  off, through the registry. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- LateralMovement
+- DefenseEvasion
+relevantTechniques:
+- T1021.001
+- T1112
+query: 'DeviceRegistryEvents
+
+  | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
+
+  | where (RegistryValueName =~ "fDenyTSConnections" or RegistryValueName =~ "UserAuthentication")
+
+  | where RegistryKey contains "\\Terminal Server"
+
+  | where RegistryValueData in ("0", "0x0", "0x00000000")
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName,
+  InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceRegistryEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: RegistryKey
+  fieldMappings:
+  - identifier: Key
+    columnName: RegistryKey

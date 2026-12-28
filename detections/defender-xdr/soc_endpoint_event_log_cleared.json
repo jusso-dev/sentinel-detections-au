@@ -1,0 +1,59 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "31ddb14b-66be-50f8-aaaa-32ada3ce5f88",
+  "displayName": "Windows Event Log Cleared or Disabled by Command",
+  "description": "Detects commands that clear or disable Windows event logs. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where (FileName =~ \"wevtutil.exe\" and ProcessCommandLine has_any (\"cl\", \"clear-log\", \"/e:false\", \"/enabled:false\"))\n    or ProcessCommandLine has_any (\"Clear-EventLog\", \"Remove-EventLog\", \"Limit-EventLog\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Windows Event Log Cleared or Disabled by Command",
+      "description": "Detects commands that clear or disable Windows event logs. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device, collect an investigation package, and review what the account did before and after this event (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1070",
+              "subTechniques": [
+                "T1070.001"
+              ]
+            },
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.002"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

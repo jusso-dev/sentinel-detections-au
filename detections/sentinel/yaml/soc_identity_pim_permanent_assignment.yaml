@@ -1,0 +1,44 @@
+id: 123f2dbe-08b3-522c-bfd1-0f06ac19e3d6
+name: Permanent Privileged Role Assignment in PIM
+description: 'Detects a permanent active or eligible role assignment in Privileged Identity Management,
+  which never expires. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
+severity: Medium
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098.003
+query: 'AuditLogs
+
+  | where OperationName in~ ("Add member to role in PIM completed (permanent)", "Add eligible member to
+  role in PIM completed (permanent)")
+
+  | where Result =~ "success"
+
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
+  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: InitiatingUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

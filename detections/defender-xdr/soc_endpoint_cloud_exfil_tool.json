@@ -1,0 +1,53 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "788a647b-b6a4-55a3-97e5-7fc1513169fa",
+  "displayName": "Bulk Transfer Tool Copying Data to Cloud Storage",
+  "description": "Detects Rclone, MEGAcmd and similar tools copying data out, as used in most data theft and extortion cases. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where FileName in~ (\"rclone.exe\", \"megacmd.exe\", \"megasync.exe\", \"restic.exe\", \"winscp.com\", \"azcopy.exe\", \"s5cmd.exe\", \"filezilla.exe\")\n    or ProcessCommandLine has_all (\"rclone\", \"copy\")\n| where ProcessCommandLine has_any (\"copy\", \"sync\", \"move\", \"put\", \"backup\", \"--config\", \"/command\", \"--no-check-certificate\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Bulk Transfer Tool Copying Data to Cloud Storage",
+      "description": "Detects Rclone, MEGAcmd and similar tools copying data out, as used in most data theft and extortion cases. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device, identify the destination account and the folders copied, and start your data breach process (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Exfiltration",
+          "techniques": [
+            {
+              "technique": "T1567",
+              "subTechniques": [
+                "T1567.002"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

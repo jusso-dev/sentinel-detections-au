@@ -1,0 +1,42 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "30f0faa6-ecec-55fd-b4d7-98326ccca286",
+  "displayName": "Defender for Endpoint Sensor Stopped Reporting",
+  "description": "Detects an onboarded device whose Defender for Endpoint sensor is inactive, misconfigured or not sending data. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceInfo\n| summarize arg_max(Timestamp, ReportId, OnboardingStatus, SensorHealthState, OSPlatform, IsExcluded) by DeviceId, DeviceName\n| where OnboardingStatus =~ \"Onboarded\" and IsExcluded != true\n| where isnotempty(SensorHealthState) and SensorHealthState !~ \"Active\"\n| project Timestamp, ReportId, DeviceId, DeviceName, OSPlatform, SensorHealthState"
+  },
+  "schedule": {
+    "frequency": "P1D"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Defender for Endpoint Sensor Stopped Reporting",
+      "description": "Detects an onboarded device whose Defender for Endpoint sensor is inactive, misconfigured or not sending data. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "medium",
+      "recommendedActions": "Confirm the device is meant to be online, then repair or re-onboard the sensor (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ]
+      }
+    }
+  }
+}

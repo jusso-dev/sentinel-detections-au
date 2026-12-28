@@ -1,0 +1,51 @@
+id: 4d111e24-8930-5862-be35-983244ebc682
+name: Remote PowerShell or WinRM Started a Shell
+description: 'Detects a shell or discovery command started through Windows Remote Management. ISM controls:
+  ISM-0580, ISM-1405, ISM-0843.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- LateralMovement
+- Execution
+relevantTechniques:
+- T1021.006
+- T1059.001
+query: 'DeviceProcessEvents
+
+  | where InitiatingProcessFileName in~ ("wsmprovhost.exe", "winrshost.exe")
+
+  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "whoami.exe", "net.exe", "nltest.exe",
+  "reg.exe", "rundll32.exe", "certutil.exe")
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName,
+  ProcessCommandLine, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine

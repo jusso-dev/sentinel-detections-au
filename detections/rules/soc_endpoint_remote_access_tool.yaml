@@ -1,0 +1,60 @@
+id: 84ecc5b5-b494-58d4-8630-3e645d4ce9db
+name: Remote Access Tool Running
+description: Detects common remote access tools that attackers install for hands-on access. Remove
+  the tools you have approved from the list.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1219
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+defender_xdr:
+  recommended_actions: Ask the user and the support team whether the tool is approved. If not, isolate
+    the device and remove the tool.
+query: |
+  DeviceProcessEvents
+  | where FileName in~ ("anydesk.exe", "atera_agent.exe", "ateraagent.exe", "splashtopstreamer.exe", "srservice.exe", "screenconnect.clientservice.exe", "screenconnect.windowsclient.exe", "rustdesk.exe", "ngrok.exe", "meshagent.exe", "supremo.exe", "rutserv.exe", "remoteutilities.exe", "tacticalrmm.exe", "netsupport.exe", "client32.exe", "dwagent.exe", "ultraviewer_desktop.exe", "action1_agent.exe", "simplehelpcustomer.exe", "level-windows-amd64.exe")
+  | summarize Executions = count(), Commands = make_set(ProcessCommandLine, 5), arg_max(Timestamp, ReportId, AccountName, AccountSid) by DeviceId, DeviceName, FileName
+  | extend InitiatingProcessFileName = "", ProcessCommandLine = tostring(Commands[0])
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - Tools your support provider uses.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1219/

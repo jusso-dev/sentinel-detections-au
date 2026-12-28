@@ -1,0 +1,60 @@
+id: e5e93a9b-e376-5330-9c80-243a01670cd4
+name: System Recovery Disabled With Bcdedit or Wbadmin
+description: Detects boot recovery being turned off or backup catalogues being deleted, typically
+  just before encryption.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1490
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+  - ISM-1511
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+defender_xdr:
+  recommended_actions: Isolate the device now and check the rest of the network for the same command.
+query: |
+  DeviceProcessEvents
+  | where (FileName =~ "bcdedit.exe" and ProcessCommandLine has_any ("recoveryenabled", "ignoreallfailures", "safeboot"))
+      or (FileName =~ "wbadmin.exe" and ProcessCommandLine has "delete")
+      or (FileName =~ "reagentc.exe" and ProcessCommandLine has "disable")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - Imaging and appliance build processes.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1490/

@@ -1,0 +1,54 @@
+id: de156468-4322-5ee6-804a-a826df8885c5
+name: Exchange Mail Flow Rule Created or Changed
+description: Detects a new or changed Exchange mail flow rule. A malicious rule can copy mail out
+  of the organisation or bypass filtering.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Collection
+  - DefenseEvasion
+techniques:
+  - T1114.003
+  - T1564.008
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - CloudAppEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - CloudAppEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+defender_xdr:
+  recommended_actions: Confirm the change with the account owner by phone. If they did not make it,
+    undo it, disable the account and revoke its sessions.
+query: |
+  CloudAppEvents
+  | where ActionType in ("New-TransportRule", "Set-TransportRule", "Enable-TransportRule", "New-InboundConnector", "New-OutboundConnector")
+  | extend Details = tostring(RawEventData)
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
+false_positives:
+  - Approved mail flow changes.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://attack.mitre.org/techniques/T1114/003/
+  - https://attack.mitre.org/techniques/T1564/008/

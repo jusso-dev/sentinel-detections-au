@@ -1,0 +1,42 @@
+id: 10d6daef-906a-52e5-b7a1-7c7fe90f7981
+name: Azure Firewall Matched Threat Intelligence
+description: Detects Azure Firewall traffic to or from an address or domain that Microsoft lists
+  as malicious.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1071
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AZFWThreatIntel
+required_data_connectors:
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWThreatIntel
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIp
+query: |
+  AZFWThreatIntel
+  | where not(ipv4_is_private(DestinationIp) == false and ipv4_is_private(SourceIp) == false and Action =~ "Deny")
+  | summarize Hits = count(), Descriptions = make_set(ThreatDescription, 10), Fqdns = make_set(Fqdn, 10), arg_max(TimeGenerated, Action) by SourceIp, DestinationIp, DestinationPort
+  | project TimeGenerated, SourceIp, DestinationIp, DestinationPort, Action, Hits, Descriptions, Fqdns
+false_positives:
+  - Inbound internet scanning that reaches a published service.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwthreatintel
+  - https://attack.mitre.org/techniques/T1071/

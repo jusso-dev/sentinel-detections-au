@@ -1,0 +1,79 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/2f0c8af2-9b0a-5d17-8dee-8bed575171f7')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/2f0c8af2-9b0a-5d17-8dee-8bed575171f7')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal Signed In From a New Country",
+        "description": "Detects a service principal with an established history that signs in from a country it has not used in the previous fortnight. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let History = AADServicePrincipalSignInLogs\n| where TimeGenerated < ago(1h) and ResultType == \"0\" and isnotempty(Location)\n| project ServicePrincipalId, Location;\nAADServicePrincipalSignInLogs\n| where TimeGenerated >= ago(1h) and ResultType == \"0\" and isnotempty(Location)\n| join kind=leftsemi History on ServicePrincipalId\n| join kind=leftanti History on ServicePrincipalId, Location\n| project TimeGenerated, ServicePrincipalName, ServicePrincipalId, AppId, IPAddress, Location, ResourceDisplayName",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ServicePrincipalName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

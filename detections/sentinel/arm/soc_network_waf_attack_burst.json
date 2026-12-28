@@ -1,0 +1,71 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/10a419f0-55b6-5769-a911-2083e4bd3dc0')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/10a419f0-55b6-5769-a911-2083e4bd3dc0')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Web Application Attack From One Address",
+        "description": "Detects one address triggering five or more different web application firewall rules in an hour. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "AGWFirewallLogs\n| where Action in~ (\"Blocked\", \"Matched\", \"Detected\")\n| summarize Rules = dcount(RuleId), Requests = dcount(TransactionId), NotBlocked = dcountif(TransactionId, Action !~ \"Blocked\"), Messages = make_set(Message, 15), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by ClientIp, Hostname\n| where Rules >= 5 and Requests >= 20\n| project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, Messages, Uris",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Reconnaissance"
+        ],
+        "techniques": [
+          "T1190",
+          "T1595"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1595.002"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIp"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+id: d477f036-1342-5c3a-b2e2-c2ab38377b43
+name: WMI Event Subscription Used for Persistence
+description: 'Detects a permanent WMI event consumer being bound to a filter, a persistence method that
+  leaves no file in start-up locations. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1546.003
+query: 'DeviceEvents
+
+  | where ActionType == "WmiBindEventFilterToConsumer"
+
+  | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
+  InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields,
+  ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName

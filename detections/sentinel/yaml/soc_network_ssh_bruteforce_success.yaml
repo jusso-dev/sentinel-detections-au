@@ -1,0 +1,51 @@
+id: 88894682-ebac-51a9-a00a-78a08b426909
+name: SSH Brute Force Followed by a Successful Logon
+description: 'Detects many failed SSH logons to a Linux host from one address, followed by a success.
+  ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1110.001
+- T1078
+query: 'Syslog
+
+  | where Facility in ("auth", "authpriv") and ProcessName startswith "sshd"
+
+  | where SyslogMessage has_any ("Failed password", "Invalid user", "Accepted password", "Accepted publickey")
+
+  | extend SourceIP = extract("from ([0-9a-fA-F.:]+)", 1, SyslogMessage)
+
+  | where isnotempty(SourceIP)
+
+  | summarize Failures = countif(SyslogMessage has_any ("Failed password", "Invalid user")), LastSuccess
+  = maxif(TimeGenerated, SyslogMessage startswith "Accepted"), FirstFailure = minif(TimeGenerated, SyslogMessage
+  has_any ("Failed password", "Invalid user")) by Computer, SourceIP
+
+  | where Failures >= 20 and LastSuccess > FirstFailure
+
+  | project TimeGenerated = LastSuccess, Computer, SourceIP, Failures, FirstFailure
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIP

@@ -1,0 +1,39 @@
+id: 1ef7a68e-b5d8-5f9b-82c5-b1f4932840c2
+name: Large Volume of Logs Read From the Workspace
+description: Detects one user reading more than half a million rows from the workspace in an hour,
+  which may be log theft.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Collection
+techniques:
+  - T1213
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - LAQueryLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: InitiatingUser
+query: |
+  LAQueryLogs
+  | where ResponseCode == 200 and isnotempty(AADEmail)
+  | summarize TotalRows = sum(ResponseRowCount), Queries = count(), ClientApps = make_set(RequestClientApp, 5), LastSeen = max(TimeGenerated) by InitiatingUser = AADEmail
+  | where TotalRows >= 500000
+  | project TimeGenerated = LastSeen, InitiatingUser, TotalRows, Queries, ClientApps
+false_positives:
+  - Threat hunting and reporting jobs.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/laquerylogs
+  - https://attack.mitre.org/techniques/T1213/

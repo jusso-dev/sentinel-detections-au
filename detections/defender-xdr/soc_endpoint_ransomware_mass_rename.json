@@ -1,0 +1,44 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "3bab569e-3871-5fe3-b2a1-b52fefa1d609",
+  "displayName": "Ransomware: Many Files Renamed by One Process",
+  "description": "Detects one process renaming files across many folders to a small number of new extensions in a short time. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceFileEvents\n| where ActionType == \"FileRenamed\" and isnotempty(PreviousFileName)\n| where FileName startswith PreviousFileName and FileName != PreviousFileName\n| summarize Files = dcount(FileName), Folders = dcount(FolderPath), Samples = make_set(FileName, 10), arg_max(Timestamp, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName, InitiatingProcessId\n| where Files >= 100 and Folders >= 10\n| project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessId, Files, Folders, Samples"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Ransomware: Many Files Renamed by One Process",
+      "description": "Detects one process renaming files across many folders to a small number of new extensions in a short time. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device immediately. Disable the account, protect backups, and check file servers it could reach (ISM controls: ISM-0580, ISM-1405, ISM-1511).",
+      "tactics": [
+        {
+          "tactic": "Impact",
+          "techniques": [
+            {
+              "technique": "T1486"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ]
+      }
+    }
+  }
+}

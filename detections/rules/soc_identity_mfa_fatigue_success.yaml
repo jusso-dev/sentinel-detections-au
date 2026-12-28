@@ -1,0 +1,47 @@
+id: f9552d6a-0354-53c6-93a2-88433a15c5f3
+name: MFA Prompt Bombing Followed by an Approved Sign-In
+description: Detects a user who rejects or ignores several multi-factor authentication prompts and
+  then completes a sign-in, which suggests a prompt was approved under pressure.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+  - InitialAccess
+techniques:
+  - T1621
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1683
+tables:
+  - SigninLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+query: |
+  SigninLogs
+  | summarize Denied = countif(ResultType == "500121"), LastSuccess = maxif(TimeGenerated, ResultType == "0"), FirstDenied = minif(TimeGenerated, ResultType == "500121"), IPAddresses = make_set(IPAddress, 10) by UserPrincipalName
+  | where Denied >= 4 and LastSuccess > FirstDenied
+  | project TimeGenerated = LastSuccess, UserPrincipalName, Denied, FirstDenied, IPAddresses
+false_positives:
+  - Users who struggle with a new authenticator before signing in.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://attack.mitre.org/techniques/T1621/
+  - https://attack.mitre.org/techniques/T1078/004/

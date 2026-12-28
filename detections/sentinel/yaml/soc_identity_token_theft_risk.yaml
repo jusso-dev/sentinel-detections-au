@@ -1,0 +1,42 @@
+id: 25351d3f-14ab-5d97-b441-e4dd9b4ff565
+name: Session Token Theft or Adversary-in-the-Middle Risk Detected
+description: 'Detects Microsoft Entra ID Protection findings for a stolen or replayed token, or for an
+  adversary-in-the-middle phishing proxy. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1539
+- T1557
+query: 'AADUserRiskEvents
+
+  | where RiskEventType in~ ("anomalousToken", "attackerinTheMiddle", "tokenIssuerAnomaly", "suspiciousAPITraffic")
+
+  | where RiskLevel in~ ("medium", "high")
+
+  | where RiskState !in~ ("dismissed", "confirmedSafe")
+
+  | project TimeGenerated, UserPrincipalName, IpAddress, RiskEventType, RiskLevel, RiskState
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AADUserRiskEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress

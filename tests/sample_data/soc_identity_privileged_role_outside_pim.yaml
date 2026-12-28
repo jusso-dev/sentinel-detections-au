@@ -1,0 +1,52 @@
+rule: detections/rules/soc_identity_privileged_role_outside_pim.yaml
+table: AuditLogs
+positive_cases:
+- name: Global Administrator assigned directly
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    OperationName: Add member to role
+    Result: success
+    ResultReason: ''
+    InitiatedBy:
+      user:
+        userPrincipalName: admin@example.com.au
+        ipAddress: 203.0.113.20
+    TargetResources:
+    - displayName: newadmin@example.com.au
+      userPrincipalName: newadmin@example.com.au
+      type: Other
+      modifiedProperties:
+      - displayName: Role.DisplayName
+        newValue: '"Global Administrator"'
+negative_cases:
+- name: PIM activates an eligible role
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    OperationName: Add member to role
+    Result: success
+    ResultReason: ''
+    InitiatedBy:
+      app:
+        displayName: MS-PIM
+    TargetResources:
+    - displayName: newadmin@example.com.au
+      userPrincipalName: newadmin@example.com.au
+      type: Other
+      modifiedProperties:
+      - displayName: Role.DisplayName
+        newValue: '"Global Administrator"'
+- name: Privileged Identity Management named only in the Identity column
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    OperationName: Add member to role
+    Result: success
+    ResultReason: ''
+    InitiatedBy: {}
+    TargetResources:
+    - displayName: newadmin@example.com.au
+      userPrincipalName: newadmin@example.com.au
+      type: Other
+      modifiedProperties:
+      - displayName: Role.DisplayName
+        newValue: '"Global Administrator"'
+    Identity: MS-PIM

@@ -1,0 +1,53 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "c8a4784d-f1f3-51a6-a9c1-dac7c130e2e1",
+  "displayName": "User Account Control Bypass Through a Registry Hijack",
+  "description": "Detects the registry changes used by the fodhelper, computerdefaults and event viewer bypasses. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where RegistryKey contains \"\\\\ms-settings\\\\shell\\\\open\\\\command\" or RegistryKey contains \"\\\\mscfile\\\\shell\\\\open\\\\command\" or RegistryKey contains \"\\\\Classes\\\\exefile\\\\shell\\\\open\\\\command\" or RegistryKey contains \"\\\\Folder\\\\shell\\\\open\\\\command\"\n| project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "User Account Control Bypass Through a Registry Hijack",
+      "description": "Detects the registry changes used by the fodhelper, computerdefaults and event viewer bypasses. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device, collect an investigation package, and review what the account did before and after this event (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "PrivilegeEscalation",
+          "techniques": [
+            {
+              "technique": "T1548",
+              "subTechniques": [
+                "T1548.002"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "registryValues": [
+          {
+            "keyColumn": "RegistryKey",
+            "valueNameColumn": "RegistryValueName"
+          }
+        ]
+      }
+    }
+  }
+}

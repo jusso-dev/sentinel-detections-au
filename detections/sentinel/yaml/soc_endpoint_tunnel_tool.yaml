@@ -1,0 +1,44 @@
+id: e2da4b41-1059-5833-aa94-7797ff60c6f4
+name: Tunnelling Tool Exposing an Internal Host
+description: 'Detects tunnelling tools that publish an internal service or proxy traffic through the device.
+  ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+relevantTechniques:
+- T1572
+- T1090
+query: "DeviceProcessEvents\n| where (FileName in~ (\"ngrok.exe\", \"cloudflared.exe\", \"chisel.exe\"\
+  , \"frpc.exe\", \"plink.exe\", \"ligolo-ng.exe\", \"gost.exe\", \"devtunnel.exe\") and ProcessCommandLine\
+  \ has_any (\"tunnel\", \"tcp\", \"http\", \"client\", \"server\", \"-R\", \"-connect\", \"-L\", \"-c\"\
+  , \"host\"))\n    or ProcessCommandLine has_all (\"chisel\", \"client\")\n| project TimeGenerated, DeviceId,\
+  \ DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine

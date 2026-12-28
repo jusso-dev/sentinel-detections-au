@@ -1,0 +1,42 @@
+id: 1966dff2-bce1-5074-bbc7-f892d608b310
+name: Service Installed From a Suspicious Path or Command
+description: 'Detects a new Windows service that runs a script interpreter or a file in a user-writable
+  folder. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1623.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1543.003
+query: 'SecurityEvent
+
+  | where EventID == 4697
+
+  | where ServiceFileName has_any ("powershell", "cmd.exe", "mshta", "rundll32", "regsvr32", "%COMSPEC%",
+  "ADMIN$") or ServiceFileName contains "\\Temp\\" or ServiceFileName contains "\\Users\\" or ServiceFileName
+  contains "\\ProgramData\\" or ServiceFileName contains "\\Perflogs\\"
+
+  | project TimeGenerated, Computer, ServiceName, ServiceFileName, ServiceAccount, SubjectUserName
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: SubjectUserName

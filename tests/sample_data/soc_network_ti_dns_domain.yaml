@@ -1,0 +1,72 @@
+rule: detections/rules/soc_network_ti_dns_domain.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+- name: Traffic matches an indicator
+  tables:
+    ASimDnsActivityLogs:
+    - TimeGenerated: '2026-12-01T03:30:00Z'
+      SrcIpAddr: 192.0.2.15
+      DnsQuery: c2.malicious.example
+      DnsQueryTypeName: A
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-28T03:00:00Z'
+      ObservableKey: domain-name:value
+      ObservableValue: c2.malicious.example
+      IsActive: true
+      Confidence: 80
+      Id: indicator-1
+      IsDeleted: false
+negative_cases:
+- name: Traffic matches no indicator
+  tables:
+    ASimDnsActivityLogs:
+    - TimeGenerated: '2026-12-01T03:30:00Z'
+      SrcIpAddr: 192.0.2.15
+      DnsQuery: www.example.com.au
+      DnsQueryTypeName: A
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-28T03:00:00Z'
+      ObservableKey: domain-name:value
+      ObservableValue: c2.malicious.example
+      IsActive: true
+      Confidence: 80
+      Id: indicator-1
+      IsDeleted: false
+- name: Indicator has expired
+  tables:
+    ASimDnsActivityLogs:
+    - TimeGenerated: '2026-12-01T03:30:00Z'
+      SrcIpAddr: 192.0.2.15
+      DnsQuery: c2.malicious.example
+      DnsQueryTypeName: A
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-28T03:00:00Z'
+      ObservableKey: domain-name:value
+      ObservableValue: c2.malicious.example
+      IsActive: true
+      Confidence: 80
+      Id: indicator-1
+      IsDeleted: false
+      ValidUntil: '2026-11-30T00:00:00Z'
+- name: Indicator was revoked after it was published
+  tables:
+    ASimDnsActivityLogs:
+    - TimeGenerated: '2026-12-01T03:30:00Z'
+      SrcIpAddr: 192.0.2.15
+      DnsQuery: c2.malicious.example
+      DnsQueryTypeName: A
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-28T03:00:00Z'
+      ObservableKey: domain-name:value
+      ObservableValue: c2.malicious.example
+      IsActive: true
+      Confidence: 80
+      Id: indicator-1
+      IsDeleted: false
+    - TimeGenerated: '2026-11-30T03:00:00Z'
+      ObservableKey: domain-name:value
+      ObservableValue: c2.malicious.example
+      IsActive: false
+      Confidence: 80
+      Id: indicator-1
+      IsDeleted: false

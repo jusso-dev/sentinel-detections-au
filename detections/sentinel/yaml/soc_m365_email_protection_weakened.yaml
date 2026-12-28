@@ -1,0 +1,43 @@
+id: 542725cb-b07a-5c78-8931-60641d21f19a
+name: Email Threat Protection Policy Removed or Disabled
+description: 'Detects anti-phishing, Safe Links, Safe Attachments, malware or spam filter policies being
+  removed or disabled. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: 'CloudAppEvents
+
+  | where ActionType in ("Disable-AntiPhishRule", "Remove-AntiPhishRule", "Remove-AntiPhishPolicy", "Disable-SafeLinksRule",
+  "Remove-SafeLinksRule", "Remove-SafeLinksPolicy", "Disable-SafeAttachmentRule", "Remove-SafeAttachmentRule",
+  "Remove-SafeAttachmentPolicy", "Disable-MalwareFilterRule", "Remove-MalwareFilterRule", "Disable-HostedContentFilterRule",
+  "Remove-HostedContentFilterRule", "Set-DkimSigningConfig")
+
+  | extend Details = tostring(RawEventData)
+
+  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress,
+  CountryCode, ObjectName, Details
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

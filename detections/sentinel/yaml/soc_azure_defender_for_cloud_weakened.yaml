@@ -1,0 +1,41 @@
+id: bece0fd4-cc87-5c25-9b6a-c04473303fd5
+name: Defender for Cloud Plan or Alerting Changed
+description: 'Detects changes to Defender for Cloud plans, alert suppression rules or security contacts.
+  ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Security/pricings/write", "Microsoft.Security/alertsSuppressionRules/write",
+  "Microsoft.Security/securityContacts/delete", "Microsoft.Security/pricings/delete")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

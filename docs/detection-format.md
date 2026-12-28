@@ -30,25 +30,34 @@ python -m pipeline.render --check
 
 | Canonical field (`detections/rules/*.yaml`) | Microsoft Sentinel YAML | Microsoft Sentinel ARM (`alertRules`) | Microsoft Defender XDR (`detectionRule` JSON) |
 | --- | --- | --- | --- |
-| `id` | `id` | `name` (`[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '<id>')]`) | Custom metadata comment / tracking ID |
+| `id` | `id` | `name` (`[concat(parameters('workspace'), '/Microsoft.SecurityInsights/', '<id>')]`) | `id` |
 | `name` | `name` | `properties.displayName` | `displayName` and `detectionAction.alertTemplate.title` |
-| `description` | `description` | `properties.description` | `detectionAction.alertTemplate.description` |
+| `description` | `description` | `properties.description` | `description` and `detectionAction.alertTemplate.description` |
 | `severity` (`Informational`/`Low`/`Medium`/`High`) | `severity` | `properties.severity` | `detectionAction.alertTemplate.severity` (lowercased) |
-| `status` | `status` | `properties.enabled` (`true` for `production`, `false` for `experimental`/`deprecated`) | `isEnabled` (`true` for `production`, `false` otherwise) |
-| `query_frequency` (`PT1H`, `PT3H`, `PT12H`, `P1D`) | `queryFrequency` | `properties.queryFrequency` | `schedule.period` (`1H`, `3H`, `12H`, `24H` or `defender_xdr.period`) |
+| `status` | `status` (`enabled` is always `false`) | `properties.enabled` (`true` for `production`, `false` for `experimental`/`deprecated`) | `status` (`enabled` for `production`, `disabled` otherwise) |
+| `query_frequency` (`PT1H`, `PT3H`, `PT12H`, `P1D`) | `queryFrequency` | `properties.queryFrequency` | `schedule.frequency` (`PT1H`, `PT3H`, `PT12H`, `P1D`, or converted from `defender_xdr.period`) |
 | `query_period` | `queryPeriod` | `properties.queryPeriod` | Implicit in Defender XDR schedule lookback |
 | `trigger_operator` (`gt`, `lt`, `eq`, `ne`) | `triggerOperator` | `properties.triggerOperator` (`GreaterThan`, `LessThan`, `Equal`, `NotEqual`) | Fires on any returned rows |
 | `trigger_threshold` | `triggerThreshold` | `properties.triggerThreshold` | Fires on any returned rows |
-| `tactics` | `tactics` | `properties.tactics` | Mapped to `detectionAction.alertTemplate.category` (first tactic or `defender_xdr.category`) |
-| `techniques` | `relevantTechniques` | Split into `properties.techniques` (parent `Txxxx`) and `properties.subTechniques` (`Txxxx.yyy`) | `detectionAction.alertTemplate.mitreTechniques` |
+| `tactics` | `tactics` | `properties.tactics` | `detectionAction.alertTemplate.tactics` (`defender_xdr.category` first when set) |
+| `techniques` | `relevantTechniques` | Split into `properties.techniques` (parent `Txxxx`) and `properties.subTechniques` (`Txxxx.yyy`) | Listed under each matching entry in `detectionAction.alertTemplate.tactics` |
 | `ism_controls` | Embedded in description metadata | `properties.customDetails.ISMControls` | Included in `recommendedActions` |
 | `advisories` | Embedded in description metadata | `properties.customDetails.ACSCAdvisories` | Included in `recommendedActions` |
 | `required_data_connectors` | `requiredDataConnectors` | Preserved in ARM metadata | Not required (uses XDR Advanced Hunting tables) |
-| `entity_mappings` | `entityMappings` | `properties.entityMappings` | Mapped via `defender_xdr.impacted_assets` |
+| `entity_mappings` | `entityMappings` | `properties.entityMappings` | `detectionAction.alertTemplate.entityMappings`, built from the columns the query returns |
 | `query` | `query` | `properties.query` | `queryCondition.queryText` |
+
+## What the renderer changes
+
+- **Time column.** Write Defender tables with `Timestamp`. The Sentinel output uses `TimeGenerated`, the time column in the [Azure Monitor table reference](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/deviceprocessevents).
+- **ATT&CK version.** Write techniques from ATT&CK v20. The rendered output uses the closest v18 technique, because [Microsoft Sentinel is aligned to v18](https://learn.microsoft.com/en-us/azure/sentinel/mitre-coverage).
+
+## Sample data
+
+A sample row can set `_repeat: N` to stand for N rows. `{i}` in a string value becomes 1 to N.
 
 ## Defender XDR query requirements
 
 Per [Microsoft Defender XDR custom detection requirements](https://learn.microsoft.com/en-us/defender-xdr/custom-detection-rules#required-columns-in-the-query-results), any rule targeting `defender_xdr` must project `Timestamp` and an identifying column such as `DeviceId`, `ReportId`, `AccountObjectId`, `AccountSid` or `NetworkMessageId`. The static KQL validator enforces this in CI.
 
-Defender XDR rules rendered by this repository default `detectionAction.responseActions` to an empty list `[]` so deployments are alert-only until an organisation explicitly approves automated containment actions.
+Defender XDR rules rendered by this repository leave out `detectionAction.automatedActions`, so deployments are alert-only until an organisation explicitly approves automated containment actions.

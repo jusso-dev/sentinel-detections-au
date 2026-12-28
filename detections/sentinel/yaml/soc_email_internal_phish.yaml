@@ -1,0 +1,48 @@
+id: ad4f137a-1635-5302-915e-dec2a508a595
+name: Internal Account Sending Phishing or Malware
+description: 'Detects an internal or outbound message classed as phishing or malware, which usually means
+  the sending mailbox is compromised. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- LateralMovement
+relevantTechniques:
+- T1534
+query: 'EmailEvents
+
+  | where EmailDirection in ("Intra-org", "Outbound")
+
+  | where ThreatTypes has_any ("Phish", "Malware")
+
+  | summarize Messages = dcount(NetworkMessageId), Recipients = dcount(RecipientEmailAddress), Subjects
+  = make_set(Subject, 10), arg_max(TimeGenerated, ReportId, NetworkMessageId, RecipientEmailAddress) by
+  SenderFromAddress, SenderObjectId
+
+  | project TimeGenerated, ReportId, AccountObjectId = SenderObjectId, NetworkMessageId, SenderFromAddress,
+  RecipientEmailAddress, Messages, Recipients, Subjects
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - EmailEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: MailMessage
+  fieldMappings:
+  - identifier: NetworkMessageId
+    columnName: NetworkMessageId
+- entityType: MailMessage
+  fieldMappings:
+  - identifier: Sender
+    columnName: SenderFromAddress

@@ -1,0 +1,39 @@
+id: 975ec85b-27bf-57d1-97eb-7d5f1a71e778
+name: Azure Firewall Intrusion Detection High-Severity Match
+description: 'Detects a high-severity Azure Firewall intrusion detection signature that was not blocked.
+  ISM controls: ISM-0580, ISM-1405, ISM-2185.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- CommandAndControl
+relevantTechniques:
+- T1190
+- T1071
+query: 'AZFWIdpsSignature
+
+  | where Severity == 1 and Action !in~ ("Deny", "Drop")
+
+  | summarize Hits = count(), arg_max(TimeGenerated, Action, Category, Description, DestinationPort) by
+  SourceIp, DestinationIp, SignatureId
+
+  | project TimeGenerated, SourceIp, DestinationIp, DestinationPort, SignatureId, Category, Description,
+  Action, Hits
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWIdpsSignature
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIp

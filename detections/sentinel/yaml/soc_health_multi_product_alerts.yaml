@@ -1,0 +1,33 @@
+id: bce620d0-ee81-53a5-aa38-17340086eb56
+name: Same Entity Alerted by Several Security Products
+description: 'Detects one host or user named in alerts from two or more security products in a day. ISM
+  controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: P1D
+queryPeriod: P1D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- InitialAccess
+relevantTechniques:
+- T1204
+- T1078
+query: 'SecurityAlert
+
+  | where isnotempty(CompromisedEntity) and AlertSeverity in~ ("Medium", "High")
+
+  | where ProductName !in~ ("Azure Sentinel", "Microsoft Sentinel")
+
+  | summarize Products = dcount(ProductName), ProductList = make_set(ProductName, 10), Alerts = dcount(SystemAlertId),
+  AlertNames = make_set(AlertName, 20), LastSeen = max(TimeGenerated) by CompromisedEntity
+
+  | where Products >= 2
+
+  | project TimeGenerated = LastSeen, CompromisedEntity, Products, ProductList, Alerts, AlertNames
+
+  '
+version: 1.0.0

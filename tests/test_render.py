@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 
 from pipeline.checks.schemas import load_schema, validate_against_schema
@@ -85,9 +86,46 @@ def test_render_defender_xdr_validates() -> None:
     rendered = render_defender_xdr(_sample_rule())
     assert validate_against_schema(rendered, validator, "xdr.json") == []
     assert rendered["@odata.type"] == "#microsoft.graph.security.detectionRule"
-    assert rendered["schedule"]["period"] == "1H"
+    assert rendered["id"] == _sample_rule()["id"]
+    assert rendered["status"] == "enabled"
+    assert rendered["schedule"]["frequency"] == "PT1H"
     assert rendered["detectionAction"]["alertTemplate"]["severity"] == "high"
-    assert rendered["detectionAction"]["responseActions"] == []
+    assert "automatedActions" not in rendered["detectionAction"]
+    template = rendered["detectionAction"]["alertTemplate"]
+    assert template["tactics"] == [
+        {
+            "tactic": "CredentialAccess",
+            "techniques": [{"technique": "T1003", "subTechniques": ["T1003.003"]}],
+        }
+    ]
+    assert template["entityMappings"] == {
+        "hosts": [{"deviceIdColumn": "DeviceId", "nameColumn": "DeviceName"}]
+    }
+
+
+def test_defender_payload_omits_fields_removed_from_graph() -> None:
+    removed = {"isEnabled", "period", "category", "mitreTechniques", "impactedAssets"}
+    for path in (REPO_ROOT / "detections" / "defender-xdr").glob("*.json"):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        template = payload["detectionAction"]["alertTemplate"]
+        assert not removed & (set(payload) | set(payload["schedule"]) | set(template)), path.name
+
+
+def test_defender_rejects_unsupported_frequency() -> None:
+    rule = _sample_rule() | {"query_frequency": "PT5M"}
+    with pytest.raises(ValueError, match="cannot run a rule every PT5M"):
+        render_defender_xdr(rule)
+
+
+def test_sentinel_output_uses_attack_v18_and_time_generated() -> None:
+    rule = _sample_rule() | {"tactics": ["DefenseEvasion"], "techniques": ["T1685.005", "T1685"]}
+    rendered = render_sentinel_yaml(rule)
+    assert rendered["relevantTechniques"] == ["T1070.001", "T1562.001"]
+    assert "project TimeGenerated, DeviceId" in rendered["query"]
+    assert "Timestamp" not in rendered["query"]
+    props = render_sentinel_arm(rule)["resources"][0]["properties"]
+    assert props["techniques"] == ["T1070", "T1562"]
+    assert "Timestamp" not in props["query"]
 
 
 def test_render_all_and_drift_check(tmp_path: Path) -> None:

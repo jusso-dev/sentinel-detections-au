@@ -1,0 +1,66 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "cce6b275-c9c3-5ccb-b3ba-4674f24cc8df",
+  "displayName": "Accessibility Tool Replaced With a Debugger",
+  "description": "Detects a debugger set on a sign-in screen accessibility tool, which opens a system shell before logon. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where RegistryKey contains \"\\\\Image File Execution Options\\\\\"\n| where RegistryKey has_any (\"sethc.exe\", \"utilman.exe\", \"osk.exe\", \"narrator.exe\", \"magnify.exe\", \"displayswitch.exe\", \"atbroker.exe\")\n| where RegistryValueName =~ \"Debugger\"\n| project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Accessibility Tool Replaced With a Debugger",
+      "description": "Detects a debugger set on a sign-in screen accessibility tool, which opens a system shell before logon. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device, collect an investigation package, and review what the account did before and after this event (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1546",
+              "subTechniques": [
+                "T1546.008",
+                "T1546.012"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "PrivilegeEscalation",
+          "techniques": [
+            {
+              "technique": "T1546",
+              "subTechniques": [
+                "T1546.008",
+                "T1546.012"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "registryValues": [
+          {
+            "keyColumn": "RegistryKey",
+            "valueNameColumn": "RegistryValueName"
+          }
+        ]
+      }
+    }
+  }
+}

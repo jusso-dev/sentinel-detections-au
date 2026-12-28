@@ -1,0 +1,43 @@
+id: 62ff17dc-be1b-5969-910e-5a7e49a10d64
+name: Computer Account Created by a Standard User
+description: 'Detects a computer account created by a user account. Attackers use the default machine
+  account quota to set up relay and delegation attacks. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+relevantTechniques:
+- T1136.002
+query: 'SecurityEvent
+
+  | where EventID == 4741
+
+  | where SubjectUserName !endswith "$"
+
+  | project TimeGenerated, Computer, TargetUserName, SubjectUserName, SubjectDomainName
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUserName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: SubjectUserName

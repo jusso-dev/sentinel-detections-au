@@ -1,0 +1,63 @@
+id: a7760419-e8ce-5c07-adeb-15e6ea5bce85
+name: User Opened a Phishing or Malware Link
+description: Detects a user who reached a link that Safe Links classed as phishing or malware, including
+  by continuing past the warning page.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+  - InitialAccess
+techniques:
+  - T1204.001
+  - T1566.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - UrlClickEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - UrlClickEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: AccountUpn
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+  - entity_type: URL
+    field_mappings:
+      - identifier: Url
+        column_name: Url
+  - entity_type: MailMessage
+    field_mappings:
+      - identifier: NetworkMessageId
+        column_name: NetworkMessageId
+defender_xdr:
+  recommended_actions: Ask what the user entered. Reset the password, revoke sessions and check for
+    new MFA methods and inbox rules.
+query: |
+  UrlClickEvents
+  | where ThreatTypes has_any ("Phish", "Malware")
+  | where ActionType == "ClickAllowed" or IsClickedThrough == true
+  | project Timestamp, ReportId, AccountUpn, Url, ActionType, IsClickedThrough, ThreatTypes, Workload, IPAddress, NetworkMessageId
+false_positives:
+  - Security staff who test a link.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-urlclickevents-table
+  - https://attack.mitre.org/techniques/T1204/001/
+  - https://attack.mitre.org/techniques/T1566/002/

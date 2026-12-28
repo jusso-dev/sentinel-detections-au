@@ -1,0 +1,42 @@
+id: 54a60094-a0bf-51c5-b2bf-48edf4ae145b
+name: External Sharing Policy Changed in SharePoint
+description: 'Detects changes to tenant or site sharing settings, which can open files to anonymous or
+  external users. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- Exfiltration
+relevantTechniques:
+- T1562.001
+- T1567
+query: 'CloudAppEvents
+
+  | where ActionType == "SharingPolicyChanged"
+
+  | extend Details = tostring(RawEventData)
+
+  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress,
+  CountryCode, ObjectName, Details
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

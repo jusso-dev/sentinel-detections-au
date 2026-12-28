@@ -1,0 +1,45 @@
+id: ae82460e-c571-5cc8-b960-c51c9b831c63
+name: Linux or macOS Reverse Shell
+description: 'Detects command lines that connect a shell to a remote host. ISM controls: ISM-0580, ISM-1405,
+  ISM-0843.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+relevantTechniques:
+- T1059.004
+- T1059.006
+query: "DeviceProcessEvents\n| where ProcessCommandLine has \"/dev/tcp/\"\n    or (FileName in~ (\"nc\"\
+  , \"ncat\", \"netcat\", \"nc.traditional\") and ProcessCommandLine has_any (\"-e\", \"-c\", \"/bin/sh\"\
+  , \"/bin/bash\"))\n    or (ProcessCommandLine has_all (\"socket\", \"subprocess\") and ProcessCommandLine\
+  \ has_any (\"dup2\", \"pty.spawn\"))\n    or ProcessCommandLine has_all (\"socat\", \"exec\", \"tcp\"\
+  )\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName,\
+  \ FileName, ProcessCommandLine, ReportId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine

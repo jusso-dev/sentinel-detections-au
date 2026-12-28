@@ -1,0 +1,71 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/fd10f2b9-5164-52fb-bf09-718d7b3f27e1')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/fd10f2b9-5164-52fb-bf09-718d7b3f27e1')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Possible DNS Tunnelling",
+        "description": "Detects a client making many long and unique DNS queries, a sign of data being carried in DNS. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "ASimDnsActivityLogs\n| where strlen(DnsQuery) >= 60\n| where not(DnsQuery endswith \".in-addr.arpa\" or DnsQuery endswith \".ip6.arpa\" or DnsQuery endswith \".microsoft.com\" or DnsQuery endswith \".windows.net\")\n| summarize Queries = dcount(DnsQuery), Samples = make_set(DnsQuery, 10), LastSeen = max(TimeGenerated) by SrcIpAddr\n| where Queries >= 200\n| project TimeGenerated = LastSeen, ClientIP = SrcIpAddr, Queries, Samples",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "Exfiltration"
+        ],
+        "techniques": [
+          "T1071",
+          "T1048"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1071.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

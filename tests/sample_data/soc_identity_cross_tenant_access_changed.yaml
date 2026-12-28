@@ -1,0 +1,34 @@
+rule: detections/rules/soc_identity_cross_tenant_access_changed.yaml
+table: AuditLogs
+positive_cases:
+  - name: Unknown partner tenant added
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: Add a partner to cross-tenant access setting
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@example.com.au
+            ipAddress: 203.0.113.20
+        TargetResources:
+          - displayName: Partner tenant
+            userPrincipalName: Partner tenant
+            type: Other
+            modifiedProperties: []
+negative_cases:
+  - name: Partner removed
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: Delete partner specific cross-tenant access setting
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@example.com.au
+            ipAddress: 203.0.113.20
+        TargetResources:
+          - displayName: Partner tenant
+            userPrincipalName: Partner tenant
+            type: Other
+            modifiedProperties: []

@@ -1,0 +1,45 @@
+id: 38fa20c7-b9a4-5ee8-8d9f-38198fee71f8
+name: PsExec or Similar Remote Service Execution
+description: 'Detects processes started by PsExec, PAExec, Impacket or similar tools on the target device.
+  ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- LateralMovement
+relevantTechniques:
+- T1569.002
+- T1021.002
+query: "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"psexesvc.exe\", \"paexec.exe\",\
+  \ \"csexecsvc.exe\", \"remcomsvc.exe\")\n    or (InitiatingProcessFileName =~ \"wmiprvse.exe\" and ProcessCommandLine\
+  \ has_all (\"cmd.exe\", \"127.0.0.1\", \"ADMIN$\"))\n    or (InitiatingProcessFileName =~ \"services.exe\"\
+  \ and ProcessCommandLine has_all (\"cmd.exe\", \"127.0.0.1\"))\n| project TimeGenerated, DeviceId, DeviceName,\
+  \ AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine

@@ -1,0 +1,46 @@
+id: 7e13987c-e642-5b5c-9398-fe02fa0ce2f9
+name: Malicious Email Could Not Be Removed After Delivery
+description: Detects zero-hour auto purge or manual remediation failing to remove a phishing or malware
+  message.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1566
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - EmailPostDeliveryEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - EmailPostDeliveryEvents
+entity_mappings:
+  - entity_type: MailMessage
+    field_mappings:
+      - identifier: NetworkMessageId
+        column_name: NetworkMessageId
+defender_xdr:
+  recommended_actions: Remove the message from every mailbox, block the sender and links, and check
+    whether the recipient clicked or replied.
+query: |
+  EmailPostDeliveryEvents
+  | where ActionType has_any ("Phish ZAP", "Malware ZAP", "Manual remediation")
+  | where ActionResult !in~ ("Success", "Succeeded", "UserTriaged") and isnotempty(ActionResult)
+  | project Timestamp, ReportId, NetworkMessageId, RecipientEmailAddress, ActionType, Action, ActionResult, DeliveryLocation, ThreatTypes
+false_positives:
+  - Messages the user already deleted.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailpostdeliveryevents-table
+  - https://attack.mitre.org/techniques/T1566/

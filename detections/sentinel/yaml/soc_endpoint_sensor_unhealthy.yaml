@@ -1,0 +1,38 @@
+id: 30f0faa6-ecec-55fd-b4d7-98326ccca286
+name: Defender for Endpoint Sensor Stopped Reporting
+description: 'Detects an onboarded device whose Defender for Endpoint sensor is inactive, misconfigured
+  or not sending data. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: P1D
+queryPeriod: P1D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: 'DeviceInfo
+
+  | summarize arg_max(TimeGenerated, ReportId, OnboardingStatus, SensorHealthState, OSPlatform, IsExcluded)
+  by DeviceId, DeviceName
+
+  | where OnboardingStatus =~ "Onboarded" and IsExcluded != true
+
+  | where isnotempty(SensorHealthState) and SensorHealthState !~ "Active"
+
+  | project TimeGenerated, ReportId, DeviceId, DeviceName, OSPlatform, SensorHealthState
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceInfo
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName

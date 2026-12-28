@@ -1,0 +1,41 @@
+id: 1f504422-7f72-576a-8aec-1acb5aed7ec1
+name: Azure Resource Lock or Policy Assignment Deleted
+description: 'Detects a resource lock, policy assignment or policy exemption change that removes a guardrail.
+  ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Authorization/locks/delete", "Microsoft.Authorization/policyAssignments/delete",
+  "Microsoft.Authorization/policyExemptions/write")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

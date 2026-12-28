@@ -1,0 +1,51 @@
+id: 542725cb-b07a-5c78-8931-60641d21f19a
+name: Email Threat Protection Policy Removed or Disabled
+description: Detects anti-phishing, Safe Links, Safe Attachments, malware or spam filter policies
+  being removed or disabled.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - CloudAppEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - CloudAppEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+defender_xdr:
+  recommended_actions: Restore the policy and investigate the administrator account that changed
+    it.
+query: |
+  CloudAppEvents
+  | where ActionType in ("Disable-AntiPhishRule", "Remove-AntiPhishRule", "Remove-AntiPhishPolicy", "Disable-SafeLinksRule", "Remove-SafeLinksRule", "Remove-SafeLinksPolicy", "Disable-SafeAttachmentRule", "Remove-SafeAttachmentRule", "Remove-SafeAttachmentPolicy", "Disable-MalwareFilterRule", "Remove-MalwareFilterRule", "Disable-HostedContentFilterRule", "Remove-HostedContentFilterRule", "Set-DkimSigningConfig")
+  | extend Details = tostring(RawEventData)
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
+false_positives:
+  - Consolidating policies during a migration.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://attack.mitre.org/techniques/T1685/
