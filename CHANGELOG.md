@@ -26,6 +26,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- `soc_azure_privileged_role_assignment` 1.0.1 no longer alerts on role assignments that failed. It now looks back one day, so it can match a request to its result.
+- `identity_ai_service_app_credential_add` 1.0.2 no longer alerts on service principal updates that did not change a credential.
 - **Defender XDR import works with the current Microsoft Graph v1.0 API.** Payloads now send `id`, `status`, `schedule.frequency`, `tactics` and `entityMappings`. The fields used before were [removed on 2026-10-01](https://learn.microsoft.com/en-us/graph/api/resources/security-alerttemplate?view=graph-rest-beta).
 - Sentinel rules on Defender tables use `TimeGenerated`, the time column in the Azure Monitor table reference.
 - Rendered rules use ATT&CK v18 technique ids, which Microsoft Sentinel accepts.
