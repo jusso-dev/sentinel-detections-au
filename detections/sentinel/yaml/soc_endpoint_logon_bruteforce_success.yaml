@@ -1,0 +1,44 @@
+id: ba709fa2-06c5-50f8-837f-0e998efba0cb
+name: Device Logon Brute Force Followed by Success
+description: 'Detects many failed logons to a device from one address that end in a successful logon.
+  ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110.001
+query: 'DeviceLogonEvents
+
+  | where isnotempty(RemoteIP) and LogonType in ("Network", "RemoteInteractive")
+
+  | summarize Failures = countif(ActionType == "LogonFailed"), LastSuccess = maxif(TimeGenerated, ActionType
+  == "LogonSuccess"), FirstFailure = minif(TimeGenerated, ActionType == "LogonFailed"), Accounts = make_set(AccountName,
+  25), arg_max(TimeGenerated, ReportId) by DeviceId, DeviceName, RemoteIP
+
+  | where Failures >= 20 and LastSuccess > FirstFailure
+
+  | project TimeGenerated, ReportId, DeviceId, DeviceName, RemoteIP, Failures, FirstFailure, LastSuccess,
+  Accounts
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceLogonEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: RemoteIP

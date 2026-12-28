@@ -1,0 +1,53 @@
+id: 7554104d-a046-5800-ba94-2e6e80d727d4
+name: Linux or macOS Download Piped to a Shell
+description: 'Detects a download from the internet being run directly by a shell. ISM controls: ISM-0580,
+  ISM-1405, ISM-0843.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- CommandAndControl
+relevantTechniques:
+- T1059.004
+- T1105
+query: 'DeviceProcessEvents
+
+  | where FileName in~ ("sh", "bash", "zsh", "dash")
+
+  | where ProcessCommandLine has_any ("curl", "wget")
+
+  | where ProcessCommandLine matches regex "\\|\\s*(sudo\\s+)?(ba|z|da)?sh\\b" or ProcessCommandLine has
+  "base64 -d"
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName,
+  ProcessCommandLine, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine

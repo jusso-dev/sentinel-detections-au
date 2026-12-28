@@ -1,0 +1,43 @@
+id: e5ae6602-15ed-57a2-97d5-785c34ca2889
+name: Impersonation or Spoofed Email Delivered
+description: 'Detects a delivered message that impersonates a protected user, domain or brand, or that
+  spoofs its sender. This is the start of most business email compromise. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- InitialAccess
+relevantTechniques:
+- T1656
+- T1566
+query: 'EmailEvents
+
+  | where EmailDirection == "Inbound" and DeliveryAction in ("Delivered", "Junked")
+
+  | where DetectionMethods has_any ("Impersonation user", "Impersonation domain", "Impersonation brand",
+  "Spoof intra-org", "Spoof external domain", "Spoof DMARC")
+
+  | project TimeGenerated, ReportId, NetworkMessageId, SenderFromAddress, RecipientEmailAddress, Subject,
+  ThreatTypes, DetectionMethods, DeliveryAction, DeliveryLocation
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - EmailEvents
+entityMappings:
+- entityType: MailMessage
+  fieldMappings:
+  - identifier: NetworkMessageId
+    columnName: NetworkMessageId
+- entityType: MailMessage
+  fieldMappings:
+  - identifier: Sender
+    columnName: SenderFromAddress

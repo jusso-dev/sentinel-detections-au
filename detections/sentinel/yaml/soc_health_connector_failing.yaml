@@ -1,0 +1,29 @@
+id: fbd13e03-d818-56cc-88d9-aaf05d6feb59
+name: Microsoft Sentinel Data Connector Failing
+description: 'Detects a data connector that reports a failure to collect data. ISM controls: ISM-0580,
+  ISM-1405.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.008
+query: 'SentinelHealth
+
+  | where SentinelResourceType =~ "Data connector"
+
+  | where Status =~ "Failure"
+
+  | summarize Failures = count(), Reasons = make_set(Reason, 5), arg_max(TimeGenerated, Description) by
+  SentinelResourceName, SentinelResourceKind
+
+  | project TimeGenerated, SentinelResourceName, SentinelResourceKind, Failures, Reasons, Description
+
+  '
+version: 1.0.0

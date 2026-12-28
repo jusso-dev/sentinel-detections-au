@@ -1,0 +1,43 @@
+id: 28761c31-f19e-58c4-a857-d31c542b3610
+name: Email Bombing of One Recipient
+description: 'Detects one mailbox receiving messages from an unusually large number of senders. Attackers
+  follow this with a fake help desk call. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1499
+query: 'EmailEvents
+
+  | where EmailDirection == "Inbound"
+
+  | summarize Senders = dcount(SenderFromAddress), Messages = count(), Subjects = make_set(Subject, 10),
+  arg_max(TimeGenerated, ReportId, NetworkMessageId) by RecipientEmailAddress, RecipientObjectId
+
+  | where Senders >= 150
+
+  | project TimeGenerated, ReportId, AccountObjectId = RecipientObjectId, RecipientEmailAddress, NetworkMessageId,
+  Senders, Messages, Subjects
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - EmailEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: MailMessage
+  fieldMappings:
+  - identifier: NetworkMessageId
+    columnName: NetworkMessageId

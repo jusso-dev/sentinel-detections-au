@@ -1,0 +1,46 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "09bb3123-a18d-504b-b911-d9093ec72ac7",
+  "displayName": "Application Reading Many Mailboxes",
+  "description": "Detects an application, rather than a user, reading mail in many mailboxes, as with a stolen application credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "CloudAppEvents\n| where ActionType == \"MailItemsAccessed\"\n| extend ClientAppId = tostring(RawEventData.ClientAppId), Mailbox = tostring(RawEventData.MailboxOwnerUPN), LogonType = tostring(RawEventData.LogonType)\n| where isnotempty(ClientAppId) and isnotempty(Mailbox)\n| summarize Mailboxes = dcount(Mailbox), MailboxList = make_set(Mailbox, 25), arg_max(Timestamp, ReportId, IPAddress, AccountObjectId) by ClientAppId\n| where Mailboxes >= 10\n| project Timestamp, ReportId, AccountObjectId, IPAddress, ClientAppId, Mailboxes, MailboxList"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Application Reading Many Mailboxes",
+      "description": "Detects an application, rather than a user, reading mail in many mailboxes, as with a stolen application credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+      "severity": "high",
+      "recommendedActions": "Identify the application, remove its credentials and mail permissions if it is not approved, and list the mailboxes it read (ISM controls: ISM-0580, ISM-1405, ISM-1657).",
+      "tactics": [
+        {
+          "tactic": "Collection",
+          "techniques": [
+            {
+              "technique": "T1114",
+              "subTechniques": [
+                "T1114.002"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "ips": [
+          {
+            "addressColumn": "IPAddress"
+          }
+        ]
+      }
+    }
+  }
+}

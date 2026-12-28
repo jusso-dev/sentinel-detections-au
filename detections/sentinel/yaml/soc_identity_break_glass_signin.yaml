@@ -1,0 +1,40 @@
+id: 1a76bcaa-8c5e-59f9-aa3c-040bcc55cf68
+name: Break-Glass Account Used
+description: 'Detects any sign-in attempt by an emergency access account. Replace the placeholder accounts
+  with your own before enabling this rule. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Persistence
+relevantTechniques:
+- T1078.004
+query: 'let BreakGlassAccounts = dynamic(["breakglass1@example.com.au", "breakglass2@example.com.au"]);
+
+  SigninLogs
+
+  | where UserPrincipalName in~ (BreakGlassAccounts)
+
+  | project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

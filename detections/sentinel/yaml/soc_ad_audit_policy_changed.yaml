@@ -1,0 +1,39 @@
+id: 0a2b1041-6ad8-5d8b-82bd-f6f365740b35
+name: Windows Audit Policy Changed
+description: 'Detects a user account changing the system audit policy, which can stop security events
+  from being recorded. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.002
+query: 'SecurityEvent
+
+  | where EventID == 4719
+
+  | where SubjectUserName !endswith "$"
+
+  | project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, AuditPolicyChanges, SubcategoryGuid
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: SubjectUserName

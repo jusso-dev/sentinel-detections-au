@@ -1,0 +1,43 @@
+id: 3a5811be-5773-599d-b54d-12208a50df85
+name: Repeated MFA Prompts Denied or Ignored
+description: 'Detects a user who fails or ignores several multi-factor authentication prompts in an hour.
+  The password is already known to whoever is signing in. ISM controls: ISM-0580, ISM-1405, ISM-1504,
+  ISM-1657.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1621
+query: 'SigninLogs
+
+  | where ResultType == "500121"
+
+  | summarize Prompts = count(), IPAddresses = make_set(IPAddress, 10), Apps = make_set(AppDisplayName,
+  10), arg_max(TimeGenerated, IPAddress) by UserPrincipalName
+
+  | where Prompts >= 5
+
+  | project TimeGenerated, UserPrincipalName, IPAddress, Prompts, IPAddresses, Apps
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

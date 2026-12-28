@@ -1,0 +1,45 @@
+id: 01dee4dc-29ad-5233-87d1-ab8ecaacb4b4
+name: Cluster Administrator Role Bound in Kubernetes
+description: Detects a role binding to cluster-admin being created or changed in an AKS cluster.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - PrivilegeEscalation
+  - Persistence
+techniques:
+  - T1098.006
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - AKSAudit
+required_data_connectors:
+  - connector_id: AzureKubernetes
+    data_types:
+      - AKSAudit
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIP
+query: |
+  AKSAudit
+  | where Verb in ("create", "update", "patch")
+  | extend Resource = tostring(ObjectRef.resource), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0]), RoleName = tostring(RequestObject.roleRef.name)
+  | where Resource in ("clusterrolebindings", "rolebindings") and RoleName == "cluster-admin"
+  | where UserName !startswith "system:"
+  | project TimeGenerated, UserName, SourceIP, Verb, Resource, RoleName, RequestObject
+false_positives:
+  - Cluster build pipelines.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aksaudit
+  - https://attack.mitre.org/techniques/T1098/006/

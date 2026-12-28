@@ -8,6 +8,7 @@ analysts can also run directly in Sentinel Logs or Defender XDR Advanced Hunting
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import re
 import sys
@@ -38,7 +39,11 @@ TOKEN_SPEC = [
 MASTER_RE = re.compile("|".join(f"(?P<{name}>{pat})" for name, pat in TOKEN_SPEC))
 
 
+RFC1918 = [
+    ipaddress.IPv4Network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+]
 NOW_KEY = "$now"
+ISO_TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T")
 TIMESPAN_UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds"}
 
 
@@ -98,6 +103,14 @@ def _parse_json(val: Any) -> Any:
         return json.loads(val)
     except json.JSONDecodeError:
         return val
+
+
+def _bin(val: Any, size: Any) -> Any:
+    """Round a time or number down to a multiple of `size`."""
+    if isinstance(size, timedelta):
+        when = _parse_time(val)
+        return None if when is None else when - (when - datetime.min.replace(tzinfo=UTC)) % size
+    return None if val is None else val // size * size
 
 
 def _to_str(val: Any) -> str:
@@ -203,11 +216,14 @@ class _ExprParser:
                 "!startswith",
                 "endswith",
                 "!endswith",
+                "matches",
             ):
                 self.consume()
                 if kw in ("in", "in~", "!in", "!in~", "has_any", "has_all"):
                     items = self._parse_tuple()
                     return self._apply_list_op(kw, left, items)
+                if kw == "matches" and self.consume("IDENT").value.lower() != "regex":
+                    raise ValueError("Expected 'regex' after 'matches'")
                 right = self.parse_primary()
                 return self._apply_string_op(kw, left, right)
         return left
@@ -232,7 +248,7 @@ class _ExprParser:
             return _to_str(left).lower() == _to_str(right).lower()
         if op == "!~":
             return _to_str(left).lower() != _to_str(right).lower()
-        if isinstance(left, datetime) or isinstance(right, datetime):
+        if any(isinstance(v, datetime) or ISO_TIME_RE.match(_to_str(v)) for v in (left, right)):
             ltime, rtime = _parse_time(left), _parse_time(right)
             if ltime is None or rtime is None:
                 return False
@@ -254,7 +270,13 @@ class _ExprParser:
         items = [
             v
             for item in items
-            for v in (item.first_column() if isinstance(item, _Table) else [item])
+            for v in (
+                item.first_column()
+                if isinstance(item, _Table)
+                else item
+                if isinstance(item, list)
+                else [item]
+            )
         ]
         if kw in ("in", "!in"):
             res = left in items
@@ -291,6 +313,8 @@ class _ExprParser:
             return hay.lower().endswith(needle.lower())
         if kw == "!endswith":
             return not hay.lower().endswith(needle.lower())
+        if kw == "matches":
+            return re.search(needle, hay) is not None
         raise ValueError(f"Unsupported string operator: {kw}")
 
     def parse_primary(self) -> Any:
@@ -323,7 +347,7 @@ class _ExprParser:
             # Function call
             if self.peek() and self.peek().kind == "LPAREN":
                 args = self._parse_tuple()
-                return self._call_function(low, args)
+                return self._resolve_accessors(self._call_function(low, args))
             # Column / variable lookup with optional .prop / [idx] chain
             val: Any = self.row.get(ident, self.env.get(ident))
             return self._resolve_accessors(val)
@@ -363,7 +387,31 @@ class _ExprParser:
         if name == "isempty":
             return not (args and args[0] is not None and str(args[0]) != "")
         if name == "bin":
-            return _to_str(args[0])[:13] if args else ""
+            return _bin(args[0], args[1])
+        if name == "strlen":
+            return len(_to_str(args[0]))
+        if name == "strcat":
+            return "".join(_to_str(arg) for arg in args)
+        if name == "array_length":
+            return len(args[0]) if isinstance(args[0], list) else None
+        if name in ("toint", "tolong"):
+            try:
+                return int(args[0])
+            except (TypeError, ValueError):
+                return None
+        if name == "iff":
+            return args[1] if args[0] else args[2]
+        if name == "extract":
+            match = re.search(args[0], _to_str(args[2]))
+            return match.group(args[1]) if match else ""
+        if name == "ipv4_is_private":
+            try:
+                address = ipaddress.IPv4Address(_to_str(args[0]))
+            except ValueError:
+                return None
+            return any(address in network for network in RFC1918)
+        if name == "split":
+            return _to_str(args[0]).split(args[1])
         raise ValueError(f"Unsupported KQL function: {name}")
 
 
@@ -481,10 +529,16 @@ def _apply_summarize(
             out_row[alias] = kval
 
         for spec in agg_specs:
-            if "=" in spec:
+            if re.match(r"^\w+\s*=[^=~]", spec):
                 alias, fn_expr = (p.strip() for p in spec.split("=", 1))
             else:
                 alias, fn_expr = spec.strip(), spec.strip()
+            arg_max = re.match(r"^arg_max\s*\((.*)\)$", fn_expr, re.S)
+            if arg_max:
+                cols = [c.strip() for c in arg_max.group(1).split(",")]
+                latest = max(grp_rows, key=lambda r: _to_str(r.get(cols[0])))
+                out_row.update({c: latest.get(c) for c in cols})
+                continue
             out_row[alias] = _eval_agg(fn_expr, grp_rows, env)
         result.append(out_row)
     return result
@@ -505,8 +559,17 @@ def _eval_agg(fn_expr: str, rows: list[dict[str, Any]], env: dict[str, Any]) -> 
         return len(rows)
     if fn_name == "countif":
         return sum(1 for r in rows if bool(_eval_expr(args[0], r, env)))
-    if fn_name == "dcount":
-        return len({_eval_expr(args[0], r, env) for r in rows})
+    if fn_name in ("dcount", "dcountif"):
+        kept = rows if fn_name == "dcount" else [r for r in rows if _eval_expr(args[1], r, env)]
+        return len({_to_str(_eval_expr(args[0], r, env)) for r in kept})
+    if fn_name in ("maxif", "minif"):
+        rows = [r for r in rows if _eval_expr(args[1], r, env)]
+        fn_name = fn_name[:3]
+    if fn_name in ("sum", "min", "max"):
+        vals = [v for r in rows if (v := _eval_expr(args[0], r, env)) is not None]
+        if fn_name == "sum":
+            return sum(vals)
+        return (min if fn_name == "min" else max)(vals, default=None)
     if fn_name == "make_set":
         seen: list[Any] = []
         limit = int(args[1]) if len(args) > 1 else None
@@ -553,7 +616,13 @@ def evaluate_kql(
             var_name = let_match.group(1)
             rhs = let_match.group(2).strip()
             is_tabular = len(_split_top_level_preserving_strings(rhs, "|")) > 1
-            env[var_name] = _Table(_run_pipeline(rhs, tables, env)) if is_tabular else rhs
+            dynamic = re.match(r"^dynamic\s*\((.*)\)$", rhs, re.S)
+            if is_tabular:
+                env[var_name] = _Table(_run_pipeline(rhs, tables, env))
+            elif dynamic:
+                env[var_name] = json.loads(dynamic.group(1))
+            else:
+                env[var_name] = _eval_expr(rhs, {}, env)
         else:
             tabular = stmt
 
@@ -675,6 +744,26 @@ def render_datatable_kql(table_name: str, rows: list[dict[str, Any]], rule_query
     return datatable_block + rule_query.strip() + "\n"
 
 
+def _expand_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Expand `_repeat: N` sample rows, replacing {i} in string values with 1 to N."""
+    expanded: list[dict[str, Any]] = []
+    for row in rows:
+        template = {k: v for k, v in row.items() if k != "_repeat"}
+        for i in range(1, row.get("_repeat", 1) + 1):
+            expanded.append(
+                {
+                    k: v.replace("{i}", str(i)) if isinstance(v, str) else v
+                    for k, v in template.items()
+                }
+            )
+    return expanded
+
+
+def _case_tables(case: dict[str, Any], table_name: str) -> dict[str, list[dict[str, Any]]]:
+    tables = case.get("tables") or {table_name: case.get("rows") or []}
+    return {name: _expand_rows(rows) for name, rows in tables.items()}
+
+
 def run_harness(repo_root: Path) -> list[str]:
     """Run every detection rule against its positive and negative sample datasets."""
     errors: list[str] = []
@@ -709,7 +798,7 @@ def run_harness(repo_root: Path) -> list[str]:
 
         for case in pos_cases:
             case_name = case["name"]
-            case_tables = case.get("tables") or {table_name: case.get("rows") or []}
+            case_tables = _case_tables(case, table_name)
             dt_kql = query
             for name, rows in case_tables.items():
                 dt_kql = render_datatable_kql(name, rows, dt_kql)
@@ -726,7 +815,7 @@ def run_harness(repo_root: Path) -> list[str]:
 
         for case in neg_cases:
             case_name = case["name"]
-            case_tables = case.get("tables") or {table_name: case.get("rows") or []}
+            case_tables = _case_tables(case, table_name)
             dt_kql = query
             for name, rows in case_tables.items():
                 dt_kql = render_datatable_kql(name, rows, dt_kql)

@@ -1,0 +1,28 @@
+rule: detections/rules/soc_azure_storage_anonymous_read.yaml
+table: StorageBlobLogs
+positive_cases:
+  - name: Sixty blobs read anonymously
+    rows:
+      - _repeat: 60
+        TimeGenerated: '2026-12-01T03:00:00Z'
+        AccountName: stprod
+        OperationName: GetBlob
+        StatusCode: '200'
+        AuthenticationType: Anonymous
+        CallerIpAddress: 203.0.113.60:5123
+        ResponseBodySize: 1000
+        UserAgentHeader: curl/8
+        Uri: https://stprod.blob.core.windows.net/c/{i}
+negative_cases:
+  - name: Sixty blobs read with a user identity
+    rows:
+      - _repeat: 60
+        TimeGenerated: '2026-12-01T03:00:00Z'
+        AccountName: stprod
+        OperationName: GetBlob
+        StatusCode: '200'
+        AuthenticationType: OAuth
+        CallerIpAddress: 203.0.113.60:5123
+        ResponseBodySize: 1000
+        UserAgentHeader: curl/8
+        Uri: https://stprod.blob.core.windows.net/c/{i}

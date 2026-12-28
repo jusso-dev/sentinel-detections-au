@@ -1,0 +1,43 @@
+id: fd10f2b9-5164-52fb-bf09-718d7b3f27e1
+name: Possible DNS Tunnelling
+description: 'Detects a client making many long and unique DNS queries, a sign of data being carried in
+  DNS. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+- Exfiltration
+relevantTechniques:
+- T1071.004
+- T1048
+query: 'ASimDnsActivityLogs
+
+  | where strlen(DnsQuery) >= 60
+
+  | where not(DnsQuery endswith ".in-addr.arpa" or DnsQuery endswith ".ip6.arpa" or DnsQuery endswith
+  ".microsoft.com" or DnsQuery endswith ".windows.net")
+
+  | summarize Queries = dcount(DnsQuery), Samples = make_set(DnsQuery, 10), LastSeen = max(TimeGenerated)
+  by SrcIpAddr
+
+  | where Queries >= 200
+
+  | project TimeGenerated = LastSeen, ClientIP = SrcIpAddr, Queries, Samples
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientIP

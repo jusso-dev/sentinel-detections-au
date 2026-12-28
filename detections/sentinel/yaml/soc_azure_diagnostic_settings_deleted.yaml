@@ -1,0 +1,40 @@
+id: 12b2306d-7908-52db-9c54-7a2f5f6650c4
+name: Azure Diagnostic Settings Deleted
+description: 'Detects diagnostic settings being deleted, which stops resource or directory logs from reaching
+  the workspace. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.008
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Insights/diagnosticSettings/delete", "microsoft.aadiam/diagnosticSettings/delete")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

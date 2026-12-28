@@ -1,0 +1,44 @@
+id: 0a33502c-b8f1-51c8-b0b3-5ebd8e5cff8e
+name: Mass Deletion in SharePoint or OneDrive
+description: 'Detects one account deleting two hundred or more items in a short time. ISM controls: ISM-0580,
+  ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1485
+query: 'CloudAppEvents
+
+  | where ActionType in ("FileDeleted", "FileRecycled", "FileDeletedFirstStageRecycleBin", "FileDeletedSecondStageRecycleBin",
+  "FolderDeleted")
+
+  | summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(TimeGenerated, ReportId,
+  IPAddress, CountryCode) by AccountObjectId, AccountDisplayName
+
+  | where Items >= 200
+
+  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items,
+  Samples
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

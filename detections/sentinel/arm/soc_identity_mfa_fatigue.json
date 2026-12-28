@@ -1,0 +1,75 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/3a5811be-5773-599d-b54d-12208a50df85')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/3a5811be-5773-599d-b54d-12208a50df85')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Repeated MFA Prompts Denied or Ignored",
+        "description": "Detects a user who fails or ignores several multi-factor authentication prompts in an hour. The password is already known to whoever is signing in. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "severity": "High",
+        "enabled": false,
+        "query": "SigninLogs\n| where ResultType == \"500121\"\n| summarize Prompts = count(), IPAddresses = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 10), arg_max(TimeGenerated, IPAddress) by UserPrincipalName\n| where Prompts >= 5\n| project TimeGenerated, UserPrincipalName, IPAddress, Prompts, IPAddresses, Apps",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1621"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "7af5e01f-5e75-5110-8ed7-8358adade25c",
+  "displayName": "Phishing or Malware Email Delivered to an Inbox",
+  "description": "Detects an inbound message that Defender for Office 365 classed as phishing or malware but that was delivered to an inbox. ISM controls: ISM-0580, ISM-1405.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "EmailEvents\n| where EmailDirection == \"Inbound\"\n| where ThreatTypes has_any (\"Phish\", \"Malware\")\n| where DeliveryAction == \"Delivered\" and DeliveryLocation has \"Inbox\"\n| project Timestamp, ReportId, NetworkMessageId, SenderFromAddress, RecipientEmailAddress, Subject, ThreatTypes, DetectionMethods, DeliveryAction, DeliveryLocation"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Phishing or Malware Email Delivered to an Inbox",
+      "description": "Detects an inbound message that Defender for Office 365 classed as phishing or malware but that was delivered to an inbox. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "high",
+      "recommendedActions": "Remove the message from every mailbox, block the sender and links, and check whether the recipient clicked or replied (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "InitialAccess",
+          "techniques": [
+            {
+              "technique": "T1566",
+              "subTechniques": [
+                "T1566.002",
+                "T1566.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "mailboxes": [
+          {
+            "primaryAddressColumn": "RecipientEmailAddress"
+          }
+        ],
+        "mailMessages": [
+          {
+            "networkMessageIdColumn": "NetworkMessageId",
+            "recipientColumn": "RecipientEmailAddress",
+            "senderColumn": "SenderFromAddress",
+            "subjectColumn": "Subject"
+          }
+        ]
+      }
+    }
+  }
+}

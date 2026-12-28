@@ -1,0 +1,59 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "43c1385d-9c44-5757-a97b-63da24b8cc50",
+  "displayName": "ClickFix: Command Pasted Into the Run Dialog",
+  "description": "Detects Explorer starting a script interpreter with a download command, as fake CAPTCHA and ClickFix pages instruct users to do. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1621.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where InitiatingProcessFileName =~ \"explorer.exe\"\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"mshta.exe\", \"curl.exe\", \"msiexec.exe\", \"wscript.exe\")\n| where ProcessCommandLine has_any (\"http:\", \"https:\", \"iwr\", \"irm\", \"iex\", \"Invoke-Expression\", \"Invoke-WebRequest\", \"DownloadString\", \"FromBase64String\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "ClickFix: Command Pasted Into the Run Dialog",
+      "description": "Detects Explorer starting a script interpreter with a download command, as fake CAPTCHA and ClickFix pages instruct users to do. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1621.",
+      "severity": "high",
+      "recommendedActions": "Ask the user what page they visited, isolate the device, reset their password and revoke their sessions (ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1621).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1204",
+              "subTechniques": [
+                "T1204.004"
+              ]
+            },
+            {
+              "technique": "T1059",
+              "subTechniques": [
+                "T1059.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/cce6b275-c9c3-5ccb-b3ba-4674f24cc8df')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/cce6b275-c9c3-5ccb-b3ba-4674f24cc8df')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Accessibility Tool Replaced With a Debugger",
+        "description": "Detects a debugger set on a sign-in screen accessibility tool, which opens a system shell before logon. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+        "severity": "High",
+        "enabled": true,
+        "query": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where RegistryKey contains \"\\\\Image File Execution Options\\\\\"\n| where RegistryKey has_any (\"sethc.exe\", \"utilman.exe\", \"osk.exe\", \"narrator.exe\", \"magnify.exe\", \"displayswitch.exe\", \"atbroker.exe\")\n| where RegistryValueName =~ \"Debugger\"\n| project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1546"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1546.008",
+          "T1546.012"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              }
+            ]
+          },
+          {
+            "entityType": "RegistryKey",
+            "fieldMappings": [
+              {
+                "identifier": "Key",
+                "columnName": "RegistryKey"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

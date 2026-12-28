@@ -1,0 +1,46 @@
+id: 12b2306d-7908-52db-9c54-7a2f5f6650c4
+name: Azure Diagnostic Settings Deleted
+description: Detects diagnostic settings being deleted, which stops resource or directory logs from
+  reaching the workspace.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+query: |
+  AzureActivity
+  | where OperationNameValue in~ ("Microsoft.Insights/diagnosticSettings/delete", "microsoft.aadiam/diagnosticSettings/delete")
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+false_positives:
+  - Decommissioning a resource.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://attack.mitre.org/techniques/T1685/002/

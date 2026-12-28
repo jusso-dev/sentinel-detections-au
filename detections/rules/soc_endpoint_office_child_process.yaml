@@ -1,0 +1,63 @@
+id: 747298a0-10c9-56a5-8dab-c2586c376ed6
+name: Office Application Started a Script Interpreter or Shell
+description: Detects a Microsoft Office application starting a shell, script interpreter or proxy
+  binary, the usual sign of a malicious document.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+  - InitialAccess
+techniques:
+  - T1204.002
+  - T1566.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+  - ISM-1621
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+defender_xdr:
+  recommended_actions: Isolate the device, find the document and its sender, and remove the message
+    from other mailboxes.
+query: |
+  DeviceProcessEvents
+  | where InitiatingProcessFileName in~ ("winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe", "msaccess.exe", "mspub.exe", "visio.exe")
+  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "msbuild.exe", "wmic.exe", "schtasks.exe")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - Finance add-ins and macros that call a shell.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1204/002/
+  - https://attack.mitre.org/techniques/T1566/001/

@@ -1,0 +1,46 @@
+id: 9d81beb2-9624-54e2-bb97-69dc3a1ec32b
+name: Kernel Driver Loaded From a User-Writable Folder
+description: 'Detects a driver loaded from a temporary, download or public folder, as in attacks that
+  bring a vulnerable driver to stop security tools. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+relevantTechniques:
+- T1068
+query: 'DeviceEvents
+
+  | where ActionType == "DriverLoad"
+
+  | where FolderPath contains "\\Temp\\" or FolderPath contains "\\Users\\" or FolderPath contains "\\ProgramData\\"
+  or FolderPath contains "\\Perflogs\\"
+
+  | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
+  InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields,
+  ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName

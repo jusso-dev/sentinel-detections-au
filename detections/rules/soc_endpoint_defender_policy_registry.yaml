@@ -1,0 +1,59 @@
+id: 1b297a91-9d6d-5bf9-b48f-a78a21e0056a
+name: Microsoft Defender Disabled Through the Registry
+description: Detects registry policy values that disable Microsoft Defender Antivirus or its tamper
+  protection.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685
+  - T1112
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceRegistryEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceRegistryEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: RegistryKey
+    field_mappings:
+      - identifier: Key
+        column_name: RegistryKey
+defender_xdr:
+  recommended_actions: Restore the policy, turn on tamper protection, and find what ran while protection
+    was off.
+query: |
+  DeviceRegistryEvents
+  | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
+  | where RegistryKey contains "\\Microsoft\\Windows Defender"
+  | where (RegistryValueName in~ ("DisableAntiSpyware", "DisableAntiVirus", "DisableRealtimeMonitoring", "DisableBehaviorMonitoring", "DisableOnAccessProtection", "DisableScanOnRealtimeEnable", "DisableIOAVProtection") and RegistryValueData in ("1", "0x1", "0x00000001"))
+      or (RegistryValueName =~ "TamperProtection" and RegistryValueData in ("0", "4", "0x0", "0x4"))
+  | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+false_positives:
+  - Migration to another antivirus product.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceregistryevents-table
+  - https://attack.mitre.org/techniques/T1685/
+  - https://attack.mitre.org/techniques/T1112/

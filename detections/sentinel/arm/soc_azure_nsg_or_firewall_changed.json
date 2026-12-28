@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/a52fa83c-102f-596e-b676-02258cc344ad')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/a52fa83c-102f-596e-b676-02258cc344ad')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Network Security Rule or Firewall Changed",
+        "description": "Detects changes to network security group rules or Azure Firewall policy, or their deletion. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Network/networkSecurityGroups/securityRules/write\", \"Microsoft.Network/networkSecurityGroups/securityRules/delete\", \"Microsoft.Network/networkSecurityGroups/delete\", \"Microsoft.Network/azureFirewalls/delete\", \"Microsoft.Network/firewallPolicies/ruleCollectionGroups/write\", \"Microsoft.Network/firewallPolicies/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1562.007"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

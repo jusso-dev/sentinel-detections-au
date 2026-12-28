@@ -1,0 +1,42 @@
+id: e0c8d87a-df36-5841-aed4-25f345629236
+name: SID History Added to an Account
+description: 'Detects SID history being added to an account, which can give it the rights of a privileged
+  account without group membership. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+- DefenseEvasion
+relevantTechniques:
+- T1134.005
+query: 'SecurityEvent
+
+  | where EventID in (4765, 4766)
+
+  | project TimeGenerated, Computer, EventID, TargetUserName, SubjectUserName, SubjectDomainName
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUserName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: SubjectUserName

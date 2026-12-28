@@ -1,0 +1,60 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "6ad98099-e842-5161-aafb-ad44ebf2ee17",
+  "displayName": "Burst of Reconnaissance Commands on One Device",
+  "description": "Detects one account running five or more different discovery commands on a device in a short time. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where FileName in~ (\"whoami.exe\", \"net.exe\", \"net1.exe\", \"nltest.exe\", \"ipconfig.exe\", \"systeminfo.exe\", \"quser.exe\", \"qwinsta.exe\", \"tasklist.exe\", \"arp.exe\", \"route.exe\", \"netstat.exe\", \"dsquery.exe\", \"nslookup.exe\", \"klist.exe\", \"cmdkey.exe\")\n| where AccountName !~ \"system\" and AccountName !endswith \"$\"\n| summarize Tools = dcount(tolower(FileName)), Commands = make_set(ProcessCommandLine, 25), arg_max(Timestamp, ReportId, AccountSid) by DeviceId, DeviceName, AccountName\n| where Tools >= 5\n| project Timestamp, ReportId, DeviceId, DeviceName, AccountName, AccountSid, Tools, Commands"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Burst of Reconnaissance Commands on One Device",
+      "description": "Detects one account running five or more different discovery commands on a device in a short time. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "medium",
+      "recommendedActions": "Review the parent process and the commands in order. Isolate the device if the user did not run them (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "Discovery",
+          "techniques": [
+            {
+              "technique": "T1087",
+              "subTechniques": [
+                "T1087.002"
+              ]
+            },
+            {
+              "technique": "T1069",
+              "subTechniques": [
+                "T1069.002"
+              ]
+            },
+            {
+              "technique": "T1482"
+            },
+            {
+              "technique": "T1033"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ]
+      }
+    }
+  }
+}

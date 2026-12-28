@@ -1,0 +1,35 @@
+id: 1dcd3eeb-480e-58f8-bd7c-4b7c0ab46cf0
+name: Directory Reconnaissance Tool Calling Microsoft Graph
+description: 'Detects Microsoft Graph requests whose user agent names a known Entra ID reconnaissance
+  or attack tool. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+relevantTechniques:
+- T1087.004
+- T1069.003
+query: 'MicrosoftGraphActivityLogs
+
+  | where UserAgent has_any ("azurehound", "bloodhound", "roadtools", "roadrecon", "aadinternals", "graphrunner",
+  "teamfiltration", "scoutsuite")
+
+  | summarize Requests = count(), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by UserId,
+  ServicePrincipalId, AppId, IPAddress, UserAgent
+
+  | project TimeGenerated = LastSeen, UserId, ServicePrincipalId, AppId, IPAddress, UserAgent, Requests,
+  Uris
+
+  '
+version: 1.0.0
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

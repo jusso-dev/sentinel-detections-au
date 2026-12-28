@@ -1,0 +1,53 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "d287e66c-b2a8-54dd-92f4-20646478bb15",
+  "displayName": "Regsvr32 Loading a Remote or Scriptlet File",
+  "description": "Detects regsvr32.exe loading a scriptlet or a remote file, known as Squiblydoo. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where FileName =~ \"regsvr32.exe\"\n| where ProcessCommandLine has_any (\"scrobj.dll\", \"http:\", \"https:\") or ProcessCommandLine has \".sct\"\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Regsvr32 Loading a Remote or Scriptlet File",
+      "description": "Detects regsvr32.exe loading a scriptlet or a remote file, known as Squiblydoo. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device, collect an investigation package, and review what the account did before and after this event (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1218",
+              "subTechniques": [
+                "T1218.010"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

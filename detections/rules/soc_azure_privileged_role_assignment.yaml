@@ -1,0 +1,49 @@
+id: 152db065-e758-5da6-8fc5-930ccedbc0ff
+name: Owner or Access Administrator Role Assigned in Azure
+description: Detects the Owner, User Access Administrator or Role Based Access Control Administrator
+  role being assigned in Azure.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1098.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+query: |
+  AzureActivity
+  | where OperationNameValue =~ "Microsoft.Authorization/roleAssignments/write"
+  | where Properties has_any ("8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9", "f58310d9-a9f6-439a-9e8d-f62e7b41a168")
+  | summarize arg_max(TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, Properties) by CorrelationId
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, Properties, CorrelationId
+false_positives:
+  - Landing zone and subscription provisioning pipelines.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://attack.mitre.org/techniques/T1098/003/

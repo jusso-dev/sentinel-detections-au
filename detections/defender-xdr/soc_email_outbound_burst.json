@@ -1,0 +1,44 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "4c2fdbec-fa78-53e4-b95b-92b153461a9e",
+  "displayName": "Mailbox Sending an Unusual Volume of External Email",
+  "description": "Detects one mailbox sending to two hundred or more external recipients in a short time. ISM controls: ISM-0580, ISM-1405, ISM-1504.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "EmailEvents\n| where EmailDirection == \"Outbound\"\n| summarize Recipients = dcount(RecipientEmailAddress), Subjects = make_set(Subject, 10), arg_max(Timestamp, ReportId, NetworkMessageId) by SenderFromAddress, SenderObjectId\n| where Recipients >= 200\n| project Timestamp, ReportId, AccountObjectId = SenderObjectId, NetworkMessageId, SenderFromAddress, Recipients, Subjects"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Mailbox Sending an Unusual Volume of External Email",
+      "description": "Detects one mailbox sending to two hundred or more external recipients in a short time. ISM controls: ISM-0580, ISM-1405, ISM-1504.",
+      "severity": "medium",
+      "recommendedActions": "Contact the user by phone. If they did not send the messages, disable the account and revoke its sessions (ISM controls: ISM-0580, ISM-1405, ISM-1504).",
+      "tactics": [
+        {
+          "tactic": "LateralMovement",
+          "techniques": [
+            {
+              "technique": "T1534"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "mailMessages": [
+          {
+            "networkMessageIdColumn": "NetworkMessageId",
+            "senderColumn": "SenderFromAddress"
+          }
+        ]
+      }
+    }
+  }
+}

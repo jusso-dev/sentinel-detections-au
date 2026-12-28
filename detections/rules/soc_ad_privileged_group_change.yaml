@@ -1,0 +1,48 @@
+id: 3503ead4-f34a-56f8-987d-ae3d910ae21b
+name: Member Added to a Privileged Active Directory Group
+description: Detects an account being added to a built-in privileged Active Directory group such
+  as Domain Admins.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1098.007
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+query: |
+  SecurityEvent
+  | where EventID in (4728, 4732, 4756)
+  | where TargetUserName in~ ("Domain Admins", "Enterprise Admins", "Schema Admins", "Administrators", "Account Operators", "Backup Operators", "Server Operators", "Print Operators", "DnsAdmins", "Group Policy Creator Owners", "Key Admins", "Enterprise Key Admins", "Exchange Windows Permissions", "Organization Management")
+  | project TimeGenerated, Computer, EventID, GroupName = TargetUserName, MemberName, MemberSid, SubjectUserName, SubjectDomainName
+false_positives:
+  - Approved access changes.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityevent
+  - https://attack.mitre.org/techniques/T1098/007/

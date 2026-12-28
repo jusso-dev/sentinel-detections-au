@@ -1,0 +1,55 @@
+id: 31e06404-30a2-5224-9db3-3f9e8b51aa76
+name: Credential Theft From LSASS Blocked or Audited by Attack Surface Reduction
+description: Detects the attack surface reduction rule for LSASS credential theft blocking or auditing
+  a process.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1003.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - DeviceEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+defender_xdr:
+  recommended_actions: Identify the process. If it is not known software, isolate the device and
+    reset exposed credentials.
+query: |
+  DeviceEvents
+  | where ActionType in ("AsrLsassCredentialTheftBlocked", "AsrLsassCredentialTheftAudited")
+  | where not(InitiatingProcessFolderPath contains "\\Program Files" and InitiatingProcessFileName has_any ("update", "setup"))
+  | project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId
+false_positives:
+  - Software updaters that open LSASS without needing to.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceevents-table
+  - https://attack.mitre.org/techniques/T1003/001/

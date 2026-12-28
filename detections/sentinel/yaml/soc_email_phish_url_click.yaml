@@ -1,0 +1,50 @@
+id: a7760419-e8ce-5c07-adeb-15e6ea5bce85
+name: User Opened a Phishing or Malware Link
+description: 'Detects a user who reached a link that Safe Links classed as phishing or malware, including
+  by continuing past the warning page. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- InitialAccess
+relevantTechniques:
+- T1204.001
+- T1566.002
+query: 'UrlClickEvents
+
+  | where ThreatTypes has_any ("Phish", "Malware")
+
+  | where ActionType == "ClickAllowed" or IsClickedThrough == true
+
+  | project TimeGenerated, ReportId, AccountUpn, Url, ActionType, IsClickedThrough, ThreatTypes, Workload,
+  IPAddress, NetworkMessageId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - UrlClickEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountUpn
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Url
+- entityType: MailMessage
+  fieldMappings:
+  - identifier: NetworkMessageId
+    columnName: NetworkMessageId

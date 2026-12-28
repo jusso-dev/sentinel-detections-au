@@ -1,0 +1,63 @@
+id: 38fa20c7-b9a4-5ee8-8d9f-38198fee71f8
+name: PsExec or Similar Remote Service Execution
+description: Detects processes started by PsExec, PAExec, Impacket or similar tools on the target
+  device.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+  - LateralMovement
+techniques:
+  - T1569.002
+  - T1021.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+defender_xdr:
+  recommended_actions: Find the source device and account, isolate both devices, and look for the
+    same service name elsewhere.
+query: |
+  DeviceProcessEvents
+  | where InitiatingProcessFileName in~ ("psexesvc.exe", "paexec.exe", "csexecsvc.exe", "remcomsvc.exe")
+      or (InitiatingProcessFileName =~ "wmiprvse.exe" and ProcessCommandLine has_all ("cmd.exe", "127.0.0.1", "ADMIN$"))
+      or (InitiatingProcessFileName =~ "services.exe" and ProcessCommandLine has_all ("cmd.exe", "127.0.0.1"))
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - Administrators who still use PsExec.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1569/002/
+  - https://attack.mitre.org/techniques/T1021/002/

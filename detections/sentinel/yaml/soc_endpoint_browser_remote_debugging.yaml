@@ -1,0 +1,51 @@
+id: 9c64148e-8e6f-5536-9224-c8f1de0de8d4
+name: Browser Started With Remote Debugging to Steal Sessions
+description: 'Detects a browser started with remote debugging against a real user profile, which lets
+  malware read session cookies. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1657.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1539
+query: 'DeviceProcessEvents
+
+  | where FileName in~ ("chrome.exe", "msedge.exe", "brave.exe", "firefox.exe")
+
+  | where ProcessCommandLine has "remote-debugging-port"
+
+  | where InitiatingProcessFileName !in~ ("chromedriver.exe", "msedgedriver.exe", "node.exe", "code.exe",
+  "devenv.exe")
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName,
+  ProcessCommandLine, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine

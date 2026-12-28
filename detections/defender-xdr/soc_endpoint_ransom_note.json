@@ -1,0 +1,49 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "3550de98-0422-5072-9e5a-385f8cc6f602",
+  "displayName": "Ransom Note Written to Many Folders",
+  "description": "Detects a file named like a ransom note being created in several folders. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceFileEvents\n| where ActionType == \"FileCreated\"\n| where FileName matches regex \"(?i)(readme|recover|restore|decrypt|how[_ -]?to|ransom|unlock|your[_ -]?files).*\\\\.(txt|hta|html)$\"\n| summarize Folders = dcount(FolderPath), arg_max(Timestamp, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, FileName, InitiatingProcessFileName\n| where Folders >= 10\n| project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, FileName, InitiatingProcessFileName, Folders"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Ransom Note Written to Many Folders",
+      "description": "Detects a file named like a ransom note being created in several folders. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device immediately, protect backups, and start your ransomware response plan (ISM controls: ISM-0580, ISM-1405, ISM-1511).",
+      "tactics": [
+        {
+          "tactic": "Impact",
+          "techniques": [
+            {
+              "technique": "T1486"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

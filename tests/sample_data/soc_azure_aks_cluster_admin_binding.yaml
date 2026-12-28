@@ -1,0 +1,36 @@
+rule: detections/rules/soc_azure_aks_cluster_admin_binding.yaml
+table: AKSAudit
+positive_cases:
+  - name: Cluster administrator bound
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Verb: create
+        ObjectRef:
+          resource: clusterrolebindings
+        User:
+          username: jcitizen@example.com.au
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 101
+        RequestObject:
+          roleRef:
+            name: cluster-admin
+        UserAgent: kubectl
+negative_cases:
+  - name: View role bound
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Verb: create
+        ObjectRef:
+          resource: clusterrolebindings
+        User:
+          username: jcitizen@example.com.au
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 101
+        RequestObject:
+          roleRef:
+            name: view
+        UserAgent: kubectl

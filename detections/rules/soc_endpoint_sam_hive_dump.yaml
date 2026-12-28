@@ -1,0 +1,62 @@
+id: e22e9516-0571-5ec2-bb7a-44c567d0056e
+name: Registry Hive Saved to Steal Password Hashes
+description: Detects the SAM, SECURITY or SYSTEM registry hive being saved to a file.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1003.002
+  - T1003.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+  - ISM-1657
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+defender_xdr:
+  recommended_actions: Isolate the device, reset local administrator passwords, and check for use
+    of those accounts on other devices.
+query: |
+  DeviceProcessEvents
+  | where FileName =~ "reg.exe"
+  | where ProcessCommandLine has_any ("save", "export")
+  | where ProcessCommandLine matches regex "(?i)(hklm|hkey_local_machine)\\\\(sam|security|system)(\\s|\"|$)"
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - Backup agents that export registry hives.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1003/002/
+  - https://attack.mitre.org/techniques/T1003/004/

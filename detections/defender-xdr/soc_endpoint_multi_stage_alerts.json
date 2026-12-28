@@ -1,0 +1,47 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "7d79729c-875c-56c3-ac6e-4e215986f21c",
+  "displayName": "Device With Alerts Across Several Attack Stages",
+  "description": "Detects a device with alerts from three or more attack categories in a day. Together they matter more than each alert alone. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "AlertEvidence\n| where isnotempty(DeviceId) and EntityType =~ \"Machine\"\n| summarize Stages = dcount(Categories), Alerts = dcount(AlertId), Titles = make_set(Title, 20), StageList = make_set(Categories, 10), arg_max(Timestamp, AlertId) by DeviceId, DeviceName\n| where Stages >= 3 and Alerts >= 3\n| project Timestamp, DeviceId, DeviceName, AlertId, Stages, Alerts, StageList, Titles"
+  },
+  "schedule": {
+    "frequency": "P1D"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Device With Alerts Across Several Attack Stages",
+      "description": "Detects a device with alerts from three or more attack categories in a day. Together they matter more than each alert alone. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "high",
+      "recommendedActions": "Investigate the device as one incident and isolate it unless the alerts are explained (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1204"
+            }
+          ]
+        },
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1547"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ]
+      }
+    }
+  }
+}

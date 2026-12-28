@@ -1,0 +1,49 @@
+id: 1c3e54df-0118-53e9-b06c-083f59208c1e
+name: Linux Scheduled Job Created in a System Folder
+description: 'Detects a new or changed cron file, or a systemd timer, made by an interactive or web process.
+  ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- Execution
+relevantTechniques:
+- T1053.003
+query: 'DeviceFileEvents
+
+  | where ActionType in ("FileCreated", "FileModified")
+
+  | where FolderPath startswith "/etc/cron" or FolderPath startswith "/var/spool/cron" or (FolderPath
+  startswith "/etc/systemd/system" and FileName endswith ".timer")
+
+  | where InitiatingProcessFileName in~ ("bash", "sh", "dash", "zsh", "python", "python3", "perl", "php",
+  "curl", "wget", "tee", "crontab", "java", "node", "nginx", "apache2", "httpd")
+
+  | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,
+  ActionType, FileName, FolderPath, InitiatingProcessFileName, InitiatingProcessCommandLine
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceFileEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName

@@ -1,0 +1,44 @@
+id: a7da720e-e16e-5ba0-8980-eb28160707ad
+name: Domain Federation or Authentication Settings Changed
+description: 'Detects changes to domain federation or authentication type. A rogue federated domain lets
+  an attacker sign in as any user. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- PrivilegeEscalation
+relevantTechniques:
+- T1484.002
+query: 'AuditLogs
+
+  | where OperationName in~ ("Set federation settings on domain", "Set domain authentication", "Add unverified
+  domain", "Verify domain")
+
+  | where Result =~ "success"
+
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
+  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: InitiatingUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

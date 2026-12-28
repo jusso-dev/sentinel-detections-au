@@ -1,0 +1,55 @@
+id: e5ae6602-15ed-57a2-97d5-785c34ca2889
+name: Impersonation or Spoofed Email Delivered
+description: Detects a delivered message that impersonates a protected user, domain or brand, or
+  that spoofs its sender. This is the start of most business email compromise.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - InitialAccess
+techniques:
+  - T1684.001
+  - T1684.002
+  - T1566
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - EmailEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - EmailEvents
+entity_mappings:
+  - entity_type: MailMessage
+    field_mappings:
+      - identifier: NetworkMessageId
+        column_name: NetworkMessageId
+  - entity_type: MailMessage
+    field_mappings:
+      - identifier: Sender
+        column_name: SenderFromAddress
+defender_xdr:
+  recommended_actions: Remove the message from every mailbox, block the sender and links, and check
+    whether the recipient clicked or replied.
+query: |
+  EmailEvents
+  | where EmailDirection == "Inbound" and DeliveryAction in ("Delivered", "Junked")
+  | where DetectionMethods has_any ("Impersonation user", "Impersonation domain", "Impersonation brand", "Spoof intra-org", "Spoof external domain", "Spoof DMARC")
+  | project Timestamp, ReportId, NetworkMessageId, SenderFromAddress, RecipientEmailAddress, Subject, ThreatTypes, DetectionMethods, DeliveryAction, DeliveryLocation
+false_positives:
+  - Newsletters sent by a service on behalf of your domain.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailevents-table
+  - https://attack.mitre.org/techniques/T1684/001/
+  - https://attack.mitre.org/techniques/T1684/002/
+  - https://attack.mitre.org/techniques/T1566/

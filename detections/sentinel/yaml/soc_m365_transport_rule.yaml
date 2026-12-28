@@ -1,0 +1,43 @@
+id: de156468-4322-5ee6-804a-a826df8885c5
+name: Exchange Mail Flow Rule Created or Changed
+description: 'Detects a new or changed Exchange mail flow rule. A malicious rule can copy mail out of
+  the organisation or bypass filtering. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Collection
+- DefenseEvasion
+relevantTechniques:
+- T1114.003
+- T1564.008
+query: 'CloudAppEvents
+
+  | where ActionType in ("New-TransportRule", "Set-TransportRule", "Enable-TransportRule", "New-InboundConnector",
+  "New-OutboundConnector")
+
+  | extend Details = tostring(RawEventData)
+
+  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress,
+  CountryCode, ObjectName, Details
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

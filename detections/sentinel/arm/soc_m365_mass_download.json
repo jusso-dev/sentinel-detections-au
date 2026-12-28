@@ -1,0 +1,79 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c93c4097-5529-51e7-8c81-c1f310b8c810')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c93c4097-5529-51e7-8c81-c1f310b8c810')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Mass Download From SharePoint or OneDrive",
+        "description": "Detects one account downloading two hundred or more different files in a short time. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "CloudAppEvents\n| where ActionType in (\"FileDownloaded\", \"FileSyncDownloadedFull\")\n| summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(TimeGenerated, ReportId, IPAddress, CountryCode) by AccountObjectId, AccountDisplayName\n| where Items >= 200\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items, Samples",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Collection"
+        ],
+        "techniques": [
+          "T1530",
+          "T1213"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1213.002"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "AccountObjectId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

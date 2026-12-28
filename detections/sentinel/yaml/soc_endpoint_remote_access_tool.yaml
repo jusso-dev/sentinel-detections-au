@@ -1,0 +1,54 @@
+id: 84ecc5b5-b494-58d4-8630-3e645d4ce9db
+name: Remote Access Tool Running
+description: 'Detects common remote access tools that attackers install for hands-on access. Remove the
+  tools you have approved from the list. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+relevantTechniques:
+- T1219
+query: 'DeviceProcessEvents
+
+  | where FileName in~ ("anydesk.exe", "atera_agent.exe", "ateraagent.exe", "splashtopstreamer.exe", "srservice.exe",
+  "screenconnect.clientservice.exe", "screenconnect.windowsclient.exe", "rustdesk.exe", "ngrok.exe", "meshagent.exe",
+  "supremo.exe", "rutserv.exe", "remoteutilities.exe", "tacticalrmm.exe", "netsupport.exe", "client32.exe",
+  "dwagent.exe", "ultraviewer_desktop.exe", "action1_agent.exe", "simplehelpcustomer.exe", "level-windows-amd64.exe")
+
+  | summarize Executions = count(), Commands = make_set(ProcessCommandLine, 5), arg_max(TimeGenerated,
+  ReportId, AccountName, AccountSid) by DeviceId, DeviceName, FileName
+
+  | extend InitiatingProcessFileName = "", ProcessCommandLine = tostring(Commands[0])
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName,
+  ProcessCommandLine, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine

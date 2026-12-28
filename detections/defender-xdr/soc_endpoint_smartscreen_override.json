@@ -1,0 +1,53 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "516f0b1f-a9f2-595a-af98-3ab679ce3289",
+  "displayName": "User Ran a File After a SmartScreen Warning",
+  "description": "Detects a user choosing to continue after Microsoft Defender SmartScreen warned about a file or site. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceEvents\n| where ActionType == \"SmartScreenUserOverride\"\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "User Ran a File After a SmartScreen Warning",
+      "description": "Detects a user choosing to continue after Microsoft Defender SmartScreen warned about a file or site. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "medium",
+      "recommendedActions": "Check the reputation of the file and what it did after it started (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1204",
+              "subTechniques": [
+                "T1204.002"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
+          }
+        ]
+      }
+    }
+  }
+}

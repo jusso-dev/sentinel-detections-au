@@ -1,0 +1,52 @@
+id: c93c4097-5529-51e7-8c81-c1f310b8c810
+name: Mass Download From SharePoint or OneDrive
+description: Detects one account downloading two hundred or more different files in a short time.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Collection
+techniques:
+  - T1530
+  - T1213.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - CloudAppEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - CloudAppEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+defender_xdr:
+  recommended_actions: Contact the user, review where the activity came from, and revoke sessions
+    if they do not recognise it. Preserve the audit log for a data breach assessment.
+query: |
+  CloudAppEvents
+  | where ActionType in ("FileDownloaded", "FileSyncDownloadedFull")
+  | summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(Timestamp, ReportId, IPAddress, CountryCode) by AccountObjectId, AccountDisplayName
+  | where Items >= 200
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items, Samples
+false_positives:
+  - First synchronisation of a library to a new device.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://attack.mitre.org/techniques/T1530/
+  - https://attack.mitre.org/techniques/T1213/002/

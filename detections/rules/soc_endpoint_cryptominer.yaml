@@ -1,0 +1,58 @@
+id: 903f4e3d-a873-5d96-b471-2abfa626d716
+name: Cryptocurrency Miner Running
+description: Detects command lines and file names of common cryptocurrency miners.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1496.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+defender_xdr:
+  recommended_actions: Remove the miner and find how it got there. The same access could be used
+    for worse.
+query: |
+  DeviceProcessEvents
+  | where FileName in~ ("xmrig.exe", "xmrig", "minerd", "ethminer.exe", "nbminer.exe", "t-rex.exe", "phoenixminer.exe")
+      or ProcessCommandLine has_any ("stratum+tcp://", "stratum+ssl://", "--donate-level", "--coin=monero")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - None expected.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1496/001/

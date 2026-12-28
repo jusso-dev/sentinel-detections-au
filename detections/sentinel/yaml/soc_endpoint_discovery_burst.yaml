@@ -1,0 +1,49 @@
+id: 6ad98099-e842-5161-aafb-ad44ebf2ee17
+name: Burst of Reconnaissance Commands on One Device
+description: 'Detects one account running five or more different discovery commands on a device in a short
+  time. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+relevantTechniques:
+- T1087.002
+- T1069.002
+- T1482
+- T1033
+query: 'DeviceProcessEvents
+
+  | where FileName in~ ("whoami.exe", "net.exe", "net1.exe", "nltest.exe", "ipconfig.exe", "systeminfo.exe",
+  "quser.exe", "qwinsta.exe", "tasklist.exe", "arp.exe", "route.exe", "netstat.exe", "dsquery.exe", "nslookup.exe",
+  "klist.exe", "cmdkey.exe")
+
+  | where AccountName !~ "system" and AccountName !endswith "$"
+
+  | summarize Tools = dcount(tolower(FileName)), Commands = make_set(ProcessCommandLine, 25), arg_max(TimeGenerated,
+  ReportId, AccountSid) by DeviceId, DeviceName, AccountName
+
+  | where Tools >= 5
+
+  | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, AccountSid, Tools, Commands
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName

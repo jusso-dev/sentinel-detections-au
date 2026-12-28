@@ -1,0 +1,55 @@
+id: 195022aa-936d-51e4-bbb1-5d6f989e307a
+name: DNS Lookup of a Known Malicious Domain
+description: 'Detects a DNS query for a domain in your threat intelligence. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+relevantTechniques:
+- T1071.004
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated >= ago(14d)
+
+  | where IsActive == true and Confidence >= 50
+
+  | where ObservableKey =~ "domain-name:value"
+
+  | project Domain = tolower(ObservableValue);
+
+  ASimDnsActivityLogs
+
+  | where TimeGenerated >= ago(1h)
+
+  | extend Domain = tolower(DnsQuery)
+
+  | where isnotempty(Domain)
+
+  | join kind=leftsemi Indicators on Domain
+
+  | project TimeGenerated, ClientIP = SrcIpAddr, Domain, DnsQueryTypeName, DnsResponseName
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: ASimDnsActivityLogs
+  dataTypes:
+  - ASimDnsActivityLogs
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientIP
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: Domain

@@ -1,0 +1,45 @@
+id: c8a4784d-f1f3-51a6-a9c1-dac7c130e2e1
+name: User Account Control Bypass Through a Registry Hijack
+description: 'Detects the registry changes used by the fodhelper, computerdefaults and event viewer bypasses.
+  ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+relevantTechniques:
+- T1548.002
+query: 'DeviceRegistryEvents
+
+  | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
+
+  | where RegistryKey contains "\\ms-settings\\shell\\open\\command" or RegistryKey contains "\\mscfile\\shell\\open\\command"
+  or RegistryKey contains "\\Classes\\exefile\\shell\\open\\command" or RegistryKey contains "\\Folder\\shell\\open\\command"
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName,
+  InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceRegistryEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: RegistryKey
+  fieldMappings:
+  - identifier: Key
+    columnName: RegistryKey

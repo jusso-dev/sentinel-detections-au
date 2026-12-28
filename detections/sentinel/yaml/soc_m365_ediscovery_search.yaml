@@ -1,0 +1,42 @@
+id: d813fe5b-fcb6-569b-a3a5-15caf5a3b00f
+name: eDiscovery Search Started or Exported
+description: 'Detects an eDiscovery or content search being started or exported. It can read every mailbox
+  and site. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Collection
+relevantTechniques:
+- T1114.002
+- T1213
+query: 'CloudAppEvents
+
+  | where ActionType in ("SearchCreated", "SearchStarted", "SearchExported", "SearchExportDownloaded",
+  "New-ComplianceSearch", "Start-ComplianceSearch", "New-ComplianceSearchAction")
+
+  | extend Details = tostring(RawEventData)
+
+  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress,
+  CountryCode, ObjectName, Details
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

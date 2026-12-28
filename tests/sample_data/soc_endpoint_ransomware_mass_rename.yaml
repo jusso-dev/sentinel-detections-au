@@ -1,0 +1,38 @@
+rule: detections/rules/soc_endpoint_ransomware_mass_rename.yaml
+table: DeviceFileEvents
+positive_cases:
+  - name: One process appends an extension to files
+    rows:
+      - _repeat: 120
+        Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: enc.exe
+        InitiatingProcessCommandLine: explorer.exe
+        FolderPath: C:\Shares\{i}
+        ReportId: 4001
+        ActionType: FileRenamed
+        InitiatingProcessId: 777
+        FileName: doc{i}.docx.locked
+        PreviousFileName: doc{i}.docx
+negative_cases:
+  - name: User renames a few files
+    rows:
+      - _repeat: 5
+        Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: explorer.exe
+        InitiatingProcessCommandLine: explorer.exe
+        FolderPath: C:\Users\jcitizen
+        ReportId: 4001
+        ActionType: FileRenamed
+        InitiatingProcessId: 778
+        FileName: doc{i}.docx.bak
+        PreviousFileName: doc{i}.docx

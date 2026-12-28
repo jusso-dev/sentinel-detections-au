@@ -1,0 +1,46 @@
+id: 27e24ceb-29d8-5460-b12b-42b7a4675381
+name: Account Added to the Local Administrators Group
+description: 'Detects an account being added to the local Administrators group of a device. ISM controls:
+  ISM-0580, ISM-1405, ISM-1657.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098.007
+query: 'DeviceEvents
+
+  | where ActionType == "UserAccountAddedToLocalGroup"
+
+  | where tostring(AdditionalFields) has_any ("Administrators", "S-1-5-32-544")
+
+  | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
+  InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields,
+  ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName

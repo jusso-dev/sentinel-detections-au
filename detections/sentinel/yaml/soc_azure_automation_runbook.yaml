@@ -1,0 +1,43 @@
+id: 66364160-4c8e-5fdf-a18f-3051e2afd4e8
+name: Automation Runbook or Webhook Created
+description: 'Detects a new or changed Automation runbook or webhook, which can run code later without
+  a user account. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- Execution
+relevantTechniques:
+- T1546
+- T1651
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Automation/automationAccounts/webhooks/write", "Microsoft.Automation/automationAccounts/runbooks/publish/action",
+  "Microsoft.Automation/automationAccounts/runbooks/write")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

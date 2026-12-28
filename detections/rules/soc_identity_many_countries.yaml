@@ -1,0 +1,45 @@
+id: 571c152b-2ff5-5471-8b94-8d91a877c32d
+name: Account Signed In From Three or More Countries in a Day
+description: Detects an account with successful sign-ins from three or more countries within a day,
+  consistent with a stolen password or session.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1657
+tables:
+  - SigninLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+query: |
+  SigninLogs
+  | where ResultType == "0" and isnotempty(Location)
+  | summarize Countries = dcount(Location), CountryList = make_set(Location, 20), IPAddresses = make_set(IPAddress, 20), LastSeen = max(TimeGenerated) by UserPrincipalName
+  | where Countries >= 3
+  | project TimeGenerated = LastSeen, UserPrincipalName, Countries, CountryList, IPAddresses
+false_positives:
+  - International travel, and VPN or cloud proxy services that exit in several countries.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://attack.mitre.org/techniques/T1078/004/

@@ -1,0 +1,37 @@
+id: aa3da4a5-4dbc-5027-8e5f-d19b6198de51
+name: Microsoft Sentinel Analytics Rule Changed or Deleted
+description: 'Detects a user changing or deleting an analytics rule. Attackers can disable a rule instead
+  of avoiding it. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: 'SentinelAudit
+
+  | where OperationName in~ ("Microsoft.SecurityInsights/alertRules/Write", "Microsoft.SecurityInsights/alertRules/Delete")
+
+  | where Status =~ "Success"
+
+  | extend InitiatingUser = tostring(ExtendedProperties.CallerName), CallerIpAddress = tostring(ExtendedProperties.CallerIpAddress)
+
+  | project TimeGenerated, OperationName, SentinelResourceName, InitiatingUser, CallerIpAddress, Description
+
+  '
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: InitiatingUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

@@ -1,0 +1,47 @@
+id: 4c2fdbec-fa78-53e4-b95b-92b153461a9e
+name: Mailbox Sending an Unusual Volume of External Email
+description: 'Detects one mailbox sending to two hundred or more external recipients in a short time.
+  ISM controls: ISM-0580, ISM-1405, ISM-1504.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- LateralMovement
+relevantTechniques:
+- T1534
+query: 'EmailEvents
+
+  | where EmailDirection == "Outbound"
+
+  | summarize Recipients = dcount(RecipientEmailAddress), Subjects = make_set(Subject, 10), arg_max(TimeGenerated,
+  ReportId, NetworkMessageId) by SenderFromAddress, SenderObjectId
+
+  | where Recipients >= 200
+
+  | project TimeGenerated, ReportId, AccountObjectId = SenderObjectId, NetworkMessageId, SenderFromAddress,
+  Recipients, Subjects
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - EmailEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: MailMessage
+  fieldMappings:
+  - identifier: NetworkMessageId
+    columnName: NetworkMessageId
+- entityType: MailMessage
+  fieldMappings:
+  - identifier: Sender
+    columnName: SenderFromAddress

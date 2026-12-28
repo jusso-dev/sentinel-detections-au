@@ -1,0 +1,40 @@
+id: 1acdbf66-b0bb-564b-8a8f-edf626217e46
+name: External Teams Message Posing as the Help Desk
+description: 'Detects an external Microsoft Teams sender whose name claims to be IT support or security,
+  or whose message was classed as malicious. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- DefenseEvasion
+relevantTechniques:
+- T1566.003
+- T1656
+query: 'MessageEvents
+
+  | where IsExternalThread == true
+
+  | where ThreatTypes has_any ("Phish", "Malware") or SenderDisplayName has_any ("help desk", "helpdesk",
+  "service desk", "IT support", "tech support", "Microsoft support", "Microsoft security", "security team",
+  "administrator")
+
+  | project TimeGenerated, ReportId, TeamsMessageId, SenderDisplayName, SenderEmailAddress, AccountObjectId
+  = SenderObjectId, ThreatTypes, DeliveryAction, RecipientDetails
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - MessageEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId

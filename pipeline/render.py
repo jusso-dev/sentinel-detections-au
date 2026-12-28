@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from pipeline.checks.attack import SENTINEL_TO_ATTACK_TACTICS, load_attack_matrix
 from pipeline.checks.schemas import load_schema, load_yaml_file, validate_against_schema
 
 ARM_TRIGGER_OPERATORS = {
@@ -25,19 +28,135 @@ SENTINEL_STATUS_MAP = {
     "deprecated": "Deprecated",
 }
 
-ISO_TO_XDR_PERIOD = {
-    "PT1H": "1H",
-    "PT3H": "3H",
-    "PT12H": "12H",
-    "P1D": "24H",
-    "PT24H": "24H",
+# Microsoft Graph v1.0 takes an ISO 8601 schedule.frequency. PT0S is Continuous (NRT).
+# https://learn.microsoft.com/en-us/graph/api/resources/security-ruleschedule
+XDR_PERIOD_TO_FREQUENCY = {
+    "0": "PT0S",
+    "1H": "PT1H",
+    "3H": "PT3H",
+    "12H": "PT12H",
+    "24H": "P1D",
+}
+XDR_FREQUENCIES = set(XDR_PERIOD_TO_FREQUENCY.values())
+
+# Canonical rules use the ATT&CK v20 matrix. Microsoft Sentinel is aligned to v18, which
+# predates these ids, so rendered artefacts carry the closest v18 technique. Sentinel also
+# rejects ids above T1665, so T1667 and T1672 map to the nearest accepted technique.
+# https://learn.microsoft.com/en-us/azure/sentinel/mitre-coverage
+ATTACK_V20_TO_V18 = {
+    "T1667": "T1499",
+    "T1684": "T1656",
+    "T1684.001": "T1656",
+    "T1684.002": "T1656",
+    "T1685": "T1562.001",
+    "T1685.001": "T1562.002",
+    "T1685.002": "T1562.008",
+    "T1685.004": "T1562.012",
+    "T1685.005": "T1070.001",
+    "T1685.006": "T1070.002",
+    "T1686": "T1562.004",
+    "T1686.001": "T1562.007",
+    "T1686.002": "T1562.013",
+    "T1686.003": "T1562.004",
+    "T1688": "T1562.009",
+    "T1689": "T1562.010",
+    "T1690": "T1562.003",
 }
 
-XDR_ASSET_ODATA = {
-    "device": "#microsoft.graph.security.impactedDeviceAsset",
-    "user": "#microsoft.graph.security.impactedUserAsset",
-    "mailbox": "#microsoft.graph.security.impactedMailboxAsset",
+# Query output columns that carry a strong identifier for a Defender XDR alert entity.
+# https://learn.microsoft.com/en-us/graph/api/resources/security-entitymappingconfiguration
+XDR_ENTITY_COLUMNS: list[tuple[str, dict[str, str]]] = [
+    ("hosts", {"deviceIdColumn": "DeviceId", "nameColumn": "DeviceName"}),
+    (
+        "accounts",
+        {
+            "aadUserIdColumn": "AccountObjectId",
+            "upnColumn": "AccountUpn",
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain",
+        },
+    ),
+    ("ips", {"addressColumn": "IPAddress"}),
+    ("ips", {"addressColumn": "RemoteIP"}),
+    ("files", {"nameColumn": "FileName", "sha1Column": "SHA1", "sha256Column": "SHA256"}),
+    ("urls", {"addressColumn": "Url"}),
+    ("urls", {"addressColumn": "RemoteUrl"}),
+    ("mailboxes", {"primaryAddressColumn": "RecipientEmailAddress"}),
+    (
+        "mailMessages",
+        {
+            "networkMessageIdColumn": "NetworkMessageId",
+            "recipientColumn": "RecipientEmailAddress",
+            "senderColumn": "SenderFromAddress",
+            "subjectColumn": "Subject",
+        },
+    ),
+    ("registryValues", {"keyColumn": "RegistryKey", "valueNameColumn": "RegistryValueName"}),
+]
+# A mapping is only useful when the query returns one of these.
+XDR_ENTITY_KEYS = {
+    "hosts": {"deviceIdColumn", "nameColumn"},
+    "mailMessages": {"networkMessageIdColumn"},
+    "registryValues": {"keyColumn"},
 }
+
+
+def _output_columns(query: str) -> list[str]:
+    """Return the columns named by the last `project` operator of a query."""
+    body = re.split(r"\|\s*project\s+", query)[-1]
+    return [part.split("=", 1)[0].strip() for part in body.split(",")]
+
+
+def _xdr_entity_mappings(query: str) -> dict[str, list[dict[str, str]]]:
+    """Map returned columns to Microsoft Graph alert entities."""
+    columns = set(_output_columns(query))
+    mappings: dict[str, list[dict[str, str]]] = {}
+    for kind, fields in XDR_ENTITY_COLUMNS:
+        found = {field: column for field, column in fields.items() if column in columns}
+        if found and (kind not in XDR_ENTITY_KEYS or XDR_ENTITY_KEYS[kind] & set(found)):
+            mappings.setdefault(kind, []).append(found)
+    return mappings
+
+
+@lru_cache(maxsize=1)
+def _attack_techniques() -> dict[str, dict[str, Any]]:
+    root = Path(__file__).resolve().parent.parent
+    return load_attack_matrix(root / "mappings" / "mitre-attack-enterprise.json")["techniques"]
+
+
+def _xdr_tactics(rule: dict[str, Any]) -> list[dict[str, Any]]:
+    """Group techniques under each declared tactic they belong to, alert category first."""
+    category = (rule.get("defender_xdr") or {}).get("category")
+    ordered = dict.fromkeys(([category] if category else []) + rule["tactics"])
+    tactics: list[dict[str, Any]] = []
+    for tactic in ordered:
+        shortnames = SENTINEL_TO_ATTACK_TACTICS.get(tactic, set())
+        matching = [
+            tech for tech in rule["techniques"]
+            if shortnames & set(_attack_techniques()[tech]["tactics"])
+        ]
+        parents, subs = _split_techniques(_to_attack_v18(matching))
+        techniques: list[dict[str, Any]] = []
+        for parent in parents:
+            entry: dict[str, Any] = {"technique": parent}
+            children = [sub for sub in subs if sub.startswith(f"{parent}.")]
+            if children:
+                entry["subTechniques"] = children
+            techniques.append(entry)
+        if techniques:
+            tactics.append({"tactic": tactic, "techniques": techniques})
+    return tactics
+
+
+def _to_attack_v18(techniques: list[str]) -> list[str]:
+    """Translate ATT&CK v20-only ids to v18, dropping any duplicates that creates."""
+    return list(dict.fromkeys(ATTACK_V20_TO_V18.get(tech, tech) for tech in techniques))
+
+
+def _to_sentinel_query(query: str) -> str:
+    """Use TimeGenerated, the documented Azure Monitor time column, instead of Timestamp."""
+    return re.sub(r"\bTimestamp\b", "TimeGenerated", query.strip())
 
 
 def _split_techniques(techniques: list[str]) -> tuple[list[str], list[str]]:
@@ -76,13 +195,15 @@ def render_sentinel_yaml(rule: dict[str, Any]) -> dict[str, Any]:
         "severity": rule["severity"],
         "status": SENTINEL_STATUS_MAP.get(rule["status"], "Available"),
         "kind": "Scheduled",
+        # Importers such as Drover treat a missing value as enabled.
+        "enabled": False,
         "queryFrequency": rule["query_frequency"],
         "queryPeriod": rule["query_period"],
         "triggerOperator": rule.get("trigger_operator", "gt"),
         "triggerThreshold": rule.get("trigger_threshold", 0),
         "tactics": list(rule["tactics"]),
-        "relevantTechniques": list(rule["techniques"]),
-        "query": rule["query"].strip() + "\n",
+        "relevantTechniques": _to_attack_v18(rule["techniques"]),
+        "query": _to_sentinel_query(rule["query"]) + "\n",
         "version": rule.get("version", "1.0.0"),
     }
 
@@ -117,7 +238,7 @@ def render_sentinel_yaml(rule: dict[str, Any]) -> dict[str, Any]:
 
 def render_sentinel_arm(rule: dict[str, Any]) -> dict[str, Any]:
     """Render a canonical rule to a deployable Microsoft Sentinel ARM template."""
-    parents, subs = _split_techniques(rule["techniques"])
+    parents, subs = _split_techniques(_to_attack_v18(rule["techniques"]))
     trigger_op = ARM_TRIGGER_OPERATORS[rule.get("trigger_operator", "gt")]
     enabled = rule["status"] == "production"
 
@@ -126,7 +247,7 @@ def render_sentinel_arm(rule: dict[str, Any]) -> dict[str, Any]:
         "description": _format_enriched_description(rule),
         "severity": rule["severity"],
         "enabled": enabled,
-        "query": rule["query"].strip(),
+        "query": _to_sentinel_query(rule["query"]),
         "queryFrequency": rule["query_frequency"],
         "queryPeriod": rule["query_period"],
         "triggerOperator": trigger_op,
@@ -205,9 +326,9 @@ def render_sentinel_arm(rule: dict[str, Any]) -> dict[str, Any]:
 def render_defender_xdr(rule: dict[str, Any]) -> dict[str, Any]:
     """Render a canonical rule to a Microsoft Graph security detectionRule JSON payload."""
     xdr_cfg = rule.get("defender_xdr") or {}
-    period = xdr_cfg.get("period") or ISO_TO_XDR_PERIOD.get(rule["query_frequency"], "1H")
-    category = xdr_cfg.get("category") or rule["tactics"][0]
-
+    frequency = XDR_PERIOD_TO_FREQUENCY.get(xdr_cfg.get("period", ""), rule["query_frequency"])
+    if frequency not in XDR_FREQUENCIES:
+        raise ValueError(f"{rule['name']}: Defender XDR cannot run a rule every {frequency}")
     default_rec = (
         "Investigate the impacted device or account in Microsoft Defender XDR, verify whether "
         "the activity matches authorised administration, and review linked ASD/ACSC guidance."
@@ -223,53 +344,27 @@ def render_defender_xdr(rule: dict[str, Any]) -> dict[str, Any]:
     if suffix_bits:
         rec = f"{rec.rstrip('.')} ({'; '.join(suffix_bits)})."
 
-    impacted_assets: list[dict[str, str]] = []
-    for asset in xdr_cfg.get("impacted_assets", []):
-        impacted_assets.append(
-            {
-                "@odata.type": XDR_ASSET_ODATA[asset["type"]],
-                "identifier": asset["identifier"],
-            }
-        )
-    if not impacted_assets:
-        query_text = rule["query"]
-        if "DeviceId" in query_text:
-            impacted_assets.append(
-                {
-                    "@odata.type": "#microsoft.graph.security.impactedDeviceAsset",
-                    "identifier": "deviceId",
-                }
-            )
-        elif "AccountObjectId" in query_text:
-            impacted_assets.append(
-                {
-                    "@odata.type": "#microsoft.graph.security.impactedUserAsset",
-                    "identifier": "aadObjectId",
-                }
-            )
-
     return {
         "@odata.type": "#microsoft.graph.security.detectionRule",
+        "id": rule["id"],
         "displayName": rule["name"],
-        "isEnabled": rule["status"] == "production",
+        "description": _format_enriched_description(rule),
+        "status": "enabled" if rule["status"] == "production" else "disabled",
         "queryCondition": {
             "queryText": rule["query"].strip(),
         },
         "schedule": {
-            "period": period,
+            "frequency": frequency,
         },
         "detectionAction": {
             "alertTemplate": {
                 "title": rule["name"],
                 "description": _format_enriched_description(rule),
                 "severity": rule["severity"].lower(),
-                "category": category,
-                "mitreTechniques": list(rule["techniques"]),
                 "recommendedActions": rec,
-                "impactedAssets": impacted_assets,
+                "tactics": _xdr_tactics(rule),
+                "entityMappings": _xdr_entity_mappings(rule["query"]),
             },
-            "organizationalScope": None,
-            "responseActions": [],
         },
     }
 

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e5a7d4d8-0950-5d2a-abb1-dd19ebab309a')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e5a7d4d8-0950-5d2a-abb1-dd19ebab309a')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Entra ID Brute Force Followed by a Successful Sign-In",
+        "description": "Detects an account with many failed password attempts from one IP address that then signs in successfully from the same address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "severity": "High",
+        "enabled": false,
+        "query": "SigninLogs\n| summarize Failures = countif(ResultType == \"50126\"), Successes = countif(ResultType == \"0\"), LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstFailure = minif(TimeGenerated, ResultType == \"50126\") by UserPrincipalName, IPAddress\n| where Failures >= 10 and Successes >= 1 and LastSuccess > FirstFailure\n| project TimeGenerated = LastSuccess, UserPrincipalName, IPAddress, Failures, Successes, FirstFailure",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1110",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1110.001",
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

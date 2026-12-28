@@ -1,0 +1,57 @@
+id: 195022aa-936d-51e4-bbb1-5d6f989e307a
+name: DNS Lookup of a Known Malicious Domain
+description: Detects a DNS query for a domain in your threat intelligence.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1071.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - ASimDnsActivityLogs
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: ASimDnsActivityLogs
+    data_types:
+      - ASimDnsActivityLogs
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIP
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: Domain
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated >= ago(14d)
+  | where IsActive == true and Confidence >= 50
+  | where ObservableKey =~ "domain-name:value"
+  | project Domain = tolower(ObservableValue);
+  ASimDnsActivityLogs
+  | where TimeGenerated >= ago(1h)
+  | extend Domain = tolower(DnsQuery)
+  | where isnotempty(Domain)
+  | join kind=leftsemi Indicators on Domain
+  | project TimeGenerated, ClientIP = SrcIpAddr, Domain, DnsQueryTypeName, DnsResponseName
+false_positives:
+  - Shared hosting addresses and stale indicators. Raise the confidence limit if this is noisy.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/asimdnsactivitylogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1071/004/

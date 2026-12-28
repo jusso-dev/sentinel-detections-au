@@ -1,0 +1,42 @@
+id: a52fa83c-102f-596e-b676-02258cc344ad
+name: Azure Network Security Rule or Firewall Changed
+description: 'Detects changes to network security group rules or Azure Firewall policy, or their deletion.
+  ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.007
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Network/networkSecurityGroups/securityRules/write", "Microsoft.Network/networkSecurityGroups/securityRules/delete",
+  "Microsoft.Network/networkSecurityGroups/delete", "Microsoft.Network/azureFirewalls/delete", "Microsoft.Network/firewallPolicies/ruleCollectionGroups/write",
+  "Microsoft.Network/firewallPolicies/delete")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

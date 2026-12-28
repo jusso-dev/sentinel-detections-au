@@ -1,0 +1,61 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "7554104d-a046-5800-ba94-2e6e80d727d4",
+  "displayName": "Linux or macOS Download Piped to a Shell",
+  "description": "Detects a download from the internet being run directly by a shell. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where FileName in~ (\"sh\", \"bash\", \"zsh\", \"dash\")\n| where ProcessCommandLine has_any (\"curl\", \"wget\")\n| where ProcessCommandLine matches regex \"\\\\|\\\\s*(sudo\\\\s+)?(ba|z|da)?sh\\\\b\" or ProcessCommandLine has \"base64 -d\"\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Linux or macOS Download Piped to a Shell",
+      "description": "Detects a download from the internet being run directly by a shell. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "medium",
+      "recommendedActions": "Fetch the script from a safe host, review it, and isolate the device if it is malicious (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1059",
+              "subTechniques": [
+                "T1059.004"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "CommandAndControl",
+          "techniques": [
+            {
+              "technique": "T1105"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

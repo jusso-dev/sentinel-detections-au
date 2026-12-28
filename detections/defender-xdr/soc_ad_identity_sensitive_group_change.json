@@ -1,0 +1,54 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "320fb572-9578-5611-b461-ecd6399ab867",
+  "displayName": "Sensitive Group Membership Changed Seen by Defender for Identity",
+  "description": "Detects membership changes to privileged Active Directory groups using Defender for Identity, for sites that do not collect domain controller security events. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "IdentityDirectoryEvents\n| where ActionType == \"Group Membership changed\"\n| extend Details = tostring(AdditionalFields)\n| where Details has_any (\"Domain Admins\", \"Enterprise Admins\", \"Schema Admins\", \"Administrators\", \"Account Operators\", \"Backup Operators\", \"DnsAdmins\", \"Key Admins\")\n| project Timestamp, ReportId, AccountObjectId, AccountUpn, AccountName, TargetAccountDisplayName, DestinationDeviceName, Details"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Sensitive Group Membership Changed Seen by Defender for Identity",
+      "description": "Detects membership changes to privileged Active Directory groups using Defender for Identity, for sites that do not collect domain controller security events. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+      "severity": "high",
+      "recommendedActions": "Confirm the change with the person who made it. If it was not approved, remove the member, disable both accounts and review recent activity on domain controllers (ISM controls: ISM-0580, ISM-1405, ISM-1657).",
+      "tactics": [
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1098",
+              "subTechniques": [
+                "T1098.007"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "PrivilegeEscalation",
+          "techniques": [
+            {
+              "technique": "T1098",
+              "subTechniques": [
+                "T1098.007"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId",
+            "upnColumn": "AccountUpn",
+            "nameColumn": "AccountName"
+          }
+        ]
+      }
+    }
+  }
+}

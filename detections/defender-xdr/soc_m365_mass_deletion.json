@@ -1,0 +1,43 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "0a33502c-b8f1-51c8-b0b3-5ebd8e5cff8e",
+  "displayName": "Mass Deletion in SharePoint or OneDrive",
+  "description": "Detects one account deleting two hundred or more items in a short time. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "CloudAppEvents\n| where ActionType in (\"FileDeleted\", \"FileRecycled\", \"FileDeletedFirstStageRecycleBin\", \"FileDeletedSecondStageRecycleBin\", \"FolderDeleted\")\n| summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(Timestamp, ReportId, IPAddress, CountryCode) by AccountObjectId, AccountDisplayName\n| where Items >= 200\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items, Samples"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Mass Deletion in SharePoint or OneDrive",
+      "description": "Detects one account deleting two hundred or more items in a short time. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "high",
+      "recommendedActions": "Pause sync clients, restore the files from the recycle bin or version history, and check the account for compromise (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "Impact",
+          "techniques": [
+            {
+              "technique": "T1485"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "ips": [
+          {
+            "addressColumn": "IPAddress"
+          }
+        ]
+      }
+    }
+  }
+}

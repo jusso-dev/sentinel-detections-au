@@ -1,0 +1,51 @@
+id: 28761c31-f19e-58c4-a857-d31c542b3610
+name: Email Bombing of One Recipient
+description: Detects one mailbox receiving messages from an unusually large number of senders. Attackers
+  follow this with a fake help desk call.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1667
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - EmailEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - EmailEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: MailMessage
+    field_mappings:
+      - identifier: NetworkMessageId
+        column_name: NetworkMessageId
+defender_xdr:
+  recommended_actions: Call the user, warn them about fake support calls, and check for new remote
+    access tools on their device.
+query: |
+  EmailEvents
+  | where EmailDirection == "Inbound"
+  | summarize Senders = dcount(SenderFromAddress), Messages = count(), Subjects = make_set(Subject, 10), arg_max(Timestamp, ReportId, NetworkMessageId) by RecipientEmailAddress, RecipientObjectId
+  | where Senders >= 150
+  | project Timestamp, ReportId, AccountObjectId = RecipientObjectId, RecipientEmailAddress, NetworkMessageId, Senders, Messages, Subjects
+false_positives:
+  - Shared mailboxes that receive public enquiries.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailevents-table
+  - https://attack.mitre.org/techniques/T1667/

@@ -1,0 +1,44 @@
+id: e167975c-bc77-567f-a738-928e07627018
+name: Anonymous Download of Many Storage Blobs
+description: Detects many blobs being downloaded or listed without authentication, so the container
+  is public.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Collection
+techniques:
+  - T1530
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - StorageBlobLogs
+required_data_connectors:
+  - connector_id: AzureStorageAccount
+    data_types:
+      - StorageBlobLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+query: |
+  StorageBlobLogs
+  | where AuthenticationType =~ "Anonymous" and OperationName in ("GetBlob", "ListBlobs", "ListContainers")
+  | where StatusCode in ("200", "206")
+  | summarize Blobs = dcount(Uri), BytesSent = sum(ResponseBodySize), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress, UserAgentHeader
+  | where Blobs >= 50
+  | project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, UserAgentHeader, Blobs, BytesSent
+false_positives:
+  - Storage accounts that host public website content.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagebloblogs
+  - https://attack.mitre.org/techniques/T1530/

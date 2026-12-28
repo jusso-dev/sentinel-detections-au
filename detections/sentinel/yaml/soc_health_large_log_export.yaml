@@ -1,0 +1,34 @@
+id: 1ef7a68e-b5d8-5f9b-82c5-b1f4932840c2
+name: Large Volume of Logs Read From the Workspace
+description: 'Detects one user reading more than half a million rows from the workspace in an hour, which
+  may be log theft. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Collection
+relevantTechniques:
+- T1213
+query: 'LAQueryLogs
+
+  | where ResponseCode == 200 and isnotempty(AADEmail)
+
+  | summarize TotalRows = sum(ResponseRowCount), Queries = count(), ClientApps = make_set(RequestClientApp,
+  5), LastSeen = max(TimeGenerated) by InitiatingUser = AADEmail
+
+  | where TotalRows >= 500000
+
+  | project TimeGenerated = LastSeen, InitiatingUser, TotalRows, Queries, ClientApps
+
+  '
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: InitiatingUser

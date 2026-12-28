@@ -1,0 +1,40 @@
+id: 7d79729c-875c-56c3-ac6e-4e215986f21c
+name: Device With Alerts Across Several Attack Stages
+description: 'Detects a device with alerts from three or more attack categories in a day. Together they
+  matter more than each alert alone. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: P1D
+queryPeriod: P1D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- Persistence
+relevantTechniques:
+- T1204
+- T1547
+query: 'AlertEvidence
+
+  | where isnotempty(DeviceId) and EntityType =~ "Machine"
+
+  | summarize Stages = dcount(Categories), Alerts = dcount(AlertId), Titles = make_set(Title, 20), StageList
+  = make_set(Categories, 10), arg_max(TimeGenerated, AlertId) by DeviceId, DeviceName
+
+  | where Stages >= 3 and Alerts >= 3
+
+  | project TimeGenerated, DeviceId, DeviceName, AlertId, Stages, Alerts, StageList, Titles
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - AlertEvidence
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName

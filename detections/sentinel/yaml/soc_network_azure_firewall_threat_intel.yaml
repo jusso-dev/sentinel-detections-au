@@ -1,0 +1,37 @@
+id: 10d6daef-906a-52e5-b7a1-7c7fe90f7981
+name: Azure Firewall Matched Threat Intelligence
+description: 'Detects Azure Firewall traffic to or from an address or domain that Microsoft lists as malicious.
+  ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+relevantTechniques:
+- T1071
+query: 'AZFWThreatIntel
+
+  | where not(ipv4_is_private(DestinationIp) == false and ipv4_is_private(SourceIp) == false and Action
+  =~ "Deny")
+
+  | summarize Hits = count(), Descriptions = make_set(ThreatDescription, 10), Fqdns = make_set(Fqdn, 10),
+  arg_max(TimeGenerated, Action) by SourceIp, DestinationIp, DestinationPort
+
+  | project TimeGenerated, SourceIp, DestinationIp, DestinationPort, Action, Hits, Descriptions, Fqdns
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWThreatIntel
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIp

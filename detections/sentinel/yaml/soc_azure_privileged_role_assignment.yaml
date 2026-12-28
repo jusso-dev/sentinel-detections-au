@@ -1,0 +1,45 @@
+id: 152db065-e758-5da6-8fc5-930ccedbc0ff
+name: Owner or Access Administrator Role Assigned in Azure
+description: 'Detects the Owner, User Access Administrator or Role Based Access Control Administrator
+  role being assigned in Azure. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098.003
+query: 'AzureActivity
+
+  | where OperationNameValue =~ "Microsoft.Authorization/roleAssignments/write"
+
+  | where Properties has_any ("8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9",
+  "f58310d9-a9f6-439a-9e8d-f62e7b41a168")
+
+  | summarize arg_max(TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId,
+  Properties) by CorrelationId
+
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, Properties,
+  CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

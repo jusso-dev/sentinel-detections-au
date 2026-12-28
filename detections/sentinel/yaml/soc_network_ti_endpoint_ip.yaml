@@ -1,0 +1,59 @@
+id: 53c56e31-a1b0-5b10-b010-340895622bb9
+name: Device Connected to a Known Malicious Address
+description: 'Detects a device connecting to an address in your threat intelligence. ISM controls: ISM-0580,
+  ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+relevantTechniques:
+- T1071
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated >= ago(14d)
+
+  | where IsActive == true and Confidence >= 50
+
+  | where ObservableKey =~ "ipv4-addr:value"
+
+  | project RemoteIP = tolower(ObservableValue);
+
+  DeviceNetworkEvents
+
+  | where TimeGenerated >= ago(1h)
+
+  | where ActionType == "ConnectionSuccess" and RemoteIPType == "Public"
+
+  | join kind=leftsemi Indicators on RemoteIP
+
+  | project TimeGenerated, DeviceId, DeviceName, InitiatingProcessAccountName, InitiatingProcessFileName,
+  InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceNetworkEvents
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: RemoteIP
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: RemoteUrl

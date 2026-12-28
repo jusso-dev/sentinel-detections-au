@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/724d8d02-ed06-5be9-b364-4ee153340639')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/724d8d02-ed06-5be9-b364-4ee153340639')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Successful Sign-In From Outside Expected Countries",
+        "description": "Detects a successful member sign-in from a country that is not on the expected list. Set the list to where your staff work before enabling this rule. ISM controls: ISM-0580, ISM-1405, ISM-1504.",
+        "severity": "Low",
+        "enabled": false,
+        "query": "let ExpectedCountries = dynamic([\"AU\", \"NZ\"]);\nSigninLogs\n| where ResultType == \"0\" and UserType =~ \"Member\"\n| where isnotempty(Location) and Location !in (ExpectedCountries)\n| summarize SignIns = count(), Apps = make_set(AppDisplayName, 10), LastSeen = max(TimeGenerated) by UserPrincipalName, IPAddress, Location\n| project TimeGenerated = LastSeen, UserPrincipalName, IPAddress, Location, SignIns, Apps",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

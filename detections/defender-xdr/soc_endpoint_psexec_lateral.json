@@ -1,0 +1,64 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "38fa20c7-b9a4-5ee8-8d9f-38198fee71f8",
+  "displayName": "PsExec or Similar Remote Service Execution",
+  "description": "Detects processes started by PsExec, PAExec, Impacket or similar tools on the target device. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"psexesvc.exe\", \"paexec.exe\", \"csexecsvc.exe\", \"remcomsvc.exe\")\n    or (InitiatingProcessFileName =~ \"wmiprvse.exe\" and ProcessCommandLine has_all (\"cmd.exe\", \"127.0.0.1\", \"ADMIN$\"))\n    or (InitiatingProcessFileName =~ \"services.exe\" and ProcessCommandLine has_all (\"cmd.exe\", \"127.0.0.1\"))\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "PsExec or Similar Remote Service Execution",
+      "description": "Detects processes started by PsExec, PAExec, Impacket or similar tools on the target device. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Find the source device and account, isolate both devices, and look for the same service name elsewhere (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1569",
+              "subTechniques": [
+                "T1569.002"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "LateralMovement",
+          "techniques": [
+            {
+              "technique": "T1021",
+              "subTechniques": [
+                "T1021.002"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

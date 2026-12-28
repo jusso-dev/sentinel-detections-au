@@ -1,0 +1,43 @@
+id: a657271a-b0c3-5498-bc91-9bce09fadb37
+name: Log Analytics Workspace, Table or Data Purged
+description: 'Detects a Log Analytics workspace or table being deleted, or its data purged. ISM controls:
+  ISM-0580, ISM-1405.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- Impact
+relevantTechniques:
+- T1562.008
+- T1485
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.OperationalInsights/workspaces/delete", "Microsoft.OperationalInsights/workspaces/purge/action",
+  "Microsoft.OperationalInsights/workspaces/tables/delete")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

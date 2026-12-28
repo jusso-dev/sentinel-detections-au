@@ -1,0 +1,56 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "f3f11147-43bf-50b9-8622-a5282201fc39",
+  "displayName": "Active Directory Reconnaissance Tool",
+  "description": "Detects BloodHound, AdFind, PowerView and similar Active Directory mapping tools. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where FileName in~ (\"sharphound.exe\", \"adfind.exe\", \"azurehound.exe\", \"pingcastle.exe\", \"adrecon.exe\", \"bloodhound.exe\")\n    or ProcessCommandLine has_any (\"Invoke-BloodHound\", \"CollectionMethod\", \"Get-DomainUser\", \"Get-DomainComputer\", \"Get-NetDomain\", \"Find-LocalAdminAccess\", \"trustdmp\", \"domainlist\", \"Invoke-ShareFinder\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Active Directory Reconnaissance Tool",
+      "description": "Detects BloodHound, AdFind, PowerView and similar Active Directory mapping tools. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device and check for output files and later logons by the same account (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Discovery",
+          "techniques": [
+            {
+              "technique": "T1087",
+              "subTechniques": [
+                "T1087.002"
+              ]
+            },
+            {
+              "technique": "T1482"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

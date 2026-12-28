@@ -1,0 +1,54 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "e5ae6602-15ed-57a2-97d5-785c34ca2889",
+  "displayName": "Impersonation or Spoofed Email Delivered",
+  "description": "Detects a delivered message that impersonates a protected user, domain or brand, or that spoofs its sender. This is the start of most business email compromise. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "EmailEvents\n| where EmailDirection == \"Inbound\" and DeliveryAction in (\"Delivered\", \"Junked\")\n| where DetectionMethods has_any (\"Impersonation user\", \"Impersonation domain\", \"Impersonation brand\", \"Spoof intra-org\", \"Spoof external domain\", \"Spoof DMARC\")\n| project Timestamp, ReportId, NetworkMessageId, SenderFromAddress, RecipientEmailAddress, Subject, ThreatTypes, DetectionMethods, DeliveryAction, DeliveryLocation"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Impersonation or Spoofed Email Delivered",
+      "description": "Detects a delivered message that impersonates a protected user, domain or brand, or that spoofs its sender. This is the start of most business email compromise. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "medium",
+      "recommendedActions": "Remove the message from every mailbox, block the sender and links, and check whether the recipient clicked or replied (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1656"
+            }
+          ]
+        },
+        {
+          "tactic": "InitialAccess",
+          "techniques": [
+            {
+              "technique": "T1566"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "mailboxes": [
+          {
+            "primaryAddressColumn": "RecipientEmailAddress"
+          }
+        ],
+        "mailMessages": [
+          {
+            "networkMessageIdColumn": "NetworkMessageId",
+            "recipientColumn": "RecipientEmailAddress",
+            "senderColumn": "SenderFromAddress",
+            "subjectColumn": "Subject"
+          }
+        ]
+      }
+    }
+  }
+}

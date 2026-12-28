@@ -1,0 +1,47 @@
+id: a22aa499-b94c-50d5-a7f0-0390fb3509e1
+name: Successful Legacy Authentication Sign-In
+description: Detects a successful sign-in over a legacy protocol, which cannot perform multi-factor
+  authentication.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+tables:
+  - SigninLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+query: |
+  SigninLogs
+  | where ResultType == "0"
+  | where ClientAppUsed in~ ("IMAP4", "POP3", "Authenticated SMTP", "Exchange ActiveSync", "Exchange Web Services", "MAPI Over HTTP", "Autodiscover", "Other clients")
+  | project TimeGenerated, UserPrincipalName, IPAddress, Location, ClientAppUsed, AppDisplayName
+false_positives:
+  - Scanners and line-of-business mailers that still send with SMTP AUTH.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://attack.mitre.org/techniques/T1078/004/

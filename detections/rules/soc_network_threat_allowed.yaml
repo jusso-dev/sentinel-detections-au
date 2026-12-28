@@ -1,0 +1,49 @@
+id: dfa8f551-2401-586b-859e-3b56fb3f2903
+name: High-Severity Threat Not Blocked by the Firewall
+description: Detects an intrusion, exploit or malware event of high severity that the firewall logged
+  but did not block.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1190
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1144
+  - ISM-1690
+tables:
+  - CommonSecurityLog
+required_data_connectors:
+  - connector_id: CefAma
+    data_types:
+      - CommonSecurityLog
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIP
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: DestinationIP
+query: |
+  CommonSecurityLog
+  | where toint(LogSeverity) >= 7
+  | where Activity has_any ("ips", "intrusion", "exploit", "threat", "vulnerability", "virus", "malware", "attack") or DeviceEventClassID has_any ("ips", "threat", "virus", "attack")
+  | where DeviceAction !in~ ("deny", "denied", "drop", "dropped", "block", "blocked", "reset", "reset-both", "reset-client", "reset-server", "prevent", "quarantine", "sinkhole")
+  | project TimeGenerated, DeviceVendor, DeviceProduct, SourceIP, DestinationIP, DestinationPort, Activity, DeviceEventClassID, DeviceAction, LogSeverity
+false_positives:
+  - Signatures left in detection mode while they are tuned.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/commonsecuritylog
+  - https://attack.mitre.org/techniques/T1190/

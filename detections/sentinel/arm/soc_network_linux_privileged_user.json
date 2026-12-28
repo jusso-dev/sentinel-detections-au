@@ -1,0 +1,72 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ae10d2de-3f5f-55b4-9d90-474f23894c0e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ae10d2de-3f5f-55b4-9d90-474f23894c0e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Linux User Created or Given Administrator Rights",
+        "description": "Detects a local Linux account being created or added to an administrators group. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "Syslog\n| where Facility in (\"auth\", \"authpriv\")\n| where (ProcessName in (\"useradd\", \"adduser\") and SyslogMessage has \"new user\")\n    or (ProcessName in (\"usermod\", \"gpasswd\", \"useradd\") and SyslogMessage has_any (\"sudo\", \"wheel\", \"root\", \"adm\", \"docker\"))\n| project TimeGenerated, Computer, HostIP, ProcessName, SyslogMessage",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1136",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1136.001",
+          "T1098.007"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

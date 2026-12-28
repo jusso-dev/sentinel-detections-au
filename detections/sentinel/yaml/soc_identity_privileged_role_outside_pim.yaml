@@ -1,0 +1,50 @@
+id: 26dfd77a-dab0-5c4b-b4b6-ac76a7119941
+name: Privileged Entra ID Role Assigned Outside PIM
+description: 'Detects a highly privileged Microsoft Entra ID role assigned directly, without Privileged
+  Identity Management. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098.003
+query: 'AuditLogs
+
+  | where OperationName in~ ("Add member to role")
+
+  | where Result =~ "success"
+
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
+  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+
+  | where InitiatingApp !in~ ("MS-PIM", "MS-PIM-Fairfax")
+
+  | where tostring(TargetResources) has_any ("Global Administrator", "Privileged Role Administrator",
+  "Privileged Authentication Administrator", "Security Administrator", "Exchange Administrator", "SharePoint
+  Administrator", "Application Administrator", "Cloud Application Administrator", "Conditional Access
+  Administrator", "User Administrator", "Hybrid Identity Administrator", "Intune Administrator")
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: InitiatingUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

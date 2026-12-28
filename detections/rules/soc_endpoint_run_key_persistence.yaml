@@ -1,0 +1,57 @@
+id: 6f0aaf3d-6688-576e-adf1-772d5fef88d9
+name: Suspicious Program Added to a Run Key
+description: Detects a Run or RunOnce registry value that starts a script interpreter or a file in
+  a user-writable folder.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1547.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceRegistryEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceRegistryEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: RegistryKey
+    field_mappings:
+      - identifier: Key
+        column_name: RegistryKey
+defender_xdr:
+  recommended_actions: Isolate the device, collect an investigation package, and review what the
+    account did before and after this event.
+query: |
+  DeviceRegistryEvents
+  | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
+  | where RegistryKey contains "\\CurrentVersion\\Run" or RegistryKey contains "\\Policies\\Explorer\\Run"
+  | where RegistryValueData has_any ("powershell", "mshta", "wscript", "cscript", "regsvr32", "rundll32", "http:", "https:") or RegistryValueData contains "\\Temp\\" or RegistryValueData contains "\\Users\\Public\\" or RegistryValueData contains "\\ProgramData\\"
+  | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+false_positives:
+  - Software that updates itself from ProgramData.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceregistryevents-table
+  - https://attack.mitre.org/techniques/T1547/001/

@@ -1,0 +1,44 @@
+id: b4e450a3-ec77-55a6-928a-3355f6890cb2
+name: Conditional Access Policy Changed or Deleted
+description: 'Detects a Conditional Access policy or named location being changed or deleted, which can
+  weaken sign-in controls for the whole tenant. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- Persistence
+relevantTechniques:
+- T1556.009
+query: 'AuditLogs
+
+  | where OperationName in~ ("Update conditional access policy", "Delete conditional access policy", "Update
+  named location", "Delete named location")
+
+  | where Result =~ "success"
+
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
+  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: InitiatingUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

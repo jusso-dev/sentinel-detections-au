@@ -1,0 +1,38 @@
+rule: detections/rules/soc_identity_high_privilege_app_role.yaml
+table: AuditLogs
+positive_cases:
+  - name: Role management permission granted
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: Add app role assignment to service principal
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@example.com.au
+            ipAddress: 203.0.113.20
+        TargetResources:
+          - displayName: Microsoft Graph
+            userPrincipalName: Microsoft Graph
+            type: Other
+            modifiedProperties:
+              - displayName: AppRole.Value
+                newValue: '"RoleManagement.ReadWrite.Directory"'
+negative_cases:
+  - name: Low-privilege permission granted
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: Add app role assignment to service principal
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@example.com.au
+            ipAddress: 203.0.113.20
+        TargetResources:
+          - displayName: Microsoft Graph
+            userPrincipalName: Microsoft Graph
+            type: Other
+            modifiedProperties:
+              - displayName: AppRole.Value
+                newValue: '"User.Read.All"'

@@ -1,0 +1,47 @@
+id: 04cdcaad-1262-5431-a914-cfb055d3d945
+name: One Device Connecting to Many Hosts Over Administrative Ports
+description: 'Detects a process connecting to many internal hosts over file sharing, Remote Desktop or
+  WinRM ports, as in lateral movement or ransomware deployment. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- LateralMovement
+- Discovery
+relevantTechniques:
+- T1021.002
+- T1018
+query: 'DeviceNetworkEvents
+
+  | where RemotePort in (445, 3389, 5985, 5986, 135)
+
+  | where RemoteIPType == "Private" and ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed")
+
+  | summarize Hosts = dcount(RemoteIP), Ports = make_set(RemotePort, 5), arg_max(TimeGenerated, ReportId,
+  InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName
+
+  | where Hosts >= 30
+
+  | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,
+  InitiatingProcessFileName, Hosts, Ports
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceNetworkEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName

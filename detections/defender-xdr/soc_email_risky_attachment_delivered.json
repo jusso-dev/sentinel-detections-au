@@ -1,0 +1,49 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "83b37d17-318a-5573-9f87-85911829258e",
+  "displayName": "Risky Attachment Type Delivered From an External Sender",
+  "description": "Detects an inbound message delivered with a file type that is common in malware and rare in business email. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "let RiskyFiles = EmailAttachmentInfo\n| where FileName matches regex \"(?i)\\\\.(iso|img|vhd|vhdx|one|lnk|hta|js|jse|vbs|wsf|scr|svg|html?|xll|chm|jnlp|rdp|msi|bat|cmd|ps1)$\"\n| project NetworkMessageId;\nEmailEvents\n| where EmailDirection == \"Inbound\" and DeliveryAction == \"Delivered\"\n| join kind=leftsemi RiskyFiles on NetworkMessageId\n| project Timestamp, ReportId, NetworkMessageId, SenderFromAddress, RecipientEmailAddress, Subject, DeliveryLocation"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Risky Attachment Type Delivered From an External Sender",
+      "description": "Detects an inbound message delivered with a file type that is common in malware and rare in business email. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "medium",
+      "recommendedActions": "Remove the message from every mailbox, block the sender and links, and check whether the recipient clicked or replied (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "InitialAccess",
+          "techniques": [
+            {
+              "technique": "T1566",
+              "subTechniques": [
+                "T1566.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "mailboxes": [
+          {
+            "primaryAddressColumn": "RecipientEmailAddress"
+          }
+        ],
+        "mailMessages": [
+          {
+            "networkMessageIdColumn": "NetworkMessageId",
+            "recipientColumn": "RecipientEmailAddress",
+            "senderColumn": "SenderFromAddress",
+            "subjectColumn": "Subject"
+          }
+        ]
+      }
+    }
+  }
+}

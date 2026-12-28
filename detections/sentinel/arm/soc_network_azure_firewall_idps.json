@@ -1,0 +1,68 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/975ec85b-27bf-57d1-97eb-7d5f1a71e778')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/975ec85b-27bf-57d1-97eb-7d5f1a71e778')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Firewall Intrusion Detection High-Severity Match",
+        "description": "Detects a high-severity Azure Firewall intrusion detection signature that was not blocked. ISM controls: ISM-0580, ISM-1405, ISM-1690.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AZFWIdpsSignature\n| where Severity == 1 and Action !in~ (\"Deny\", \"Drop\")\n| summarize Hits = count(), arg_max(TimeGenerated, Action, Category, Description, DestinationPort) by SourceIp, DestinationIp, SignatureId\n| project TimeGenerated, SourceIp, DestinationIp, DestinationPort, SignatureId, Category, Description, Action, Hits",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1190",
+          "T1071"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIp"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

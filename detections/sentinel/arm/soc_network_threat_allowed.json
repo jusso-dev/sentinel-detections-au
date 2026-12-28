@@ -1,0 +1,75 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/dfa8f551-2401-586b-859e-3b56fb3f2903')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/dfa8f551-2401-586b-859e-3b56fb3f2903')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "High-Severity Threat Not Blocked by the Firewall",
+        "description": "Detects an intrusion, exploit or malware event of high severity that the firewall logged but did not block. ISM controls: ISM-0580, ISM-1405, ISM-1144, ISM-1690.",
+        "severity": "High",
+        "enabled": false,
+        "query": "CommonSecurityLog\n| where toint(LogSeverity) >= 7\n| where Activity has_any (\"ips\", \"intrusion\", \"exploit\", \"threat\", \"vulnerability\", \"virus\", \"malware\", \"attack\") or DeviceEventClassID has_any (\"ips\", \"threat\", \"virus\", \"attack\")\n| where DeviceAction !in~ (\"deny\", \"denied\", \"drop\", \"dropped\", \"block\", \"blocked\", \"reset\", \"reset-both\", \"reset-client\", \"reset-server\", \"prevent\", \"quarantine\", \"sinkhole\")\n| project TimeGenerated, DeviceVendor, DeviceProduct, SourceIP, DestinationIP, DestinationPort, Activity, DeviceEventClassID, DeviceAction, LogSeverity",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1190"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIP"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DestinationIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

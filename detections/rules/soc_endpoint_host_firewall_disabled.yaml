@@ -1,0 +1,59 @@
+id: 84f747d5-11b6-54f4-8859-cea24b100319
+name: Windows Firewall Disabled
+description: Detects the Windows host firewall being turned off by command.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1686.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+defender_xdr:
+  recommended_actions: Turn the firewall back on and check which connections were made while it was
+    off.
+query: |
+  DeviceProcessEvents
+  | where ProcessCommandLine has_all ("advfirewall", "state", "off")
+      or ProcessCommandLine has_all ("firewall", "set", "opmode", "disable")
+      or (ProcessCommandLine has_all ("Set-NetFirewallProfile", "Enabled") and ProcessCommandLine has_any ("False", "0"))
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - Temporary troubleshooting by administrators.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1686/003/

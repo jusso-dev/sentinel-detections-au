@@ -1,0 +1,49 @@
+id: 0049c619-6741-57a2-b4da-bbae4c6a4150
+name: Owner Added to an Application or Service Principal
+description: Detects a new owner on an application or service principal. Owners can add credentials
+  and use the permissions of the application.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1098.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: InitiatingUser
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+query: |
+  AuditLogs
+  | where OperationName in~ ("Add owner to application", "Add owner to service principal")
+  | where Result =~ "success"
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+false_positives:
+  - Developers registering their own applications.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://attack.mitre.org/techniques/T1098/003/

@@ -1,0 +1,36 @@
+id: 7e13987c-e642-5b5c-9398-fe02fa0ce2f9
+name: Malicious Email Could Not Be Removed After Delivery
+description: 'Detects zero-hour auto purge or manual remediation failing to remove a phishing or malware
+  message. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1566
+query: 'EmailPostDeliveryEvents
+
+  | where ActionType has_any ("Phish ZAP", "Malware ZAP", "Manual remediation")
+
+  | where ActionResult !in~ ("Success", "Succeeded") and isnotempty(ActionResult)
+
+  | project TimeGenerated, ReportId, NetworkMessageId, RecipientEmailAddress, ActionType, Action, ActionResult,
+  DeliveryLocation, ThreatTypes
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - EmailPostDeliveryEvents
+entityMappings:
+- entityType: MailMessage
+  fieldMappings:
+  - identifier: NetworkMessageId
+    columnName: NetworkMessageId

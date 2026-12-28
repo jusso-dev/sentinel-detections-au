@@ -1,0 +1,51 @@
+id: e5a7d4d8-0950-5d2a-abb1-dd19ebab309a
+name: Entra ID Brute Force Followed by a Successful Sign-In
+description: Detects an account with many failed password attempts from one IP address that then
+  signs in successfully from the same address.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+  - InitialAccess
+techniques:
+  - T1110.001
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1657
+tables:
+  - SigninLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+query: |
+  SigninLogs
+  | summarize Failures = countif(ResultType == "50126"), Successes = countif(ResultType == "0"), LastSuccess = maxif(TimeGenerated, ResultType == "0"), FirstFailure = minif(TimeGenerated, ResultType == "50126") by UserPrincipalName, IPAddress
+  | where Failures >= 10 and Successes >= 1 and LastSuccess > FirstFailure
+  | project TimeGenerated = LastSuccess, UserPrincipalName, IPAddress, Failures, Successes, FirstFailure
+false_positives:
+  - Users who forget a changed password, or clients retrying a stale saved password.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://attack.mitre.org/techniques/T1110/001/
+  - https://attack.mitre.org/techniques/T1078/004/

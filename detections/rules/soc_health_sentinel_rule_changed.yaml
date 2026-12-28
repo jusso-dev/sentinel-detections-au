@@ -1,0 +1,43 @@
+id: aa3da4a5-4dbc-5027-8e5f-d19b6198de51
+name: Microsoft Sentinel Analytics Rule Changed or Deleted
+description: Detects a user changing or deleting an analytics rule. Attackers can disable a rule
+  instead of avoiding it.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - SentinelAudit
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: InitiatingUser
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+query: |
+  SentinelAudit
+  | where OperationName in~ ("Microsoft.SecurityInsights/alertRules/Write", "Microsoft.SecurityInsights/alertRules/Delete")
+  | where Status =~ "Success"
+  | extend InitiatingUser = tostring(ExtendedProperties.CallerName), CallerIpAddress = tostring(ExtendedProperties.CallerIpAddress)
+  | project TimeGenerated, OperationName, SentinelResourceName, InitiatingUser, CallerIpAddress, Description
+false_positives:
+  - Detection engineers and deployment pipelines. Exclude the pipeline identity.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/sentinelaudit
+  - https://attack.mitre.org/techniques/T1685/

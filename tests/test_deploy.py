@@ -100,8 +100,52 @@ def test_defender_xdr_deploy_apply_creates_and_updates_disabled_by_default() -> 
     assert REQUIRED_PERMISSION_WRITE == "CustomDetection.ReadWrite.All"
     assert len(patched) == 1
     assert patched[0][0].endswith("/rule-existing-id")
-    assert patched[0][1]["isEnabled"] is False
+    assert patched[0][1]["status"] == "disabled"
+    assert "id" not in patched[0][1]
     assert len(posted) >= 15
-    assert all(p["isEnabled"] is False for p in posted)
+    assert all(p["status"] == "disabled" and p["id"] for p in posted)
     assert len(summary.created) == len(posted)
     assert summary.updated == ["Encoded PowerShell Execution via Living off the Land"]
+
+
+def test_defender_xdr_deploy_continues_past_a_rejected_rule() -> None:
+    posted: list[str] = []
+
+    def mock_http(
+        method: str,
+        _url: str,
+        _headers: dict[str, str],
+        body: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        if method == "GET":
+            return {"value": []}
+        assert body is not None
+        posted.append(body["displayName"])
+        if len(posted) == 1:
+            raise RuntimeError("Graph API POST failed (400): unknown table")
+        return {"id": body["id"]}
+
+    summary = deploy_rules(
+        rules_dir=REPO_ROOT / "detections" / "defender-xdr",
+        token="mock-token",
+        dry_run=False,
+        http_fn=mock_http,
+        include="lotl_*",
+    )
+    assert len(summary.failed) == 1
+    assert "unknown table" in summary.failed[0]
+    assert len(summary.created) == len(posted) - 1 > 0
+
+
+def test_defender_xdr_deploy_skips_rule_already_imported_under_another_name() -> None:
+    rule_file = REPO_ROOT / "detections" / "defender-xdr" / "lotl_encoded_powershell.json"
+    rule_id = json.loads(rule_file.read_text(encoding="utf-8"))["id"]
+
+    summary = deploy_rules(
+        rules_dir=rule_file.parent,
+        token="mock-token",
+        http_fn=lambda *_: {"value": [{"id": rule_id, "displayName": "Renamed in the portal"}]},
+        include="lotl_encoded_powershell",
+    )
+    assert summary.planned == []
+    assert len(summary.skipped) == 1

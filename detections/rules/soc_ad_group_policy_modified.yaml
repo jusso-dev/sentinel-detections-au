@@ -1,0 +1,48 @@
+id: 42a1f2e3-5997-5649-bca9-2624548d1881
+name: Group Policy Object Modified
+description: Detects changes to a Group Policy object. Attackers use Group Policy to deploy ransomware
+  and weaken security settings.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - PrivilegeEscalation
+techniques:
+  - T1484.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+query: |
+  SecurityEvent
+  | where EventID in (5136, 5137, 5141)
+  | where EventData has "groupPolicyContainer"
+  | summarize Changes = count(), Events = make_set(EventID, 5), LastSeen = max(TimeGenerated) by Computer, SubjectUserName, SubjectDomainName
+  | project TimeGenerated = LastSeen, Computer, SubjectUserName, SubjectDomainName, Changes, Events
+false_positives:
+  - Approved Group Policy maintenance.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityevent
+  - https://attack.mitre.org/techniques/T1484/001/

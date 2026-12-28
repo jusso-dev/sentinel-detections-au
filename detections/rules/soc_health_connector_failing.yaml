@@ -1,0 +1,33 @@
+id: fbd13e03-d818-56cc-88d9-aaf05d6feb59
+name: Microsoft Sentinel Data Connector Failing
+description: Detects a data connector that reports a failure to collect data.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - SentinelHealth
+query: |
+  SentinelHealth
+  | where SentinelResourceType =~ "Data connector"
+  | where Status =~ "Failure"
+  | summarize Failures = count(), Reasons = make_set(Reason, 5), arg_max(TimeGenerated, Description) by SentinelResourceName, SentinelResourceKind
+  | project TimeGenerated, SentinelResourceName, SentinelResourceKind, Failures, Reasons, Description
+false_positives:
+  - Short service outages.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/sentinelhealth
+  - https://attack.mitre.org/techniques/T1685/002/

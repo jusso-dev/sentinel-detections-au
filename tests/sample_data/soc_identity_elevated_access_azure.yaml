@@ -1,0 +1,35 @@
+rule: detections/rules/soc_identity_elevated_access_azure.yaml
+table: AuditLogs
+positive_cases:
+  - name: Elevate access used
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: User has elevated their access to User Access Administrator for their Azure
+          Resources
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@example.com.au
+            ipAddress: 203.0.113.20
+        TargetResources:
+          - displayName: Contoso Policy
+            userPrincipalName: Contoso Policy
+            type: Other
+            modifiedProperties: []
+negative_cases:
+  - name: Ordinary role change
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: Remove member from role
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@example.com.au
+            ipAddress: 203.0.113.20
+        TargetResources:
+          - displayName: Contoso Policy
+            userPrincipalName: Contoso Policy
+            type: Other
+            modifiedProperties: []

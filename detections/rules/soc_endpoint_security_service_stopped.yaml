@@ -1,0 +1,64 @@
+id: 5995999f-abe0-5ca4-86a6-0ce37137cb52
+name: Security or Backup Service Stopped or Deleted
+description: Detects commands that stop, disable or delete security, backup or database services,
+  a common step before ransomware runs.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - Impact
+techniques:
+  - T1685
+  - T1489
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+  - ISM-1511
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+defender_xdr:
+  recommended_actions: Isolate the device and look for the same command on other devices, because
+    ransomware operators run it in bulk.
+query: |
+  DeviceProcessEvents
+  | where FileName in~ ("sc.exe", "net.exe", "net1.exe", "taskkill.exe", "powershell.exe", "pwsh.exe")
+  | where ProcessCommandLine has_any ("stop", "delete", "disabled", "Stop-Service", "/f")
+  | where ProcessCommandLine has_any ("WinDefend", "MsSense", "Sense", "WdNisSvc", "Sysmon", "Sysmon64", "HealthService", "AzureMonitorAgent", "VSS", "wbengine", "VeeamBackupSvc", "MSSQLSERVER", "SQLWriter", "vmms", "CSFalconService", "SentinelAgent")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - Database and backup maintenance scripts.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1685/
+  - https://attack.mitre.org/techniques/T1489/

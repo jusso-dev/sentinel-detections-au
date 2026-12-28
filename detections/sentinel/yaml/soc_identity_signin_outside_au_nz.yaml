@@ -1,0 +1,44 @@
+id: 724d8d02-ed06-5be9-b364-4ee153340639
+name: Successful Sign-In From Outside Expected Countries
+description: 'Detects a successful member sign-in from a country that is not on the expected list. Set
+  the list to where your staff work before enabling this rule. ISM controls: ISM-0580, ISM-1405, ISM-1504.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1078.004
+query: 'let ExpectedCountries = dynamic(["AU", "NZ"]);
+
+  SigninLogs
+
+  | where ResultType == "0" and UserType =~ "Member"
+
+  | where isnotempty(Location) and Location !in (ExpectedCountries)
+
+  | summarize SignIns = count(), Apps = make_set(AppDisplayName, 10), LastSeen = max(TimeGenerated) by
+  UserPrincipalName, IPAddress, Location
+
+  | project TimeGenerated = LastSeen, UserPrincipalName, IPAddress, Location, SignIns, Apps
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

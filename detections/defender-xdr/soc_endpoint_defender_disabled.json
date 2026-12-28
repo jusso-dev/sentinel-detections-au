@@ -1,0 +1,53 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "015c5be2-316b-508b-a815-10fa35cf7011",
+  "displayName": "Microsoft Defender Antivirus Protection Turned Off by Command",
+  "description": "Detects commands that disable Microsoft Defender Antivirus features or remove its signatures. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where (ProcessCommandLine has \"Set-MpPreference\" and ProcessCommandLine has_any (\"DisableRealtimeMonitoring\", \"DisableBehaviorMonitoring\", \"DisableIOAVProtection\", \"DisableScriptScanning\", \"DisableBlockAtFirstSeen\", \"MAPSReporting\", \"SubmitSamplesConsent\"))\n    or (FileName =~ \"MpCmdRun.exe\" and ProcessCommandLine has \"RemoveDefinitions\")\n    or ProcessCommandLine has_all (\"Uninstall-WindowsFeature\", \"Windows-Defender\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Microsoft Defender Antivirus Protection Turned Off by Command",
+      "description": "Detects commands that disable Microsoft Defender Antivirus features or remove its signatures. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Turn protection and tamper protection back on, isolate the device, and find what ran while protection was off (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "sidColumn": "AccountSid",
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

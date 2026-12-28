@@ -1,0 +1,48 @@
+id: 4f3953a4-cc42-5061-9487-dcbe313e4cff
+name: Failed Logons Across Many Accounts Seen by Defender for Identity
+description: 'Detects one device or address failing to log on to many Active Directory accounts. ISM controls:
+  ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110.003
+query: 'IdentityLogonEvents
+
+  | where ActionType == "LogonFailed" and Application == "Active Directory"
+
+  | where isnotempty(IPAddress)
+
+  | summarize FailedAccounts = dcount(AccountName), Accounts = make_set(AccountName, 50), arg_max(TimeGenerated,
+  ReportId, AccountObjectId) by IPAddress, DeviceName
+
+  | where FailedAccounts >= 15
+
+  | project TimeGenerated, ReportId, AccountObjectId, DeviceName, IPAddress, FailedAccounts, Accounts
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - IdentityLogonEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

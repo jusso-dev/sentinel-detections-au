@@ -1,0 +1,50 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "ad4f137a-1635-5302-915e-dec2a508a595",
+  "displayName": "Internal Account Sending Phishing or Malware",
+  "description": "Detects an internal or outbound message classed as phishing or malware, which usually means the sending mailbox is compromised. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "EmailEvents\n| where EmailDirection in (\"Intra-org\", \"Outbound\")\n| where ThreatTypes has_any (\"Phish\", \"Malware\")\n| summarize Messages = dcount(NetworkMessageId), Recipients = dcount(RecipientEmailAddress), Subjects = make_set(Subject, 10), arg_max(Timestamp, ReportId, NetworkMessageId, RecipientEmailAddress) by SenderFromAddress, SenderObjectId\n| project Timestamp, ReportId, AccountObjectId = SenderObjectId, NetworkMessageId, SenderFromAddress, RecipientEmailAddress, Messages, Recipients, Subjects"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Internal Account Sending Phishing or Malware",
+      "description": "Detects an internal or outbound message classed as phishing or malware, which usually means the sending mailbox is compromised. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+      "severity": "high",
+      "recommendedActions": "Disable the sending account, revoke its sessions, remove its inbox rules, and recall the messages (ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657).",
+      "tactics": [
+        {
+          "tactic": "LateralMovement",
+          "techniques": [
+            {
+              "technique": "T1534"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "mailboxes": [
+          {
+            "primaryAddressColumn": "RecipientEmailAddress"
+          }
+        ],
+        "mailMessages": [
+          {
+            "networkMessageIdColumn": "NetworkMessageId",
+            "recipientColumn": "RecipientEmailAddress",
+            "senderColumn": "SenderFromAddress"
+          }
+        ]
+      }
+    }
+  }
+}

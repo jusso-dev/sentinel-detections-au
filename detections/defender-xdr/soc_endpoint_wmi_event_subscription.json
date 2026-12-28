@@ -1,0 +1,64 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "d477f036-1342-5c3a-b2e2-c2ab38377b43",
+  "displayName": "WMI Event Subscription Used for Persistence",
+  "description": "Detects a permanent WMI event consumer being bound to a filter, a persistence method that leaves no file in start-up locations. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceEvents\n| where ActionType == \"WmiBindEventFilterToConsumer\"\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "WMI Event Subscription Used for Persistence",
+      "description": "Detects a permanent WMI event consumer being bound to a filter, a persistence method that leaves no file in start-up locations. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Review the consumer command. Remove the filter, consumer and binding if they are not approved (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1546",
+              "subTechniques": [
+                "T1546.003"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "PrivilegeEscalation",
+          "techniques": [
+            {
+              "technique": "T1546",
+              "subTechniques": [
+                "T1546.003"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "6f0aaf3d-6688-576e-adf1-772d5fef88d9",
+  "displayName": "Suspicious Program Added to a Run Key",
+  "description": "Detects a Run or RunOnce registry value that starts a script interpreter or a file in a user-writable folder. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where RegistryKey contains \"\\\\CurrentVersion\\\\Run\" or RegistryKey contains \"\\\\Policies\\\\Explorer\\\\Run\"\n| where RegistryValueData has_any (\"powershell\", \"mshta\", \"wscript\", \"cscript\", \"regsvr32\", \"rundll32\", \"http:\", \"https:\") or RegistryValueData contains \"\\\\Temp\\\\\" or RegistryValueData contains \"\\\\Users\\\\Public\\\\\" or RegistryValueData contains \"\\\\ProgramData\\\\\"\n| project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Suspicious Program Added to a Run Key",
+      "description": "Detects a Run or RunOnce registry value that starts a script interpreter or a file in a user-writable folder. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device, collect an investigation package, and review what the account did before and after this event (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1547",
+              "subTechniques": [
+                "T1547.001"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "PrivilegeEscalation",
+          "techniques": [
+            {
+              "technique": "T1547",
+              "subTechniques": [
+                "T1547.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "registryValues": [
+          {
+            "keyColumn": "RegistryKey",
+            "valueNameColumn": "RegistryValueName"
+          }
+        ]
+      }
+    }
+  }
+}

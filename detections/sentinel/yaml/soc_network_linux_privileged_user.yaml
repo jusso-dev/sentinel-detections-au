@@ -1,0 +1,32 @@
+id: ae10d2de-3f5f-55b4-9d90-474f23894c0e
+name: Linux User Created or Given Administrator Rights
+description: 'Detects a local Linux account being created or added to an administrators group. ISM controls:
+  ISM-0580, ISM-1405, ISM-1657.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1136.001
+- T1098.007
+query: "Syslog\n| where Facility in (\"auth\", \"authpriv\")\n| where (ProcessName in (\"useradd\", \"\
+  adduser\") and SyslogMessage has \"new user\")\n    or (ProcessName in (\"usermod\", \"gpasswd\", \"\
+  useradd\") and SyslogMessage has_any (\"sudo\", \"wheel\", \"root\", \"adm\", \"docker\"))\n| project\
+  \ TimeGenerated, Computer, HostIP, ProcessName, SyslogMessage\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer

@@ -1,0 +1,44 @@
+id: 5676cbaa-7448-56a3-ad80-ba34bd788b90
+name: Mass Deletion of Azure Resources
+description: 'Detects one identity deleting ten or more different Azure resources in an hour. ISM controls:
+  ISM-0580, ISM-1405, ISM-1511.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1485
+query: 'AzureActivity
+
+  | where OperationNameValue endswith "/delete"
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | summarize Deleted = dcount(ResourceId), Resources = make_set(ResourceId, 50), arg_max(TimeGenerated,
+  CallerIpAddress) by Caller, SubscriptionId
+
+  | where Deleted >= 10
+
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Deleted, Resources
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

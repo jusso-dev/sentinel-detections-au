@@ -1,0 +1,44 @@
+id: 788a647b-b6a4-55a3-97e5-7fc1513169fa
+name: Bulk Transfer Tool Copying Data to Cloud Storage
+description: 'Detects Rclone, MEGAcmd and similar tools copying data out, as used in most data theft and
+  extortion cases. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Exfiltration
+relevantTechniques:
+- T1567.002
+query: "DeviceProcessEvents\n| where FileName in~ (\"rclone.exe\", \"megacmd.exe\", \"megasync.exe\",\
+  \ \"restic.exe\", \"winscp.com\", \"azcopy.exe\", \"s5cmd.exe\", \"filezilla.exe\")\n    or ProcessCommandLine\
+  \ has_all (\"rclone\", \"copy\")\n| where ProcessCommandLine has_any (\"copy\", \"sync\", \"move\",\
+  \ \"put\", \"backup\", \"--config\", \"/command\", \"--no-check-certificate\")\n| project TimeGenerated,\
+  \ DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine,\
+  \ ReportId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine

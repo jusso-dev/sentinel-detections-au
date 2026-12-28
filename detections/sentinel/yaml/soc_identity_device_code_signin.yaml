@@ -1,0 +1,42 @@
+id: f9540eef-fb53-51a2-8dde-b81abc8c27af
+name: Device Code Flow Sign-In
+description: 'Detects a successful sign-in with the device code flow. Attackers send users a code to enter
+  so that the attacker receives the token. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- CredentialAccess
+relevantTechniques:
+- T1566.002
+- T1528
+query: 'SigninLogs
+
+  | where ResultType == "0"
+
+  | where AuthenticationProtocol =~ "deviceCode"
+
+  | project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResourceDisplayName,
+  UserAgent
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

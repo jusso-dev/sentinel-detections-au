@@ -1,0 +1,40 @@
+id: e167975c-bc77-567f-a738-928e07627018
+name: Anonymous Download of Many Storage Blobs
+description: 'Detects many blobs being downloaded or listed without authentication, so the container is
+  public. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Collection
+relevantTechniques:
+- T1530
+query: 'StorageBlobLogs
+
+  | where AuthenticationType =~ "Anonymous" and OperationName in ("GetBlob", "ListBlobs", "ListContainers")
+
+  | where StatusCode in ("200", "206")
+
+  | summarize Blobs = dcount(Uri), BytesSent = sum(ResponseBodySize), LastSeen = max(TimeGenerated) by
+  StorageAccount = AccountName, CallerIpAddress, UserAgentHeader
+
+  | where Blobs >= 50
+
+  | project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, UserAgentHeader, Blobs, BytesSent
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureStorageAccount
+  dataTypes:
+  - StorageBlobLogs
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

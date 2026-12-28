@@ -1,0 +1,57 @@
+id: ad4f137a-1635-5302-915e-dec2a508a595
+name: Internal Account Sending Phishing or Malware
+description: Detects an internal or outbound message classed as phishing or malware, which usually
+  means the sending mailbox is compromised.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - LateralMovement
+techniques:
+  - T1534
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1657
+tables:
+  - EmailEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - EmailEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: MailMessage
+    field_mappings:
+      - identifier: NetworkMessageId
+        column_name: NetworkMessageId
+  - entity_type: MailMessage
+    field_mappings:
+      - identifier: Sender
+        column_name: SenderFromAddress
+defender_xdr:
+  recommended_actions: Disable the sending account, revoke its sessions, remove its inbox rules,
+    and recall the messages.
+query: |
+  EmailEvents
+  | where EmailDirection in ("Intra-org", "Outbound")
+  | where ThreatTypes has_any ("Phish", "Malware")
+  | summarize Messages = dcount(NetworkMessageId), Recipients = dcount(RecipientEmailAddress), Subjects = make_set(Subject, 10), arg_max(Timestamp, ReportId, NetworkMessageId, RecipientEmailAddress) by SenderFromAddress, SenderObjectId
+  | project Timestamp, ReportId, AccountObjectId = SenderObjectId, NetworkMessageId, SenderFromAddress, RecipientEmailAddress, Messages, Recipients, Subjects
+false_positives:
+  - Users who forward a suspicious message to the security team.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailevents-table
+  - https://attack.mitre.org/techniques/T1534/

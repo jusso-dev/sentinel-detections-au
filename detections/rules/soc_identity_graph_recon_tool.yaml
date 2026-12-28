@@ -1,0 +1,41 @@
+id: 1dcd3eeb-480e-58f8-bd7c-4b7c0ab46cf0
+name: Directory Reconnaissance Tool Calling Microsoft Graph
+description: Detects Microsoft Graph requests whose user agent names a known Entra ID reconnaissance
+  or attack tool.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Discovery
+techniques:
+  - T1087.004
+  - T1069.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - MicrosoftGraphActivityLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+query: |
+  MicrosoftGraphActivityLogs
+  | where UserAgent has_any ("azurehound", "bloodhound", "roadtools", "roadrecon", "aadinternals", "graphrunner", "teamfiltration", "scoutsuite")
+  | summarize Requests = count(), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by UserId, ServicePrincipalId, AppId, IPAddress, UserAgent
+  | project TimeGenerated = LastSeen, UserId, ServicePrincipalId, AppId, IPAddress, UserAgent, Requests, Uris
+false_positives:
+  - Approved security assessments.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/microsoftgraphactivitylogs
+  - https://attack.mitre.org/techniques/T1087/004/
+  - https://attack.mitre.org/techniques/T1069/003/

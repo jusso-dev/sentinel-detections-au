@@ -1,0 +1,50 @@
+id: a8d0ebbe-b14b-5df8-9931-3138cb9792fa
+name: Temporary Access Pass Created for a User
+description: Detects an administrator creating a Temporary Access Pass, which signs in as the user
+  and satisfies multi-factor authentication.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - CredentialAccess
+techniques:
+  - T1556.006
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1657
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: InitiatingUser
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+query: |
+  AuditLogs
+  | where OperationName =~ "Admin registered security info"
+  | where ResultReason has "temporary access pass"
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | project TimeGenerated, OperationName, ResultReason, InitiatingUser, InitiatingApp, IPAddress, Target
+false_positives:
+  - Onboarding and device replacement by the service desk.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://attack.mitre.org/techniques/T1556/006/

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/68b94567-b6d3-5566-bf23-ab7d51c11f0f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/68b94567-b6d3-5566-bf23-ab7d51c11f0f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Microsoft 365 Audit Logging Disabled",
+        "description": "Detects the unified audit log or mailbox auditing being turned off or bypassed. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "High",
+        "enabled": true,
+        "query": "CloudAppEvents\n| extend Details = tostring(RawEventData)\n| where (ActionType == \"Set-AdminAuditLogConfig\" and Details has_all (\"UnifiedAuditLogIngestionEnabled\", \"False\"))\n    or (ActionType == \"Set-Mailbox\" and Details has_all (\"AuditEnabled\", \"False\"))\n    or (ActionType == \"Set-OrganizationConfig\" and Details has_all (\"AuditDisabled\", \"True\"))\n    or (ActionType == \"Set-MailboxAuditBypassAssociation\" and Details has_all (\"AuditBypassEnabled\", \"True\"))\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1562.008"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "AccountObjectId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

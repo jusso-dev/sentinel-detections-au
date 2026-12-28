@@ -1,0 +1,44 @@
+id: c7e0aa7d-107a-5d06-b6f7-b2d02bb4c0aa
+name: Sign-In Attempts to Disabled Entra ID Accounts
+description: Detects one IP address trying to sign in to several disabled accounts, a sign of stale
+  or stolen credential lists.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Low
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - SigninLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+query: |
+  SigninLogs
+  | where ResultType == "50057"
+  | summarize DisabledAccounts = dcount(UserPrincipalName), Users = make_set(UserPrincipalName, 25), LastSeen = max(TimeGenerated) by IPAddress, Location
+  | where DisabledAccounts >= 3
+  | project TimeGenerated = LastSeen, IPAddress, Location, DisabledAccounts, Users
+false_positives:
+  - Shared mailboxes or service accounts disabled while still configured on a host.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://attack.mitre.org/techniques/T1078/004/

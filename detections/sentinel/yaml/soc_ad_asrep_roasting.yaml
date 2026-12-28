@@ -1,0 +1,45 @@
+id: 7f8fda19-cc92-59c2-b95f-c8ca8ead752c
+name: 'AS-REP Roasting: Kerberos Ticket Issued Without Pre-Authentication'
+description: 'Detects a Kerberos ticket granted to a user account that does not require pre-authentication.
+  The reply can be cracked offline. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1558.004
+query: 'SecurityEvent
+
+  | where EventID == 4768
+
+  | where EventData contains "PreAuthType\">0<" and EventData contains "Status\">0x0<"
+
+  | where TargetUserName !endswith "$"
+
+  | project TimeGenerated, Computer, TargetUserName, IpAddress, EventData
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUserName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress

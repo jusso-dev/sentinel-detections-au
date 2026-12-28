@@ -1,0 +1,69 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/dbbe9c8b-960b-5255-94f5-15168f97882b')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/dbbe9c8b-960b-5255-94f5-15168f97882b')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Bulk Guest User Invitations",
+        "description": "Detects one identity inviting fifteen or more external users in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "AuditLogs\n| where OperationName in~ (\"Invite external user\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))\n| summarize Targets = dcount(Target), TargetList = make_set(Target, 50), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets >= 15\n| project TimeGenerated = LastSeen, InitiatingUser, InitiatingApp, Targets, TargetList",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence"
+        ],
+        "techniques": [
+          "T1136"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1136.003"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "InitiatingUser"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

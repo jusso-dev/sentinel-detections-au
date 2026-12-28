@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- **SOC baseline** (`detections/rules/soc_*.yaml`) and [guide](docs/soc-baseline.md): eight packs for identity, Active Directory, endpoint, email, Microsoft 365, Azure, network and SOC health. Compiled against the documented Microsoft table schemas and tested against sample data only.
+- **Bulk import with Drover** ([drover.yaml](drover.yaml)): imports every Microsoft Sentinel rule, disabled, with one line for each pack.
+- `deploy_defender_xdr.py --include` imports one pack at a time. The script now waits when Microsoft Graph throttles it, carries on past a rule the service rejects, and lists it under `failed`.
+- The KQL test harness supports more functions, and `_repeat` for sample rows.
+
 - **Seven experimental Microsoft Entra Agent ID rules** (`detections/rules/agentid_*.yaml`): blueprint secrets and credentials, agents that add credentials, permissions over agents, tenant-wide agent consent, new networks and Conditional Access blocks. Tested against sample data only.
 - **ISOC test plan** ([docs/isoc-test-plan.md](docs/isoc-test-plan.md)): what should deploy where, and a blank results table.
 - **AI threat hunting pack** (`hunting/ai-threats/`) and [guide](docs/ai-threat-hunting.md): eight queries for agentic attack frameworks such as ARTEX and for local AI agents with risky settings, with Microsoft's advice on triage, logging and hardening. Checked against documented schemas only, not run in a live tenant.
@@ -15,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- **Defender XDR import works with the current Microsoft Graph v1.0 API.** Payloads now send `id`, `status`, `schedule.frequency`, `tactics` and `entityMappings`. The fields used before were [removed on 2026-10-01](https://learn.microsoft.com/en-us/graph/api/resources/security-alerttemplate?view=graph-rest-beta).
+- Sentinel rules on Defender tables use `TimeGenerated`, the time column in the Azure Monitor table reference.
+- Rendered rules use ATT&CK v18 technique ids, which Microsoft Sentinel accepts.
+- Rendered Sentinel YAML sets `enabled: false`, because some importers enable a rule when the field is missing.
 - **Credential Added to Microsoft Entra ID Application or Service Principal** (`identity_ai_service_app_credential_add` 1.0.1): the rule matched the documented operation name, which has a hyphen, and missed events logged with an en dash. It now matches on `Certificates and secrets management`.
 
 ## [1.0.0] - 2026-11-22

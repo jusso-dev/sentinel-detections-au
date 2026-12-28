@@ -1,0 +1,54 @@
+id: c93bcd97-d5d9-5c8d-918e-0b9f86079920
+name: SSH Authorised Keys File Changed
+description: Detects a change to an SSH authorized_keys file, which gives lasting access to a Linux
+  or macOS account.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+techniques:
+  - T1098.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - DeviceFileEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceFileEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+defender_xdr:
+  recommended_actions: Check who owns the new key and remove it if it is not approved.
+query: |
+  DeviceFileEvents
+  | where ActionType in ("FileCreated", "FileModified", "FileRenamed")
+  | where FileName in ("authorized_keys", "authorized_keys2")
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, ActionType, FileName, FolderPath, InitiatingProcessFileName, InitiatingProcessCommandLine
+false_positives:
+  - Configuration management tools.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicefileevents-table
+  - https://attack.mitre.org/techniques/T1098/004/

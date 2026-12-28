@@ -1,0 +1,43 @@
+id: e5a7d4d8-0950-5d2a-abb1-dd19ebab309a
+name: Entra ID Brute Force Followed by a Successful Sign-In
+description: 'Detects an account with many failed password attempts from one IP address that then signs
+  in successfully from the same address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1110.001
+- T1078.004
+query: 'SigninLogs
+
+  | summarize Failures = countif(ResultType == "50126"), Successes = countif(ResultType == "0"), LastSuccess
+  = maxif(TimeGenerated, ResultType == "0"), FirstFailure = minif(TimeGenerated, ResultType == "50126")
+  by UserPrincipalName, IPAddress
+
+  | where Failures >= 10 and Successes >= 1 and LastSuccess > FirstFailure
+
+  | project TimeGenerated = LastSuccess, UserPrincipalName, IPAddress, Failures, Successes, FirstFailure
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

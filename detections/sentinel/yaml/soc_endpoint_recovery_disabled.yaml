@@ -1,0 +1,43 @@
+id: e5e93a9b-e376-5330-9c80-243a01670cd4
+name: System Recovery Disabled With Bcdedit or Wbadmin
+description: 'Detects boot recovery being turned off or backup catalogues being deleted, typically just
+  before encryption. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1511.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1490
+query: "DeviceProcessEvents\n| where (FileName =~ \"bcdedit.exe\" and ProcessCommandLine has_any (\"recoveryenabled\"\
+  , \"ignoreallfailures\", \"safeboot\"))\n    or (FileName =~ \"wbadmin.exe\" and ProcessCommandLine\
+  \ has \"delete\")\n    or (FileName =~ \"reagentc.exe\" and ProcessCommandLine has \"disable\")\n| project\
+  \ TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName,\
+  \ ProcessCommandLine, ReportId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine

@@ -1,0 +1,44 @@
+id: 3da9a1f8-b624-5720-ac9f-26cda1987893
+name: Tenant Authentication Methods Policy Changed
+description: 'Detects changes to the tenant-wide authentication methods or authorisation policy, which
+  decide the sign-in methods and defaults users have. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- Persistence
+relevantTechniques:
+- T1556.006
+query: 'AuditLogs
+
+  | where OperationName in~ ("Authentication Methods Policy Update", "Authentication Methods Policy Reset",
+  "Update authorization policy")
+
+  | where Result =~ "success"
+
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
+  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: InitiatingUser
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

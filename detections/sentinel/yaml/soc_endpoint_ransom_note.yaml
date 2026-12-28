@@ -1,0 +1,50 @@
+id: 3550de98-0422-5072-9e5a-385f8cc6f602
+name: Ransom Note Written to Many Folders
+description: 'Detects a file named like a ransom note being created in several folders. ISM controls:
+  ISM-0580, ISM-1405, ISM-1511.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1486
+query: 'DeviceFileEvents
+
+  | where ActionType == "FileCreated"
+
+  | where FileName matches regex "(?i)(readme|recover|restore|decrypt|how[_ -]?to|ransom|unlock|your[_
+  -]?files).*\\.(txt|hta|html)$"
+
+  | summarize Folders = dcount(FolderPath), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName)
+  by DeviceId, DeviceName, FileName, InitiatingProcessFileName
+
+  | where Folders >= 10
+
+  | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,
+  FileName, InitiatingProcessFileName, Folders
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceFileEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName

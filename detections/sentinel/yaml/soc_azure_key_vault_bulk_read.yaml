@@ -1,0 +1,42 @@
+id: f2cc0ff7-2905-5985-918b-f104d4893a06
+name: Bulk Reading of Key Vault Secrets
+description: 'Detects one identity reading twenty or more different secrets, keys or certificates in an
+  hour. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1555.006
+query: 'AZKVAuditLogs
+
+  | where OperationName in ("SecretGet", "KeyGet", "CertificateGet", "SecretBackup", "KeyBackup", "CertificateBackup")
+
+  | where HttpStatusCode == 200
+
+  | extend ObjectId = tostring(Identity.claim.oid), AppId = tostring(Identity.claim.appid)
+
+  | summarize Items = dcount(RequestUri), Uris = make_set(RequestUri, 50), LastSeen = max(TimeGenerated)
+  by CallerIpAddress, ObjectId, AppId
+
+  | where Items >= 20
+
+  | project TimeGenerated = LastSeen, CallerIpAddress, ObjectId, AppId, Items, Uris
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureKeyVault
+  dataTypes:
+  - AZKVAuditLogs
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

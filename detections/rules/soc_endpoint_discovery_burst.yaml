@@ -1,0 +1,58 @@
+id: 6ad98099-e842-5161-aafb-ad44ebf2ee17
+name: Burst of Reconnaissance Commands on One Device
+description: Detects one account running five or more different discovery commands on a device in
+  a short time.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Discovery
+techniques:
+  - T1087.002
+  - T1069.002
+  - T1482
+  - T1033
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+defender_xdr:
+  recommended_actions: Review the parent process and the commands in order. Isolate the device if
+    the user did not run them.
+query: |
+  DeviceProcessEvents
+  | where FileName in~ ("whoami.exe", "net.exe", "net1.exe", "nltest.exe", "ipconfig.exe", "systeminfo.exe", "quser.exe", "qwinsta.exe", "tasklist.exe", "arp.exe", "route.exe", "netstat.exe", "dsquery.exe", "nslookup.exe", "klist.exe", "cmdkey.exe")
+  | where AccountName !~ "system" and AccountName !endswith "$"
+  | summarize Tools = dcount(tolower(FileName)), Commands = make_set(ProcessCommandLine, 25), arg_max(Timestamp, ReportId, AccountSid) by DeviceId, DeviceName, AccountName
+  | where Tools >= 5
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, AccountSid, Tools, Commands
+false_positives:
+  - Support staff who troubleshoot by hand, and login scripts.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1087/002/
+  - https://attack.mitre.org/techniques/T1069/002/
+  - https://attack.mitre.org/techniques/T1482/
+  - https://attack.mitre.org/techniques/T1033/

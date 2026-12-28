@@ -1,0 +1,56 @@
+id: 5aa6db86-0fda-55c4-b64d-fc518fc0297d
+name: Firewall Traffic Allowed to a Known Malicious Address
+description: 'Detects allowed firewall traffic to an address in your threat intelligence. ISM controls:
+  ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+relevantTechniques:
+- T1071
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated >= ago(14d)
+
+  | where IsActive == true and Confidence >= 50
+
+  | where ObservableKey =~ "ipv4-addr:value"
+
+  | project DestinationIP = tolower(ObservableValue);
+
+  CommonSecurityLog
+
+  | where TimeGenerated >= ago(1h)
+
+  | where DeviceAction !in~ ("deny", "denied", "drop", "dropped", "block", "blocked")
+
+  | where isnotempty(DestinationIP)
+
+  | join kind=leftsemi Indicators on DestinationIP
+
+  | project TimeGenerated, DeviceVendor, DeviceProduct, SourceIP, DestinationIP, DestinationPort, DeviceAction
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIP
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: DestinationIP

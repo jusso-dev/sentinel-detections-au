@@ -1,0 +1,44 @@
+id: c93c4097-5529-51e7-8c81-c1f310b8c810
+name: Mass Download From SharePoint or OneDrive
+description: 'Detects one account downloading two hundred or more different files in a short time. ISM
+  controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Collection
+relevantTechniques:
+- T1530
+- T1213.002
+query: 'CloudAppEvents
+
+  | where ActionType in ("FileDownloaded", "FileSyncDownloadedFull")
+
+  | summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(TimeGenerated, ReportId,
+  IPAddress, CountryCode) by AccountObjectId, AccountDisplayName
+
+  | where Items >= 200
+
+  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items,
+  Samples
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

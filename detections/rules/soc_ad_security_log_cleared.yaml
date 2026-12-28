@@ -1,0 +1,40 @@
+id: 8755633c-fdd7-5b8c-851b-e893b4e2e22c
+name: Windows Security Event Log Cleared
+description: Detects the Windows Security event log being cleared, which removes evidence.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.005
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+query: |
+  SecurityEvent
+  | where EventID == 1102
+  | project TimeGenerated, Computer, EventID, Activity, Account, EventData
+false_positives:
+  - Image preparation before a server is deployed.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityevent
+  - https://attack.mitre.org/techniques/T1685/005/

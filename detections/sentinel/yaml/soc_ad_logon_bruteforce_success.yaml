@@ -1,0 +1,50 @@
+id: e52f6d59-8907-5347-8119-f6ce590d9000
+name: Windows Logon Brute Force Followed by Success
+description: 'Detects many failed Windows network or remote desktop logons for an account from one address,
+  followed by a success. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1110.001
+- T1078.002
+query: 'SecurityEvent
+
+  | where EventID in (4624, 4625) and LogonType in (3, 10)
+
+  | where isnotempty(IpAddress) and IpAddress !in ("-", "127.0.0.1", "::1")
+
+  | summarize Failures = countif(EventID == 4625), LastSuccess = maxif(TimeGenerated, EventID == 4624),
+  FirstFailure = minif(TimeGenerated, EventID == 4625) by Computer, TargetUserName, IpAddress
+
+  | where Failures >= 15 and LastSuccess > FirstFailure
+
+  | project TimeGenerated = LastSuccess, Computer, TargetUserName, IpAddress, Failures, FirstFailure
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: TargetUserName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/84ecc5b5-b494-58d4-8630-3e645d4ce9db')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/84ecc5b5-b494-58d4-8630-3e645d4ce9db')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Remote Access Tool Running",
+        "description": "Detects common remote access tools that attackers install for hands-on access. Remove the tools you have approved from the list. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "DeviceProcessEvents\n| where FileName in~ (\"anydesk.exe\", \"atera_agent.exe\", \"ateraagent.exe\", \"splashtopstreamer.exe\", \"srservice.exe\", \"screenconnect.clientservice.exe\", \"screenconnect.windowsclient.exe\", \"rustdesk.exe\", \"ngrok.exe\", \"meshagent.exe\", \"supremo.exe\", \"rutserv.exe\", \"remoteutilities.exe\", \"tacticalrmm.exe\", \"netsupport.exe\", \"client32.exe\", \"dwagent.exe\", \"ultraviewer_desktop.exe\", \"action1_agent.exe\", \"simplehelpcustomer.exe\", \"level-windows-amd64.exe\")\n| summarize Executions = count(), Commands = make_set(ProcessCommandLine, 5), arg_max(TimeGenerated, ReportId, AccountName, AccountSid) by DeviceId, DeviceName, FileName\n| extend InitiatingProcessFileName = \"\", ProcessCommandLine = tostring(Commands[0])\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1219"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

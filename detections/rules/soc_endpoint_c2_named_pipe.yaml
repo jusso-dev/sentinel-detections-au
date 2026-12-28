@@ -1,0 +1,58 @@
+id: 163a3ed2-f5d1-5291-8032-e074123a35fa
+name: Named Pipe Used by a Command and Control Framework
+description: Detects default named pipes of Cobalt Strike, Metasploit, Sliver and similar frameworks.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+  - Execution
+techniques:
+  - T1071
+  - T1559
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+defender_xdr:
+  recommended_actions: Isolate the device, collect an investigation package, and review what the
+    account did before and after this event.
+query: |
+  DeviceEvents
+  | where ActionType == "NamedPipeEvent"
+  | extend PipeName = tostring(parse_json(tostring(AdditionalFields)).PipeName)
+  | where PipeName matches regex "(?i)\\\\(msagent_[0-9a-f]{2}|MSSE-[0-9]{2,5}-server|postex_[0-9a-f]{4}|postex_ssh_[0-9a-f]{4}|status_[0-9a-f]{2}|meterpreter|sliver|havoc|DserNamePipe[0-9a-f]{2})"
+  | project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId
+false_positives:
+  - Approved red team exercises.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceevents-table
+  - https://attack.mitre.org/techniques/T1071/
+  - https://attack.mitre.org/techniques/T1559/

@@ -1,0 +1,48 @@
+id: 10a419f0-55b6-5769-a911-2083e4bd3dc0
+name: Web Application Attack From One Address
+description: Detects one address triggering five or more different web application firewall rules
+  in an hour.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - Reconnaissance
+techniques:
+  - T1190
+  - T1595.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1144
+  - ISM-1690
+tables:
+  - AGWFirewallLogs
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AGWFirewallLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIp
+query: |
+  AGWFirewallLogs
+  | where Action in~ ("Blocked", "Matched", "Detected")
+  | summarize Rules = dcount(RuleId), Requests = count(), NotBlocked = countif(Action !~ "Blocked"), Messages = make_set(Message, 15), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by ClientIp, Hostname
+  | where Rules >= 5 and Requests >= 20
+  | project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, Messages, Uris
+false_positives:
+  - Approved penetration tests and vulnerability scans.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwfirewalllogs
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1595/002/

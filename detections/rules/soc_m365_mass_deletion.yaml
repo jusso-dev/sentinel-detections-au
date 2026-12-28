@@ -1,0 +1,50 @@
+id: 0a33502c-b8f1-51c8-b0b3-5ebd8e5cff8e
+name: Mass Deletion in SharePoint or OneDrive
+description: Detects one account deleting two hundred or more items in a short time.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1485
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - CloudAppEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - CloudAppEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+defender_xdr:
+  recommended_actions: Pause sync clients, restore the files from the recycle bin or version history,
+    and check the account for compromise.
+query: |
+  CloudAppEvents
+  | where ActionType in ("FileDeleted", "FileRecycled", "FileDeletedFirstStageRecycleBin", "FileDeletedSecondStageRecycleBin", "FolderDeleted")
+  | summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(Timestamp, ReportId, IPAddress, CountryCode) by AccountObjectId, AccountDisplayName
+  | where Items >= 200
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items, Samples
+false_positives:
+  - Site clean-up and retention work.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://attack.mitre.org/techniques/T1485/

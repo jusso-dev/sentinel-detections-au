@@ -1,0 +1,60 @@
+id: 788a647b-b6a4-55a3-97e5-7fc1513169fa
+name: Bulk Transfer Tool Copying Data to Cloud Storage
+description: Detects Rclone, MEGAcmd and similar tools copying data out, as used in most data theft
+  and extortion cases.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Exfiltration
+techniques:
+  - T1567.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+defender_xdr:
+  recommended_actions: Isolate the device, identify the destination account and the folders copied,
+    and start your data breach process.
+query: |
+  DeviceProcessEvents
+  | where FileName in~ ("rclone.exe", "megacmd.exe", "megasync.exe", "restic.exe", "winscp.com", "azcopy.exe", "s5cmd.exe", "filezilla.exe")
+      or ProcessCommandLine has_all ("rclone", "copy")
+  | where ProcessCommandLine has_any ("copy", "sync", "move", "put", "backup", "--config", "/command", "--no-check-certificate")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - Approved backup and migration jobs.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1567/002/

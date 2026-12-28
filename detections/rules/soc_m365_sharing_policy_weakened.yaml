@@ -1,0 +1,53 @@
+id: 54a60094-a0bf-51c5-b2bf-48edf4ae145b
+name: External Sharing Policy Changed in SharePoint
+description: Detects changes to tenant or site sharing settings, which can open files to anonymous
+  or external users.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - Exfiltration
+techniques:
+  - T1685
+  - T1567
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - CloudAppEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - CloudAppEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+defender_xdr:
+  recommended_actions: Confirm the change is approved and check for links created after it.
+query: |
+  CloudAppEvents
+  | where ActionType == "SharingPolicyChanged"
+  | extend Details = tostring(RawEventData)
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
+false_positives:
+  - Approved collaboration changes.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://attack.mitre.org/techniques/T1685/
+  - https://attack.mitre.org/techniques/T1567/

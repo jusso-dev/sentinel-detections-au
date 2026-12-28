@@ -1,0 +1,35 @@
+id: 2b5704e6-931b-5fe0-80df-9e7bef860675
+name: Log Source Stopped Sending Data
+description: Detects a table that received data in the past fortnight and has now been silent for
+  a day.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - Usage
+query: |
+  Usage
+  | where TimeGenerated >= ago(14d)
+  | summarize LastSeen = max(TimeGenerated), ActiveHours = count() by DataType
+  | where ActiveHours >= 100
+  | where LastSeen < ago(1d) and LastSeen >= ago(2d)
+  | project TimeGenerated = LastSeen, DataType, ActiveHours
+false_positives:
+  - Tables that only receive data on some days.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/usage
+  - https://attack.mitre.org/techniques/T1685/002/

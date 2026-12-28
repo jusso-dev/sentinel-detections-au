@@ -1,0 +1,63 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "1c3e54df-0118-53e9-b06c-083f59208c1e",
+  "displayName": "Linux Scheduled Job Created in a System Folder",
+  "description": "Detects a new or changed cron file, or a systemd timer, made by an interactive or web process. ISM controls: ISM-0580, ISM-1405.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceFileEvents\n| where ActionType in (\"FileCreated\", \"FileModified\")\n| where FolderPath startswith \"/etc/cron\" or FolderPath startswith \"/var/spool/cron\" or (FolderPath startswith \"/etc/systemd/system\" and FileName endswith \".timer\")\n| where InitiatingProcessFileName in~ (\"bash\", \"sh\", \"dash\", \"zsh\", \"python\", \"python3\", \"perl\", \"php\", \"curl\", \"wget\", \"tee\", \"crontab\", \"java\", \"node\", \"nginx\", \"apache2\", \"httpd\")\n| project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, ActionType, FileName, FolderPath, InitiatingProcessFileName, InitiatingProcessCommandLine"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Linux Scheduled Job Created in a System Folder",
+      "description": "Detects a new or changed cron file, or a systemd timer, made by an interactive or web process. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "medium",
+      "recommendedActions": "Read the job, remove it if it is not approved, and find the process that wrote it (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1053",
+              "subTechniques": [
+                "T1053.003"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1053",
+              "subTechniques": [
+                "T1053.003"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "7e13987c-e642-5b5c-9398-fe02fa0ce2f9",
+  "displayName": "Malicious Email Could Not Be Removed After Delivery",
+  "description": "Detects zero-hour auto purge or manual remediation failing to remove a phishing or malware message. ISM controls: ISM-0580, ISM-1405.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "EmailPostDeliveryEvents\n| where ActionType has_any (\"Phish ZAP\", \"Malware ZAP\", \"Manual remediation\")\n| where ActionResult !in~ (\"Success\", \"Succeeded\") and isnotempty(ActionResult)\n| project Timestamp, ReportId, NetworkMessageId, RecipientEmailAddress, ActionType, Action, ActionResult, DeliveryLocation, ThreatTypes"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Malicious Email Could Not Be Removed After Delivery",
+      "description": "Detects zero-hour auto purge or manual remediation failing to remove a phishing or malware message. ISM controls: ISM-0580, ISM-1405.",
+      "severity": "high",
+      "recommendedActions": "Remove the message from every mailbox, block the sender and links, and check whether the recipient clicked or replied (ISM controls: ISM-0580, ISM-1405).",
+      "tactics": [
+        {
+          "tactic": "InitialAccess",
+          "techniques": [
+            {
+              "technique": "T1566"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "mailboxes": [
+          {
+            "primaryAddressColumn": "RecipientEmailAddress"
+          }
+        ],
+        "mailMessages": [
+          {
+            "networkMessageIdColumn": "NetworkMessageId",
+            "recipientColumn": "RecipientEmailAddress"
+          }
+        ]
+      }
+    }
+  }
+}

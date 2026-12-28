@@ -1,0 +1,42 @@
+id: 6cc695b3-31a0-52a9-8f30-6d828cdb14b5
+name: Port Scan Through a Firewall
+description: 'Detects one address trying fifty or more ports on a single host in an hour. ISM controls:
+  ISM-0580, ISM-1405, ISM-1144.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+relevantTechniques:
+- T1046
+query: 'CommonSecurityLog
+
+  | where isnotempty(SourceIP) and isnotempty(DestinationIP) and isnotempty(DestinationPort)
+
+  | summarize Ports = dcount(DestinationPort), SamplePorts = make_set(DestinationPort, 25), LastSeen =
+  max(TimeGenerated) by SourceIP, DestinationIP, DeviceVendor, DeviceProduct
+
+  | where Ports >= 50
+
+  | project TimeGenerated = LastSeen, SourceIP, DestinationIP, DeviceVendor, DeviceProduct, Ports, SamplePorts
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: CefAma
+  dataTypes:
+  - CommonSecurityLog
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIP
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: DestinationIP

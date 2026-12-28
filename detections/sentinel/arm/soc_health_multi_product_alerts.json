@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/bce620d0-ee81-53a5-aa38-17340086eb56')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/bce620d0-ee81-53a5-aa38-17340086eb56')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Same Entity Alerted by Several Security Products",
+        "description": "Detects one host or user named in alerts from two or more security products in a day. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "SecurityAlert\n| where isnotempty(CompromisedEntity) and AlertSeverity in~ (\"Medium\", \"High\")\n| where ProductName !in~ (\"Azure Sentinel\", \"Microsoft Sentinel\")\n| summarize Products = dcount(ProductName), ProductList = make_set(ProductName, 10), Alerts = dcount(SystemAlertId), AlertNames = make_set(AlertName, 20), LastSeen = max(TimeGenerated) by CompromisedEntity\n| where Products >= 2\n| project TimeGenerated = LastSeen, CompromisedEntity, Products, ProductList, Alerts, AlertNames",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1204",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        }
+      }
+    }
+  ]
+}

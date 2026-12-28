@@ -1,0 +1,47 @@
+id: fd10f2b9-5164-52fb-bf09-718d7b3f27e1
+name: Possible DNS Tunnelling
+description: Detects a client making many long and unique DNS queries, a sign of data being carried
+  in DNS.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+  - Exfiltration
+techniques:
+  - T1071.004
+  - T1048
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - ASimDnsActivityLogs
+required_data_connectors:
+  - connector_id: ASimDnsActivityLogs
+    data_types:
+      - ASimDnsActivityLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIP
+query: |
+  ASimDnsActivityLogs
+  | where strlen(DnsQuery) >= 60
+  | where not(DnsQuery endswith ".in-addr.arpa" or DnsQuery endswith ".ip6.arpa" or DnsQuery endswith ".microsoft.com" or DnsQuery endswith ".windows.net")
+  | summarize Queries = dcount(DnsQuery), Samples = make_set(DnsQuery, 10), LastSeen = max(TimeGenerated) by SrcIpAddr
+  | where Queries >= 200
+  | project TimeGenerated = LastSeen, ClientIP = SrcIpAddr, Queries, Samples
+false_positives:
+  - Content delivery, antivirus lookup and telemetry services with long host names.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/asimdnsactivitylogs
+  - https://attack.mitre.org/techniques/T1071/004/
+  - https://attack.mitre.org/techniques/T1048/

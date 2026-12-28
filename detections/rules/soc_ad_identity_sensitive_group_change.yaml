@@ -1,0 +1,57 @@
+id: 320fb572-9578-5611-b461-ecd6399ab867
+name: Sensitive Group Membership Changed Seen by Defender for Identity
+description: Detects membership changes to privileged Active Directory groups using Defender for
+  Identity, for sites that do not collect domain controller security events.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1098.007
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - IdentityDirectoryEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - IdentityDirectoryEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: AccountUpn
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+defender_xdr:
+  recommended_actions: Confirm the change with the person who made it. If it was not approved, remove
+    the member, disable both accounts and review recent activity on domain controllers.
+query: |
+  IdentityDirectoryEvents
+  | where ActionType == "Group Membership changed"
+  | extend Details = tostring(AdditionalFields)
+  | where Details has_any ("Domain Admins", "Enterprise Admins", "Schema Admins", "Administrators", "Account Operators", "Backup Operators", "DnsAdmins", "Key Admins")
+  | project Timestamp, ReportId, AccountObjectId, AccountUpn, AccountName, TargetAccountDisplayName, DestinationDeviceName, Details
+false_positives:
+  - Approved access changes.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-identitydirectoryevents-table
+  - https://attack.mitre.org/techniques/T1098/007/

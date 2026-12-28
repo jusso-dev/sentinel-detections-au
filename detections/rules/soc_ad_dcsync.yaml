@@ -1,0 +1,48 @@
+id: a6689313-f0ba-50be-a513-21db3ca40f49
+name: 'DCSync: Directory Replication Requested by a User Account'
+description: Detects a non-machine account using directory replication rights, which returns password
+  hashes for every account in the domain.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1003.006
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1657
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+query: |
+  SecurityEvent
+  | where EventID == 4662
+  | where Properties has_any ("1131f6aa-9c07-11d1-f79f-00c04fc2dcd2", "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2", "89e95b76-444d-4c62-991a-0facbeda640c")
+  | where SubjectUserName !endswith "$" and SubjectUserName !startswith "MSOL_"
+  | project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, ObjectName, Properties
+false_positives:
+  - Microsoft Entra Connect accounts with a custom name.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityevent
+  - https://attack.mitre.org/techniques/T1003/006/
