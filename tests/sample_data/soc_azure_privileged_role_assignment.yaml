@@ -1,28 +1,95 @@
 rule: detections/rules/soc_azure_privileged_role_assignment.yaml
 table: AzureActivity
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Owner role assigned
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
-        CallerIpAddress: 203.0.113.20
-        ActivityStatusValue: Success
-        ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
-        Properties: '{"requestbody":"8e3af657-a8ff-443c-a75c-2fe8c4bcb635"}'
-        OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+- name: Owner role assigned
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@example.com.au
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: z-1
+    Properties: '{"requestbody":"8e3af657-a8ff-443c-a75c-2fe8c4bcb635"}'
+    OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+- name: Role only in the Start record, from the hour before
+  rows:
+  - TimeGenerated: '2026-12-01T02:29:00Z'
+    Caller: admin@example.com.au
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: z-1
+    Properties: '{"requestbody":"8e3af657-a8ff-443c-a75c-2fe8c4bcb635"}'
+    OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+  - TimeGenerated: '2026-12-01T02:31:00Z'
+    Caller: admin@example.com.au
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: z-1
+    Properties: '{"statusCode":"Created"}'
+    OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
 negative_cases:
-  - name: Reader role assigned
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
-        CallerIpAddress: 203.0.113.20
-        ActivityStatusValue: Success
-        ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
-        Properties: '{"requestbody":"acdd72a7-3385-48ef-bd42-f606fba81ae7"}'
-        OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+- name: Reader role assigned
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@example.com.au
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: z-1
+    Properties: '{"requestbody":"acdd72a7-3385-48ef-bd42-f606fba81ae7"}'
+    OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+- name: Failed Owner assignment
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:00Z'
+    Caller: admin@example.com.au
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: z-1
+    Properties: '{"requestbody":"8e3af657-a8ff-443c-a75c-2fe8c4bcb635"}'
+    OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@example.com.au
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Failure
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: z-1
+    Properties: '{"requestbody":"8e3af657-a8ff-443c-a75c-2fe8c4bcb635"}'
+    OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+- name: Assignment already reported in an earlier run
+  rows:
+  - TimeGenerated: '2026-12-01T01:00:00Z'
+    Caller: admin@example.com.au
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: z-1
+    Properties: '{"requestbody":"8e3af657-a8ff-443c-a75c-2fe8c4bcb635"}'
+    OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+  - TimeGenerated: '2026-12-01T01:00:05Z'
+    Caller: admin@example.com.au
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: z-1
+    Properties: '{"requestbody":"8e3af657-a8ff-443c-a75c-2fe8c4bcb635"}'
+    OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE

@@ -7,7 +7,7 @@ status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P1D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -19,17 +19,25 @@ query: 'AzureActivity
 
   | where OperationNameValue =~ "Microsoft.Authorization/roleAssignments/write"
 
-  | where Properties has_any ("8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9",
-  "f58310d9-a9f6-439a-9e8d-f62e7b41a168")
+  // The role is often only in the Start record, and the outcome only in a later one, so read them together.
 
-  | summarize arg_max(TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId,
-  Properties) by CorrelationId
+  | extend HasRole = Properties has_any ("8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9",
+  "f58310d9-a9f6-439a-9e8d-f62e7b41a168"), Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"),
+  IngestedAt = ingestion_time(), AssignmentId = tolower(ResourceId)
+
+  | summarize arg_max(TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId),
+  CompletedIngestedAt = minif(IngestedAt, Succeeded), Properties = take_anyif(Properties, HasRole) by
+  CorrelationId, AssignmentId
+
+  // Alert once, in the hour the successful result arrives.
+
+  | where isnotempty(Properties) and CompletedIngestedAt > ago(1h)
 
   | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, Properties,
   CorrelationId
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:

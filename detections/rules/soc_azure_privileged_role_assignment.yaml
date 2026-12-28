@@ -3,13 +3,13 @@ name: Owner or Access Administrator Role Assigned in Azure
 description: Detects the Owner, User Access Administrator or Role Based Access Control Administrator
   role being assigned in Azure.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P1D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -39,8 +39,11 @@ entity_mappings:
 query: |
   AzureActivity
   | where OperationNameValue =~ "Microsoft.Authorization/roleAssignments/write"
-  | where Properties has_any ("8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9", "f58310d9-a9f6-439a-9e8d-f62e7b41a168")
-  | summarize arg_max(TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, Properties) by CorrelationId
+  // The role is often only in the Start record, and the outcome only in a later one, so read them together.
+  | extend HasRole = Properties has_any ("8e3af657-a8ff-443c-a75c-2fe8c4bcb635", "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9", "f58310d9-a9f6-439a-9e8d-f62e7b41a168"), Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time(), AssignmentId = tolower(ResourceId)
+  | summarize arg_max(TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId), CompletedIngestedAt = minif(IngestedAt, Succeeded), Properties = take_anyif(Properties, HasRole) by CorrelationId, AssignmentId
+  // Alert once, in the hour the successful result arrives.
+  | where isnotempty(Properties) and CompletedIngestedAt > ago(1h)
   | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, Properties, CorrelationId
 false_positives:
   - Landing zone and subscription provisioning pipelines.
