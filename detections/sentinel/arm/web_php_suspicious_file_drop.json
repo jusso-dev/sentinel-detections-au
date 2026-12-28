@@ -21,7 +21,7 @@
         "description": "Detects creation or modification of PHP or executable script files inside standard webroot directories by web server or PHP processes. ISM controls: ISM-0580, ISM-2185, ISM-1405. Advisories: acsc-2026-10-21-php-critical-vulnerabilities.",
         "severity": "High",
         "enabled": true,
-        "query": "DeviceFileEvents\n| where ActionType in (\"FileCreated\", \"FileModified\")\n| where FolderPath has_any (\"/var/www/\", \"/srv/www/\", \"\\\\inetpub\\\\wwwroot\\\\\", \"/usr/share/nginx/html/\")\n| where FileName endswith \".php\" or FileName endswith \".phtml\" or FileName endswith \".phar\"\n| where InitiatingProcessFileName has_any (\"php\", \"httpd\", \"apache2\", \"nginx\", \"w3wp.exe\")\n| project TimeGenerated, DeviceId, DeviceName, InitiatingProcessFileName, FolderPath, FileName, SHA256, ReportId",
+        "query": "DeviceFileEvents\n| where ActionType in (\"FileCreated\", \"FileModified\")\n| where FolderPath has_any (\"/var/www/\", \"/srv/www/\", \"\\\\inetpub\\\\wwwroot\\\\\", \"/usr/share/nginx/html/\")\n| where FileName endswith \".php\" or FileName endswith \".phtml\" or FileName endswith \".phar\"\n| where InitiatingProcessFileName startswith \"php\" or InitiatingProcessFileName in~ (\"httpd\", \"apache2\", \"nginx\", \"w3wp.exe\")\n| project TimeGenerated, DeviceId, DeviceName, InitiatingProcessFileName, FolderPath, FileName, SHA256, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

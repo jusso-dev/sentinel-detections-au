@@ -21,7 +21,7 @@
         "description": "Detects powershell.exe or pwsh.exe launched with encoded command flags, a common living off the land execution technique highlighted in ASD/ACSC joint guidance. ISM controls: ISM-1623, ISM-0580, ISM-1405. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
         "severity": "Medium",
         "enabled": true,
-        "query": "DeviceProcessEvents\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\")\n| where ProcessCommandLine has_any (\"-enc \", \"-encodedcommand \", \" -e \", \" -ec \")\n| where not(InitiatingProcessFileName in~ (\"ccmexec.exe\", \"intunemanagementextension.exe\"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\")\n// PowerShell accepts any shortened form of -EncodedCommand, with a dash or a slash.\n| where ProcessCommandLine matches regex \"(?i)\\\\s[-/]e(c|n[a-z]*)?\\\\s\"\n| where not(InitiatingProcessFileName in~ (\"ccmexec.exe\", \"intunemanagementextension.exe\"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

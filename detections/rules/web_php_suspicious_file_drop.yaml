@@ -4,7 +4,7 @@ description: >-
   Detects creation or modification of PHP or executable script files inside standard webroot
   directories by web server or PHP processes.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
@@ -54,7 +54,7 @@ query: |
   | where ActionType in ("FileCreated", "FileModified")
   | where FolderPath has_any ("/var/www/", "/srv/www/", "\\inetpub\\wwwroot\\", "/usr/share/nginx/html/")
   | where FileName endswith ".php" or FileName endswith ".phtml" or FileName endswith ".phar"
-  | where InitiatingProcessFileName has_any ("php", "httpd", "apache2", "nginx", "w3wp.exe")
+  | where InitiatingProcessFileName startswith "php" or InitiatingProcessFileName in~ ("httpd", "apache2", "nginx", "w3wp.exe")
   | project Timestamp, DeviceId, DeviceName, InitiatingProcessFileName, FolderPath, FileName, SHA256, ReportId
 false_positives:
   - Content management system plugin installations or web-based upgrades writing PHP files.

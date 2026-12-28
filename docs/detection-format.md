@@ -54,6 +54,10 @@ python -m pipeline.render --check
 - **Time column.** Write Defender tables with `Timestamp`. The Sentinel output uses `TimeGenerated`, the time column in the [Azure Monitor table reference](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/deviceprocessevents).
 - **ATT&CK version.** Write techniques from ATT&CK v20. The rendered output uses the closest v18 technique, because [Microsoft Sentinel is aligned to v18](https://learn.microsoft.com/en-us/azure/sentinel/mitre-coverage).
 
+## Matching text with `has`
+
+`has` and `has_any` [match whole terms](https://learn.microsoft.com/en-us/kusto/query/datatypes-string-operators), which are unbroken runs of letters and digits. So `has "-enc"` does not match `-EncodedCommand`, and `has " -p"` does not match `-pSecret`. Use `matches regex`, `startswith` or `contains` for part of a term. The test harness follows the same rule.
+
 ## Sample data
 
 A sample row can set `_repeat: N` to stand for N rows. `{i}` in a string value becomes 1 to N.
