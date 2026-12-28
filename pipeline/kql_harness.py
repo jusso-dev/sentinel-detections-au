@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -33,6 +34,7 @@ TOKEN_SPEC = [
     ("LBRACKET", r"\["),
     ("RBRACKET", r"\]"),
     ("COMMA", r","),
+    ("PLUS", r"\+"),
     ("DOT", r"\."),
     ("IDENT", r"!?[A-Za-z_][A-Za-z0-9_~-]*"),
 ]
@@ -43,6 +45,7 @@ RFC1918 = [
     ipaddress.IPv4Network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 ]
 NOW_KEY = "$now"
+WATCHLIST_RE = re.compile(r"""^_GetWatchlist\(\s*["'](\w+)["']\s*\)$""")
 ISO_TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T")
 TIMESPAN_UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds"}
 
@@ -188,14 +191,14 @@ class _ExprParser:
         return self.parse_comparison()
 
     def parse_comparison(self) -> Any:
-        left = self.parse_primary()
+        left = self.parse_additive()
         tok = self.peek()
         if tok is None:
             return left
 
         if tok.kind == "OP":
             op = self.consume().value
-            right = self.parse_primary()
+            right = self.parse_additive()
             return self._apply_op(op, left, right)
 
         if tok.kind == "IDENT":
@@ -226,6 +229,13 @@ class _ExprParser:
                     raise ValueError("Expected 'regex' after 'matches'")
                 right = self.parse_primary()
                 return self._apply_string_op(kw, left, right)
+        return left
+
+    def parse_additive(self) -> Any:
+        left = self.parse_primary()
+        while self.peek() and self.peek().kind == "PLUS":
+            self.consume("PLUS")
+            left = left + self.parse_primary()
         return left
 
     def _parse_tuple(self) -> list[Any]:
@@ -382,7 +392,7 @@ class _ExprParser:
             return args[0] is None
         if name == "column_ifexists":
             return self.row.get(args[0], args[1])
-        if name == "parse_json":
+        if name in ("parse_json", "todynamic"):
             return _parse_json(args[0]) if args else None
         if name == "tolower":
             return _to_str(args[0]).lower() if args else ""
@@ -407,6 +417,30 @@ class _ExprParser:
                 return None
         if name == "iff":
             return args[1] if args[0] else args[2]
+        if name == "case":
+            pairs = zip(args[:-1:2], args[1::2], strict=True)
+            return next((value for test, value in pairs if test), args[-1])
+        if name == "coalesce":
+            return next((arg for arg in args if arg is not None and arg != ""), args[-1])
+        if name == "pack_array":
+            return list(args)
+        if name == "set_has_element":
+            return args[1] in (args[0] or [])
+        if name == "replace_string":
+            return _to_str(args[0]).replace(args[1], args[2])
+        if name == "trim_end":
+            return re.sub(f"(?:{args[0]})$", "", _to_str(args[1]))
+        if name == "ingestion_time":
+            # Samples can set _IngestionTime to stand for a record that arrived late.
+            return _parse_time(self.row.get("_IngestionTime") or self.row.get("TimeGenerated"))
+        if name == "datetime_utc_to_local":
+            when = _parse_time(args[0])
+            # KQL returns the local clock time as a plain datetime.
+            return when and when.astimezone(ZoneInfo(args[1])).replace(tzinfo=UTC)
+        if name == "hourofday":
+            return _parse_time(args[0]).hour
+        if name == "dayofweek":
+            return timedelta(days=_parse_time(args[0]).isoweekday() % 7)
         if name == "extract":
             match = re.search(args[0], _to_str(args[2]))
             return match.group(args[1]) if match else ""
@@ -565,6 +599,9 @@ def _eval_agg(fn_expr: str, rows: list[dict[str, Any]], env: dict[str, Any]) -> 
         return len(rows)
     if fn_name == "countif":
         return sum(1 for r in rows if bool(_eval_expr(args[0], r, env)))
+    if fn_name in ("take_any", "take_anyif"):
+        kept = rows if fn_name == "take_any" else [r for r in rows if _eval_expr(args[1], r, env)]
+        return _eval_expr(args[0], kept[0], env) if kept else None
     if fn_name in ("dcount", "dcountif"):
         kept = rows if fn_name == "dcount" else [r for r in rows if _eval_expr(args[1], r, env)]
         return len({_to_str(_eval_expr(args[0], r, env)) for r in kept})
@@ -595,13 +632,24 @@ def _apply_join(
     rows: list[dict[str, Any]], body: str, env: dict[str, Any]
 ) -> list[dict[str, Any]]:
     match = re.match(
-        r"^kind\s*=\s*(leftanti|leftsemi)\s+([A-Za-z_][A-Za-z0-9_]*)\s+on\s+(.+)$", body, re.S
+        r"^kind\s*=\s*(leftanti|leftsemi|leftouter|inner)\s+(\w+)\s+on\s+(.+)$",
+        body,
+        re.S,
     )
     if not match or not isinstance(env.get(match.group(2)), _Table):
-        raise ValueError(f"Only leftanti and leftsemi joins to a 'let' table are supported: {body}")
+        raise ValueError(f"Unsupported join, expected a 'let' table: {body}")
     keys = [k.strip() for k in match.group(3).split(",")]
-    seen = {tuple(r.get(k) for k in keys) for r in env[match.group(2)]}
-    keep = match.group(1) == "leftsemi"
+    kind, right = match.group(1), env[match.group(2)]
+    if kind in ("inner", "leftouter"):
+        joined: list[dict[str, Any]] = []
+        for row in rows:
+            matches = [r for r in right if all(r.get(k) == row.get(k) for k in keys)]
+            if not matches and kind == "leftouter":
+                matches = [{}]
+            joined.extend({**r, **row} for r in matches)
+        return joined
+    seen = {tuple(r.get(k) for k in keys) for r in right}
+    keep = kind == "leftsemi"
     return [r for r in rows if (tuple(r.get(k) for k in keys) in seen) is keep]
 
 
@@ -621,7 +669,12 @@ def evaluate_kql(
         if let_match:
             var_name = let_match.group(1)
             rhs = let_match.group(2).strip()
-            is_tabular = len(_split_top_level_preserving_strings(rhs, "|")) > 1
+            materialized = re.match(r"^materialize\s*\((.*)\)$", rhs, re.S)
+            if materialized:
+                rhs = materialized.group(1).strip()
+            is_tabular = len(_split_top_level_preserving_strings(rhs, "|")) > 1 or bool(
+                re.match(r"^union\b", rhs)
+            )
             dynamic = re.match(r"^dynamic\s*\((.*)\)$", rhs, re.S)
             if is_tabular:
                 env[var_name] = _Table(_run_pipeline(rhs, tables, env))
@@ -639,8 +692,21 @@ def _run_pipeline(
     tabular: str, tables: dict[str, list[dict[str, Any]]], env: dict[str, Any]
 ) -> list[dict[str, Any]]:
     segments = [s.strip() for s in _split_top_level_preserving_strings(tabular, "|") if s.strip()]
-    source = env.get(segments[0])
-    if not isinstance(source, _Table):
+    union = re.match(r"^union\s+(?:isfuzzy\s*=\s*true\s+)?(.+)$", segments[0], re.S)
+    watchlist = WATCHLIST_RE.match(segments[0])
+    if union:
+        source: list[dict[str, Any]] = []
+        for part in _split_top_level_preserving_strings(union.group(1), ","):
+            leg = part.strip()
+            if leg.startswith("(") and leg.endswith(")"):
+                leg = leg[1:-1]
+            source.extend(_run_pipeline(leg, tables, env))
+    elif watchlist:
+        # Samples list watchlist rows under the watchlist alias.
+        source = tables.get(watchlist.group(1), [])
+    elif isinstance(env.get(segments[0]), _Table):
+        source = env[segments[0]]
+    else:
         source = tables.get(segments[0], [])
     rows: list[dict[str, Any]] = [dict(r) for r in source]
 
@@ -680,6 +746,18 @@ def _run_pipeline(
                         item[c] = r.get(c)
                 projected.append(item)
             rows = projected
+        elif op == "mv-expand":
+            expand = re.match(r"^(\w+)\s*=\s*(.+?)(?:\s+to\s+typeof\(\w+\))?$", body, re.S)
+            if not expand:
+                raise ValueError(f"mv-expand needs the form 'Name = expression': {body}")
+            name, array_expr = expand.groups()
+            expanded_rows: list[dict[str, Any]] = []
+            for r in rows:
+                values = _eval_expr(array_expr, r, env)
+                if values is not None and not isinstance(values, list):
+                    values = [values]
+                expanded_rows.extend({**r, name: value} for value in values or [])
+            rows = expanded_rows
         elif op == "join":
             rows = _apply_join(rows, body, env)
         elif op in ("take", "limit"):

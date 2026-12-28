@@ -224,7 +224,7 @@ def _validate_pipe_chain(expr: str, context: str, errors: list[str]) -> None:
         return
 
     # Head can be a table name, union, datatable, print, range, find, search, or parenthesized expr.
-    head_token_match = OPERATOR_RE.match(head)
+    head_token_match = re.match(r"^[A-Za-z_]\w*", head)
     if not head.startswith("(") and not head_token_match:
         errors.append(f"{context}: invalid KQL statement start '{head[:40]}'")
 

@@ -11,9 +11,9 @@ Microsoft supports [two deployment targets](https://learn.microsoft.com/en-us/de
 | Content | Rules | Tenant only, no workspace | ISOC or Sentinel workspace |
 |---|---:|---|---|
 | Rules on Defender tables (`detections/defender-xdr/`) | 85 | Yes | Yes |
-| Rules on other Sentinel tables (`detections/sentinel/`) | 82 | No, they need a workspace holding those logs | Yes |
+| Rules on other Sentinel tables (`detections/sentinel/`) | 89 | No, they need a workspace holding those logs | Yes |
 
-The 82 workspace-only rules include all 7 Agent ID rules.
+The 89 workspace-only rules include all 7 Agent ID rules.
 
 ## Known gaps before you start
 
@@ -37,8 +37,8 @@ Use a test tenant. Nothing here needs production data.
 | Test | Expected | Result | Notes |
 |---|---|---|---|
 | Defender rules deploy with no workspace | 85 created | | |
-| ARM template deploys to an ISOC workspace | 167 created | | |
-| Every query runs without a schema error | 167 of 167 | | |
+| ARM template deploys to an ISOC workspace | 174 created | | |
+| Every query runs without a schema error | 174 of 174 | | |
 | Rules appear in the Defender portal | Yes | | |
 | Entities map to the right account, device or IP | Yes | | |
 | Time from event to incident, Defender rule | Record it | | |

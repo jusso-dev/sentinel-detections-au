@@ -1,0 +1,81 @@
+id: 5034276d-f098-56ed-974b-744da45f4968
+name: Service Principal Signed In From a New Network or Country
+description: 'Detects an established service principal signing in from a network and country it has not
+  used in the previous 14 days. Third-party and crown jewel applications alert on either one, and crown
+  jewels with stable addresses also alert on a new IP address. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1078.004
+query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
+  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
+  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
+  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
+  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
+  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
+  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Tenants\
+  \ that own Microsoft's own applications. These are not third parties.\nlet MicrosoftTenants = dynamic([\"\
+  f8cdef31-a31e-4b4a-93e4-5f571e91255a\", \"72f988bf-86f1-41af-91ab-2d7cd011db47\"]);\nlet Access = materialize(AADServicePrincipalSignInLogs\n\
+  \    | where ResultType == \"0\" and isnotempty(IPAddress)\n    | extend Country = coalesce(tostring(todynamic(LocationDetails).countryOrRegion),\
+  \ Location), Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n    | where isnotempty(Country)\
+  \ and isnotempty(Asn)\n    | summarize FirstSeen = min(IngestedAt), LastSignIn = max(TimeGenerated),\
+  \ SignIns = count(), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId,\
+  \ 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId),\
+  \ HomeTenant = take_any(AADTenantId) by ServicePrincipalId, IPAddress, Asn, Country);\n// A week of\
+  \ history is needed, so new applications do not alert.\nlet Baseline = Access\n    | where FirstSeen\
+  \ <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownIps = make_set(IPAddress, 100), KnownAsns\
+  \ = make_set(Asn, 100), KnownCountries = make_set(Country, 100) by ServicePrincipalId\n    | where HistoryStart\
+  \ <= ago(7d);\nAccess\n| where FirstSeen > ago(1h)\n| join kind=inner Baseline on ServicePrincipalId\n\
+  | extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has\
+  \ \"location\"\n| extend NewCountry = not(set_has_element(KnownCountries, Country)), NewAsn = not(set_has_element(KnownAsns,\
+  \ Asn)), NewIp = not(set_has_element(KnownIps, IPAddress))\n| extend IsCrownJewel = Tier =~ \"CrownJewel\"\
+  , IsThirdParty = isnotempty(OwnerTenant) and OwnerTenant !~ HomeTenant and OwnerTenant !in~ (MicrosoftTenants)\n\
+  // Hosted build agents change address and region inside one network, so ordinary applications need both.\n\
+  | where (NewCountry and NewAsn) or ((IsCrownJewel or IsThirdParty) and (NewCountry or NewAsn)) or (IsCrownJewel\
+  \ and NewIp and array_length(KnownIps) <= 10)\n| extend AppType = iff(IsThirdParty, \"Third-party multi-tenant\"\
+  , \"Own tenant or Microsoft\"), Reasons = trim_end(\"; \", strcat(iff(NewCountry, \"New country; \"\
+  , \"\"), iff(NewAsn, \"New network; \", \"\"), iff(NewIp, \"New IP address; \", \"\")))\n| project TimeGenerated\
+  \ = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, Country, Asn, KnownCountries, KnownAsns,\
+  \ Reasons, SignIns, Resources, CredentialKeyIds, AppType, Tier\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AADServicePrincipalSignInLogs
+entityMappings:
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppName
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: ServicePrincipalId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+customDetails:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  Country: Country
+  Asn: Asn
+  KnownCountries: KnownCountries
+  KnownAsns: KnownAsns
+  Reasons: Reasons
+  Resources: Resources
+  CredentialKeyIds: CredentialKeyIds
+  AppType: AppType
+  Tier: Tier
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

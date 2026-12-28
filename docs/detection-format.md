@@ -45,6 +45,8 @@ python -m pipeline.render --check
 | `advisories` | Embedded in description metadata | `properties.customDetails.ACSCAdvisories` | Included in `recommendedActions` |
 | `required_data_connectors` | `requiredDataConnectors` | Preserved in ARM metadata | Not required (uses XDR Advanced Hunting tables) |
 | `entity_mappings` | `entityMappings` | `properties.entityMappings` | `detectionAction.alertTemplate.entityMappings`, built from the columns the query returns |
+| `custom_details` | `customDetails` | `properties.customDetails` | Not rendered |
+| `event_grouping` (`SingleAlert`, `AlertPerResult`) | `eventGroupingSettings.aggregationKind` | `properties.eventGroupingSettings.aggregationKind` (`SingleAlert` when unset) | Not rendered |
 | `query` | `query` | `properties.query` | `queryCondition.queryText` |
 
 ## What the renderer changes
@@ -55,6 +57,8 @@ python -m pipeline.render --check
 ## Sample data
 
 A sample row can set `_repeat: N` to stand for N rows. `{i}` in a string value becomes 1 to N.
+
+Set `_IngestionTime` on a sample row to stand for a record that arrived late. Otherwise `ingestion_time()` returns `TimeGenerated`. List watchlist rows under the watchlist alias.
 
 ## Defender XDR query requirements
 

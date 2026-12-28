@@ -1,0 +1,167 @@
+rule: detections/rules/workload_risky_service_principal.yaml
+now: '2026-12-16T01:30:00Z'
+positive_cases:
+- name: Leaked credential
+  tables:
+    AADServicePrincipalRiskEvents:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: r1
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalDisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskEventType: leakedCredentials
+      RiskLevel: high
+      RiskState: atRisk
+      IpAddress: 198.51.100.7
+- name: Low level but always alert type
+  tables:
+    AADServicePrincipalRiskEvents:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: r1
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalDisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskEventType: maliciousApplication
+      RiskLevel: low
+      RiskState: atRisk
+      IpAddress: 198.51.100.7
+- name: Risk rose from low to high
+  tables:
+    AADRiskyServicePrincipals:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskLevel: low
+      RiskState: atRisk
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskLevel: high
+      RiskState: atRisk
+- name: Risk returned after it was dismissed
+  tables:
+    AADRiskyServicePrincipals:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskLevel: high
+      RiskState: dismissed
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskLevel: high
+      RiskState: atRisk
+- name: Administrator confirmed compromise
+  tables:
+    AADRiskyServicePrincipals:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskLevel: high
+      RiskState: atRisk
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskLevel: high
+      RiskState: confirmedCompromised
+negative_cases:
+- name: Low level suspicious sign-in
+  tables:
+    AADServicePrincipalRiskEvents:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: r1
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalDisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskEventType: suspiciousSignins
+      RiskLevel: low
+      RiskState: atRisk
+      IpAddress: 198.51.100.7
+- name: Same detection written again
+  tables:
+    AADServicePrincipalRiskEvents:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: r1
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalDisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskEventType: leakedCredentials
+      RiskLevel: high
+      RiskState: atRisk
+      IpAddress: 198.51.100.7
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: r1
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalDisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskEventType: leakedCredentials
+      RiskLevel: high
+      RiskState: atRisk
+      IpAddress: 198.51.100.7
+- name: Risk level unchanged
+  tables:
+    AADRiskyServicePrincipals:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskLevel: high
+      RiskState: atRisk
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskLevel: high
+      RiskState: atRisk
+- name: Risk dismissed
+  tables:
+    AADServicePrincipalRiskEvents:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: r1
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalDisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskEventType: leakedCredentials
+      RiskLevel: high
+      RiskState: dismissed
+      IpAddress: 198.51.100.7
+    AADRiskyServicePrincipals:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskLevel: high
+      RiskState: atRisk
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskLevel: none
+      RiskState: dismissed
+- name: Exempt application
+  tables:
+    AADServicePrincipalRiskEvents:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: r1
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalDisplayName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      RiskEventType: leakedCredentials
+      RiskLevel: high
+      RiskState: atRisk
+      IpAddress: 198.51.100.7
+    WorkloadIdentities:
+    - SearchKey: bbbbbbbb-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      AppObjectId: CCCCCCCC-0000-0000-0000-000000000001
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      Tier: Standard
+      Owners: ''
+      ExemptRules: location;risk
