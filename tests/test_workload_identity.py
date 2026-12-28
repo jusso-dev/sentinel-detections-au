@@ -16,7 +16,10 @@ RULES = {
     path.stem: yaml.safe_load(path.read_text(encoding="utf-8"))
     for path in sorted((REPO_ROOT / "detections" / "rules").glob("workload_*.yaml"))
 }
-SCENARIOS = {"risk", "credential", "grant", "location", "resource", "owner", "rbac"}
+SCENARIOS = {
+    "risk", "credential", "grant", "location", "resource", "owner", "rbac",
+    "spray", "bruteforce", "tisignin", "tiactivity", "disabled", "probing",
+}
 
 
 def _hits(slug: str, case: dict, now: str) -> list[dict]:

@@ -389,6 +389,8 @@ class _ExprParser:
             return self.env[NOW_KEY]
         if name == "isnull":
             return args[0] is None
+        if name == "isnotnull":
+            return args[0] is not None
         if name == "column_ifexists":
             return self.row.get(args[0], args[1])
         if name in ("parse_json", "todynamic"):
@@ -612,6 +614,10 @@ def _eval_agg(fn_expr: str, rows: list[dict[str, Any]], env: dict[str, Any]) -> 
         if fn_name == "sum":
             return sum(vals)
         return (min if fn_name == "min" else max)(vals, default=None)
+    if fn_name == "make_set_if":
+        rows = [r for r in rows if _eval_expr(args[1], r, env)]
+        args = [args[0], *args[2:]]
+        fn_name = "make_set"
     if fn_name == "make_set":
         seen: list[Any] = []
         limit = int(args[1]) if len(args) > 1 else None

@@ -1,0 +1,76 @@
+id: 26f8ce8e-5367-5c19-bfb3-c381af600ba5
+name: Service Principal Sign-In From a Known Malicious Address
+description: 'Detects a service principal signing in, or trying a bad credential, from an address in threat
+  intelligence. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1078.004
+query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
+  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
+  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
+  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
+  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
+  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
+  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Latest state\
+  \ of each indicator. Sentinel writes them again regularly, so 14 days is enough.\nlet Indicators = ThreatIntelIndicators\n\
+  \    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"network-traffic:src_ref.value\"\
+  , \"network-traffic:dst_ref.value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive,\
+  \ IsDeleted, Confidence, ValidUntil) by Id\n    | where IsActive == true and IsDeleted != true and Confidence\
+  \ >= 50\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize Confidence = max(Confidence),\
+  \ IndicatorIds = make_set(Id, 10) by IPAddress = tolower(ObservableValue);\nAADServicePrincipalSignInLogs\n\
+  | where ingestion_time() > ago(1h)\n| where ResultType in (\"0\", \"7000215\", \"7000222\", \"700027\"\
+  , \"700016\") and isnotempty(IPAddress)\n| extend IPAddress = tolower(IPAddress), Id = tolower(coalesce(ServicePrincipalId,\
+  \ AppId))\n| summarize LastSignIn = max(TimeGenerated), Successes = countif(ResultType == \"0\"), BadCredentials\
+  \ = countif(ResultType != \"0\"), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds =\
+  \ make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId),\
+  \ Location = take_any(Location) by Id, IPAddress\n| join kind=inner Indicators on IPAddress\n| join\
+  \ kind=leftouter Apps on Id\n| where ExemptRules !has \"tisignin\"\n| extend Outcome = iff(Successes\
+  \ > 0, \"Signed in\", \"Bad credential\")\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId\
+  \ = Id, IPAddress, Location, Outcome, Successes, BadCredentials, Resources, CredentialKeyIds, Confidence,\
+  \ IndicatorIds, Tier\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AADServicePrincipalSignInLogs
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppName
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: ServicePrincipalId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+customDetails:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  Outcome: Outcome
+  SuccessfulSignIns: Successes
+  BadCredentials: BadCredentials
+  Resources: Resources
+  CredentialKeyIds: CredentialKeyIds
+  Confidence: Confidence
+  IndicatorIds: IndicatorIds
+  Location: Location
+  Tier: Tier
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

@@ -6,7 +6,7 @@ The `workload_*` rules detect compromised, misused or risky service principals, 
 
 ## Rules
 
-Every rule runs hourly and alerts on any result (threshold: more than 0). Each result is its own alert. All seven are `experimental` until you have run them against a client's own data.
+Every rule runs hourly and alerts on any result (threshold: more than 0). Each result is its own alert. All of them are `experimental` until you have run them against a client's own data.
 
 | # | Rule | Severity | ATT&CK | Lookback | Alerts when |
 | --- | --- | --- | --- | --- | --- |
@@ -17,6 +17,12 @@ Every rule runs hourly and alerts on any result (threshold: more than 0). Each r
 | 5 | [New sensitive resource](../detections/rules/workload_new_resource_access.yaml) | Medium | Lateral Movement, Privilege Escalation, Persistence: T1078.004, T1550.001 | 14 days | An established identity first uses Graph, Key Vault, Azure Resource Manager, Storage, SQL, Exchange or SharePoint |
 | 6 | [Owner added](../detections/rules/workload_owner_added.yaml) | Medium | Persistence, Privilege Escalation: T1098 | 1 day | The owner added themselves, is a guest or an application, the application is a crown jewel, or it happened outside the change window |
 | 7 | [Azure role at broad scope](../detections/rules/workload_azure_role_assigned.yaml) | High | Persistence, Privilege Escalation: T1098.003 | 1 day | Owner, Contributor or a similar role is assigned at subscription, management group or root scope |
+| 8 | [Credential spray](../detections/rules/workload_secret_spray.yaml) | High | Credential Access, Initial Access: T1110.003, T1110.004, T1078.004 | 14 days | One address fails against 5 or more service principals, or 3 or more and also signs in to one |
+| 9 | [Brute force, then sign-in](../detections/rules/workload_secret_bruteforce_success.yaml) | High | Credential Access, Initial Access: T1110.001, T1078.004 | 14 days | 5 or more bad credentials, then a sign-in from the same new address |
+| 10 | [Sign-in from a malicious address](../detections/rules/workload_ti_signin.yaml) | High | Initial Access, Persistence, Privilege Escalation: T1078.004 | 14 days | A sign-in or bad credential comes from an address in threat intelligence |
+| 11 | [Activity from a malicious address](../detections/rules/workload_ti_activity.yaml) | High | Initial Access, Persistence, Privilege Escalation: T1078.004 | 14 days | Graph, Azure or Key Vault is used from an address in threat intelligence |
+| 12 | [Disabled service principal](../detections/rules/workload_disabled_signin.yaml) | Medium | Initial Access, Persistence: T1078.004 | 14 days | An address first tries to use a disabled service principal |
+| 13 | [Graph permission probing](../detections/rules/workload_graph_permission_probing.yaml) | Medium | Discovery: T1526 | 2 days | Graph newly refuses 5 or more kinds of resource in an hour |
 
 Each file holds the commented query, entity mappings, custom details and false positives. The hourly rules select records by `ingestion_time()`, so [records that arrive late](https://learn.microsoft.com/en-us/azure/sentinel/ingestion-delay) are still checked once.
 
@@ -30,21 +36,26 @@ Each file holds the commented query, entity mappings, custom details and false p
 | 2, 3, 6 | `AuditLogs` | As above | Any edition |
 | 4 | `ServicePrincipalSignInLogs` | As above | Plan for Entra ID P1. Microsoft requires P1 or P2 to send sign-in logs, but does not say whether that covers this category. |
 | 5 | `ServicePrincipalSignInLogs`, `ManagedIdentitySignInLogs` | As above | As for rule 4 |
+| 8, 9, 12 | `ServicePrincipalSignInLogs` | As above | As for rule 4 |
+| 10 | `ServicePrincipalSignInLogs`, and a feed that writes to `ThreatIntelIndicators` | As above, plus a [threat intelligence connector](https://learn.microsoft.com/en-us/azure/sentinel/understand-threat-intelligence) | As for rule 4 |
+| 11 | `ThreatIntelIndicators`, and any of `MicrosoftGraphActivityLogs`, `AzureActivity` and `AZKVAuditLogs` | Entra diagnostic settings, the Azure Activity connector, and a diagnostic setting on each key vault | Entra ID P1 or P2 for the Graph logs |
+| 13 | `MicrosoftGraphActivityLogs` | Entra diagnostic settings | [Entra ID P1 or P2](https://learn.microsoft.com/en-us/graph/microsoft-graph-activity-logs-overview) |
 | 7 | `AzureActivity` | Azure Activity connector on every subscription, plus a [diagnostic setting on the top management group](https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/activity-log) | None |
 
-**Without Workload ID Premium, rules 2 to 7 still work.** Leave rule 1 off for those clients.
+**Without Workload ID Premium, every rule except rule 1 still works.** Leave rule 1 off for those clients.
 
 Run this in each workspace to see which tables have data:
 
 ```kusto
 union isfuzzy=true withsource=TableName
     AADServicePrincipalSignInLogs, AADManagedIdentitySignInLogs, AADServicePrincipalRiskEvents,
-    AADRiskyServicePrincipals, AuditLogs, AzureActivity
+    AADRiskyServicePrincipals, AuditLogs, AzureActivity, MicrosoftGraphActivityLogs,
+    AZKVAuditLogs, ThreatIntelIndicators
 | where TimeGenerated > ago(14d)
 | summarize Records = count(), FirstRecord = min(TimeGenerated), LastRecord = max(TimeGenerated) by TableName
 ```
 
-An empty risk table can be normal, because it only fills when something is risky. Rules 4 and 5 need at least a week of history before they alert.
+An empty risk table can be normal, because it only fills when something is risky. Rules 4 and 5 need at least a week of history before they alert, and rule 9 needs a sign-in from more than a day ago.
 
 ### 2. Create the watchlist
 
@@ -55,7 +66,7 @@ Create a watchlist with the alias `WorkloadIdentities` and the search key `AppId
 | `AppId`, `AppObjectId`, `ServicePrincipalId` | The three ids of an application. Fill in all of them, because each log records a different one. A managed identity has no `AppObjectId`. |
 | `Tier` | `CrownJewel` for applications that hold high privileges or sensitive data |
 | `Owners` | Sign-in names of approved owners, separated by `;`. Leave it blank to skip the owner check. |
-| `ExemptRules` | Rules to turn off for this application, separated by `;`: `risk`, `credential`, `grant`, `location`, `resource`, `owner`, `rbac` |
+| `ExemptRules` | Rules to turn off for this application, separated by `;`: `risk`, `credential`, `grant`, `location`, `resource`, `owner`, `rbac`, `spray`, `bruteforce`, `tisignin`, `tiactivity`, `disabled`, `probing` |
 
 **Exempt as little as you can.** A build pipeline is a valuable target, so exempt it only from the rules it sets off. For `credential`, `grant`, `owner` and `rbac`, an exemption covers changes made *by* the application as well as changes made *to* it.
 
@@ -143,7 +154,59 @@ You cannot remove a credential from a managed identity, because Azure manages it
 - Review what the identity has done in `AzureActivity` since the assignment.
 - Contain: remove the role assignment, then disable the service principal if it used the role.
 
+### 8. Credential spray
+
+- Check `CompromisedApps` first. Any name there means the attacker has a working credential.
+- Look up the address, and ask whether it is a new build agent or server of the client's.
+- Work out where the secrets came from. If `TargetedApps` share a repository, key vault or vendor, treat that source as breached.
+- Error `7000222` means a secret was real but has expired, so check whether newer secrets leaked with it.
+- Contain: disable the applications in `CompromisedApps`, then rotate secrets on every targeted application.
+
+### 9. Brute force, then sign-in
+
+- Ask the owner whether the application moved to a new host. If not, treat it as compromised.
+- Match `CredentialKeyIds` to a credential in Entra, and find who holds it.
+- Review what the application did from the new address, starting with `Resources`.
+- Check for a new credential, owner or permission since the sign-in (rules 2, 3 and 6).
+- Contain: disable the service principal and rotate the credential.
+
+### 10. Sign-in from a malicious address
+
+- Treat `Outcome = Signed in` as a compromise until shown otherwise. `Bad credential` means the attacker does not have a working one yet.
+- Open the indicator from `IndicatorIds` and check its source, age and confidence.
+- Check whether the address is shared hosting that the vendor also uses.
+- Search every client workspace for the same address.
+- Contain: disable the service principal, rotate the credential in `CredentialKeyIds`, and block the address.
+
+### 11. Activity from a malicious address
+
+- Read `Services` and `Actions` to see what was read or changed.
+- Look for a matching sign-in. If there is none, suspect a stolen token.
+- For a managed identity, investigate the resource it runs on, because the token probably came from there.
+- For Key Vault, rotate every secret that was read.
+- Contain: disable the service principal, or remove a managed identity's role assignments. Existing tokens can keep working until they expire.
+
+### 12. Disabled service principal
+
+- Find out why it was disabled. After an incident, the address may belong to the attacker.
+- If `AddressHistory` shows an earlier sign-in, it is probably a job that still uses the application.
+- Look for the same address signing in as other applications.
+- Keep the service principal disabled until its credentials are removed.
+
+### 13. Graph permission probing
+
+- Ask the owner whether a new release explains the calls.
+- Read `DeniedEndpoints`. Directory, role and policy resources suggest reconnaissance.
+- Check `UserAgents` for scripts or tools the application does not normally use.
+- Look at the requests that succeeded in `MicrosoftGraphActivityLogs`, not only the refusals.
+- Contain: rotate the credential, and remove permissions the application does not need.
+
 ## Differences and limits to know about
+
+- **Threat intelligence matches need the exact address.** Rules 10 and 11 do not match address ranges, and they ignore indicators with a confidence below 50. They check new events only, so an indicator that arrives after the event does not match it.
+- **An application the tenant does not have may not appear in the sign-in logs**, so a spray against unknown application ids can go unseen.
+- **A successful sign-in more than a day old makes an address known** to rules 8 and 9. If an attacker got in before that, those rules do not alert on the same address and application again.
+- **`AzureActivity` shows an application as an id in `Caller`.** Rule 11 treats any id there as a service principal or managed identity.
 
 - **Risk tables use different names.** `AADRiskyServicePrincipals` holds the service principal id in `Id` and the name in `DisplayName`. `AADServicePrincipalRiskEvents` uses `ServicePrincipalId` and `ServicePrincipalDisplayName`.
 - **ID Protection does not cover managed identities.** It covers [single-tenant, multi-tenant and third-party service principals](https://learn.microsoft.com/en-us/entra/id-protection/concept-workload-identity-risk). Rules 5 and 7 cover managed identities.

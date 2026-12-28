@@ -1,0 +1,82 @@
+id: 737824fa-9985-55f8-88dd-ad1f0ea1b0f0
+name: Service Principal Activity From a Known Malicious Address
+description: 'Detects a service principal or managed identity calling Microsoft Graph, Azure Resource
+  Manager or Key Vault from an address in threat intelligence. This also catches a stolen token, which
+  leaves no new sign-in. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1078.004
+query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
+  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
+  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
+  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
+  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
+  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
+  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Latest state\
+  \ of each indicator. Sentinel writes them again regularly, so 14 days is enough.\nlet Indicators = ThreatIntelIndicators\n\
+  \    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"network-traffic:src_ref.value\"\
+  , \"network-traffic:dst_ref.value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive,\
+  \ IsDeleted, Confidence, ValidUntil) by Id\n    | where IsActive == true and IsDeleted != true and Confidence\
+  \ >= 50\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize Confidence = max(Confidence),\
+  \ IndicatorIds = make_set(Id, 10) by IPAddress = tolower(ObservableValue);\n// Each part keeps applications\
+  \ only. A client that lacks one of these tables still gets the others.\nlet Activity = union isfuzzy=true\n\
+  \    (MicrosoftGraphActivityLogs | where ingestion_time() > ago(1h) | where isempty(UserId) and isnotempty(ServicePrincipalId)\
+  \ | project TimeGenerated, Service = \"Microsoft Graph\", Id = tolower(ServicePrincipalId), AppId, IPAddress\
+  \ = tolower(IPAddress), Action = strcat(RequestMethod, \" \", tostring(split(RequestUri, \"?\")[0]))),\n\
+  \    (AzureActivity | where ingestion_time() > ago(1h) | where Caller matches regex \"^[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}$\"\
+  \ | project TimeGenerated, Service = \"Azure Resource Manager\", Id = tolower(Caller), AppId = \"\"\
+  , IPAddress = tolower(CallerIpAddress), Action = OperationNameValue),\n    (AZKVAuditLogs | where ingestion_time()\
+  \ > ago(1h) | where isempty(tostring(Identity.claim.upn)) and isempty(tostring(Identity.claim[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn\"\
+  ])) | project TimeGenerated, Service = \"Key Vault\", Id = tolower(coalesce(tostring(Identity.claim.oid),\
+  \ tostring(Identity.claim[\"http://schemas.microsoft.com/identity/claims/objectidentifier\"]), tostring(Identity.claim.appid))),\
+  \ AppId = tostring(Identity.claim.appid), IPAddress = tolower(CallerIpAddress), Action = OperationName);\n\
+  Activity\n| where isnotempty(Id) and isnotempty(IPAddress)\n| summarize LastActivity = max(TimeGenerated),\
+  \ Events = count(), Services = make_set(Service, 5), Actions = make_set(Action, 25), AppId = take_anyif(AppId,\
+  \ isnotempty(AppId)) by Id, IPAddress\n| join kind=inner Indicators on IPAddress\n| join kind=leftouter\
+  \ Apps on Id\n| where ExemptRules !has \"tiactivity\"\n| project TimeGenerated = LastActivity, ServicePrincipalId\
+  \ = Id, AppId, IPAddress, Services, Actions, Events, Confidence, IndicatorIds, Tier\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - MicrosoftGraphActivityLogs
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+- connectorId: AzureKeyVault
+  dataTypes:
+  - AZKVAuditLogs
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: ServicePrincipalId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+customDetails:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  Services: Services
+  Actions: Actions
+  Events: Events
+  Confidence: Confidence
+  IndicatorIds: IndicatorIds
+  Tier: Tier
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

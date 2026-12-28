@@ -1,0 +1,92 @@
+id: 26f8ce8e-5367-5c19-bfb3-c381af600ba5
+name: Service Principal Sign-In From a Known Malicious Address
+description: >-
+  Detects a service principal signing in, or trying a bad credential, from an address in threat
+  intelligence.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - InitialAccess
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AADServicePrincipalSignInLogs
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AADServicePrincipalSignInLogs
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppName
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+custom_details:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  Outcome: Outcome
+  SuccessfulSignIns: Successes
+  BadCredentials: BadCredentials
+  Resources: Resources
+  CredentialKeyIds: CredentialKeyIds
+  Confidence: Confidence
+  IndicatorIds: IndicatorIds
+  Location: Location
+  Tier: Tier
+query: |
+  // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
+  let Apps = _GetWatchlist("WorkloadIdentities")
+      | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
+      | mv-expand Id = Ids to typeof(string)
+      | extend Id = tolower(Id)
+      | where isnotempty(Id)
+      | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;
+  // Latest state of each indicator. Sentinel writes them again regularly, so 14 days is enough.
+  let Indicators = ThreatIntelIndicators
+      | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "network-traffic:src_ref.value", "network-traffic:dst_ref.value")
+      | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id
+      | where IsActive == true and IsDeleted != true and Confidence >= 50
+      | where isnull(ValidUntil) or ValidUntil > now()
+      | summarize Confidence = max(Confidence), IndicatorIds = make_set(Id, 10) by IPAddress = tolower(ObservableValue);
+  AADServicePrincipalSignInLogs
+  | where ingestion_time() > ago(1h)
+  | where ResultType in ("0", "7000215", "7000222", "700027", "700016") and isnotempty(IPAddress)
+  | extend IPAddress = tolower(IPAddress), Id = tolower(coalesce(ServicePrincipalId, AppId))
+  | summarize LastSignIn = max(TimeGenerated), Successes = countif(ResultType == "0"), BadCredentials = countif(ResultType != "0"), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Location = take_any(Location) by Id, IPAddress
+  | join kind=inner Indicators on IPAddress
+  | join kind=leftouter Apps on Id
+  | where ExemptRules !has "tisignin"
+  | extend Outcome = iff(Successes > 0, "Signed in", "Bad credential")
+  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, Outcome, Successes, BadCredentials, Resources, CredentialKeyIds, Confidence, IndicatorIds, Tier
+false_positives:
+  - Shared hosting or cloud addresses, and stale indicators. Raise the confidence limit if this is noisy.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1078/004/
