@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
-- **SOC baseline** (`detections/rules/soc_*.yaml`) and [guide](docs/soc-baseline.md): eight packs for identity, Active Directory, endpoint, email, Microsoft 365, Azure, network and SOC health. Compiled against the documented Microsoft table schemas and tested against sample data only.
+- **SOC baseline** (`detections/rules/soc_*.yaml`) and [guide](docs/soc-baseline.md): seven packs for identity, endpoint, email, Microsoft 365, Azure, network and SOC health. Compiled against the documented Microsoft table schemas and tested against sample data only.
 - **Bulk import with Drover** ([drover.yaml](drover.yaml)): imports every Microsoft Sentinel rule, disabled, with one line for each pack.
 - `deploy_defender_xdr.py --include` imports one pack at a time. The script now waits when Microsoft Graph throttles it, carries on past a rule the service rejects, and lists it under `failed`.
 - The KQL test harness supports more functions, and `_repeat` for sample rows.
@@ -17,6 +17,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **ISOC test plan** ([docs/isoc-test-plan.md](docs/isoc-test-plan.md)): what should deploy where, and a blank results table.
 - **AI threat hunting pack** (`hunting/ai-threats/`) and [guide](docs/ai-threat-hunting.md): eight queries for agentic attack frameworks such as ARTEX and for local AI agents with risky settings, with Microsoft's advice on triage, logging and hardening. Checked against documented schemas only, not run in a live tenant.
 - **KQL test harness**: samples can cover several tables and set `now`, and queries can use tabular `let`, `ago()`, `parse_json()` and `leftanti` or `leftsemi` joins.
+
+### Removed
+
+- **On-premises detections.** The pack now covers cloud native environments only. These rules from 1.0.0 are gone: `lotl_ntdsutil_ifm_dump`, `edge_fortinet_post_exploit_lateral`, `edge_fortinet_vpn_bruteforce_followup` and the hunting query `lotl_hunt_ad_discovery_commands`. The baseline has no rules for domain controllers, Defender for Identity or CEF firewalls. Importers do not delete rules, so remove any you already imported.
 
 ### Fixed
 

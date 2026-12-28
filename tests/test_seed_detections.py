@@ -11,20 +11,18 @@ from pipeline.validate import iter_yaml_files
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_at_least_ten_advisories_mapped_to_existing_detections() -> None:
+def test_every_applicable_advisory_is_mapped_to_existing_detections() -> None:
     advisories = iter_yaml_files(REPO_ROOT / "advisories")
     assert len(advisories) >= 10
-    mapped_count = 0
     for adv_file in advisories:
         data = yaml.safe_load(adv_file.read_text(encoding="utf-8"))
         linked = data.get("linked_detections") or []
-        if linked:
-            mapped_count += 1
+        if data["status"] == "mapped":
+            assert linked, f"{adv_file.name} is mapped but links no detection"
         for rel_path in linked:
             assert (REPO_ROOT / rel_path).exists(), (
                 f"{adv_file.name} references missing detection {rel_path}"
             )
-    assert mapped_count >= 10
 
 
 def test_at_least_fifteen_rules_each_with_sample_data() -> None:
