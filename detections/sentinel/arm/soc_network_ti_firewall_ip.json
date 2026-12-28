@@ -21,7 +21,7 @@
         "description": "Detects allowed firewall traffic to an address in your threat intelligence. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": false,
-        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where IsActive == true and Confidence >= 50\n| where ObservableKey =~ \"ipv4-addr:value\"\n| project DestinationIP = tolower(ObservableValue);\nCommonSecurityLog\n| where TimeGenerated >= ago(1h)\n| where DeviceAction !in~ (\"deny\", \"denied\", \"drop\", \"dropped\", \"block\", \"blocked\")\n| where isnotempty(DestinationIP)\n| join kind=leftsemi Indicators on DestinationIP\n| project TimeGenerated, DeviceVendor, DeviceProduct, SourceIP, DestinationIP, DestinationPort, DeviceAction",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where ObservableKey =~ \"ipv4-addr:value\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id\n| where IsActive == true and IsDeleted != true and Confidence >= 50\n| where isnull(ValidUntil) or ValidUntil > now()\n| project DestinationIP = tolower(ObservableValue);\nCommonSecurityLog\n| where TimeGenerated >= ago(1h)\n| where DeviceAction !in~ (\"deny\", \"denied\", \"drop\", \"dropped\", \"block\", \"blocked\")\n| where isnotempty(DestinationIP)\n| join kind=leftsemi Indicators on DestinationIP\n| project TimeGenerated, DeviceVendor, DeviceProduct, SourceIP, DestinationIP, DestinationPort, DeviceAction",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",

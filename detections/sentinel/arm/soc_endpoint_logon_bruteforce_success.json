@@ -18,7 +18,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Device Logon Brute Force Followed by Success",
-        "description": "Detects many failed logons to a device from one address that end in a successful logon. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects many failed logons to a device from one address that end in a successful logon. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": false,
         "query": "DeviceLogonEvents\n| where isnotempty(RemoteIP) and LogonType in (\"Network\", \"RemoteInteractive\")\n| summarize Failures = countif(ActionType == \"LogonFailed\"), LastSuccess = maxif(TimeGenerated, ActionType == \"LogonSuccess\"), FirstFailure = minif(TimeGenerated, ActionType == \"LogonFailed\"), Accounts = make_set(AccountName, 25), arg_max(TimeGenerated, ReportId) by DeviceId, DeviceName, RemoteIP\n| where Failures >= 20 and LastSuccess > FirstFailure\n| project TimeGenerated, ReportId, DeviceId, DeviceName, RemoteIP, Failures, FirstFailure, LastSuccess, Accounts",

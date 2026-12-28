@@ -18,7 +18,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Bulk Reading of Key Vault Secrets",
-        "description": "Detects one identity reading twenty or more different secrets, keys or certificates in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one identity reading twenty or more different secrets, keys or certificates in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": false,
         "query": "AZKVAuditLogs\n| where OperationName in (\"SecretGet\", \"KeyGet\", \"CertificateGet\", \"SecretBackup\", \"KeyBackup\", \"CertificateBackup\")\n| where HttpStatusCode == 200\n| extend ObjectId = tostring(Identity.claim.oid), AppId = tostring(Identity.claim.appid)\n| summarize Items = dcount(RequestUri), Uris = make_set(RequestUri, 50), LastSeen = max(TimeGenerated) by CallerIpAddress, ObjectId, AppId\n| where Items >= 20\n| project TimeGenerated = LastSeen, CallerIpAddress, ObjectId, AppId, Items, Uris",

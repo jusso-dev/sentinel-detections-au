@@ -28,7 +28,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "AI Agent Added a Credential to an Application",
-        "description": "Detects an agent identity adding a credential to an application or blueprint. Agents are recognised from their own sign-ins as well as from the audit record, because published samples show audit events that label an agent initiator as notAgentic. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an agent identity adding a credential to an application or blueprint. Agents are recognised from their own sign-ins as well as from the audit record, because published samples show audit events that label an agent initiator as notAgentic. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "let KnownAgents = AADServicePrincipalSignInLogs\n    | where TimeGenerated > ago(14d)\n    | extend AgentInfo = parse_json(Agent)\n    | where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\")\n    | summarize by ServicePrincipalId;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName has \"Certificates and secrets management\" or OperationName has \"Add service principal credentials\"\n| where Result =~ \"success\"\n| extend InitiatorId = tostring(InitiatedBy.app.servicePrincipalId), InitiatorType = tostring(InitiatedBy.app.agentType)\n| where InitiatorId in (KnownAgents) or InitiatorType in~ (\"agenticAppInstance\", \"agentIdentityBlueprintPrincipal\", \"agenticApp\")\n| extend InitiatingAgent = tostring(InitiatedBy.app.displayName), TargetName = tostring(TargetResources[0].displayName), TargetId = tostring(TargetResources[0].id)\n| project TimeGenerated, OperationName, InitiatingAgent, InitiatorId, InitiatorType, TargetName, TargetId, CorrelationId",
@@ -84,7 +84,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "AI Agent Repeatedly Blocked by Conditional Access",
-        "description": "Detects an agent identity that Conditional Access blocked at least five times in an hour, which suggests a policy gap or an agent operating outside its approved conditions. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an agent identity that Conditional Access blocked at least five times in an hour, which suggests a policy gap or an agent operating outside its approved conditions. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Low",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AADServicePrincipalSignInLogs\n| extend AgentInfo = parse_json(Agent)\n| where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\", \"agentIdentityBlueprintPrincipal\")\n| where ConditionalAccessStatus =~ \"failure\"\n| summarize Blocks = count(), Resources = make_set(ResourceDisplayName, 20), IPAddresses = make_set(IPAddress, 20) by ServicePrincipalName, ServicePrincipalId\n| where Blocks >= 5",
@@ -139,7 +139,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Credential Added to an Agent Identity Blueprint",
-        "description": "Detects a new secret, certificate or other credential on an agent identity blueprint. Whoever holds a blueprint credential can act as every agent created from it, so this deserves faster review than an ordinary application credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a new secret, certificate or other credential on an agent identity blueprint. Whoever holds a blueprint credential can act as every agent created from it, so this deserves faster review than an ordinary application credential. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "let KnownBlueprints = AADServicePrincipalSignInLogs\n    | where TimeGenerated > ago(14d)\n    | extend AgentInfo = parse_json(Agent)\n    | where tostring(AgentInfo.agentType) in~ (\"agentIdentityBlueprintPrincipal\", \"agenticApp\")\n    | summarize by ServicePrincipalName;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName has \"Certificates and secrets management\" or (OperationName =~ \"Update application\" and tostring(TargetResources) has \"FederatedIdentityCredentials\")\n| where Result =~ \"success\"\n| extend BlueprintName = tostring(TargetResources[0].displayName), BlueprintId = tostring(TargetResources[0].id), TargetType = tostring(TargetResources[0].agentType)\n// The sign-in log has no application object ID, so older or unlabelled records are matched by name.\n| where TargetType in~ (\"agenticApp\", \"agentIdentityBlueprintPrincipal\") or BlueprintName in (KnownBlueprints)\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName)\n| project TimeGenerated, OperationName, BlueprintName, BlueprintId, TargetType, InitiatingUser, InitiatingApp, CorrelationId",
@@ -204,7 +204,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Agent Identity Blueprint Signed In With a Client Secret",
-        "description": "Detects a Microsoft Entra agent identity blueprint authenticating with a client secret. Microsoft recommends a managed identity as a federated credential in production, because one blueprint secret can obtain tokens for every agent created from it. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a Microsoft Entra agent identity blueprint authenticating with a client secret. Microsoft recommends a managed identity as a federated credential in production, because one blueprint secret can obtain tokens for every agent created from it. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AADServicePrincipalSignInLogs\n| extend AgentInfo = parse_json(Agent)\n| where tostring(AgentInfo.agentType) in~ (\"agentIdentityBlueprintPrincipal\", \"agenticApp\")\n| where ResultType == \"0\" and ClientCredentialType =~ \"clientSecret\"\n| summarize SignIns = count() by ServicePrincipalName, AppId, ServicePrincipalCredentialKeyId, IPAddress",
@@ -269,7 +269,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Permission to Control AI Agent Identities Granted",
-        "description": "Detects an application permission grant that lets the holder create, change or add credentials to agent identities or their blueprints across the tenant. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an application permission grant that lets the holder create, change or add credentials to agent identities or their blueprints across the tenant. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName =~ \"Add app role assignment to service principal\"\n| where Result =~ \"success\"\n| extend GrantDetail = tostring(TargetResources)\n| where GrantDetail has_any (\"AgentIdentityBlueprint.AddRemoveCreds.All\", \"AgentIdentityBlueprint.ReadWrite.All\", \"AgentIdentityBlueprint.UpdateAuthProperties.All\", \"AgentIdentityBlueprintPrincipal.ReadWrite.All\", \"AgentIdentity.ReadWrite.All\", \"AgentIdentity.Create.All\", \"AgentIdUser.ReadWrite.All\")\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, GrantDetail, CorrelationId",
@@ -325,7 +325,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "AI Agent Signed In From a New Network",
-        "description": "Detects an established agent identity signing in from an autonomous system it has not used in the previous 14 days. Hosted agents normally run from a stable network, so a new one can mean a stolen blueprint credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an established agent identity signing in from an autonomous system it has not used in the previous 14 days. Hosted agents normally run from a stable network, so a new one can mean a stolen blueprint credential. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "let AgentSignIns = AADServicePrincipalSignInLogs\n    | where TimeGenerated > ago(14d)\n    | extend AgentInfo = parse_json(Agent)\n    | where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\")\n    | where ResultType == \"0\" and isnotempty(AutonomousSystemNumber);\nlet Established = AgentSignIns\n    | where TimeGenerated < ago(7d)\n    | summarize by ServicePrincipalId;\nlet KnownNetworks = AgentSignIns\n    | where TimeGenerated < ago(1h)\n    | summarize by ServicePrincipalId, AutonomousSystemNumber;\nAgentSignIns\n| where TimeGenerated > ago(1h)\n| where ServicePrincipalId in (Established)\n| join kind=leftanti KnownNetworks on ServicePrincipalId, AutonomousSystemNumber\n| summarize SignIns = count(), IPAddresses = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20) by ServicePrincipalName, ServicePrincipalId, AutonomousSystemNumber",
@@ -381,7 +381,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Tenant-Wide Consent to Let an AI Agent Act for Users",
-        "description": "Detects an access_agent delegated permission granted for all users. After this grant an interactive agent can be used on behalf of anyone in the tenant without asking each person. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an access_agent delegated permission granted for all users. After this grant an interactive agent can be used on behalf of anyone in the tenant without asking each person. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName =~ \"Add delegated permission grant\"\n| where Result =~ \"success\"\n| extend GrantDetail = tostring(TargetResources)\n| where GrantDetail has \"access_agent\" and GrantDetail has \"AllPrincipals\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), ResourceName = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, ResourceName, GrantDetail, CorrelationId",
@@ -506,7 +506,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "LSASS Memory Dump via Comsvcs or Native Dump Utilities",
-        "description": "Detects attempts to dump Local Security Authority Subsystem Service (LSASS) process memory using rundll32 with comsvcs.dll MiniDump or Sysinternals procdump. ISM controls: ISM-0580, ISM-1405, ISM-1657. Advisories: acsc-2026-10-09-chinese-state-linked-automated-tools.",
+        "description": "Detects attempts to dump Local Security Authority Subsystem Service (LSASS) process memory using rundll32 with comsvcs.dll MiniDump or Sysinternals procdump. ISM controls: ISM-0580, ISM-1405, ISM-1228. Advisories: acsc-2026-10-09-chinese-state-linked-automated-tools.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where (FileName =~ \"rundll32.exe\" and ProcessCommandLine has_all (\"comsvcs\", \"minidump\"))\n    or (FileName in~ (\"procdump.exe\", \"procdump64.exe\") and ProcessCommandLine has_all (\"-ma\", \"lsass\"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -579,7 +579,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Microsoft Defender Antivirus Exclusion Added via Command Line",
-        "description": "Detects PowerShell Add-MpPreference commands or registry modifications adding exclusions to Microsoft Defender Antivirus, commonly performed by crypted malware loaders to evade scans. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1621. Advisories: acsc-2026-09-08-digital-camouflage-crypters-malware.",
+        "description": "Detects PowerShell Add-MpPreference commands or registry modifications adding exclusions to Microsoft Defender Antivirus, commonly performed by crypted malware loaders to evade scans. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623. Advisories: acsc-2026-09-08-digital-camouflage-crypters-malware.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"reg.exe\")\n| where ProcessCommandLine has_any (\"Add-MpPreference\", \"Set-MpPreference\", \"Windows Defender\\\\Exclusions\")\n| where ProcessCommandLine has_any (\"ExclusionPath\", \"ExclusionProcess\", \"ExclusionExtension\", \"DisableRealtimeMonitoring\", \"Exclusions\\\\Paths\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -650,7 +650,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Web Server Process Spawning Command Shell (Web Shell Follow-On)",
-        "description": "Detects web server or application gateway worker processes spawning command shells or reconnaissance binaries, indicative of web shell execution following exploitation of internet-facing applications or appliances. ISM controls: ISM-0580, ISM-1144, ISM-1405. Advisories: acsc-2026-10-01-citrix-netscaler-critical-vulnerabilities, acsc-2026-11-17-vulnerabilities-patch-protect-prevent.",
+        "description": "Detects web server or application gateway worker processes spawning command shells or reconnaissance binaries, indicative of web shell execution following exploitation of internet-facing applications or appliances. ISM controls: ISM-0580, ISM-2185, ISM-1405. Advisories: acsc-2026-10-01-citrix-netscaler-critical-vulnerabilities, acsc-2026-11-17-vulnerabilities-patch-protect-prevent.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"w3wp.exe\", \"httpd\", \"apache2\", \"nginx\", \"tomcat9.exe\", \"java.exe\")\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"sh\", \"bash\", \"whoami.exe\", \"whoami\", \"certutil.exe\", \"curl\", \"wget\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -716,7 +716,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Unexpected Internal Administrative Protocol Traffic From Edge or DMZ Hosts",
-        "description": "Detects outbound SMB, RDP or WinRM connections initiated from perimeter, gateway or DMZ named endpoints toward internal subnets, consistent with post-exploitation lateral movement after edge device compromise. ISM controls: ISM-0580, ISM-1144, ISM-1405, ISM-1690. Advisories: acsc-2026-10-23-fortinet-critical-vulnerabilities, acsc-2026-11-17-vulnerabilities-patch-protect-prevent.",
+        "description": "Detects outbound SMB, RDP or WinRM connections initiated from perimeter, gateway or DMZ named endpoints toward internal subnets, consistent with post-exploitation lateral movement after edge device compromise. ISM controls: ISM-0580, ISM-2185, ISM-1405. Advisories: acsc-2026-10-23-fortinet-critical-vulnerabilities, acsc-2026-11-17-vulnerabilities-patch-protect-prevent.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceNetworkEvents\n| where DeviceName has_any (\"dmz\", \"edge\", \"vpn\", \"gw\", \"proxy\", \"bastion\")\n| where RemotePort in (445, 3389, 5985, 5986)\n| where RemoteIPType == \"Private\"\n| where ActionType == \"ConnectionSuccess\"\n| project TimeGenerated, DeviceId, DeviceName, InitiatingProcessFileName, LocalIP, RemoteIP, RemotePort, ReportId",
@@ -783,7 +783,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Edge VPN Brute Force Followed by Successful Authentication",
-        "description": "Detects repeated authentication failures against Fortinet or Citrix perimeter gateways in CommonSecurityLog followed by a successful login from the same source IP address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1690. Advisories: acsc-2026-10-23-fortinet-critical-vulnerabilities, acsc-2026-10-01-citrix-netscaler-critical-vulnerabilities.",
+        "description": "Detects repeated authentication failures against Fortinet or Citrix perimeter gateways in CommonSecurityLog followed by a successful login from the same source IP address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-2185. Advisories: acsc-2026-10-23-fortinet-critical-vulnerabilities, acsc-2026-10-01-citrix-netscaler-critical-vulnerabilities.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CommonSecurityLog\n| where DeviceVendor in~ (\"Fortinet\", \"Citrix\")\n| where Activity has_any (\"ssl-login\", \"vpn\", \"login\", \"authentication\")\n| summarize\n    FailedAttempts = countif(DeviceAction has_any (\"fail\", \"deny\", \"blocked\", \"ssl-login-fail\")),\n    SuccessAttempts = countif(DeviceAction has_any (\"success\", \"allow\", \"tunnel-up\", \"ssl-login-ok\")),\n    Users = make_set(DestinationUserName, 10)\n    by SourceIP, DeviceVendor\n| where FailedAttempts >= 5 and SuccessAttempts >= 1\n| extend DestinationUserName = tostring(Users[0])\n| project SourceIP, DeviceVendor, FailedAttempts, SuccessAttempts, DestinationUserName",
@@ -846,7 +846,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "High-Risk OAuth Permission Consent Granted in Microsoft Entra ID",
-        "description": "Detects consent grants assigning high-privilege Graph or mail/file read permissions to enterprise applications or AI integrations, which can expose sensitive data if abused. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657. Advisories: acsc-2026-09-25-protect-organisations-ai-services.",
+        "description": "Detects consent grants assigning high-privilege Graph or mail/file read permissions to enterprise applications or AI integrations, which can expose sensitive data if abused. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228. Advisories: acsc-2026-09-25-protect-organisations-ai-services.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in (\"Consent to application\", \"Add delegated permission grant\", \"Add app role assignment to service principal\")\n| where Result == \"success\"\n| extend ModifiedProps = tostring(TargetResources)\n| where ModifiedProps has_any (\"Mail.Read\", \"Files.Read.All\", \"Sites.Read.All\", \"Directory.ReadWrite.All\", \"RoleManagement.ReadWrite.Directory\")\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName)\n| extend TargetAppName = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, TargetAppName, ModifiedProps",
@@ -912,7 +912,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Credential Added to Microsoft Entra ID Application or Service Principal",
-        "description": "Detects addition of new secrets or certificates to Microsoft Entra ID applications or service principals, including identities used to access organisational AI services. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657. Advisories: acsc-2026-09-25-protect-organisations-ai-services.",
+        "description": "Detects addition of new secrets or certificates to Microsoft Entra ID applications or service principals, including identities used to access organisational AI services. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650. Advisories: acsc-2026-09-25-protect-organisations-ai-services.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName has_any (\"Certificates and secrets management\", \"Add service principal credentials\", \"Update service principal\")\n| where Result == \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName)\n| extend TargetAppName = tostring(TargetResources[0].displayName)\n| where isnotempty(TargetAppName)\n| project TimeGenerated, OperationName, InitiatingUser, TargetAppName, Result",
@@ -977,7 +977,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Certutil Abuse for Remote File Download or Decoding",
-        "description": "Detects certutil.exe invoked with urlcache, split or decode flags to retrieve remote payloads or decode staged files, a living off the land technique detailed in ASD/ACSC joint guidance. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1621. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
+        "description": "Detects certutil.exe invoked with urlcache, split or decode flags to retrieve remote payloads or decode staged files, a living off the land technique detailed in ASD/ACSC joint guidance. ISM controls: ISM-0580, ISM-0843, ISM-1405. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName =~ \"certutil.exe\"\n| where ProcessCommandLine has_any (\"-urlcache\", \"/urlcache\", \"-verifyctl\", \"/verifyctl\", \"-decode\", \"/decode\", \"-decodehex\")\n| where ProcessCommandLine has_any (\"http://\", \"https://\", \"ftp://\", \".exe\", \".dll\", \".ps1\", \".bat\", \".vbs\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -1047,7 +1047,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Encoded PowerShell Execution via Living off the Land",
-        "description": "Detects powershell.exe or pwsh.exe launched with encoded command flags, a common living off the land execution technique highlighted in ASD/ACSC joint guidance. ISM controls: ISM-1621, ISM-0580, ISM-1405. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
+        "description": "Detects powershell.exe or pwsh.exe launched with encoded command flags, a common living off the land execution technique highlighted in ASD/ACSC joint guidance. ISM controls: ISM-1623, ISM-0580, ISM-1405. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\")\n| where ProcessCommandLine has_any (\"-enc \", \"-encodedcommand \", \" -e \", \" -ec \")\n| where not(InitiatingProcessFileName in~ (\"ccmexec.exe\", \"intunemanagementextension.exe\"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -1120,7 +1120,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Netsh Portproxy Tunnel Configuration",
-        "description": "Detects netsh.exe creating IPv4/IPv6 portproxy forwarding rules to pivot traffic through compromised Windows hosts, a hallmark living off the land proxying technique noted in ASD/ACSC joint guidance. ISM controls: ISM-0580, ISM-1405, ISM-1621. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
+        "description": "Detects netsh.exe creating IPv4/IPv6 portproxy forwarding rules to pivot traffic through compromised Windows hosts, a hallmark living off the land proxying technique noted in ASD/ACSC joint guidance. ISM controls: ISM-0580, ISM-1405, ISM-0843. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName =~ \"netsh.exe\"\n| where ProcessCommandLine has_all (\"interface\", \"portproxy\", \"add\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -1193,7 +1193,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Active Directory NTDS.dit Extraction via Ntdsutil IFM",
-        "description": "Detects ntdsutil.exe invoked with Install From Media (IFM) arguments to dump the Active Directory NTDS.dit database, a living off the land credential theft technique highlighted in ASD/ACSC guidance. ISM controls: ISM-0580, ISM-1405, ISM-1657. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques, acsc-2026-10-09-chinese-state-linked-automated-tools.",
+        "description": "Detects ntdsutil.exe invoked with Install From Media (IFM) arguments to dump the Active Directory NTDS.dit database, a living off the land credential theft technique highlighted in ASD/ACSC guidance. ISM controls: ISM-0580, ISM-1405, ISM-1228. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques, acsc-2026-10-09-chinese-state-linked-automated-tools.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName =~ \"ntdsutil.exe\"\n| where ProcessCommandLine has_any (\"ifm\", \"create full\", \"ac i ntds\", \"activate instance ntds\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -1266,7 +1266,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Suspicious Scheduled Task Creation Invoking Script Engine",
-        "description": "Detects schtasks.exe creating scheduled tasks that invoke scripting interpreters or binaries located in user-writable temporary directories for persistence. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1621. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
+        "description": "Detects schtasks.exe creating scheduled tasks that invoke scripting interpreters or binaries located in user-writable temporary directories for persistence. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName =~ \"schtasks.exe\"\n| where ProcessCommandLine has_any (\"/create\", \"-create\")\n| where ProcessCommandLine has_any (\"powershell\", \"pwsh\", \"wscript\", \"cscript\", \"mshta\", \"cmd.exe\", \"\\\\temp\\\\\", \"\\\\public\\\\\", \"\\\\appdata\\\\\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -1410,7 +1410,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Remote Process Creation via WMIC",
-        "description": "Detects wmic.exe executing process call create against remote hosts (/node:), a living off the land lateral movement and execution technique covered in ASD/ACSC joint guidance. ISM controls: ISM-0580, ISM-1405, ISM-1621, ISM-1657. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
+        "description": "Detects wmic.exe executing process call create against remote hosts (/node:), a living off the land lateral movement and execution technique covered in ASD/ACSC joint guidance. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName =~ \"wmic.exe\"\n| where ProcessCommandLine has_all (\"/node:\", \"process\", \"call\", \"create\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -1547,7 +1547,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "High-Risk Cloud Sign-In Without Phishing-Resistant MFA",
-        "description": "Detects successful Microsoft Entra ID sign-ins flagged at medium or high risk where single-factor authentication succeeded or legacy authentication protocols were used, consistent with credential phishing or stolen session replay. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657. Advisories: acsc-2026-09-08-russian-state-phishing-zimbra, acsc-2026-11-17-vulnerabilities-patch-protect-prevent.",
+        "description": "Detects successful Microsoft Entra ID sign-ins flagged at medium or high risk where single-factor authentication succeeded or legacy authentication protocols were used, consistent with credential phishing or stolen session replay. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228. Advisories: acsc-2026-09-08-russian-state-phishing-zimbra, acsc-2026-11-17-vulnerabilities-patch-protect-prevent.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SigninLogs\n| where ResultType == \"0\"\n| where RiskLevelDuringSignIn in~ (\"medium\", \"high\")\n| where AuthenticationRequirement =~ \"singleFactorAuthentication\"\n    or ClientAppUsed in~ (\"IMAP4\", \"POP3\", \"SMTP\", \"Exchange ActiveSync\", \"Other clients\")\n| project TimeGenerated, UserPrincipalName, IPAddress, AppDisplayName, ClientAppUsed, RiskLevelDuringSignIn, AuthenticationRequirement",
@@ -1613,7 +1613,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Burst of Active Directory Account Lockouts",
-        "description": "Detects ten or more accounts locked out in an hour, a side effect of password spraying. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects ten or more accounts locked out in an hour, a side effect of password spraying. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SecurityEvent\n| where EventID == 4740\n| summarize LockedAccounts = dcount(TargetUserName), Accounts = make_set(TargetUserName, 50), LastSeen = max(TimeGenerated) by Computer\n| where LockedAccounts >= 10\n| project TimeGenerated = LastSeen, Computer, LockedAccounts, Accounts",
@@ -1670,7 +1670,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "AS-REP Roasting: Kerberos Ticket Issued Without Pre-Authentication",
-        "description": "Detects a Kerberos ticket granted to a user account that does not require pre-authentication. The reply can be cracked offline. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a Kerberos ticket granted to a user account that does not require pre-authentication. The reply can be cracked offline. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SecurityEvent\n| where EventID == 4768\n| where EventData contains \"PreAuthType\\\">0<\" and EventData contains \"Status\\\">0x0<\"\n| where TargetUserName !endswith \"$\"\n| project TimeGenerated, Computer, TargetUserName, IpAddress, EventData",
@@ -1807,7 +1807,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Computer Account Created by a Standard User",
-        "description": "Detects a computer account created by a user account. Attackers use the default machine account quota to set up relay and delegation attacks. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a computer account created by a user account. Attackers use the default machine account quota to set up relay and delegation attacks. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SecurityEvent\n| where EventID == 4741\n| where SubjectUserName !endswith \"$\"\n| project TimeGenerated, Computer, TargetUserName, SubjectUserName, SubjectDomainName",
@@ -1880,7 +1880,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "DCSync: Directory Replication Requested by a User Account",
-        "description": "Detects a non-machine account using directory replication rights, which returns password hashes for every account in the domain. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a non-machine account using directory replication rights, which returns password hashes for every account in the domain. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SecurityEvent\n| where EventID == 4662\n| where Properties has_any (\"1131f6aa-9c07-11d1-f79f-00c04fc2dcd2\", \"1131f6ad-9c07-11d1-f79f-00c04fc2dcd2\", \"89e95b76-444d-4c62-991a-0facbeda640c\")\n| where SubjectUserName !endswith \"$\" and SubjectUserName !startswith \"MSOL_\"\n| project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, ObjectName, Properties",
@@ -2009,7 +2009,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Failed Logons Across Many Accounts Seen by Defender for Identity",
-        "description": "Detects one device or address failing to log on to many Active Directory accounts. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one device or address failing to log on to many Active Directory accounts. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "IdentityLogonEvents\n| where ActionType == \"LogonFailed\" and Application == \"Active Directory\"\n| where isnotempty(IPAddress)\n| summarize FailedAccounts = dcount(AccountName), Accounts = make_set(AccountName, 50), arg_max(TimeGenerated, ReportId, AccountObjectId) by IPAddress, DeviceName\n| where FailedAccounts >= 15\n| project TimeGenerated, ReportId, AccountObjectId, DeviceName, IPAddress, FailedAccounts, Accounts",
@@ -2082,7 +2082,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Active Directory Reconnaissance Through Directory Queries",
-        "description": "Detects LDAP queries used to find accounts that can be roasted, delegated or abused, or a full list of domain trusts. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects LDAP queries used to find accounts that can be roasted, delegated or abused, or a full list of domain trusts. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "IdentityQueryEvents\n| where ActionType == \"LDAP query\"\n| where Query has_any (\"servicePrincipalName=*\", \"userAccountControl:1.2.840.113556.1.4.803:=4194304\", \"userAccountControl:1.2.840.113556.1.4.803:=524288\", \"msDS-AllowedToDelegateTo\", \"ms-Mcs-AdmPwd\", \"objectClass=trustedDomain\", \"adminCount=1\")\n| project TimeGenerated, ReportId, AccountObjectId, AccountUpn, AccountName, DeviceName, IPAddress, DestinationDeviceName, Query",
@@ -2175,10 +2175,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Sensitive Group Membership Changed Seen by Defender for Identity",
-        "description": "Detects membership changes to privileged Active Directory groups using Defender for Identity, for sites that do not collect domain controller security events. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects additions to privileged Active Directory groups using Defender for Identity, for sites that do not collect domain controller security events. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "IdentityDirectoryEvents\n| where ActionType == \"Group Membership changed\"\n| extend Details = tostring(AdditionalFields)\n| where Details has_any (\"Domain Admins\", \"Enterprise Admins\", \"Schema Admins\", \"Administrators\", \"Account Operators\", \"Backup Operators\", \"DnsAdmins\", \"Key Admins\")\n| project TimeGenerated, ReportId, AccountObjectId, AccountUpn, AccountName, TargetAccountDisplayName, DestinationDeviceName, Details",
+        "query": "IdentityDirectoryEvents\n| where ActionType == \"Group Membership changed\" and isnotempty(DestinationDeviceName)\n| extend GroupName = tostring(parse_json(tostring(AdditionalFields))[\"TO.GROUP\"])\n| where GroupName in~ (\"Domain Admins\", \"Enterprise Admins\", \"Schema Admins\", \"Administrators\", \"Account Operators\", \"Backup Operators\", \"Server Operators\", \"Print Operators\", \"DnsAdmins\", \"Group Policy Creator Owners\", \"Key Admins\", \"Enterprise Key Admins\")\n| project TimeGenerated, ReportId, AccountObjectId, AccountUpn, AccountName, TargetAccountDisplayName, DestinationDeviceName, GroupName",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -2249,7 +2249,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Kerberoasting: Many RC4 Service Tickets Requested",
-        "description": "Detects one account requesting RC4-encrypted Kerberos tickets for many different services, so their passwords can be cracked offline. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one account requesting RC4-encrypted Kerberos tickets for many different services, so their passwords can be cracked offline. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SecurityEvent\n| where EventID == 4769\n| where EventData contains \"TicketEncryptionType\\\">0x17<\" or EventData contains \"TicketEncryptionType\\\">0x18<\"\n| where ServiceName !endswith \"$\" and ServiceName !~ \"krbtgt\"\n| where TargetUserName !contains \"$@\"\n| summarize Services = dcount(ServiceName), ServiceList = make_set(ServiceName, 50), arg_max(TimeGenerated, Computer) by TargetUserName, IpAddress\n| where Services >= 5\n| project TimeGenerated, Computer, TargetUserName, IpAddress, Services, ServiceList",
@@ -2322,7 +2322,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Windows Logon Brute Force Followed by Success",
-        "description": "Detects many failed Windows network or remote desktop logons for an account from one address, followed by a success. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects many failed Windows network or remote desktop logons for an account from one address, followed by a success. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SecurityEvent\n| where EventID in (4624, 4625) and LogonType in (3, 10)\n| where isnotempty(IpAddress) and IpAddress !in (\"-\", \"127.0.0.1\", \"::1\")\n| summarize Failures = countif(EventID == 4625), LastSuccess = maxif(TimeGenerated, EventID == 4624), FirstFailure = minif(TimeGenerated, EventID == 4625) by Computer, TargetUserName, IpAddress\n| where Failures >= 15 and LastSuccess > FirstFailure\n| project TimeGenerated = LastSuccess, Computer, TargetUserName, IpAddress, Failures, FirstFailure",
@@ -2398,7 +2398,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Member Added to a Privileged Active Directory Group",
-        "description": "Detects an account being added to a built-in privileged Active Directory group such as Domain Admins. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an account being added to a built-in privileged Active Directory group such as Domain Admins. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SecurityEvent\n| where EventID in (4728, 4732, 4756)\n| where TargetUserName in~ (\"Domain Admins\", \"Enterprise Admins\", \"Schema Admins\", \"Administrators\", \"Account Operators\", \"Backup Operators\", \"Server Operators\", \"Print Operators\", \"DnsAdmins\", \"Group Policy Creator Owners\", \"Key Admins\", \"Enterprise Key Admins\", \"Exchange Windows Permissions\", \"Organization Management\")\n| project TimeGenerated, Computer, EventID, GroupName = TargetUserName, MemberName, MemberSid, SubjectUserName, SubjectDomainName",
@@ -2518,7 +2518,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Shadow Credentials Written to an Active Directory Object",
-        "description": "Detects a user account writing the key credential attribute of an Active Directory object, which allows certificate logon as that object. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a user account writing the key credential attribute of an Active Directory object, which allows certificate logon as that object. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SecurityEvent\n| where EventID == 5136\n| where EventData has \"msDS-KeyCredentialLink\"\n| where SubjectUserName !endswith \"$\" and SubjectUserName !startswith \"MSOL_\"\n| project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, EventData",
@@ -2581,7 +2581,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "SID History Added to an Account",
-        "description": "Detects SID history being added to an account, which can give it the rights of a privileged account without group membership. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects SID history being added to an account, which can give it the rights of a privileged account without group membership. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SecurityEvent\n| where EventID in (4765, 4766)\n| project TimeGenerated, Computer, EventID, TargetUserName, SubjectUserName, SubjectDomainName",
@@ -2655,7 +2655,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Service Installed From a Suspicious Path or Command",
-        "description": "Detects a new Windows service that runs a script interpreter or a file in a user-writable folder. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1621.",
+        "description": "Detects a new Windows service that runs a script interpreter or a file in a user-writable folder. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1623.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SecurityEvent\n| where EventID == 4697\n| where ServiceFileName has_any (\"powershell\", \"cmd.exe\", \"mshta\", \"rundll32\", \"regsvr32\", \"%COMSPEC%\", \"ADMIN$\") or ServiceFileName contains \"\\\\Temp\\\\\" or ServiceFileName contains \"\\\\Users\\\\\" or ServiceFileName contains \"\\\\ProgramData\\\\\" or ServiceFileName contains \"\\\\Perflogs\\\\\"\n| project TimeGenerated, Computer, ServiceName, ServiceFileName, ServiceAccount, SubjectUserName",
@@ -2720,7 +2720,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Kubernetes Cluster Administrator Credentials Requested",
-        "description": "Detects a request for the local administrator credentials of an AKS cluster, or a command run through the control plane. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a request for the local administrator credentials of an AKS cluster, or a command run through the control plane. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.ContainerService/managedClusters/listClusterAdminCredential/action\", \"Microsoft.ContainerService/managedClusters/runCommand/action\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
@@ -2786,7 +2786,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Cluster Administrator Role Bound in Kubernetes",
-        "description": "Detects a role binding to cluster-admin being created or changed in an AKS cluster. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a role binding to cluster-admin being created or changed in an AKS cluster. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AKSAudit\n| where Verb in (\"create\", \"update\", \"patch\")\n| extend Resource = tostring(ObjectRef.resource), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0]), RoleName = tostring(RequestObject.roleRef.name)\n| where Resource in (\"clusterrolebindings\", \"rolebindings\") and RoleName == \"cluster-admin\"\n| where UserName !startswith \"system:\"\n| project TimeGenerated, UserName, SourceIP, Verb, Resource, RoleName, RequestObject",
@@ -3207,7 +3207,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Virtual Machine Disk or Snapshot Exported",
-        "description": "Detects a download link being created for a managed disk or snapshot, which can copy a whole server out of the tenant. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a download link being created for a managed disk or snapshot, which can copy a whole server out of the tenant. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Compute/disks/beginGetAccess/action\", \"Microsoft.Compute/snapshots/beginGetAccess/action\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
@@ -3273,7 +3273,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Credential Added to a Managed Identity",
-        "description": "Detects a federated credential being added to a user-assigned managed identity, which lets an outside workload sign in as it. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a federated credential being added to a user-assigned managed identity, which lets an outside workload sign in as it. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/write\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
@@ -3338,7 +3338,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Key Vault Access Changed or Vault Deleted",
-        "description": "Detects a change to Key Vault access policies, or a vault being deleted or purged. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a change to Key Vault access policies, or a vault being deleted or purged. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.KeyVault/vaults/accessPolicies/write\", \"Microsoft.KeyVault/vaults/delete\", \"Microsoft.KeyVault/locations/deletedVaults/purge/action\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
@@ -3402,7 +3402,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Bulk Reading of Key Vault Secrets",
-        "description": "Detects one identity reading twenty or more different secrets, keys or certificates in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one identity reading twenty or more different secrets, keys or certificates in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AZKVAuditLogs\n| where OperationName in (\"SecretGet\", \"KeyGet\", \"CertificateGet\", \"SecretBackup\", \"KeyBackup\", \"CertificateBackup\")\n| where HttpStatusCode == 200\n| extend ObjectId = tostring(Identity.claim.oid), AppId = tostring(Identity.claim.appid)\n| summarize Items = dcount(RequestUri), Uris = make_set(RequestUri, 50), LastSeen = max(TimeGenerated) by CallerIpAddress, ObjectId, AppId\n| where Items >= 20\n| project TimeGenerated = LastSeen, CallerIpAddress, ObjectId, AppId, Items, Uris",
@@ -3648,7 +3648,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Unusual Number of Virtual Machines Created",
-        "description": "Detects one identity creating ten or more virtual machines or scale sets in an hour, as in cryptocurrency mining on a stolen account. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one identity creating ten or more virtual machines or scale sets in an hour, as in cryptocurrency mining on a stolen account. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Compute/virtualMachines/write\", \"Microsoft.Compute/virtualMachineScaleSets/write\", \"Microsoft.MachineLearningServices/workspaces/computes/write\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| summarize Created = dcount(ResourceId), Resources = make_set(ResourceId, 50), arg_max(TimeGenerated, CallerIpAddress) by Caller, SubscriptionId\n| where Created >= 10\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Created, Resources",
@@ -3779,7 +3779,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Owner or Access Administrator Role Assigned in Azure",
-        "description": "Detects the Owner, User Access Administrator or Role Based Access Control Administrator role being assigned in Azure. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects the Owner, User Access Administrator or Role Based Access Control Administrator role being assigned in Azure. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AzureActivity\n| where OperationNameValue =~ \"Microsoft.Authorization/roleAssignments/write\"\n| where Properties has_any (\"8e3af657-a8ff-443c-a75c-2fe8c4bcb635\", \"18d7d88d-d35e-4fb5-a5c3-7773c20a72d9\", \"f58310d9-a9f6-439a-9e8d-f62e7b41a168\")\n| summarize arg_max(TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, Properties) by CorrelationId\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, Properties, CorrelationId",
@@ -3960,7 +3960,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Storage Account Keys Listed",
-        "description": "Detects storage account keys being listed or regenerated. The keys give full access to the data with no user identity. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects storage account keys being listed or regenerated. The keys give full access to the data with no user identity. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Storage/storageAccounts/listKeys/action\", \"Microsoft.Storage/storageAccounts/regenerateKey/action\", \"Microsoft.Storage/storageAccounts/listAccountSas/action\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
@@ -4269,7 +4269,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Internal Account Sending Phishing or Malware",
-        "description": "Detects an internal or outbound message classed as phishing or malware, which usually means the sending mailbox is compromised. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects an internal or outbound message classed as phishing or malware, which usually means the sending mailbox is compromised. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "EmailEvents\n| where EmailDirection in (\"Intra-org\", \"Outbound\")\n| where ThreatTypes has_any (\"Phish\", \"Malware\")\n| summarize Messages = dcount(NetworkMessageId), Recipients = dcount(RecipientEmailAddress), Subjects = make_set(Subject, 10), arg_max(TimeGenerated, ReportId, NetworkMessageId, RecipientEmailAddress) by SenderFromAddress, SenderObjectId\n| project TimeGenerated, ReportId, AccountObjectId = SenderObjectId, NetworkMessageId, SenderFromAddress, RecipientEmailAddress, Messages, Recipients, Subjects",
@@ -4474,7 +4474,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "User Opened a Phishing or Malware Link",
-        "description": "Detects a user who reached a link that Safe Links classed as phishing or malware, including by continuing past the warning page. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects a user who reached a link that Safe Links classed as phishing or malware, including by continuing past the warning page. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "UrlClickEvents\n| where ThreatTypes has_any (\"Phish\", \"Malware\")\n| where ActionType == \"ClickAllowed\" or IsClickedThrough == true\n| project TimeGenerated, ReportId, AccountUpn, Url, ActionType, IsClickedThrough, ThreatTypes, Workload, IPAddress, NetworkMessageId",
@@ -4683,7 +4683,7 @@
         "description": "Detects zero-hour auto purge or manual remediation failing to remove a phishing or malware message. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "EmailPostDeliveryEvents\n| where ActionType has_any (\"Phish ZAP\", \"Malware ZAP\", \"Manual remediation\")\n| where ActionResult !in~ (\"Success\", \"Succeeded\") and isnotempty(ActionResult)\n| project TimeGenerated, ReportId, NetworkMessageId, RecipientEmailAddress, ActionType, Action, ActionResult, DeliveryLocation, ThreatTypes",
+        "query": "EmailPostDeliveryEvents\n| where ActionType has_any (\"Phish ZAP\", \"Malware ZAP\", \"Manual remediation\")\n| where ActionResult !in~ (\"Success\", \"Succeeded\", \"UserTriaged\") and isnotempty(ActionResult)\n| project TimeGenerated, ReportId, NetworkMessageId, RecipientEmailAddress, ActionType, Action, ActionResult, DeliveryLocation, ThreatTypes",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -4890,7 +4890,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Browser Started With Remote Debugging to Steal Sessions",
-        "description": "Detects a browser started with remote debugging against a real user profile, which lets malware read session cookies. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1657.",
+        "description": "Detects a browser started with remote debugging against a real user profile, which lets malware read session cookies. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName in~ (\"chrome.exe\", \"msedge.exe\", \"brave.exe\", \"firefox.exe\")\n| where ProcessCommandLine has \"remote-debugging-port\"\n| where InitiatingProcessFileName !in~ (\"chromedriver.exe\", \"msedgedriver.exe\", \"node.exe\", \"code.exe\", \"devenv.exe\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -5041,7 +5041,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "ClickFix: Command Pasted Into the Run Dialog",
-        "description": "Detects Explorer starting a script interpreter with a download command, as fake CAPTCHA and ClickFix pages instruct users to do. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1621.",
+        "description": "Detects Explorer starting a script interpreter with a download command, as fake CAPTCHA and ClickFix pages instruct users to do. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1623.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where InitiatingProcessFileName =~ \"explorer.exe\"\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"mshta.exe\", \"curl.exe\", \"msiexec.exe\", \"wscript.exe\")\n| where ProcessCommandLine has_any (\"http:\", \"https:\", \"iwr\", \"irm\", \"iex\", \"Invoke-Expression\", \"Invoke-WebRequest\", \"DownloadString\", \"FromBase64String\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -5207,7 +5207,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Windows Credential Protection Weakened",
-        "description": "Detects registry changes that store plain text passwords in memory, remove LSA protection or allow pass-the-hash logons. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects registry changes that store plain text passwords in memory, remove LSA protection or allow pass-the-hash logons. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where (RegistryValueName =~ \"UseLogonCredential\" and RegistryValueData in (\"1\", \"0x1\", \"0x00000001\"))\n    or (RegistryValueName in~ (\"RunAsPPL\", \"LsaCfgFlags\") and RegistryValueData in (\"0\", \"0x0\", \"0x00000000\"))\n    or (RegistryValueName =~ \"DisableRestrictedAdmin\" and RegistryValueData in (\"0\", \"0x0\", \"0x00000000\"))\n    or (RegistryValueName =~ \"LocalAccountTokenFilterPolicy\" and RegistryValueData in (\"1\", \"0x1\", \"0x00000001\"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId",
@@ -5277,7 +5277,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Known Credential Theft Tool or Command",
-        "description": "Detects command lines specific to Mimikatz, Rubeus, Certify, Certipy, LaZagne and similar credential theft tools. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1657.",
+        "description": "Detects command lines specific to Mimikatz, Rubeus, Certify, Certipy, LaZagne and similar credential theft tools. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where ProcessCommandLine has_any (\"sekurlsa::\", \"lsadump::\", \"kerberos::golden\", \"privilege::debug\", \"Invoke-Mimikatz\", \"asktgt\", \"asreproast\", \"kerberoast\", \"certify.exe\", \"certipy\", \"lazagne\", \"nanodump\", \"secretsdump\", \"Invoke-Kerberoast\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -6214,7 +6214,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Linux Password File Read by an Unusual Command",
-        "description": "Detects a command reading the shadow password file. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a command reading the shadow password file. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where ProcessCommandLine has \"/etc/shadow\"\n| where FileName in~ (\"cat\", \"cp\", \"scp\", \"tar\", \"base64\", \"vi\", \"vim\", \"nano\", \"less\", \"more\", \"head\", \"tail\", \"curl\", \"unshadow\", \"python3\", \"grep\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -6296,7 +6296,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Account Added to the Local Administrators Group",
-        "description": "Detects an account being added to the local Administrators group of a device. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an account being added to the local Administrators group of a device. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceEvents\n| where ActionType == \"UserAccountAddedToLocalGroup\"\n| where tostring(AdditionalFields) has_any (\"Administrators\", \"S-1-5-32-544\")\n| project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId",
@@ -6370,7 +6370,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Device Logon Brute Force Followed by Success",
-        "description": "Detects many failed logons to a device from one address that end in a successful logon. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects many failed logons to a device from one address that end in a successful logon. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceLogonEvents\n| where isnotempty(RemoteIP) and LogonType in (\"Network\", \"RemoteInteractive\")\n| summarize Failures = countif(ActionType == \"LogonFailed\"), LastSuccess = maxif(TimeGenerated, ActionType == \"LogonSuccess\"), FirstFailure = minif(TimeGenerated, ActionType == \"LogonFailed\"), Accounts = make_set(AccountName, 25), arg_max(TimeGenerated, ReportId) by DeviceId, DeviceName, RemoteIP\n| where Failures >= 20 and LastSuccess > FirstFailure\n| project TimeGenerated, ReportId, DeviceId, DeviceName, RemoteIP, Failures, FirstFailure, LastSuccess, Accounts",
@@ -6515,7 +6515,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Credential Theft From LSASS Blocked or Audited by Attack Surface Reduction",
-        "description": "Detects the attack surface reduction rule for LSASS credential theft blocking or auditing a process. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects the attack surface reduction rule for LSASS credential theft blocking or auditing a process. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceEvents\n| where ActionType in (\"AsrLsassCredentialTheftBlocked\", \"AsrLsassCredentialTheftAudited\")\n| where not(InitiatingProcessFolderPath contains \"\\\\Program Files\" and InitiatingProcessFileName has_any (\"update\", \"setup\"))\n| project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId",
@@ -6588,7 +6588,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "macOS Script Asking for the User Password",
-        "description": "Detects osascript showing a hidden-answer dialog, which macOS information stealers use to capture the login password. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects osascript showing a hidden-answer dialog, which macOS information stealers use to capture the login password. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName =~ \"osascript\"\n| where ProcessCommandLine has_all (\"display dialog\", \"hidden answer\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -6866,7 +6866,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Office Application Started a Script Interpreter or Shell",
-        "description": "Detects a Microsoft Office application starting a shell, script interpreter or proxy binary, the usual sign of a malicious document. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1621.",
+        "description": "Detects a Microsoft Office application starting a shell, script interpreter or proxy binary, the usual sign of a malicious document. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1623.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"winword.exe\", \"excel.exe\", \"powerpnt.exe\", \"outlook.exe\", \"onenote.exe\", \"msaccess.exe\", \"mspub.exe\", \"visio.exe\")\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"wscript.exe\", \"cscript.exe\", \"mshta.exe\", \"rundll32.exe\", \"regsvr32.exe\", \"certutil.exe\", \"bitsadmin.exe\", \"msbuild.exe\", \"wmic.exe\", \"schtasks.exe\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -6951,7 +6951,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "PowerShell Download and Execute in Memory",
-        "description": "Detects PowerShell that downloads content and runs it without saving a file. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1621.",
+        "description": "Detects PowerShell that downloads content and runs it without saving a file. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1623.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\")\n| where ProcessCommandLine has_any (\"DownloadString\", \"DownloadData\", \"Invoke-WebRequest\", \"Invoke-RestMethod\", \"iwr\", \"irm\", \"Net.WebClient\")\n| where ProcessCommandLine has_any (\"iex\", \"Invoke-Expression\", \"FromBase64String\", \"Reflection.Assembly\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -7326,7 +7326,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Remote Desktop Logon From a Public Address",
-        "description": "Detects a successful Remote Desktop logon from a public IP address, so the service is exposed to the internet. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects a successful Remote Desktop logon from a public IP address, so the service is exposed to the internet. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceLogonEvents\n| where ActionType == \"LogonSuccess\" and LogonType == \"RemoteInteractive\"\n| where RemoteIPType == \"Public\"\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, RemoteIP, RemoteDeviceName, IsLocalAdmin",
@@ -7797,7 +7797,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Registry Hive Saved to Steal Password Hashes",
-        "description": "Detects the SAM, SECURITY or SYSTEM registry hive being saved to a file. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1657.",
+        "description": "Detects the SAM, SECURITY or SYSTEM registry hive being saved to a file. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where FileName =~ \"reg.exe\"\n| where ProcessCommandLine has_any (\"save\", \"export\")\n| where ProcessCommandLine matches regex \"(?i)(hklm|hkey_local_machine)\\\\\\\\(sam|security|system)(\\\\s|\\\"|$)\"\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -8158,7 +8158,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "SSH Authorised Keys File Changed",
-        "description": "Detects a change to an SSH authorized_keys file, which gives lasting access to a Linux or macOS account. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a change to an SSH authorized_keys file, which gives lasting access to a Linux or macOS account. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceFileEvents\n| where ActionType in (\"FileCreated\", \"FileModified\", \"FileRenamed\")\n| where FileName in (\"authorized_keys\", \"authorized_keys2\")\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, ActionType, FileName, FolderPath, InitiatingProcessFileName, InitiatingProcessCommandLine",
@@ -8889,10 +8889,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Successful Sign-In From an Anonymising Network",
-        "description": "Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy, Tor or a known malicious address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy, Tor or a known malicious address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "SigninLogs\n| where ResultType == \"0\"\n| where RiskEventTypes has_any (\"anonymizedIPAddress\", \"maliciousIPAddress\", \"nationStateIP\")\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEventTypes, RiskLevelDuringSignIn",
+        "query": "SigninLogs\n| where ResultType == \"0\"\n| extend RiskEvents = strcat(tostring(column_ifexists(\"RiskEventTypes_V2\", \"\")), \" \", RiskEventTypes)\n| where RiskEvents has_any (\"anonymizedIPAddress\", \"maliciousIPAddress\", \"nationStateIP\")\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEvents, RiskLevelDuringSignIn",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -8956,7 +8956,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Owner Added to an Application or Service Principal",
-        "description": "Detects a new owner on an application or service principal. Owners can add credentials and use the permissions of the application. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a new owner on an application or service principal. Owners can add credentials and use the permissions of the application. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Add owner to application\", \"Add owner to service principal\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
@@ -9021,7 +9021,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Tenant Authentication Methods Policy Changed",
-        "description": "Detects changes to the tenant-wide authentication methods or authorisation policy, which decide the sign-in methods and defaults users have. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects changes to the tenant-wide authentication methods or authorisation policy, which decide the sign-in methods and defaults users have. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Authentication Methods Policy Update\", \"Authentication Methods Policy Reset\", \"Update authorization policy\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
@@ -9086,7 +9086,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Break-Glass Account Used",
-        "description": "Detects any sign-in attempt by an emergency access account. Replace the placeholder accounts with your own before enabling this rule. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects any sign-in attempt by an emergency access account. Replace the placeholder accounts with your own before enabling this rule. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "let BreakGlassAccounts = dynamic([\"breakglass1@example.com.au\", \"breakglass2@example.com.au\"]);\nSigninLogs\n| where UserPrincipalName in~ (BreakGlassAccounts)\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType",
@@ -9151,7 +9151,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Entra ID Brute Force Followed by a Successful Sign-In",
-        "description": "Detects an account with many failed password attempts from one IP address that then signs in successfully from the same address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects an account with many failed password attempts from one IP address that then signs in successfully from the same address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SigninLogs\n| summarize Failures = countif(ResultType == \"50126\"), Successes = countif(ResultType == \"0\"), LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstFailure = minif(TimeGenerated, ResultType == \"50126\") by UserPrincipalName, IPAddress\n| where Failures >= 10 and Successes >= 1 and LastSuccess > FirstFailure\n| project TimeGenerated = LastSuccess, UserPrincipalName, IPAddress, Failures, Successes, FirstFailure",
@@ -9218,7 +9218,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Bulk Reading of BitLocker Recovery Keys",
-        "description": "Detects one identity reading the BitLocker recovery keys of five or more devices in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one identity reading the BitLocker recovery keys of five or more devices in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Read BitLocker key\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))\n| summarize Targets = dcount(Target), TargetList = make_set(Target, 50), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets >= 5\n| project TimeGenerated = LastSeen, InitiatingUser, InitiatingApp, Targets, TargetList",
@@ -9270,7 +9270,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Many Devices Registered by One Account",
-        "description": "Detects one identity registering five or more devices in an hour. Registered devices can satisfy device-based access controls. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one identity registering five or more devices in an hour. Registered devices can satisfy device-based access controls. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Register device\", \"Add registered owner to device\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))\n| summarize Targets = dcount(Target), TargetList = make_set(Target, 50), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets >= 5\n| project TimeGenerated = LastSeen, InitiatingUser, InitiatingApp, Targets, TargetList",
@@ -9325,7 +9325,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Bulk Guest User Invitations",
-        "description": "Detects one identity inviting fifteen or more external users in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one identity inviting fifteen or more external users in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Invite external user\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))\n| summarize Targets = dcount(Target), TargetList = make_set(Target, 50), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets >= 15\n| project TimeGenerated = LastSeen, InitiatingUser, InitiatingApp, Targets, TargetList",
@@ -9380,7 +9380,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Bulk Password Resets by One Administrator",
-        "description": "Detects one identity resetting the passwords of ten or more users in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one identity resetting the passwords of ten or more users in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Reset password (by admin)\", \"Reset user password\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))\n| summarize Targets = dcount(Target), TargetList = make_set(Target, 50), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets >= 10\n| project TimeGenerated = LastSeen, InitiatingUser, InitiatingApp, Targets, TargetList",
@@ -9434,7 +9434,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Bulk Deletion of Entra ID Users",
-        "description": "Detects one identity deleting ten or more users in an hour, which can lock staff out or hide activity. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one identity deleting ten or more users in an hour, which can lock staff out or hide activity. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Delete user\", \"Hard Delete user\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))\n| summarize Targets = dcount(Target), TargetList = make_set(Target, 50), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets >= 10\n| project TimeGenerated = LastSeen, InitiatingUser, InitiatingApp, Targets, TargetList",
@@ -9486,7 +9486,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Conditional Access Policy Changed or Deleted",
-        "description": "Detects a Conditional Access policy or named location being changed or deleted, which can weaken sign-in controls for the whole tenant. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects a Conditional Access policy or named location being changed or deleted, which can weaken sign-in controls for the whole tenant. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Update conditional access policy\", \"Delete conditional access policy\", \"Update named location\", \"Delete named location\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
@@ -9551,7 +9551,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Cross-Tenant Access or Synchronisation Partner Added",
-        "description": "Detects a new partner in cross-tenant access settings or cross-tenant synchronisation, which can give another tenant lasting access. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a new partner in cross-tenant access settings or cross-tenant synchronisation, which can give another tenant lasting access. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Add a partner to cross-tenant access setting\", \"Create a partner cross-tenant identity sync setting\", \"Add a domain-based partner to cross-tenant access setting\", \"Reset the cross-tenant access default setting\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
@@ -9616,7 +9616,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Device Code Flow Sign-In",
-        "description": "Detects a successful sign-in with the device code flow. Attackers send users a code to enter so that the attacker receives the token. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects a successful sign-in with the device code flow. Attackers send users a code to enter so that the attacker receives the token. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SigninLogs\n| where ResultType == \"0\"\n| where AuthenticationProtocol =~ \"deviceCode\"\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResourceDisplayName, UserAgent",
@@ -9682,7 +9682,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Sign-In Attempts to Disabled Entra ID Accounts",
-        "description": "Detects one IP address trying to sign in to several disabled accounts, a sign of stale or stolen credential lists. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one IP address trying to sign in to several disabled accounts, a sign of stale or stolen credential lists. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Low",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SigninLogs\n| where ResultType == \"50057\"\n| summarize DisabledAccounts = dcount(UserPrincipalName), Users = make_set(UserPrincipalName, 25), LastSeen = max(TimeGenerated) by IPAddress, Location\n| where DisabledAccounts >= 3\n| project TimeGenerated = LastSeen, IPAddress, Location, DisabledAccounts, Users",
@@ -9737,7 +9737,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Domain Federation or Authentication Settings Changed",
-        "description": "Detects changes to domain federation or authentication type. A rogue federated domain lets an attacker sign in as any user. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects changes to domain federation or authentication type. A rogue federated domain lets an attacker sign in as any user. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Set federation settings on domain\", \"Set domain authentication\", \"Add unverified domain\", \"Verify domain\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
@@ -9802,7 +9802,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Global Administrator Elevated Access to All Azure Subscriptions",
-        "description": "Detects a Global Administrator using the elevate access setting to gain User Access Administrator over every Azure subscription. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a Global Administrator using the elevate access setting to gain User Access Administrator over every Azure subscription. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"User has elevated their access to User Access Administrator for their Azure Resources\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
@@ -9867,7 +9867,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Broad Microsoft Graph Directory Enumeration",
-        "description": "Detects one user calling Microsoft Graph to list most of the directory object types in an hour, as reconnaissance tools do. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one user calling Microsoft Graph to list most of the directory object types in an hour, as reconnaissance tools do. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "MicrosoftGraphActivityLogs\n| where isnotempty(UserId) and RequestMethod =~ \"GET\" and ResponseStatusCode == 200\n| extend ObjectType = iff(RequestUri has \"servicePrincipals\", \"servicePrincipals\", iff(RequestUri has \"applications\", \"applications\", iff(RequestUri has \"directoryRoles\" or RequestUri has \"roleManagement\", \"roles\", iff(RequestUri has \"conditionalAccess\", \"conditionalAccess\", iff(RequestUri has \"groups\", \"groups\", iff(RequestUri has \"devices\", \"devices\", iff(RequestUri has \"users\", \"users\", \"\")))))))\n| where isnotempty(ObjectType)\n| summarize ObjectTypes = dcount(ObjectType), Types = make_set(ObjectType, 10), Requests = count(), LastSeen = max(TimeGenerated) by UserId, AppId, IPAddress\n| where ObjectTypes >= 6 and Requests >= 50\n| project TimeGenerated = LastSeen, UserId, AppId, IPAddress, ObjectTypes, Types, Requests",
@@ -9924,7 +9924,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Directory Reconnaissance Tool Calling Microsoft Graph",
-        "description": "Detects Microsoft Graph requests whose user agent names a known Entra ID reconnaissance or attack tool. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects Microsoft Graph requests whose user agent names a known Entra ID reconnaissance or attack tool. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "MicrosoftGraphActivityLogs\n| where UserAgent has_any (\"azurehound\", \"bloodhound\", \"roadtools\", \"roadrecon\", \"aadinternals\", \"graphrunner\", \"teamfiltration\", \"scoutsuite\")\n| summarize Requests = count(), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by UserId, ServicePrincipalId, AppId, IPAddress, UserAgent\n| project TimeGenerated = LastSeen, UserId, ServicePrincipalId, AppId, IPAddress, UserAgent, Requests, Uris",
@@ -9981,7 +9981,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "High-Privilege Application Permission Granted",
-        "description": "Detects an application permission that can take over the tenant or read all mail and files being granted to a service principal. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an application permission that can take over the tenant or read all mail and files being granted to a service principal. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Add app role assignment to service principal\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| where tostring(TargetResources) has_any (\"RoleManagement.ReadWrite.Directory\", \"AppRoleAssignment.ReadWrite.All\", \"Application.ReadWrite.All\", \"Directory.ReadWrite.All\", \"PrivilegedAccess.ReadWrite.AzureADGroup\", \"Policy.ReadWrite.ConditionalAccess\", \"UserAuthenticationMethod.ReadWrite.All\", \"Mail.ReadWrite\", \"Mail.Read\", \"Mail.Send\", \"Files.ReadWrite.All\", \"Files.Read.All\", \"Sites.FullControl.All\", \"full_access_as_app\", \"Exchange.ManageAsApp\")\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
@@ -10046,7 +10046,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "High-Risk User Detected by Entra ID Protection",
-        "description": "Detects any high-level Microsoft Entra ID Protection risk event that has not been resolved. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects any high-level Microsoft Entra ID Protection risk event that has not been resolved. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AADUserRiskEvents\n| where RiskLevel =~ \"high\"\n| where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n| summarize RiskEvents = make_set(RiskEventType, 10), arg_max(TimeGenerated, IpAddress, RiskState) by UserPrincipalName\n| project TimeGenerated, UserPrincipalName, IpAddress, RiskEvents, RiskState",
@@ -10110,7 +10110,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Leaked Credentials Reported for a User",
-        "description": "Detects a Microsoft Entra ID Protection report that a valid username and password pair for a user has been leaked. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a Microsoft Entra ID Protection report that a valid username and password pair for a user has been leaked. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AADUserRiskEvents\n| where RiskEventType =~ \"leakedCredentials\"\n| where RiskState !in~ (\"remediated\", \"dismissed\", \"confirmedSafe\")\n| project TimeGenerated, UserPrincipalName, RiskEventType, RiskLevel, RiskState, Source",
@@ -10229,7 +10229,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Account Signed In From Three or More Countries in a Day",
-        "description": "Detects an account with successful sign-ins from three or more countries within a day, consistent with a stolen password or session. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects an account with successful sign-ins from three or more countries within a day, consistent with a stolen password or session. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SigninLogs\n| where ResultType == \"0\" and isnotempty(Location)\n| summarize Countries = dcount(Location), CountryList = make_set(Location, 20), IPAddresses = make_set(IPAddress, 20), LastSeen = max(TimeGenerated) by UserPrincipalName\n| where Countries >= 3\n| project TimeGenerated = LastSeen, UserPrincipalName, Countries, CountryList, IPAddresses",
@@ -10284,7 +10284,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Strong Authentication Disabled or Removed for a User",
-        "description": "Detects an administrator disabling multi-factor authentication or deleting the registered security methods of another user. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects an administrator disabling multi-factor authentication or deleting the registered security methods of another user. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Disable Strong Authentication\", \"Admin deleted security info\", \"Delete all available strong authentication devices\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
@@ -10349,7 +10349,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Repeated MFA Prompts Denied or Ignored",
-        "description": "Detects a user who fails or ignores several multi-factor authentication prompts in an hour. The password is already known to whoever is signing in. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects a user who fails or ignores several multi-factor authentication prompts in an hour. The password is already known to whoever is signing in. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SigninLogs\n| where ResultType == \"500121\"\n| summarize Prompts = count(), IPAddresses = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 10), arg_max(TimeGenerated, IPAddress) by UserPrincipalName\n| where Prompts >= 5\n| project TimeGenerated, UserPrincipalName, IPAddress, Prompts, IPAddresses, Apps",
@@ -10410,7 +10410,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "MFA Prompt Bombing Followed by an Approved Sign-In",
-        "description": "Detects a user who rejects or ignores several multi-factor authentication prompts and then completes a sign-in, which suggests a prompt was approved under pressure. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects a user who rejects or ignores several multi-factor authentication prompts and then completes a sign-in, which suggests a prompt was approved under pressure. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "SigninLogs\n| summarize Denied = countif(ResultType == \"500121\"), LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstDenied = minif(TimeGenerated, ResultType == \"500121\"), IPAddresses = make_set(IPAddress, 10) by UserPrincipalName\n| where Denied >= 4 and LastSuccess > FirstDenied\n| project TimeGenerated = LastSuccess, UserPrincipalName, Denied, FirstDenied, IPAddresses",
@@ -10467,7 +10467,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Password Spray Against Microsoft Entra ID",
-        "description": "Detects one IP address failing to sign in to many different accounts with a wrong password or a locked account, the pattern of a password spray. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects one IP address failing to sign in to many different accounts with a wrong password or a locked account, the pattern of a password spray. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "let UserThreshold = 15;\nSigninLogs\n| where ResultType in (\"50126\", \"50053\")\n| summarize FailedUsers = dcount(UserPrincipalName), Attempts = count(), Users = make_set(UserPrincipalName, 50), LastSeen = max(TimeGenerated) by IPAddress, Location\n| where FailedUsers >= UserThreshold\n| project TimeGenerated = LastSeen, IPAddress, Location, FailedUsers, Attempts, Users",
@@ -10522,7 +10522,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Privileged Identity Management Alert Disabled",
-        "description": "Detects a Privileged Identity Management security alert being switched off. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a Privileged Identity Management security alert being switched off. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Disable PIM alert\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
@@ -10586,7 +10586,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Permanent Privileged Role Assignment in PIM",
-        "description": "Detects a permanent active or eligible role assignment in Privileged Identity Management, which never expires. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a permanent active or eligible role assignment in Privileged Identity Management, which never expires. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AuditLogs\n| where OperationName in~ (\"Add member to role in PIM completed (permanent)\", \"Add eligible member to role in PIM completed (permanent)\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
@@ -10651,10 +10651,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Privileged Entra ID Role Assigned Outside PIM",
-        "description": "Detects a highly privileged Microsoft Entra ID role assigned directly, without Privileged Identity Management. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a highly privileged Microsoft Entra ID role assigned directly, without Privileged Identity Management. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AuditLogs\n| where OperationName in~ (\"Add member to role\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| where InitiatingApp !in~ (\"MS-PIM\", \"MS-PIM-Fairfax\")\n| where tostring(TargetResources) has_any (\"Global Administrator\", \"Privileged Role Administrator\", \"Privileged Authentication Administrator\", \"Security Administrator\", \"Exchange Administrator\", \"SharePoint Administrator\", \"Application Administrator\", \"Cloud Application Administrator\", \"Conditional Access Administrator\", \"User Administrator\", \"Hybrid Identity Administrator\", \"Intune Administrator\")\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
+        "query": "AuditLogs\n| where OperationName in~ (\"Add member to role\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| where Identity !in~ (\"MS-PIM\", \"MS-PIM-Fairfax\") and InitiatingApp !in~ (\"MS-PIM\", \"MS-PIM-Fairfax\")\n| where tostring(TargetResources) has_any (\"Global Administrator\", \"Privileged Role Administrator\", \"Privileged Authentication Administrator\", \"Security Administrator\", \"Exchange Administrator\", \"SharePoint Administrator\", \"Application Administrator\", \"Cloud Application Administrator\", \"Conditional Access Administrator\", \"User Administrator\", \"Hybrid Identity Administrator\", \"Intune Administrator\")\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -10780,7 +10780,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Service Principal Signed In From a New Country",
-        "description": "Detects a service principal with an established history that signs in from a country it has not used in the previous fortnight. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a service principal with an established history that signs in from a country it has not used in the previous fortnight. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "let History = AADServicePrincipalSignInLogs\n| where TimeGenerated < ago(1h) and ResultType == \"0\" and isnotempty(Location)\n| project ServicePrincipalId, Location;\nAADServicePrincipalSignInLogs\n| where TimeGenerated >= ago(1h) and ResultType == \"0\" and isnotempty(Location)\n| join kind=leftsemi History on ServicePrincipalId\n| join kind=leftanti History on ServicePrincipalId, Location\n| project TimeGenerated, ServicePrincipalName, ServicePrincipalId, AppId, IPAddress, Location, ResourceDisplayName",
@@ -10845,10 +10845,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Temporary Access Pass Created for a User",
-        "description": "Detects an administrator creating a Temporary Access Pass, which signs in as the user and satisfies multi-factor authentication. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects an administrator or application creating a Temporary Access Pass, which signs in as the user and satisfies multi-factor authentication. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AuditLogs\n| where OperationName =~ \"Admin registered security info\"\n| where ResultReason has \"temporary access pass\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, ResultReason, InitiatingUser, InitiatingApp, IPAddress, Target",
+        "query": "AuditLogs\n| where OperationName in~ (\"Admin registered security info\", \"User registered security info\")\n| where ResultReason has \"temporary access pass\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, ResultReason, InitiatingUser, InitiatingApp, IPAddress, Target",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -10910,7 +10910,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Session Token Theft or Adversary-in-the-Middle Risk Detected",
-        "description": "Detects Microsoft Entra ID Protection findings for a stolen or replayed token, or for an adversary-in-the-middle phishing proxy. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects Microsoft Entra ID Protection findings for a stolen or replayed token, or for an adversary-in-the-middle phishing proxy. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AADUserRiskEvents\n| where RiskEventType in~ (\"anomalousToken\", \"attackerinTheMiddle\", \"tokenIssuerAnomaly\", \"suspiciousAPITraffic\")\n| where RiskLevel in~ (\"medium\", \"high\")\n| where RiskState !in~ (\"dismissed\", \"confirmedSafe\")\n| project TimeGenerated, UserPrincipalName, IpAddress, RiskEventType, RiskLevel, RiskState",
@@ -11033,7 +11033,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Microsoft 365 Audit Logging Disabled",
-        "description": "Detects the unified audit log or mailbox auditing being turned off or bypassed. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects the unified audit log or mailbox auditing being turned off or bypassed. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CloudAppEvents\n| extend Details = tostring(RawEventData)\n| where (ActionType == \"Set-AdminAuditLogConfig\" and Details has_all (\"UnifiedAuditLogIngestionEnabled\", \"False\"))\n    or (ActionType == \"Set-Mailbox\" and Details has_all (\"AuditEnabled\", \"False\"))\n    or (ActionType == \"Set-OrganizationConfig\" and Details has_all (\"AuditDisabled\", \"True\"))\n    or (ActionType == \"Set-MailboxAuditBypassAssociation\" and Details has_all (\"AuditBypassEnabled\", \"True\"))\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
@@ -11097,7 +11097,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "eDiscovery Search Started or Exported",
-        "description": "Detects an eDiscovery or content search being started or exported. It can read every mailbox and site. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an eDiscovery or content search being started or exported. It can read every mailbox and site. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CloudAppEvents\n| where ActionType in (\"SearchCreated\", \"SearchStarted\", \"SearchExported\", \"SearchExportDownloaded\", \"New-ComplianceSearch\", \"Start-ComplianceSearch\", \"New-ComplianceSearchAction\")\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
@@ -11162,7 +11162,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Email Threat Protection Policy Removed or Disabled",
-        "description": "Detects anti-phishing, Safe Links, Safe Attachments, malware or spam filter policies being removed or disabled. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects anti-phishing, Safe Links, Safe Attachments, malware or spam filter policies being removed or disabled. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CloudAppEvents\n| where ActionType in (\"Disable-AntiPhishRule\", \"Remove-AntiPhishRule\", \"Remove-AntiPhishPolicy\", \"Disable-SafeLinksRule\", \"Remove-SafeLinksRule\", \"Remove-SafeLinksPolicy\", \"Disable-SafeAttachmentRule\", \"Remove-SafeAttachmentRule\", \"Remove-SafeAttachmentPolicy\", \"Disable-MalwareFilterRule\", \"Remove-MalwareFilterRule\", \"Disable-HostedContentFilterRule\", \"Remove-HostedContentFilterRule\", \"Set-DkimSigningConfig\")\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
@@ -11226,10 +11226,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Application Reading Many Mailboxes",
-        "description": "Detects an application, rather than a user, reading mail in many mailboxes, as with a stolen application credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an application, rather than a user, reading mail in many mailboxes, as with a stolen application credential. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "CloudAppEvents\n| where ActionType == \"MailItemsAccessed\"\n| extend ClientAppId = tostring(RawEventData.ClientAppId), Mailbox = tostring(RawEventData.MailboxOwnerUPN), LogonType = tostring(RawEventData.LogonType)\n| where isnotempty(ClientAppId) and isnotempty(Mailbox)\n| summarize Mailboxes = dcount(Mailbox), MailboxList = make_set(Mailbox, 25), arg_max(TimeGenerated, ReportId, IPAddress, AccountObjectId) by ClientAppId\n| where Mailboxes >= 10\n| project TimeGenerated, ReportId, AccountObjectId, IPAddress, ClientAppId, Mailboxes, MailboxList",
+        "query": "CloudAppEvents\n| where ActionType == \"MailItemsAccessed\"\n| extend GraphClientAppId = tostring(RawEventData.ClientAppId), Mailbox = tostring(RawEventData.MailboxOwnerUPN), LogonType = tostring(RawEventData.LogonType)\n| extend ClientAppId = iff(isnotempty(GraphClientAppId), GraphClientAppId, tostring(RawEventData.AppId))\n| where isnotempty(ClientAppId) and isnotempty(Mailbox)\n| summarize Mailboxes = dcount(Mailbox), MailboxList = make_set(Mailbox, 25), arg_max(TimeGenerated, ReportId, IPAddress, AccountObjectId) by ClientAppId\n| where Mailboxes >= 10\n| project TimeGenerated, ReportId, AccountObjectId, IPAddress, ClientAppId, Mailboxes, MailboxList",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -11290,7 +11290,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Full Access or Send As Granted on a Mailbox",
-        "description": "Detects a user being given full access or send as rights on a mailbox. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a user being given full access or send as rights on a mailbox. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CloudAppEvents\n| where ActionType in (\"Add-MailboxPermission\", \"Add-RecipientPermission\", \"Add-MailboxFolderPermission\")\n| extend Details = tostring(RawEventData)\n| where Details has_any (\"FullAccess\", \"SendAs\", \"Owner\", \"Editor\")\n| where Details !has \"NT AUTHORITY\"\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
@@ -11542,7 +11542,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "External Sharing Policy Changed in SharePoint",
-        "description": "Detects changes to tenant or site sharing settings, which can open files to anonymous or external users. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects changes to tenant or site sharing settings, which can open files to anonymous or external users. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CloudAppEvents\n| where ActionType == \"SharingPolicyChanged\"\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
@@ -11608,7 +11608,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "SharePoint Site Collection Administrator Added",
-        "description": "Detects a new SharePoint or OneDrive site collection administrator, who can read all content in the site. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a new SharePoint or OneDrive site collection administrator, who can read all content in the site. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CloudAppEvents\n| where ActionType == \"SiteCollectionAdminAdded\"\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
@@ -11673,7 +11673,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Exchange Mail Flow Rule Created or Changed",
-        "description": "Detects a new or changed Exchange mail flow rule. A malicious rule can copy mail out of the organisation or bypass filtering. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a new or changed Exchange mail flow rule. A malicious rule can copy mail out of the organisation or bypass filtering. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CloudAppEvents\n| where ActionType in (\"New-TransportRule\", \"Set-TransportRule\", \"Enable-TransportRule\", \"New-InboundConnector\", \"New-OutboundConnector\")\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
@@ -11740,7 +11740,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Azure Firewall Intrusion Detection High-Severity Match",
-        "description": "Detects a high-severity Azure Firewall intrusion detection signature that was not blocked. ISM controls: ISM-0580, ISM-1405, ISM-1690.",
+        "description": "Detects a high-severity Azure Firewall intrusion detection signature that was not blocked. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "AZFWIdpsSignature\n| where Severity == 1 and Action !in~ (\"Deny\", \"Drop\")\n| summarize Hits = count(), arg_max(TimeGenerated, Action, Category, Description, DestinationPort) by SourceIp, DestinationIp, SignatureId\n| project TimeGenerated, SourceIp, DestinationIp, DestinationPort, SignatureId, Category, Description, Action, Hits",
@@ -12020,7 +12020,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Linux User Created or Given Administrator Rights",
-        "description": "Detects a local Linux account being created or added to an administrators group. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects a local Linux account being created or added to an administrators group. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "Syslog\n| where Facility in (\"auth\", \"authpriv\")\n| where (ProcessName in (\"useradd\", \"adduser\") and SyslogMessage has \"new user\")\n    or (ProcessName in (\"usermod\", \"gpasswd\", \"useradd\") and SyslogMessage has_any (\"sudo\", \"wheel\", \"root\", \"adm\", \"docker\"))\n| project TimeGenerated, Computer, HostIP, ProcessName, SyslogMessage",
@@ -12078,7 +12078,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Port Scan Through a Firewall",
-        "description": "Detects one address trying fifty or more ports on a single host in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1144.",
+        "description": "Detects one address trying fifty or more ports on a single host in an hour. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CommonSecurityLog\n| where isnotempty(SourceIP) and isnotempty(DestinationIP) and isnotempty(DestinationPort)\n| summarize Ports = dcount(DestinationPort), SamplePorts = make_set(DestinationPort, 25), LastSeen = max(TimeGenerated) by SourceIP, DestinationIP, DeviceVendor, DeviceProduct\n| where Ports >= 50\n| project TimeGenerated = LastSeen, SourceIP, DestinationIP, DeviceVendor, DeviceProduct, Ports, SamplePorts",
@@ -12139,7 +12139,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "SSH Brute Force Followed by a Successful Logon",
-        "description": "Detects many failed SSH logons to a Linux host from one address, followed by a success. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects many failed SSH logons to a Linux host from one address, followed by a success. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "Syslog\n| where Facility in (\"auth\", \"authpriv\") and ProcessName startswith \"sshd\"\n| where SyslogMessage has_any (\"Failed password\", \"Invalid user\", \"Accepted password\", \"Accepted publickey\")\n| extend SourceIP = extract(\"from ([0-9a-fA-F.:]+)\", 1, SyslogMessage)\n| where isnotempty(SourceIP)\n| summarize Failures = countif(SyslogMessage has_any (\"Failed password\", \"Invalid user\")), LastSuccess = maxif(TimeGenerated, SyslogMessage startswith \"Accepted\"), FirstFailure = minif(TimeGenerated, SyslogMessage has_any (\"Failed password\", \"Invalid user\")) by Computer, SourceIP\n| where Failures >= 20 and LastSuccess > FirstFailure\n| project TimeGenerated = LastSuccess, Computer, SourceIP, Failures, FirstFailure",
@@ -12205,7 +12205,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "High-Severity Threat Not Blocked by the Firewall",
-        "description": "Detects an intrusion, exploit or malware event of high severity that the firewall logged but did not block. ISM controls: ISM-0580, ISM-1405, ISM-1144, ISM-1690.",
+        "description": "Detects an intrusion, exploit or malware event of high severity that the firewall logged but did not block. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CommonSecurityLog\n| where toint(LogSeverity) >= 7\n| where Activity has_any (\"ips\", \"intrusion\", \"exploit\", \"threat\", \"vulnerability\", \"virus\", \"malware\", \"attack\") or DeviceEventClassID has_any (\"ips\", \"threat\", \"virus\", \"attack\")\n| where DeviceAction !in~ (\"deny\", \"denied\", \"drop\", \"dropped\", \"block\", \"blocked\", \"reset\", \"reset-both\", \"reset-client\", \"reset-server\", \"prevent\", \"quarantine\", \"sinkhole\")\n| project TimeGenerated, DeviceVendor, DeviceProduct, SourceIP, DestinationIP, DestinationPort, Activity, DeviceEventClassID, DeviceAction, LogSeverity",
@@ -12269,7 +12269,7 @@
         "description": "Detects a DNS query for a domain in your threat intelligence. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where IsActive == true and Confidence >= 50\n| where ObservableKey =~ \"domain-name:value\"\n| project Domain = tolower(ObservableValue);\nASimDnsActivityLogs\n| where TimeGenerated >= ago(1h)\n| extend Domain = tolower(DnsQuery)\n| where isnotempty(Domain)\n| join kind=leftsemi Indicators on Domain\n| project TimeGenerated, ClientIP = SrcIpAddr, Domain, DnsQueryTypeName, DnsResponseName",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where ObservableKey =~ \"domain-name:value\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id\n| where IsActive == true and IsDeleted != true and Confidence >= 50\n| where isnull(ValidUntil) or ValidUntil > now()\n| project Domain = tolower(ObservableValue);\nASimDnsActivityLogs\n| where TimeGenerated >= ago(1h)\n| extend Domain = tolower(DnsQuery)\n| where isnotempty(Domain)\n| join kind=leftsemi Indicators on Domain\n| project TimeGenerated, ClientIP = SrcIpAddr, Domain, DnsQueryTypeName, DnsResponseName",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -12333,7 +12333,7 @@
         "description": "Detects a device connecting to an address in your threat intelligence. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where IsActive == true and Confidence >= 50\n| where ObservableKey =~ \"ipv4-addr:value\"\n| project RemoteIP = tolower(ObservableValue);\nDeviceNetworkEvents\n| where TimeGenerated >= ago(1h)\n| where ActionType == \"ConnectionSuccess\" and RemoteIPType == \"Public\"\n| join kind=leftsemi Indicators on RemoteIP\n| project TimeGenerated, DeviceId, DeviceName, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where ObservableKey =~ \"ipv4-addr:value\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id\n| where IsActive == true and IsDeleted != true and Confidence >= 50\n| where isnull(ValidUntil) or ValidUntil > now()\n| project RemoteIP = tolower(ObservableValue);\nDeviceNetworkEvents\n| where TimeGenerated >= ago(1h)\n| where ActionType == \"ConnectionSuccess\" and RemoteIPType == \"Public\"\n| join kind=leftsemi Indicators on RemoteIP\n| project TimeGenerated, DeviceId, DeviceName, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -12403,7 +12403,7 @@
         "description": "Detects allowed firewall traffic to an address in your threat intelligence. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where IsActive == true and Confidence >= 50\n| where ObservableKey =~ \"ipv4-addr:value\"\n| project DestinationIP = tolower(ObservableValue);\nCommonSecurityLog\n| where TimeGenerated >= ago(1h)\n| where DeviceAction !in~ (\"deny\", \"denied\", \"drop\", \"dropped\", \"block\", \"blocked\")\n| where isnotempty(DestinationIP)\n| join kind=leftsemi Indicators on DestinationIP\n| project TimeGenerated, DeviceVendor, DeviceProduct, SourceIP, DestinationIP, DestinationPort, DeviceAction",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where ObservableKey =~ \"ipv4-addr:value\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id\n| where IsActive == true and IsDeleted != true and Confidence >= 50\n| where isnull(ValidUntil) or ValidUntil > now()\n| project DestinationIP = tolower(ObservableValue);\nCommonSecurityLog\n| where TimeGenerated >= ago(1h)\n| where DeviceAction !in~ (\"deny\", \"denied\", \"drop\", \"dropped\", \"block\", \"blocked\")\n| where isnotempty(DestinationIP)\n| join kind=leftsemi Indicators on DestinationIP\n| project TimeGenerated, DeviceVendor, DeviceProduct, SourceIP, DestinationIP, DestinationPort, DeviceAction",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -12461,10 +12461,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Web Application Attack From One Address",
-        "description": "Detects one address triggering five or more different web application firewall rules in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1144, ISM-1690.",
+        "description": "Detects one address triggering five or more different web application firewall rules in an hour. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AGWFirewallLogs\n| where Action in~ (\"Blocked\", \"Matched\", \"Detected\")\n| summarize Rules = dcount(RuleId), Requests = count(), NotBlocked = countif(Action !~ \"Blocked\"), Messages = make_set(Message, 15), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by ClientIp, Hostname\n| where Rules >= 5 and Requests >= 20\n| project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, Messages, Uris",
+        "query": "AGWFirewallLogs\n| where Action in~ (\"Blocked\", \"Matched\", \"Detected\")\n| summarize Rules = dcount(RuleId), Requests = dcount(TransactionId), NotBlocked = dcountif(TransactionId, Action !~ \"Blocked\"), Messages = make_set(Message, 15), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by ClientIp, Hostname\n| where Rules >= 5 and Requests >= 20\n| project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, Messages, Uris",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -12518,7 +12518,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Non-Browser Process Accessing Browser Credential Stores",
-        "description": "Detects scripting runtimes or untrusted binaries interacting with Chromium or Firefox credential and profile database files, consistent with stealer payloads used by WaterPlum. ISM controls: ISM-0580, ISM-1405, ISM-1657. Advisories: acsc-2026-09-22-north-korean-waterplum-contagious-interview.",
+        "description": "Detects scripting runtimes or untrusted binaries interacting with Chromium or Firefox credential and profile database files, consistent with stealer payloads used by WaterPlum. ISM controls: ISM-0580, ISM-1405, ISM-1228. Advisories: acsc-2026-09-22-north-korean-waterplum-contagious-interview.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceFileEvents\n| where FileName in~ (\"Login Data\", \"Local State\", \"logins.json\", \"key4.db\")\n| where FolderPath has_any (\"Chrome\\\\User Data\", \"Edge\\\\User Data\", \"Firefox\\\\Profiles\", \"Google/Chrome\", \"BraveSoftware\")\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\", \"python.exe\", \"python3\", \"powershell.exe\", \"pwsh.exe\", \"cmd.exe\")\n| project TimeGenerated, DeviceId, DeviceName, InitiatingProcessFileName, FolderPath, FileName, ReportId",
@@ -12582,7 +12582,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Suspicious Node.js or Python Developer Runtime Spawning Obfuscated Shell",
-        "description": "Detects Node.js, npm or Python developer runtimes executing remote download or encoded shell commands, matching WaterPlum (Contagious Interview) tradecraft targeting IT staff. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1621. Advisories: acsc-2026-09-22-north-korean-waterplum-contagious-interview.",
+        "description": "Detects Node.js, npm or Python developer runtimes executing remote download or encoded shell commands, matching WaterPlum (Contagious Interview) tradecraft targeting IT staff. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623. Advisories: acsc-2026-09-22-north-korean-waterplum-contagious-interview.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\", \"npm\", \"npx\", \"python.exe\", \"python3\")\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"sh\", \"bash\", \"curl\", \"wget\")\n| where ProcessCommandLine has_any (\"-enc\", \"base64\", \"eval(\", \"curl \", \"wget \", \"http://\", \"https://\")\n| where ProcessCommandLine has_any (\"| sh\", \"| bash\", \"iex\", \"invoke-expression\", \"-enc\", \"base64\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -12656,7 +12656,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "PHP Runtime Spawning Interactive Shell or Download Utility",
-        "description": "Detects PHP interpreter or PHP-FPM/CGI worker processes launching OS shells or network download utilities, indicating exploitation of critical PHP vulnerabilities. ISM controls: ISM-0580, ISM-1144, ISM-1405, ISM-1690. Advisories: acsc-2026-10-21-php-critical-vulnerabilities, acsc-2026-11-17-vulnerabilities-patch-protect-prevent.",
+        "description": "Detects PHP interpreter or PHP-FPM/CGI worker processes launching OS shells or network download utilities, indicating exploitation of critical PHP vulnerabilities. ISM controls: ISM-0580, ISM-2185, ISM-1405. Advisories: acsc-2026-10-21-php-critical-vulnerabilities, acsc-2026-11-17-vulnerabilities-patch-protect-prevent.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceProcessEvents\n| where InitiatingProcessFileName has_any (\"php\", \"php-cgi\", \"php-fpm\")\n| where FileName in~ (\"sh\", \"bash\", \"dash\", \"cmd.exe\", \"powershell.exe\", \"curl\", \"wget\", \"python3\", \"perl\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
@@ -12722,7 +12722,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Suspicious PHP Web Shell Script Dropped into Webroot",
-        "description": "Detects creation or modification of PHP or executable script files inside standard webroot directories by web server or PHP processes. ISM controls: ISM-0580, ISM-1144, ISM-1405. Advisories: acsc-2026-10-21-php-critical-vulnerabilities.",
+        "description": "Detects creation or modification of PHP or executable script files inside standard webroot directories by web server or PHP processes. ISM controls: ISM-0580, ISM-2185, ISM-1405. Advisories: acsc-2026-10-21-php-critical-vulnerabilities.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "DeviceFileEvents\n| where ActionType in (\"FileCreated\", \"FileModified\")\n| where FolderPath has_any (\"/var/www/\", \"/srv/www/\", \"\\\\inetpub\\\\wwwroot\\\\\", \"/usr/share/nginx/html/\")\n| where FileName endswith \".php\" or FileName endswith \".phtml\" or FileName endswith \".phar\"\n| where InitiatingProcessFileName has_any (\"php\", \"httpd\", \"apache2\", \"nginx\", \"w3wp.exe\")\n| project TimeGenerated, DeviceId, DeviceName, InitiatingProcessFileName, FolderPath, FileName, SHA256, ReportId",

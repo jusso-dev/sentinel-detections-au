@@ -18,7 +18,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Kerberoasting: Many RC4 Service Tickets Requested",
-        "description": "Detects one account requesting RC4-encrypted Kerberos tickets for many different services, so their passwords can be cracked offline. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one account requesting RC4-encrypted Kerberos tickets for many different services, so their passwords can be cracked offline. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": false,
         "query": "SecurityEvent\n| where EventID == 4769\n| where EventData contains \"TicketEncryptionType\\\">0x17<\" or EventData contains \"TicketEncryptionType\\\">0x18<\"\n| where ServiceName !endswith \"$\" and ServiceName !~ \"krbtgt\"\n| where TargetUserName !contains \"$@\"\n| summarize Services = dcount(ServiceName), ServiceList = make_set(ServiceName, 50), arg_max(TimeGenerated, Computer) by TargetUserName, IpAddress\n| where Services >= 5\n| project TimeGenerated, Computer, TargetUserName, IpAddress, Services, ServiceList",

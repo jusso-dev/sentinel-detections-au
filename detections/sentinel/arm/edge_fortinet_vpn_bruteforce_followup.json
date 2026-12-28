@@ -18,7 +18,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Edge VPN Brute Force Followed by Successful Authentication",
-        "description": "Detects repeated authentication failures against Fortinet or Citrix perimeter gateways in CommonSecurityLog followed by a successful login from the same source IP address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1690. Advisories: acsc-2026-10-23-fortinet-critical-vulnerabilities, acsc-2026-10-01-citrix-netscaler-critical-vulnerabilities.",
+        "description": "Detects repeated authentication failures against Fortinet or Citrix perimeter gateways in CommonSecurityLog followed by a successful login from the same source IP address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-2185. Advisories: acsc-2026-10-23-fortinet-critical-vulnerabilities, acsc-2026-10-01-citrix-netscaler-critical-vulnerabilities.",
         "severity": "High",
         "enabled": true,
         "query": "CommonSecurityLog\n| where DeviceVendor in~ (\"Fortinet\", \"Citrix\")\n| where Activity has_any (\"ssl-login\", \"vpn\", \"login\", \"authentication\")\n| summarize\n    FailedAttempts = countif(DeviceAction has_any (\"fail\", \"deny\", \"blocked\", \"ssl-login-fail\")),\n    SuccessAttempts = countif(DeviceAction has_any (\"success\", \"allow\", \"tunnel-up\", \"ssl-login-ok\")),\n    Users = make_set(DestinationUserName, 10)\n    by SourceIP, DeviceVendor\n| where FailedAttempts >= 5 and SuccessAttempts >= 1\n| extend DestinationUserName = tostring(Users[0])\n| project SourceIP, DeviceVendor, FailedAttempts, SuccessAttempts, DestinationUserName",

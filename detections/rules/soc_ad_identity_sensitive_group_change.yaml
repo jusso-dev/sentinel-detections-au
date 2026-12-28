@@ -1,6 +1,6 @@
 id: 320fb572-9578-5611-b461-ecd6399ab867
 name: Sensitive Group Membership Changed Seen by Defender for Identity
-description: Detects membership changes to privileged Active Directory groups using Defender for
+description: Detects additions to privileged Active Directory groups using Defender for
   Identity, for sites that do not collect domain controller security events.
 author: sentinel-detections-au
 version: 1.0.0
@@ -21,7 +21,7 @@ techniques:
 ism_controls:
   - ISM-0580
   - ISM-1405
-  - ISM-1657
+  - ISM-1650
 tables:
   - IdentityDirectoryEvents
 required_data_connectors:
@@ -46,10 +46,10 @@ defender_xdr:
     the member, disable both accounts and review recent activity on domain controllers.
 query: |
   IdentityDirectoryEvents
-  | where ActionType == "Group Membership changed"
-  | extend Details = tostring(AdditionalFields)
-  | where Details has_any ("Domain Admins", "Enterprise Admins", "Schema Admins", "Administrators", "Account Operators", "Backup Operators", "DnsAdmins", "Key Admins")
-  | project Timestamp, ReportId, AccountObjectId, AccountUpn, AccountName, TargetAccountDisplayName, DestinationDeviceName, Details
+  | where ActionType == "Group Membership changed" and isnotempty(DestinationDeviceName)
+  | extend GroupName = tostring(parse_json(tostring(AdditionalFields))["TO.GROUP"])
+  | where GroupName in~ ("Domain Admins", "Enterprise Admins", "Schema Admins", "Administrators", "Account Operators", "Backup Operators", "Server Operators", "Print Operators", "DnsAdmins", "Group Policy Creator Owners", "Key Admins", "Enterprise Key Admins")
+  | project Timestamp, ReportId, AccountObjectId, AccountUpn, AccountName, TargetAccountDisplayName, DestinationDeviceName, GroupName
 false_positives:
   - Approved access changes.
 references:

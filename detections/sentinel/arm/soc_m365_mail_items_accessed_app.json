@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Application Reading Many Mailboxes",
-        "description": "Detects an application, rather than a user, reading mail in many mailboxes, as with a stolen application credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an application, rather than a user, reading mail in many mailboxes, as with a stolen application credential. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": false,
-        "query": "CloudAppEvents\n| where ActionType == \"MailItemsAccessed\"\n| extend ClientAppId = tostring(RawEventData.ClientAppId), Mailbox = tostring(RawEventData.MailboxOwnerUPN), LogonType = tostring(RawEventData.LogonType)\n| where isnotempty(ClientAppId) and isnotempty(Mailbox)\n| summarize Mailboxes = dcount(Mailbox), MailboxList = make_set(Mailbox, 25), arg_max(TimeGenerated, ReportId, IPAddress, AccountObjectId) by ClientAppId\n| where Mailboxes >= 10\n| project TimeGenerated, ReportId, AccountObjectId, IPAddress, ClientAppId, Mailboxes, MailboxList",
+        "query": "CloudAppEvents\n| where ActionType == \"MailItemsAccessed\"\n| extend GraphClientAppId = tostring(RawEventData.ClientAppId), Mailbox = tostring(RawEventData.MailboxOwnerUPN), LogonType = tostring(RawEventData.LogonType)\n| extend ClientAppId = iff(isnotempty(GraphClientAppId), GraphClientAppId, tostring(RawEventData.AppId))\n| where isnotempty(ClientAppId) and isnotempty(Mailbox)\n| summarize Mailboxes = dcount(Mailbox), MailboxList = make_set(Mailbox, 25), arg_max(TimeGenerated, ReportId, IPAddress, AccountObjectId) by ClientAppId\n| where Mailboxes >= 10\n| project TimeGenerated, ReportId, AccountObjectId, IPAddress, ClientAppId, Mailboxes, MailboxList",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

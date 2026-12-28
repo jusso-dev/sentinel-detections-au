@@ -89,7 +89,7 @@ def test_detection_schema_validation() -> None:
         "query_period": "PT1H",
         "tactics": ["Execution"],
         "techniques": ["T1059.001"],
-        "ism_controls": ["ISM-1621"],
+        "ism_controls": ["ISM-1623"],
         "tables": ["DeviceProcessEvents"],
         "query": (
             'DeviceProcessEvents | where FileName =~ "powershell.exe" '

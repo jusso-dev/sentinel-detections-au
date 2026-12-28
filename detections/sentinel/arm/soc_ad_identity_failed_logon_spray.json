@@ -18,7 +18,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Failed Logons Across Many Accounts Seen by Defender for Identity",
-        "description": "Detects one device or address failing to log on to many Active Directory accounts. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one device or address failing to log on to many Active Directory accounts. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": false,
         "query": "IdentityLogonEvents\n| where ActionType == \"LogonFailed\" and Application == \"Active Directory\"\n| where isnotempty(IPAddress)\n| summarize FailedAccounts = dcount(AccountName), Accounts = make_set(AccountName, 50), arg_max(TimeGenerated, ReportId, AccountObjectId) by IPAddress, DeviceName\n| where FailedAccounts >= 15\n| project TimeGenerated, ReportId, AccountObjectId, DeviceName, IPAddress, FailedAccounts, Accounts",

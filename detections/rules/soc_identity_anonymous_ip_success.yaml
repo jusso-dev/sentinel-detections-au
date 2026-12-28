@@ -22,7 +22,7 @@ ism_controls:
   - ISM-0580
   - ISM-1405
   - ISM-1504
-  - ISM-1657
+  - ISM-1228
 tables:
   - SigninLogs
 required_data_connectors:
@@ -41,8 +41,9 @@ entity_mappings:
 query: |
   SigninLogs
   | where ResultType == "0"
-  | where RiskEventTypes has_any ("anonymizedIPAddress", "maliciousIPAddress", "nationStateIP")
-  | project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEventTypes, RiskLevelDuringSignIn
+  | extend RiskEvents = strcat(tostring(column_ifexists("RiskEventTypes_V2", "")), " ", RiskEventTypes)
+  | where RiskEvents has_any ("anonymizedIPAddress", "maliciousIPAddress", "nationStateIP")
+  | project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEvents, RiskLevelDuringSignIn
 false_positives:
   - Users of privacy VPN services on personal devices.
 references:

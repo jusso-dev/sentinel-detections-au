@@ -18,7 +18,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Unusual Number of Virtual Machines Created",
-        "description": "Detects one identity creating ten or more virtual machines or scale sets in an hour, as in cryptocurrency mining on a stolen account. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one identity creating ten or more virtual machines or scale sets in an hour, as in cryptocurrency mining on a stolen account. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": false,
         "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Compute/virtualMachines/write\", \"Microsoft.Compute/virtualMachineScaleSets/write\", \"Microsoft.MachineLearningServices/workspaces/computes/write\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| summarize Created = dcount(ResourceId), Resources = make_set(ResourceId, 50), arg_max(TimeGenerated, CallerIpAddress) by Caller, SubscriptionId\n| where Created >= 10\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Created, Resources",

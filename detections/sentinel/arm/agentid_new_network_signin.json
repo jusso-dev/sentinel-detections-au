@@ -18,7 +18,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "AI Agent Signed In From a New Network",
-        "description": "Detects an established agent identity signing in from an autonomous system it has not used in the previous 14 days. Hosted agents normally run from a stable network, so a new one can mean a stolen blueprint credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an established agent identity signing in from an autonomous system it has not used in the previous 14 days. Hosted agents normally run from a stable network, so a new one can mean a stolen blueprint credential. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": false,
         "query": "let AgentSignIns = AADServicePrincipalSignInLogs\n    | where TimeGenerated > ago(14d)\n    | extend AgentInfo = parse_json(Agent)\n    | where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\")\n    | where ResultType == \"0\" and isnotempty(AutonomousSystemNumber);\nlet Established = AgentSignIns\n    | where TimeGenerated < ago(7d)\n    | summarize by ServicePrincipalId;\nlet KnownNetworks = AgentSignIns\n    | where TimeGenerated < ago(1h)\n    | summarize by ServicePrincipalId, AutonomousSystemNumber;\nAgentSignIns\n| where TimeGenerated > ago(1h)\n| where ServicePrincipalId in (Established)\n| join kind=leftanti KnownNetworks on ServicePrincipalId, AutonomousSystemNumber\n| summarize SignIns = count(), IPAddresses = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20) by ServicePrincipalName, ServicePrincipalId, AutonomousSystemNumber",

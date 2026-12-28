@@ -18,9 +18,14 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where TimeGenerated >= ago(14d)
 
-  | where IsActive == true and Confidence >= 50
-
   | where ObservableKey =~ "ipv4-addr:value"
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by
+  Id
+
+  | where IsActive == true and IsDeleted != true and Confidence >= 50
+
+  | where isnull(ValidUntil) or ValidUntil > now()
 
   | project RemoteIP = tolower(ObservableValue);
 

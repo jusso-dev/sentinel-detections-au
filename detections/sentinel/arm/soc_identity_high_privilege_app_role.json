@@ -18,7 +18,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "High-Privilege Application Permission Granted",
-        "description": "Detects an application permission that can take over the tenant or read all mail and files being granted to a service principal. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects an application permission that can take over the tenant or read all mail and files being granted to a service principal. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": true,
         "query": "AuditLogs\n| where OperationName in~ (\"Add app role assignment to service principal\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| where tostring(TargetResources) has_any (\"RoleManagement.ReadWrite.Directory\", \"AppRoleAssignment.ReadWrite.All\", \"Application.ReadWrite.All\", \"Directory.ReadWrite.All\", \"PrivilegedAccess.ReadWrite.AzureADGroup\", \"Policy.ReadWrite.ConditionalAccess\", \"UserAuthenticationMethod.ReadWrite.All\", \"Mail.ReadWrite\", \"Mail.Read\", \"Mail.Send\", \"Files.ReadWrite.All\", \"Files.Read.All\", \"Sites.FullControl.All\", \"full_access_as_app\", \"Exchange.ManageAsApp\")\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",

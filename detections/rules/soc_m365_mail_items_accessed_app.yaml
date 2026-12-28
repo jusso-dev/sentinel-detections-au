@@ -20,7 +20,7 @@ techniques:
 ism_controls:
   - ISM-0580
   - ISM-1405
-  - ISM-1657
+  - ISM-1228
 tables:
   - CloudAppEvents
 required_data_connectors:
@@ -42,7 +42,8 @@ defender_xdr:
 query: |
   CloudAppEvents
   | where ActionType == "MailItemsAccessed"
-  | extend ClientAppId = tostring(RawEventData.ClientAppId), Mailbox = tostring(RawEventData.MailboxOwnerUPN), LogonType = tostring(RawEventData.LogonType)
+  | extend GraphClientAppId = tostring(RawEventData.ClientAppId), Mailbox = tostring(RawEventData.MailboxOwnerUPN), LogonType = tostring(RawEventData.LogonType)
+  | extend ClientAppId = iff(isnotempty(GraphClientAppId), GraphClientAppId, tostring(RawEventData.AppId))
   | where isnotempty(ClientAppId) and isnotempty(Mailbox)
   | summarize Mailboxes = dcount(Mailbox), MailboxList = make_set(Mailbox, 25), arg_max(Timestamp, ReportId, IPAddress, AccountObjectId) by ClientAppId
   | where Mailboxes >= 10

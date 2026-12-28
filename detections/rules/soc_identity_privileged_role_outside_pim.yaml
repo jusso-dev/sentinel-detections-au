@@ -20,7 +20,7 @@ techniques:
 ism_controls:
   - ISM-0580
   - ISM-1405
-  - ISM-1657
+  - ISM-1650
 tables:
   - AuditLogs
 required_data_connectors:
@@ -41,7 +41,7 @@ query: |
   | where OperationName in~ ("Add member to role")
   | where Result =~ "success"
   | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
-  | where InitiatingApp !in~ ("MS-PIM", "MS-PIM-Fairfax")
+  | where Identity !in~ ("MS-PIM", "MS-PIM-Fairfax") and InitiatingApp !in~ ("MS-PIM", "MS-PIM-Fairfax")
   | where tostring(TargetResources) has_any ("Global Administrator", "Privileged Role Administrator", "Privileged Authentication Administrator", "Security Administrator", "Exchange Administrator", "SharePoint Administrator", "Application Administrator", "Cloud Application Administrator", "Conditional Access Administrator", "User Administrator", "Hybrid Identity Administrator", "Intune Administrator")
   | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
 false_positives:

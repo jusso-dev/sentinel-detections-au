@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Temporary Access Pass Created for a User",
-        "description": "Detects an administrator creating a Temporary Access Pass, which signs in as the user and satisfies multi-factor authentication. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects an administrator or application creating a Temporary Access Pass, which signs in as the user and satisfies multi-factor authentication. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
         "severity": "Medium",
         "enabled": false,
-        "query": "AuditLogs\n| where OperationName =~ \"Admin registered security info\"\n| where ResultReason has \"temporary access pass\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, ResultReason, InitiatingUser, InitiatingApp, IPAddress, Target",
+        "query": "AuditLogs\n| where OperationName in~ (\"Admin registered security info\", \"User registered security info\")\n| where ResultReason has \"temporary access pass\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, ResultReason, InitiatingUser, InitiatingApp, IPAddress, Target",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

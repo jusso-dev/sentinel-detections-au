@@ -21,7 +21,7 @@
         "description": "Detects a DNS query for a domain in your threat intelligence. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": false,
-        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where IsActive == true and Confidence >= 50\n| where ObservableKey =~ \"domain-name:value\"\n| project Domain = tolower(ObservableValue);\nASimDnsActivityLogs\n| where TimeGenerated >= ago(1h)\n| extend Domain = tolower(DnsQuery)\n| where isnotempty(Domain)\n| join kind=leftsemi Indicators on Domain\n| project TimeGenerated, ClientIP = SrcIpAddr, Domain, DnsQueryTypeName, DnsResponseName",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where ObservableKey =~ \"domain-name:value\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id\n| where IsActive == true and IsDeleted != true and Confidence >= 50\n| where isnull(ValidUntil) or ValidUntil > now()\n| project Domain = tolower(ObservableValue);\nASimDnsActivityLogs\n| where TimeGenerated >= ago(1h)\n| extend Domain = tolower(DnsQuery)\n| where isnotempty(Domain)\n| join kind=leftsemi Indicators on Domain\n| project TimeGenerated, ClientIP = SrcIpAddr, Domain, DnsQueryTypeName, DnsResponseName",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",

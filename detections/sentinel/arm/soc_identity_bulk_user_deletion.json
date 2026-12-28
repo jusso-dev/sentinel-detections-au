@@ -18,7 +18,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Bulk Deletion of Entra ID Users",
-        "description": "Detects one identity deleting ten or more users in an hour, which can lock staff out or hide activity. ISM controls: ISM-0580, ISM-1405, ISM-1657.",
+        "description": "Detects one identity deleting ten or more users in an hour, which can lock staff out or hide activity. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": false,
         "query": "AuditLogs\n| where OperationName in~ (\"Delete user\", \"Hard Delete user\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))\n| summarize Targets = dcount(Target), TargetList = make_set(Target, 50), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets >= 10\n| project TimeGenerated = LastSeen, InitiatingUser, InitiatingApp, Targets, TargetList",

@@ -21,8 +21,7 @@ techniques:
 ism_controls:
   - ISM-0580
   - ISM-1405
-  - ISM-1144
-  - ISM-1690
+  - ISM-2185
 tables:
   - AGWFirewallLogs
 required_data_connectors:
@@ -37,7 +36,7 @@ entity_mappings:
 query: |
   AGWFirewallLogs
   | where Action in~ ("Blocked", "Matched", "Detected")
-  | summarize Rules = dcount(RuleId), Requests = count(), NotBlocked = countif(Action !~ "Blocked"), Messages = make_set(Message, 15), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by ClientIp, Hostname
+  | summarize Rules = dcount(RuleId), Requests = dcount(TransactionId), NotBlocked = dcountif(TransactionId, Action !~ "Blocked"), Messages = make_set(Message, 15), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by ClientIp, Hostname
   | where Rules >= 5 and Requests >= 20
   | project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, Messages, Uris
 false_positives:

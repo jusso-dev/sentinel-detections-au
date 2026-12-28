@@ -1,7 +1,7 @@
 id: 09bb3123-a18d-504b-b911-d9093ec72ac7
 name: Application Reading Many Mailboxes
 description: 'Detects an application, rather than a user, reading mail in many mailboxes, as with a stolen
-  application credential. ISM controls: ISM-0580, ISM-1405, ISM-1657.'
+  application credential. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -18,8 +18,10 @@ query: 'CloudAppEvents
 
   | where ActionType == "MailItemsAccessed"
 
-  | extend ClientAppId = tostring(RawEventData.ClientAppId), Mailbox = tostring(RawEventData.MailboxOwnerUPN),
+  | extend GraphClientAppId = tostring(RawEventData.ClientAppId), Mailbox = tostring(RawEventData.MailboxOwnerUPN),
   LogonType = tostring(RawEventData.LogonType)
+
+  | extend ClientAppId = iff(isnotempty(GraphClientAppId), GraphClientAppId, tostring(RawEventData.AppId))
 
   | where isnotempty(ClientAppId) and isnotempty(Mailbox)
 

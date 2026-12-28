@@ -376,6 +376,12 @@ class _ExprParser:
             return _to_str(args[0]) if args else ""
         if name == "ago":
             return self.env[NOW_KEY] - args[0]
+        if name == "now":
+            return self.env[NOW_KEY]
+        if name == "isnull":
+            return args[0] is None
+        if name == "column_ifexists":
+            return self.row.get(args[0], args[1])
         if name == "parse_json":
             return _parse_json(args[0]) if args else None
         if name == "tolower":

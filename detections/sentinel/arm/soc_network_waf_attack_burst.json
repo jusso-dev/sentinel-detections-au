@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Web Application Attack From One Address",
-        "description": "Detects one address triggering five or more different web application firewall rules in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1144, ISM-1690.",
+        "description": "Detects one address triggering five or more different web application firewall rules in an hour. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
         "severity": "Medium",
         "enabled": false,
-        "query": "AGWFirewallLogs\n| where Action in~ (\"Blocked\", \"Matched\", \"Detected\")\n| summarize Rules = dcount(RuleId), Requests = count(), NotBlocked = countif(Action !~ \"Blocked\"), Messages = make_set(Message, 15), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by ClientIp, Hostname\n| where Rules >= 5 and Requests >= 20\n| project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, Messages, Uris",
+        "query": "AGWFirewallLogs\n| where Action in~ (\"Blocked\", \"Matched\", \"Detected\")\n| summarize Rules = dcount(RuleId), Requests = dcount(TransactionId), NotBlocked = dcountif(TransactionId, Action !~ \"Blocked\"), Messages = make_set(Message, 15), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by ClientIp, Hostname\n| where Rules >= 5 and Requests >= 20\n| project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, Messages, Uris",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

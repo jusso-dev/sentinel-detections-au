@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Successful Sign-In From an Anonymising Network",
-        "description": "Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy, Tor or a known malicious address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1657.",
+        "description": "Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy, Tor or a known malicious address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "Medium",
         "enabled": true,
-        "query": "SigninLogs\n| where ResultType == \"0\"\n| where RiskEventTypes has_any (\"anonymizedIPAddress\", \"maliciousIPAddress\", \"nationStateIP\")\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEventTypes, RiskLevelDuringSignIn",
+        "query": "SigninLogs\n| where ResultType == \"0\"\n| extend RiskEvents = strcat(tostring(column_ifexists(\"RiskEventTypes_V2\", \"\")), \" \", RiskEventTypes)\n| where RiskEvents has_any (\"anonymizedIPAddress\", \"maliciousIPAddress\", \"nationStateIP\")\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEvents, RiskLevelDuringSignIn",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
