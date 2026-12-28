@@ -23,7 +23,7 @@ The `soc_*` rules are a baseline for a SOC that protects cloud native environmen
 
 The pack also has experimental rules for AI agents that use Microsoft Entra Agent ID (`agentid_*`). See [docs/isoc-test-plan.md](docs/isoc-test-plan.md) to test the pack in Microsoft Defender ISOC.
 
-The `workload_*` rules detect compromised or misused service principals, app registrations and managed identities. See [docs/workload-identities.md](docs/workload-identities.md) for triage, containment, licences and the watchlist they use.
+The `workload_*` rules detect compromised or misused service principals, app registrations and managed identities, including credential spraying and threat intelligence matches. See [docs/workload-identities.md](docs/workload-identities.md) for triage, containment, licences and the watchlist they use.
 
 To hunt for attacks run by AI agents, such as those using ARTEX, see [docs/ai-threat-hunting.md](docs/ai-threat-hunting.md).
 

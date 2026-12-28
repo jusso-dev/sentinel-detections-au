@@ -1,0 +1,124 @@
+rule: detections/rules/workload_disabled_signin.yaml
+now: '2026-12-16T01:30:00Z'
+positive_cases:
+- name: Attempt from a new address
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '7000112'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+- name: Attempt from the address it used before
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '0'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '7000112'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+- name: Second address after one already reported
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-15T20:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 203.0.113.10
+      Location: RO
+      ResultType: '7000112'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '7000112'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+negative_cases:
+- name: Same address already reported
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-15T20:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '7000112'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '7000112'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+- name: Sign-in to an enabled application
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '0'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+- name: Bad credential for an enabled application
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '7000215'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+- name: Exempt application
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '7000112'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    WorkloadIdentities:
+    - SearchKey: bbbbbbbb-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      AppObjectId: ''
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: App 1
+      Tier: Standard
+      Owners: ''
+      ExemptRules: disabled

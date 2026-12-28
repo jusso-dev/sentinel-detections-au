@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1cd5d3cc-58c4-5e28-9c28-63c1027e9ec2')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1cd5d3cc-58c4-5e28-9c28-63c1027e9ec2')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal Denied by Many Microsoft Graph Endpoints",
+        "description": "Detects a service principal being refused by five or more kinds of Microsoft Graph resource within an hour, none of which refused it in the previous two days. Attackers do this to find out what a stolen application can reach. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet MinimumEndpoints = 5;\nMicrosoftGraphActivityLogs\n| where ResponseStatusCode == 403 and isempty(UserId) and isnotempty(ServicePrincipalId)\n// Keep the resource after the version, such as \"users\" in /v1.0/users/{id}.\n| extend Endpoint = tolower(extract(\"^https?://[^/]+/[^/]+/([^/?(]+)\", 1, RequestUri)), Id = tolower(ServicePrincipalId), IngestedAt = ingestion_time()\n| where isnotempty(Endpoint)\n| summarize FirstDenied = min(IngestedAt), LastDenied = max(TimeGenerated), Denials = count(), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgent = take_any(UserAgent) by Id, Endpoint\n| where FirstDenied > ago(1h)\n| summarize EndpointCount = count(), DeniedEndpoints = make_set(Endpoint, 50), Requests = sum(Denials), LastDenied = max(LastDenied), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgents = make_set(UserAgent, 10) by Id\n| where EndpointCount >= MinimumEndpoints\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"probing\"\n| project TimeGenerated = LastDenied, ServicePrincipalId = Id, AppId, IPAddress, EndpointCount, DeniedEndpoints, Requests, UserAgents, Tier",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P2D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery"
+        ],
+        "techniques": [
+          "T1526"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "DeniedEndpoints": "DeniedEndpoints",
+          "EndpointCount": "EndpointCount",
+          "Requests": "Requests",
+          "UserAgents": "UserAgents",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

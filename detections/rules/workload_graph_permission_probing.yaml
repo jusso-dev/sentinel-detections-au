@@ -1,0 +1,76 @@
+id: 1cd5d3cc-58c4-5e28-9c28-63c1027e9ec2
+name: Service Principal Denied by Many Microsoft Graph Endpoints
+description: >-
+  Detects a service principal being refused by five or more kinds of Microsoft Graph resource
+  within an hour, none of which refused it in the previous two days. Attackers do this to find
+  out what a stolen application can reach.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P2D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - Discovery
+techniques:
+  - T1526
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+tables:
+  - MicrosoftGraphActivityLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - MicrosoftGraphActivityLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+custom_details:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  DeniedEndpoints: DeniedEndpoints
+  EndpointCount: EndpointCount
+  Requests: Requests
+  UserAgents: UserAgents
+  Tier: Tier
+query: |
+  // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
+  let Apps = _GetWatchlist("WorkloadIdentities")
+      | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
+      | mv-expand Id = Ids to typeof(string)
+      | extend Id = tolower(Id)
+      | where isnotempty(Id)
+      | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;
+  let MinimumEndpoints = 5;
+  MicrosoftGraphActivityLogs
+  | where ResponseStatusCode == 403 and isempty(UserId) and isnotempty(ServicePrincipalId)
+  // Keep the resource after the version, such as "users" in /v1.0/users/{id}.
+  | extend Endpoint = tolower(extract("^https?://[^/]+/[^/]+/([^/?(]+)", 1, RequestUri)), Id = tolower(ServicePrincipalId), IngestedAt = ingestion_time()
+  | where isnotempty(Endpoint)
+  | summarize FirstDenied = min(IngestedAt), LastDenied = max(TimeGenerated), Denials = count(), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgent = take_any(UserAgent) by Id, Endpoint
+  | where FirstDenied > ago(1h)
+  | summarize EndpointCount = count(), DeniedEndpoints = make_set(Endpoint, 50), Requests = sum(Denials), LastDenied = max(LastDenied), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgents = make_set(UserAgent, 10) by Id
+  | where EndpointCount >= MinimumEndpoints
+  | join kind=leftouter Apps on Id
+  | where ExemptRules !has "probing"
+  | project TimeGenerated = LastDenied, ServicePrincipalId = Id, AppId, IPAddress, EndpointCount, DeniedEndpoints, Requests, UserAgents, Tier
+false_positives:
+  - A new release that calls Microsoft Graph before its permissions are approved.
+  - Security posture tools that check many resources.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/microsoftgraphactivitylogs
+  - https://learn.microsoft.com/en-us/graph/microsoft-graph-activity-logs-overview
+  - https://attack.mitre.org/techniques/T1526/

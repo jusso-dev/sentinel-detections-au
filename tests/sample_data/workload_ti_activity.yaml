@@ -1,0 +1,213 @@
+rule: detections/rules/workload_ti_activity.yaml
+now: '2026-12-16T01:30:00Z'
+positive_cases:
+- name: Graph call
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: GET
+      RequestUri: https://graph.microsoft.com/v1.0/users?$top=1
+      ResponseStatusCode: 200
+      UserAgent: python-requests/2.32
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: Azure change
+  tables:
+    AzureActivity:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Caller: aaaaaaaa-0000-0000-0000-000000000001
+      CallerIpAddress: 198.51.100.7
+      OperationNameValue: MICROSOFT.KEYVAULT/VAULTS/WRITE
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: Secret read from Key Vault
+  tables:
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      CallerIpAddress: 198.51.100.7
+      OperationName: SecretGet
+      Identity:
+        claim:
+          appid: bbbbbbbb-0000-0000-0000-000000000001
+          http://schemas.microsoft.com/identity/claims/objectidentifier: aaaaaaaa-0000-0000-0000-000000000001
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: One application active in all three
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: GET
+      RequestUri: https://graph.microsoft.com/v1.0/users?$top=1
+      ResponseStatusCode: 200
+      UserAgent: python-requests/2.32
+    AzureActivity:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Caller: aaaaaaaa-0000-0000-0000-000000000001
+      CallerIpAddress: 198.51.100.7
+      OperationNameValue: MICROSOFT.KEYVAULT/VAULTS/WRITE
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      CallerIpAddress: 198.51.100.7
+      OperationName: SecretGet
+      Identity:
+        claim:
+          appid: bbbbbbbb-0000-0000-0000-000000000001
+          http://schemas.microsoft.com/identity/claims/objectidentifier: aaaaaaaa-0000-0000-0000-000000000001
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+negative_cases:
+- name: Address not in threat intelligence
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 203.0.113.10
+      RequestMethod: GET
+      RequestUri: https://graph.microsoft.com/v1.0/users?$top=1
+      ResponseStatusCode: 200
+      UserAgent: python-requests/2.32
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: Graph call for a signed-in user
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: u1
+      IPAddress: 198.51.100.7
+      RequestMethod: GET
+      RequestUri: https://graph.microsoft.com/v1.0/users?$top=1
+      ResponseStatusCode: 200
+      UserAgent: python-requests/2.32
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: Azure change by a user
+  tables:
+    AzureActivity:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Caller: admin@example.com
+      CallerIpAddress: 198.51.100.7
+      OperationNameValue: MICROSOFT.KEYVAULT/VAULTS/WRITE
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: Secret read by a user
+  tables:
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      CallerIpAddress: 198.51.100.7
+      OperationName: SecretGet
+      Identity:
+        claim:
+          appid: bbbbbbbb-0000-0000-0000-000000000001
+          http://schemas.microsoft.com/identity/claims/objectidentifier: aaaaaaaa-0000-0000-0000-000000000001
+          http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn: admin@example.com
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: Deleted indicator
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: GET
+      RequestUri: https://graph.microsoft.com/v1.0/users?$top=1
+      ResponseStatusCode: 200
+      UserAgent: python-requests/2.32
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: true
+      Confidence: 80
+- name: Exempt application
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: GET
+      RequestUri: https://graph.microsoft.com/v1.0/users?$top=1
+      ResponseStatusCode: 200
+      UserAgent: python-requests/2.32
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+    WorkloadIdentities:
+    - SearchKey: bbbbbbbb-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      AppObjectId: ''
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: App 1
+      Tier: Standard
+      Owners: ''
+      ExemptRules: tiactivity

@@ -1,0 +1,201 @@
+rule: detections/rules/workload_ti_signin.yaml
+now: '2026-12-16T01:30:00Z'
+positive_cases:
+- name: Sign-in from a malicious address
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '0'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: Bad credential from a malicious address
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '7000215'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: IPv6 address in a different case
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 2001:DB8::1
+      Location: RO
+      ResultType: '0'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv6-addr:value
+      ObservableValue: 2001:db8::1
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+negative_cases:
+- name: Address not in threat intelligence
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 203.0.113.10
+      Location: RO
+      ResultType: '0'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: Low-confidence indicator
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '0'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 20
+- name: Expired indicator
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '0'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+      ValidUntil: '2026-12-11T00:00:00Z'
+- name: Indicator that was since turned off
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '0'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+    - TimeGenerated: '2026-12-12T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: false
+      IsDeleted: false
+      Confidence: 80
+- name: Sign-in handled by an earlier run
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-15T20:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '0'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+- name: Exempt application
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: App 1
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResultType: '0'
+      ResourceDisplayName: Microsoft Graph
+      ServicePrincipalCredentialKeyId: k1
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.7
+      IsActive: true
+      IsDeleted: false
+      Confidence: 80
+    WorkloadIdentities:
+    - SearchKey: bbbbbbbb-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      AppObjectId: ''
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: App 1
+      Tier: Standard
+      Owners: ''
+      ExemptRules: tisignin
