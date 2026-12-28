@@ -125,17 +125,16 @@ def _to_str(val: Any) -> str:
 
 
 def _kql_has(haystack: str, needle: str, case_sensitive: bool = False) -> bool:
-    """Approximate KQL 'has' term/substring match (case-insensitive unless case_sensitive)."""
-    h = haystack if case_sensitive else haystack.lower()
-    n = needle if case_sensitive else needle.lower()
-    if not n:
+    """KQL 'has': the text must start and end on a term boundary, even if it has punctuation.
+
+    A term is a run of letters and digits, so `has "-enc"` does not match "-encodedcommand".
+    """
+    if not needle:
         return True
-    # Match when needle is present; if alphanumeric word, check word-like boundaries too.
-    if n not in h:
-        return False
-    if re.fullmatch(r"[a-zA-Z0-9_]+", n):
-        return bool(re.search(rf"(?<![A-Za-z0-9_]){re.escape(n)}(?![A-Za-z0-9_])", h))
-    return True
+    before = r"(?<![A-Za-z0-9])" if needle[0].isalnum() else ""
+    after = r"(?![A-Za-z0-9])" if needle[-1].isalnum() else ""
+    flags = 0 if case_sensitive else re.IGNORECASE
+    return re.search(before + re.escape(needle) + after, haystack, flags) is not None
 
 
 class _ExprParser:

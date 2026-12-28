@@ -4,7 +4,7 @@ description: >-
   Detects PHP interpreter or PHP-FPM/CGI worker processes launching OS shells or network
   download utilities, indicating exploitation of critical PHP vulnerabilities.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
@@ -54,7 +54,7 @@ defender_xdr:
       column: DeviceId
 query: |
   DeviceProcessEvents
-  | where InitiatingProcessFileName has_any ("php", "php-cgi", "php-fpm")
+  | where InitiatingProcessFileName startswith "php"
   | where FileName in~ ("sh", "bash", "dash", "cmd.exe", "powershell.exe", "curl", "wget", "python3", "perl")
   | project Timestamp, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
 false_positives:

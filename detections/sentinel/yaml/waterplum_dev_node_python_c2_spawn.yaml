@@ -22,15 +22,17 @@ query: 'DeviceProcessEvents
 
   | where FileName in~ ("powershell.exe", "pwsh.exe", "cmd.exe", "sh", "bash", "curl", "wget")
 
-  | where ProcessCommandLine has_any ("-enc", "base64", "eval(", "curl ", "wget ", "http://", "https://")
+  | where ProcessCommandLine has_any ("-enc", "-encodedcommand", "base64", "eval(", "curl ", "wget ",
+  "http://", "https://")
 
-  | where ProcessCommandLine has_any ("| sh", "| bash", "iex", "invoke-expression", "-enc", "base64")
+  | where ProcessCommandLine has_any ("| sh", "| bash", "iex", "invoke-expression", "-enc", "-encodedcommand",
+  "base64")
 
   | project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine,
   ReportId
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

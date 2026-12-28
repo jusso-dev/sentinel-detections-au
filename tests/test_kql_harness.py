@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from pipeline.kql_harness import evaluate_kql, render_datatable_kql, run_harness
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -87,3 +89,19 @@ def test_render_datatable_kql_wraps_query() -> None:
 
 def test_all_repository_rules_pass_kql_harness() -> None:
     assert run_harness(REPO_ROOT) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "needle", "expected"),
+    [
+        ("powershell.exe -enc SQBF", "-enc", True),
+        ("powershell.exe -EncodedCommand SQBF", "-enc", False),
+        ("7z.exe a -pSecret x.7z", " -p", False),
+        ("curl https://example.com", "https://", True),
+        ("North America", "amer", False),
+        ("a_shadow_copy", "shadow", True),
+    ],
+)
+def test_has_matches_whole_terms(text: str, needle: str, expected: bool) -> None:
+    rows = [{"Text": text}]
+    assert bool(evaluate_kql(f'T | where Text has "{needle}"', {"T": rows})) is expected

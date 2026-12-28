@@ -26,6 +26,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- **Five rules missed common attacks** because `has` matches whole terms, and the test harness did not. The harness is now strict.
+  - `apt_archive_staging_exfil` 1.0.1 finds passwords attached to the switch, such as `-pSecret`, and split volumes.
+  - `lotl_encoded_powershell` 1.0.1 finds every shortened form of `-EncodedCommand`, with a dash or a slash.
+  - `waterplum_dev_node_python_c2_spawn` 1.0.1 finds the full `-EncodedCommand` switch.
+  - `web_php_cgi_child_shell` 1.0.1 and `web_php_suspicious_file_drop` 1.0.1 find versioned PHP programs, such as `php8.2`.
 - `soc_azure_privileged_role_assignment` 1.0.1 no longer alerts on role assignments that failed. It now looks back one day, so it can match a request to its result.
 - `identity_ai_service_app_credential_add` 1.0.2 no longer alerts on service principal updates that did not change a credential.
 - **Defender XDR import works with the current Microsoft Graph v1.0 API.** Payloads now send `id`, `status`, `schedule.frequency`, `tactics` and `entityMappings`. The fields used before were [removed on 2026-10-01](https://learn.microsoft.com/en-us/graph/api/resources/security-alerttemplate?view=graph-rest-beta).
