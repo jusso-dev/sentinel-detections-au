@@ -1,0 +1,102 @@
+id: 6a83223f-fa9f-50f7-816b-5104189babfd
+name: High-Privilege Permission or Entra Role Granted to a Service Principal
+description: >-
+  Detects a service principal being granted an application permission or Microsoft Entra role
+  that can take over the tenant or read mail and files across it.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1098.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ActorId
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ActorIp
+custom_details:
+  ServicePrincipalId: ServicePrincipalId
+  GrantedAccess: GrantedAccess
+  GrantType: GrantType
+  Impact: Impact
+  SelfGranted: SelfGranted
+  ResourceApi: ResourceApi
+  Tier: Tier
+  Actor: Actor
+query: |
+  // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
+  let Apps = _GetWatchlist("WorkloadIdentities")
+      | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
+      | mv-expand Id = Ids to typeof(string)
+      | extend Id = tolower(Id)
+      | where isnotempty(Id)
+      | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;
+  // Approved automation, such as a secret rotation pipeline, is matched as the actor.
+  let ExemptActors = Apps
+      | where ExemptRules has "grant"
+      | project Id;
+  // Each of these can be used to become Global Administrator or to weaken sign-in controls.
+  let TakeoverAccess = dynamic(["RoleManagement.ReadWrite.Directory", "AppRoleAssignment.ReadWrite.All", "Application.ReadWrite.All", "Directory.ReadWrite.All", "PrivilegedAccess.ReadWrite.AzureADGroup", "PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup", "RoleAssignmentSchedule.ReadWrite.Directory", "RoleEligibilitySchedule.ReadWrite.Directory", "Policy.ReadWrite.ConditionalAccess", "UserAuthenticationMethod.ReadWrite.All", "Global Administrator", "Privileged Role Administrator", "Privileged Authentication Administrator", "Application Administrator", "Cloud Application Administrator", "Hybrid Identity Administrator", "Conditional Access Administrator", "Security Administrator", "User Administrator", "Authentication Administrator", "Intune Administrator"]);
+  let DataAccess = dynamic(["Mail.Read", "Mail.ReadWrite", "Mail.Send", "MailboxSettings.ReadWrite", "Files.Read.All", "Files.ReadWrite.All", "Sites.Read.All", "Sites.ReadWrite.All", "Sites.FullControl.All", "Chat.Read.All", "ChannelMessage.Read.All", "full_access_as_app", "Exchange.ManageAsApp", "Exchange Administrator", "SharePoint Administrator", "Global Reader"]);
+  AuditLogs
+  | where ingestion_time() > ago(1h)
+  | where Result =~ "success"
+  | where OperationName in~ ("Add app role assignment to service principal", "Add member to role", "Add scoped member to role")
+  | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), ActorId = tolower(coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))), ActorIp = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), ActorIsApp = isnotempty(tostring(InitiatedBy.app.displayName))
+  | where ActorId !in (ExemptActors)
+  | extend IsRole = OperationName has "member to role", EventId = Id
+  | mv-expand Target = TargetResources
+  | mv-expand Property = Target.modifiedProperties
+  | extend TargetType = tostring(Target.type), Name = tostring(Property.displayName), Value = replace_string(tostring(Property.newValue), "\"", "")
+  // Read properties by name, because their order changes between tenants.
+  | summarize Permission = take_anyif(Value, Name =~ "AppRole.Value"), RoleName = take_anyif(Value, Name =~ "Role.DisplayName"), ClientName = take_anyif(Value, Name =~ "ServicePrincipal.DisplayName"), ClientId = take_anyif(Value, Name =~ "ServicePrincipal.ObjectID"), TargetName = take_anyif(tostring(Target.displayName), TargetType =~ "ServicePrincipal"), TargetId = take_anyif(tostring(Target.id), TargetType =~ "ServicePrincipal") by EventId, TimeGenerated, IsRole, Actor, ActorId, ActorIp
+  // For a role the target is the service principal. For a permission the target is the API.
+  | extend GrantedAccess = iff(IsRole, RoleName, Permission), AppName = iff(IsRole, TargetName, ClientName), ServicePrincipalId = iff(IsRole, TargetId, ClientId), ResourceApi = iff(IsRole, "Microsoft Entra ID", TargetName), GrantType = iff(IsRole, "Entra role", "Application permission")
+  // Users given a role have no service principal target, so this drops them.
+  | where isnotempty(ServicePrincipalId)
+  | extend Impact = case(GrantedAccess in~ (TakeoverAccess), "Tenant takeover", GrantedAccess in~ (DataAccess), "Tenant-wide data access", "")
+  | where isnotempty(Impact)
+  | extend SelfGranted = ActorId =~ ServicePrincipalId, Id = tolower(ServicePrincipalId)
+  | join kind=leftouter Apps on Id
+  | where ExemptRules !has "grant"
+  | project TimeGenerated, AppName, ServicePrincipalId, GrantedAccess, GrantType, Impact, SelfGranted, ResourceApi, Actor, ActorId, ActorIp, Tier
+false_positives:
+  - Approved onboarding of backup, migration or security products.
+  - Terraform or Bicep pipelines that manage application permissions.
+references:
+  - https://learn.microsoft.com/en-us/graph/permissions-reference
+  - https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/permissions-reference
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://attack.mitre.org/techniques/T1098/003/

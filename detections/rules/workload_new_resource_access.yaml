@@ -1,0 +1,95 @@
+id: 0b6c64b4-737d-52f6-a041-810837be46ea
+name: Workload Identity Accessed a Sensitive Resource for the First Time
+description: >-
+  Detects an established service principal or managed identity signing in to a sensitive
+  resource, such as Microsoft Graph or Key Vault, that it has not used in the previous 14 days.
+  Crown jewel identities alert on any new resource.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - LateralMovement
+  - PrivilegeEscalation
+  - Persistence
+techniques:
+  - T1078.004
+  - T1550.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AADServicePrincipalSignInLogs
+  - AADManagedIdentitySignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AADServicePrincipalSignInLogs
+      - AADManagedIdentitySignInLogs
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppName
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+custom_details:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  IdentityType: IdentityType
+  NewResource: NewResource
+  NewResourceId: ResourceIdentity
+  KnownResources: KnownResources
+  SignIns: SignIns
+  Tier: Tier
+query: |
+  // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
+  let Apps = _GetWatchlist("WorkloadIdentities")
+      | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
+      | mv-expand Id = Ids to typeof(string)
+      | extend Id = tolower(Id)
+      | where isnotempty(Id)
+      | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;
+  // Microsoft Graph, Azure AD Graph, Key Vault, Azure Resource Manager, Storage, SQL, Exchange Online, SharePoint Online.
+  let SensitiveIds = dynamic(["00000003-0000-0000-c000-000000000000", "00000002-0000-0000-c000-000000000000", "cfa8b339-82a2-471a-a3c9-0fc0be7a4093", "797f4846-ba00-4fd7-ba43-dac1f8f63013", "e406a681-f3d4-42a8-90b6-c2b029497af1", "022907d3-0f1b-48f7-badc-1ba6abab6d66", "00000002-0000-0ff1-ce00-000000000000", "00000003-0000-0ff1-ce00-000000000000"]);
+  let SensitiveNames = dynamic(["Microsoft Graph", "Windows Azure Active Directory", "Azure Key Vault", "Azure Resource Manager", "Windows Azure Service Management API", "Azure Storage", "Azure SQL Database", "Office 365 Exchange Online", "Office 365 SharePoint Online"]);
+  let SignIns = union isfuzzy=true
+      (AADServicePrincipalSignInLogs | where ResultType == "0" | project TimeGenerated, IngestedAt = ingestion_time(), IdentityType = "Service principal", ServicePrincipalId, ServicePrincipalName, AppId, ResourceIdentity, ResourceDisplayName, IPAddress),
+      (AADManagedIdentitySignInLogs | where ResultType == "0" | project TimeGenerated, IngestedAt = ingestion_time(), IdentityType = "Managed identity", ServicePrincipalId, ServicePrincipalName, AppId, ResourceIdentity, ResourceDisplayName, IPAddress);
+  let Access = materialize(SignIns
+      | where isnotempty(ResourceIdentity)
+      | summarize FirstSeen = min(IngestedAt), LastSignIn = max(TimeGenerated), SignInCount = count(), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), NewResource = take_any(ResourceDisplayName), IPAddress = take_anyif(IPAddress, isnotempty(IPAddress)) by ServicePrincipalId, IdentityType, ResourceIdentity);
+  // A week of history is needed, so new identities do not alert.
+  let Baseline = Access
+      | where FirstSeen <= ago(1h)
+      | summarize HistoryStart = min(FirstSeen), KnownResources = make_set(NewResource, 20) by ServicePrincipalId
+      | where HistoryStart <= ago(7d);
+  Access
+  | where FirstSeen > ago(1h)
+  | join kind=inner Baseline on ServicePrincipalId
+  | extend Id = tolower(ServicePrincipalId)
+  | join kind=leftouter Apps on Id
+  | where ExemptRules !has "resource"
+  | where ResourceIdentity in~ (SensitiveIds) or NewResource in~ (SensitiveNames) or Tier =~ "CrownJewel"
+  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IdentityType, NewResource, ResourceIdentity, KnownResources, SignIns = SignInCount, IPAddress, Tier
+false_positives:
+  - A new application release that calls another API.
+  - Jobs that run less often than every 14 days.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadmanagedidentitysigninlogs
+  - https://attack.mitre.org/techniques/T1550/001/

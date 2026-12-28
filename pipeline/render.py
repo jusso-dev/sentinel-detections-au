@@ -233,6 +233,11 @@ def render_sentinel_yaml(rule: dict[str, Any]) -> dict[str, Any]:
             for em in entity_mappings
         ]
 
+    if rule.get("custom_details"):
+        out["customDetails"] = dict(rule["custom_details"])
+    if rule.get("event_grouping"):
+        out["eventGroupingSettings"] = {"aggregationKind": rule["event_grouping"]}
+
     return out
 
 
@@ -269,11 +274,13 @@ def render_sentinel_arm(rule: dict[str, Any]) -> dict[str, Any]:
             },
         },
         "eventGroupingSettings": {
-            "aggregationKind": "SingleAlert",
+            "aggregationKind": rule.get("event_grouping", "SingleAlert"),
         },
     }
     if subs:
         properties["subTechniques"] = subs
+    if rule.get("custom_details"):
+        properties["customDetails"] = dict(rule["custom_details"])
 
     entity_mappings = rule.get("entity_mappings")
     if entity_mappings:

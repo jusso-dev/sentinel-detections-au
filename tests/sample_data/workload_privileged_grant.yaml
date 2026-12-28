@@ -1,0 +1,268 @@
+rule: detections/rules/workload_privileged_grant.yaml
+now: '2026-12-16T01:30:00Z'
+positive_cases:
+- name: Takeover permission
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add app role assignment to service principal
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: 99999999-0000-0000-0000-000000000001
+        displayName: Microsoft Graph
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: AppRole.Id
+          newValue: '"x"'
+        - displayName: AppRole.Value
+          newValue: '"RoleManagement.ReadWrite.Directory"'
+        - displayName: ServicePrincipal.ObjectID
+          newValue: '"aaaaaaaa-0000-0000-0000-000000000001"'
+        - displayName: ServicePrincipal.DisplayName
+          newValue: '"Payroll Sync"'
+- name: Mail permission
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add app role assignment to service principal
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: 99999999-0000-0000-0000-000000000001
+        displayName: Microsoft Graph
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: AppRole.Id
+          newValue: '"x"'
+        - displayName: AppRole.Value
+          newValue: '"Mail.Read"'
+        - displayName: ServicePrincipal.ObjectID
+          newValue: '"aaaaaaaa-0000-0000-0000-000000000001"'
+        - displayName: ServicePrincipal.DisplayName
+          newValue: '"Payroll Sync"'
+- name: Privileged Entra role
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add member to role
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: aaaaaaaa-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: Role.ObjectID
+          newValue: '"y"'
+        - displayName: Role.DisplayName
+          newValue: '"Global Administrator"'
+- name: Application granted itself a permission
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add app role assignment to service principal
+      Result: success
+      InitiatedBy:
+        app:
+          displayName: Payroll Sync
+          servicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      TargetResources:
+      - id: 99999999-0000-0000-0000-000000000001
+        displayName: Microsoft Graph
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: AppRole.Id
+          newValue: '"x"'
+        - displayName: AppRole.Value
+          newValue: '"AppRoleAssignment.ReadWrite.All"'
+        - displayName: ServicePrincipal.ObjectID
+          newValue: '"aaaaaaaa-0000-0000-0000-000000000001"'
+        - displayName: ServicePrincipal.DisplayName
+          newValue: '"Payroll Sync"'
+negative_cases:
+- name: Low-privilege permission
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add app role assignment to service principal
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: 99999999-0000-0000-0000-000000000001
+        displayName: Microsoft Graph
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: AppRole.Id
+          newValue: '"x"'
+        - displayName: AppRole.Value
+          newValue: '"User.Read.All"'
+        - displayName: ServicePrincipal.ObjectID
+          newValue: '"aaaaaaaa-0000-0000-0000-000000000001"'
+        - displayName: ServicePrincipal.DisplayName
+          newValue: '"Payroll Sync"'
+- name: Similar but narrower permission
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add app role assignment to service principal
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: 99999999-0000-0000-0000-000000000001
+        displayName: Microsoft Graph
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: AppRole.Id
+          newValue: '"x"'
+        - displayName: AppRole.Value
+          newValue: '"Mail.ReadBasic.All"'
+        - displayName: ServicePrincipal.ObjectID
+          newValue: '"aaaaaaaa-0000-0000-0000-000000000001"'
+        - displayName: ServicePrincipal.DisplayName
+          newValue: '"Payroll Sync"'
+- name: Role given to a user
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add member to role
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: aaaaaaaa-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: User
+        modifiedProperties:
+        - displayName: Role.ObjectID
+          newValue: '"y"'
+        - displayName: Role.DisplayName
+          newValue: '"Global Administrator"'
+- name: Low-privilege role
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add member to role
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: aaaaaaaa-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: Role.ObjectID
+          newValue: '"y"'
+        - displayName: Role.DisplayName
+          newValue: '"Message Center Reader"'
+- name: Exempt application
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add app role assignment to service principal
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: 99999999-0000-0000-0000-000000000001
+        displayName: Microsoft Graph
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: AppRole.Id
+          newValue: '"x"'
+        - displayName: AppRole.Value
+          newValue: '"RoleManagement.ReadWrite.Directory"'
+        - displayName: ServicePrincipal.ObjectID
+          newValue: '"aaaaaaaa-0000-0000-0000-000000000001"'
+        - displayName: ServicePrincipal.DisplayName
+          newValue: '"Payroll Sync"'
+    WorkloadIdentities:
+    - SearchKey: bbbbbbbb-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      AppObjectId: CCCCCCCC-0000-0000-0000-000000000001
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      Tier: Standard
+      Owners: ''
+      ExemptRules: grant
+- name: Approved pipeline
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add app role assignment to service principal
+      Result: success
+      InitiatedBy:
+        app:
+          displayName: Rotation Pipeline
+          servicePrincipalId: eeeeeeee-0000-0000-0000-000000000001
+      TargetResources:
+      - id: 99999999-0000-0000-0000-000000000001
+        displayName: Microsoft Graph
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: AppRole.Id
+          newValue: '"x"'
+        - displayName: AppRole.Value
+          newValue: '"RoleManagement.ReadWrite.Directory"'
+        - displayName: ServicePrincipal.ObjectID
+          newValue: '"aaaaaaaa-0000-0000-0000-000000000001"'
+        - displayName: ServicePrincipal.DisplayName
+          newValue: '"Payroll Sync"'
+    WorkloadIdentities:
+    - SearchKey: eeeeeeee-0000-0000-0000-000000000001
+      AppId: ''
+      AppObjectId: ''
+      ServicePrincipalId: eeeeeeee-0000-0000-0000-000000000001
+      DisplayName: Rotation Pipeline
+      Tier: Standard
+      Owners: ''
+      ExemptRules: grant

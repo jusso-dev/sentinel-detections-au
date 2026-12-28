@@ -1,0 +1,101 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/0b6c64b4-737d-52f6-a041-810837be46ea')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/0b6c64b4-737d-52f6-a041-810837be46ea')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Workload Identity Accessed a Sensitive Resource for the First Time",
+        "description": "Detects an established service principal or managed identity signing in to a sensitive resource, such as Microsoft Graph or Key Vault, that it has not used in the previous 14 days. Crown jewel identities alert on any new resource. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Microsoft Graph, Azure AD Graph, Key Vault, Azure Resource Manager, Storage, SQL, Exchange Online, SharePoint Online.\nlet SensitiveIds = dynamic([\"00000003-0000-0000-c000-000000000000\", \"00000002-0000-0000-c000-000000000000\", \"cfa8b339-82a2-471a-a3c9-0fc0be7a4093\", \"797f4846-ba00-4fd7-ba43-dac1f8f63013\", \"e406a681-f3d4-42a8-90b6-c2b029497af1\", \"022907d3-0f1b-48f7-badc-1ba6abab6d66\", \"00000002-0000-0ff1-ce00-000000000000\", \"00000003-0000-0ff1-ce00-000000000000\"]);\nlet SensitiveNames = dynamic([\"Microsoft Graph\", \"Windows Azure Active Directory\", \"Azure Key Vault\", \"Azure Resource Manager\", \"Windows Azure Service Management API\", \"Azure Storage\", \"Azure SQL Database\", \"Office 365 Exchange Online\", \"Office 365 SharePoint Online\"]);\nlet SignIns = union isfuzzy=true\n    (AADServicePrincipalSignInLogs | where ResultType == \"0\" | project TimeGenerated, IngestedAt = ingestion_time(), IdentityType = \"Service principal\", ServicePrincipalId, ServicePrincipalName, AppId, ResourceIdentity, ResourceDisplayName, IPAddress),\n    (AADManagedIdentitySignInLogs | where ResultType == \"0\" | project TimeGenerated, IngestedAt = ingestion_time(), IdentityType = \"Managed identity\", ServicePrincipalId, ServicePrincipalName, AppId, ResourceIdentity, ResourceDisplayName, IPAddress);\nlet Access = materialize(SignIns\n    | where isnotempty(ResourceIdentity)\n    | summarize FirstSeen = min(IngestedAt), LastSignIn = max(TimeGenerated), SignInCount = count(), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), NewResource = take_any(ResourceDisplayName), IPAddress = take_anyif(IPAddress, isnotempty(IPAddress)) by ServicePrincipalId, IdentityType, ResourceIdentity);\n// A week of history is needed, so new identities do not alert.\nlet Baseline = Access\n    | where FirstSeen <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownResources = make_set(NewResource, 20) by ServicePrincipalId\n    | where HistoryStart <= ago(7d);\nAccess\n| where FirstSeen > ago(1h)\n| join kind=inner Baseline on ServicePrincipalId\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"resource\"\n| where ResourceIdentity in~ (SensitiveIds) or NewResource in~ (SensitiveNames) or Tier =~ \"CrownJewel\"\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IdentityType, NewResource, ResourceIdentity, KnownResources, SignIns = SignInCount, IPAddress, Tier",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "LateralMovement",
+          "PrivilegeEscalation",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078",
+          "T1550"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004",
+          "T1550.001"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "IdentityType": "IdentityType",
+          "NewResource": "NewResource",
+          "NewResourceId": "ResourceIdentity",
+          "KnownResources": "KnownResources",
+          "SignIns": "SignIns",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

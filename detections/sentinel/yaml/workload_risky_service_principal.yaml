@@ -1,0 +1,77 @@
+id: 90680c78-69dc-5af7-80cd-0beee613cfe9
+name: Risky Service Principal or Rising Workload Identity Risk
+description: 'Detects a new Microsoft Entra ID Protection risk detection for a service principal, such
+  as leaked credentials or anomalous sign-ins, or a rise in its overall risk level. Needs Microsoft Entra
+  Workload ID Premium. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1078.004
+query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
+  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
+  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
+  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
+  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
+  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
+  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// These detections\
+  \ matter at any risk level.\nlet AlwaysAlert = dynamic([\"leakedCredentials\", \"adminConfirmedServicePrincipalCompromised\"\
+  , \"maliciousApplication\", \"investigationsThreatIntelligence\"]);\n// Entra ID Protection writes a\
+  \ detection again when it changes. Skip versions already seen.\nlet SeenDetections = AADServicePrincipalRiskEvents\n\
+  \    | where ingestion_time() <= ago(1h)\n    | project Id, RiskState, RiskLevel;\nlet NewDetections\
+  \ = AADServicePrincipalRiskEvents\n    | where ingestion_time() > ago(1h)\n    | where RiskState in~\
+  \ (\"atRisk\", \"confirmedCompromised\")\n    | where RiskLevel in~ (\"medium\", \"high\") or RiskEventType\
+  \ in~ (AlwaysAlert)\n    | join kind=leftanti SeenDetections on Id, RiskState, RiskLevel\n    | project\
+  \ TimeGenerated, ServicePrincipalId, AppId, AppName = ServicePrincipalDisplayName, IPAddress = IpAddress,\
+  \ RiskLevel, RiskState, Signal = strcat(\"Detection: \", RiskEventType);\n// Rank the overall risk so\
+  \ that only a rise raises an alert.\nlet RiskHistory = AADRiskyServicePrincipals\n    | extend Rank\
+  \ = case(RiskState =~ \"confirmedCompromised\", 4, RiskState !~ \"atRisk\", 0, RiskLevel =~ \"high\"\
+  , 3, RiskLevel =~ \"medium\", 2, RiskLevel =~ \"low\", 1, 0);\nlet PreviousRisk = RiskHistory\n    |\
+  \ where ingestion_time() <= ago(1h)\n    | summarize arg_max(TimeGenerated, Rank) by Id\n    | project\
+  \ Id, PreviousRank = Rank;\nlet Escalations = RiskHistory\n    | where ingestion_time() > ago(1h)\n\
+  \    | summarize arg_max(TimeGenerated, Rank, AppId, DisplayName, RiskLevel, RiskState) by Id\n    |\
+  \ join kind=leftouter PreviousRisk on Id\n    | where Rank >= 2 and (isnull(PreviousRank) or Rank >\
+  \ PreviousRank)\n    | project TimeGenerated, ServicePrincipalId = Id, AppId, AppName = DisplayName,\
+  \ IPAddress = \"\", RiskLevel, RiskState, Signal = strcat(\"Overall risk rose to \", RiskState, \",\
+  \ \", RiskLevel);\nunion isfuzzy=true NewDetections, Escalations\n| summarize arg_max(TimeGenerated,\
+  \ AppId, AppName, RiskLevel, RiskState), Signals = make_set(Signal, 20), IPAddress = take_anyif(IPAddress,\
+  \ isnotempty(IPAddress)) by ServicePrincipalId\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter\
+  \ Apps on Id\n| where ExemptRules !has \"risk\"\n| project TimeGenerated, AppName, AppId, ServicePrincipalId,\
+  \ IPAddress, RiskLevel, RiskState, Signals, Tier\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AADServicePrincipalRiskEvents
+  - AADRiskyServicePrincipals
+entityMappings:
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppName
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: ServicePrincipalId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+customDetails:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  Signals: Signals
+  RiskLevel: RiskLevel
+  RiskState: RiskState
+  Tier: Tier
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

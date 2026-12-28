@@ -1,0 +1,290 @@
+rule: detections/rules/workload_owner_added.yaml
+now: '2026-12-16T01:30:00Z'
+positive_cases:
+- name: Actor added themselves to an existing application
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add owner to application
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: dddddddd-0000-0000-0000-000000000001
+        displayName: New Owner
+        type: User
+        modifiedProperties:
+        - displayName: Application.ObjectID
+          newValue: '"cccccccc-0000-0000-0000-000000000001"'
+        - displayName: Application.DisplayName
+          newValue: '"Payroll Sync"'
+        userPrincipalName: admin@example.com
+      - id: cccccccc-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: Application
+        modifiedProperties: []
+- name: Guest owner
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add owner to application
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: dddddddd-0000-0000-0000-000000000002
+        displayName: New Owner
+        type: User
+        modifiedProperties:
+        - displayName: Application.ObjectID
+          newValue: '"cccccccc-0000-0000-0000-000000000001"'
+        - displayName: Application.DisplayName
+          newValue: '"Payroll Sync"'
+        userPrincipalName: dev_partner.example#EXT#@example.com
+      - id: cccccccc-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: Application
+        modifiedProperties: []
+- name: Application made owner of a service principal
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add owner to service principal
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: dddddddd-0000-0000-0000-000000000002
+        displayName: New Owner
+        type: ServicePrincipal
+        modifiedProperties:
+        - displayName: ServicePrincipal.ObjectID
+          newValue: '"cccccccc-0000-0000-0000-000000000001"'
+        - displayName: ServicePrincipal.DisplayName
+          newValue: '"Payroll Sync"'
+      - id: cccccccc-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: ServicePrincipal
+        modifiedProperties: []
+- name: Crown jewel application
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add owner to application
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: dddddddd-0000-0000-0000-000000000002
+        displayName: New Owner
+        type: User
+        modifiedProperties:
+        - displayName: Application.ObjectID
+          newValue: '"cccccccc-0000-0000-0000-000000000001"'
+        - displayName: Application.DisplayName
+          newValue: '"Payroll Sync"'
+        userPrincipalName: dev@example.com
+      - id: cccccccc-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: Application
+        modifiedProperties: []
+    WorkloadIdentities:
+    - SearchKey: bbbbbbbb-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      AppObjectId: CCCCCCCC-0000-0000-0000-000000000001
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      Tier: CrownJewel
+      Owners: ''
+      ExemptRules: ''
+- name: Owner added at night
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-15T16:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add owner to application
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: dddddddd-0000-0000-0000-000000000002
+        displayName: New Owner
+        type: User
+        modifiedProperties:
+        - displayName: Application.ObjectID
+          newValue: '"cccccccc-0000-0000-0000-000000000001"'
+        - displayName: Application.DisplayName
+          newValue: '"Payroll Sync"'
+        userPrincipalName: dev@example.com
+      - id: cccccccc-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: Application
+        modifiedProperties: []
+      _IngestionTime: '2026-12-16T01:00:00Z'
+negative_cases:
+- name: Colleague added in the change window
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add owner to application
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: dddddddd-0000-0000-0000-000000000002
+        displayName: New Owner
+        type: User
+        modifiedProperties:
+        - displayName: Application.ObjectID
+          newValue: '"cccccccc-0000-0000-0000-000000000001"'
+        - displayName: Application.DisplayName
+          newValue: '"Payroll Sync"'
+        userPrincipalName: dev@example.com
+      - id: cccccccc-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: Application
+        modifiedProperties: []
+- name: Person who just registered the application
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add owner to application
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: dddddddd-0000-0000-0000-000000000001
+        displayName: New Owner
+        type: User
+        modifiedProperties:
+        - displayName: Application.ObjectID
+          newValue: '"cccccccc-0000-0000-0000-000000000001"'
+        - displayName: Application.DisplayName
+          newValue: '"Payroll Sync"'
+        userPrincipalName: admin@example.com
+      - id: cccccccc-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: Application
+        modifiedProperties: []
+    - TimeGenerated: '2026-12-16T00:59:00Z'
+      Id: a0
+      CorrelationId: c0
+      OperationName: Add application
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: cccccccc-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: Application
+        modifiedProperties: []
+- name: Approved pipeline
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-15T16:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add owner to application
+      Result: success
+      InitiatedBy:
+        app:
+          displayName: Rotation Pipeline
+          servicePrincipalId: eeeeeeee-0000-0000-0000-000000000001
+      TargetResources:
+      - id: dddddddd-0000-0000-0000-000000000002
+        displayName: New Owner
+        type: User
+        modifiedProperties:
+        - displayName: Application.ObjectID
+          newValue: '"cccccccc-0000-0000-0000-000000000001"'
+        - displayName: Application.DisplayName
+          newValue: '"Payroll Sync"'
+        userPrincipalName: dev@example.com
+      - id: cccccccc-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: Application
+        modifiedProperties: []
+      _IngestionTime: '2026-12-16T01:00:00Z'
+    WorkloadIdentities:
+    - SearchKey: eeeeeeee-0000-0000-0000-000000000001
+      AppId: ''
+      AppObjectId: ''
+      ServicePrincipalId: eeeeeeee-0000-0000-0000-000000000001
+      DisplayName: Rotation Pipeline
+      Tier: Standard
+      Owners: ''
+      ExemptRules: owner
+- name: Exempt application
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-15T16:00:00Z'
+      Id: a1
+      CorrelationId: c1
+      OperationName: Add owner to application
+      Result: success
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com
+          id: dddddddd-0000-0000-0000-000000000001
+          ipAddress: 203.0.113.10
+      TargetResources:
+      - id: dddddddd-0000-0000-0000-000000000002
+        displayName: New Owner
+        type: User
+        modifiedProperties:
+        - displayName: Application.ObjectID
+          newValue: '"cccccccc-0000-0000-0000-000000000001"'
+        - displayName: Application.DisplayName
+          newValue: '"Payroll Sync"'
+        userPrincipalName: dev@example.com
+      - id: cccccccc-0000-0000-0000-000000000001
+        displayName: Payroll Sync
+        type: Application
+        modifiedProperties: []
+      _IngestionTime: '2026-12-16T01:00:00Z'
+    WorkloadIdentities:
+    - SearchKey: bbbbbbbb-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      AppObjectId: CCCCCCCC-0000-0000-0000-000000000001
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      Tier: Standard
+      Owners: ''
+      ExemptRules: owner

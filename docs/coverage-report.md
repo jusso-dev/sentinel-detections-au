@@ -14,7 +14,7 @@ hunting queries via `python -m pipeline.coverage`.
 | --- | ---: |
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 9 |
-| Canonical detection rules (Sentinel and/or Defender XDR) | 167 |
+| Canonical detection rules (Sentinel and/or Defender XDR) | 174 |
 | Threat hunting queries | 15 |
 | Unique MITRE ATT&CK Enterprise techniques covered | 129 |
 | Unique ASD ISM controls referenced | 10 |
@@ -29,14 +29,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 182 |
+| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 189 |
 | `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 43 |
-| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 53 |
-| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 182 |
-| `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 25 |
+| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 56 |
+| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 189 |
+| `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 26 |
 | `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 8 |
 | `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 7 |
-| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 28 |
+| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 32 |
 | `ISM-1683` | Guidelines for System Access | Central logging of multi-factor authentication events | 2 |
 | `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 9 |
 
@@ -211,6 +211,13 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Suspicious Node.js or Python Developer Runtime Spawning Obfuscated Shell](../detections/rules/waterplum_dev_node_python_c2_spawn.yaml) (`T1059.007, T1059.006`)
 - **Detection:** [PHP Runtime Spawning Interactive Shell or Download Utility](../detections/rules/web_php_cgi_child_shell.yaml) (`T1190, T1059.004`)
 - **Detection:** [Suspicious PHP Web Shell Script Dropped into Webroot](../detections/rules/web_php_suspicious_file_drop.yaml) (`T1505.003`)
+- **Detection:** [High-Privilege Azure Role Assigned to a Service Principal at Broad Scope](../detections/rules/workload_azure_role_assigned.yaml) (`T1098.003`)
+- **Detection:** [Suspicious Credential Added to an Application or Service Principal](../detections/rules/workload_credential_added.yaml) (`T1098.001`)
+- **Detection:** [Workload Identity Accessed a Sensitive Resource for the First Time](../detections/rules/workload_new_resource_access.yaml) (`T1078.004, T1550.001`)
+- **Detection:** [Suspicious Owner Added to an Application or Service Principal](../detections/rules/workload_owner_added.yaml) (`T1098`)
+- **Detection:** [High-Privilege Permission or Entra Role Granted to a Service Principal](../detections/rules/workload_privileged_grant.yaml) (`T1098.003`)
+- **Detection:** [Service Principal Signed In From a New Network or Country](../detections/rules/workload_rare_signin_location.yaml) (`T1078.004`)
+- **Detection:** [Risky Service Principal or Rising Workload Identity Risk](../detections/rules/workload_risky_service_principal.yaml) (`T1078.004`)
 - **Hunting:** [AI Threats Application Credential Change and Role Assignment by One Identity](../hunting/ai-threats/ai_hunt_app_credential_and_role_change.yaml) (`T1098.001, T1098.003`)
 - **Hunting:** [AI Threats Bulk Key Vault Secret Reads Across Vaults](../hunting/ai-threats/ai_hunt_bulk_key_vault_reads.yaml) (`T1555.006`)
 - **Hunting:** [AI Threats Local AI Agents With Risky Settings](../hunting/ai-threats/ai_hunt_local_agents_risky_settings.yaml) (`T1059`)
@@ -323,6 +330,9 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Exchange Mail Flow Rule Created or Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [Non-Browser Process Accessing Browser Credential Stores](../detections/rules/waterplum_browser_credential_access.yaml) (`T1555.003`)
+- **Detection:** [Workload Identity Accessed a Sensitive Resource for the First Time](../detections/rules/workload_new_resource_access.yaml) (`T1078.004, T1550.001`)
+- **Detection:** [Service Principal Signed In From a New Network or Country](../detections/rules/workload_rare_signin_location.yaml) (`T1078.004`)
+- **Detection:** [Risky Service Principal or Rising Workload Identity Risk](../detections/rules/workload_risky_service_principal.yaml) (`T1078.004`)
 - **Hunting:** [AI Threats Bulk Key Vault Secret Reads Across Vaults](../hunting/ai-threats/ai_hunt_bulk_key_vault_reads.yaml) (`T1555.006`)
 - **Hunting:** [AI Threats Commands Reading Several Kinds of Secret Files](../hunting/ai-threats/ai_hunt_multiple_secret_file_reads.yaml) (`T1552.001, T1552.004, T1003.008`)
 - **Hunting:** [AI Threats One IP Address Signing In as Several Service Principals](../hunting/ai-threats/ai_hunt_spn_signins_shared_ip.yaml) (`T1078.004`)
@@ -498,6 +508,13 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Suspicious Node.js or Python Developer Runtime Spawning Obfuscated Shell](../detections/rules/waterplum_dev_node_python_c2_spawn.yaml) (`T1059.007, T1059.006`)
 - **Detection:** [PHP Runtime Spawning Interactive Shell or Download Utility](../detections/rules/web_php_cgi_child_shell.yaml) (`T1190, T1059.004`)
 - **Detection:** [Suspicious PHP Web Shell Script Dropped into Webroot](../detections/rules/web_php_suspicious_file_drop.yaml) (`T1505.003`)
+- **Detection:** [High-Privilege Azure Role Assigned to a Service Principal at Broad Scope](../detections/rules/workload_azure_role_assigned.yaml) (`T1098.003`)
+- **Detection:** [Suspicious Credential Added to an Application or Service Principal](../detections/rules/workload_credential_added.yaml) (`T1098.001`)
+- **Detection:** [Workload Identity Accessed a Sensitive Resource for the First Time](../detections/rules/workload_new_resource_access.yaml) (`T1078.004, T1550.001`)
+- **Detection:** [Suspicious Owner Added to an Application or Service Principal](../detections/rules/workload_owner_added.yaml) (`T1098`)
+- **Detection:** [High-Privilege Permission or Entra Role Granted to a Service Principal](../detections/rules/workload_privileged_grant.yaml) (`T1098.003`)
+- **Detection:** [Service Principal Signed In From a New Network or Country](../detections/rules/workload_rare_signin_location.yaml) (`T1078.004`)
+- **Detection:** [Risky Service Principal or Rising Workload Identity Risk](../detections/rules/workload_risky_service_principal.yaml) (`T1078.004`)
 - **Hunting:** [AI Threats Application Credential Change and Role Assignment by One Identity](../hunting/ai-threats/ai_hunt_app_credential_and_role_change.yaml) (`T1098.001, T1098.003`)
 - **Hunting:** [AI Threats Bulk Key Vault Secret Reads Across Vaults](../hunting/ai-threats/ai_hunt_bulk_key_vault_reads.yaml) (`T1555.006`)
 - **Hunting:** [AI Threats Local AI Agents With Risky Settings](../hunting/ai-threats/ai_hunt_local_agents_risky_settings.yaml) (`T1059`)
@@ -541,6 +558,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Temporary Access Pass Created for a User](../detections/rules/soc_identity_temporary_access_pass.yaml) (`T1556.006`)
 - **Detection:** [Session Token Theft or Adversary-in-the-Middle Risk Detected](../detections/rules/soc_identity_token_theft_risk.yaml) (`T1539, T1557`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
+- **Detection:** [Suspicious Credential Added to an Application or Service Principal](../detections/rules/workload_credential_added.yaml) (`T1098.001`)
 
 #### `ISM-1511`: Backups performed and retained to meet business continuity needs
 
@@ -592,6 +610,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002`)
 - **Detection:** [SharePoint Site Collection Administrator Added](../detections/rules/soc_m365_site_admin_added.yaml) (`T1098.003`)
 - **Detection:** [Linux User Created or Given Administrator Rights](../detections/rules/soc_network_linux_privileged_user.yaml) (`T1136.001, T1098.007`)
+- **Detection:** [High-Privilege Azure Role Assigned to a Service Principal at Broad Scope](../detections/rules/workload_azure_role_assigned.yaml) (`T1098.003`)
+- **Detection:** [Suspicious Credential Added to an Application or Service Principal](../detections/rules/workload_credential_added.yaml) (`T1098.001`)
+- **Detection:** [Suspicious Owner Added to an Application or Service Principal](../detections/rules/workload_owner_added.yaml) (`T1098`)
+- **Detection:** [High-Privilege Permission or Entra Role Granted to a Service Principal](../detections/rules/workload_privileged_grant.yaml) (`T1098.003`)
 - **Hunting:** [AI Threats Application Credential Change and Role Assignment by One Identity](../hunting/ai-threats/ai_hunt_app_credential_and_role_change.yaml) (`T1098.001, T1098.003`)
 
 #### `ISM-1683`: Central logging of multi-factor authentication events
@@ -659,17 +681,17 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1071` | Application Layer Protocol | command-and-control | 4 |
 | `T1071.004` | DNS | command-and-control | 2 |
 | `T1078` | Valid Accounts | initial-access, persistence, privilege-escalation, stealth | 2 |
-| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 15 |
+| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 18 |
 | `T1080` | Taint Shared Content | lateral-movement | 1 |
 | `T1087.002` | Domain Account | discovery | 1 |
 | `T1087.004` | Cloud Account | discovery | 2 |
 | `T1090` | Proxy | command-and-control | 1 |
 | `T1090.001` | Internal Proxy | command-and-control | 1 |
 | `T1090.003` | Multi-hop Proxy | command-and-control | 1 |
-| `T1098` | Account Manipulation | persistence, privilege-escalation | 2 |
-| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 5 |
+| `T1098` | Account Manipulation | persistence, privilege-escalation | 3 |
+| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 6 |
 | `T1098.002` | Additional Email Delegate Permissions | persistence, privilege-escalation | 1 |
-| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 9 |
+| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 11 |
 | `T1098.004` | SSH Authorized Keys | persistence, privilege-escalation | 1 |
 | `T1098.005` | Device Registration | persistence, privilege-escalation | 1 |
 | `T1098.006` | Additional Container Cluster Roles | persistence, privilege-escalation | 1 |
@@ -719,7 +741,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1547` | Boot or Logon Autostart Execution | persistence, privilege-escalation | 1 |
 | `T1547.001` | Registry Run Keys / Startup Folder | persistence, privilege-escalation | 1 |
 | `T1548.002` | Bypass User Account Control | privilege-escalation | 1 |
-| `T1550.001` | Application Access Token | lateral-movement | 1 |
+| `T1550.001` | Application Access Token | lateral-movement | 2 |
 | `T1552` | Unsecured Credentials | credential-access | 2 |
 | `T1552.001` | Credentials In Files | credential-access | 1 |
 | `T1552.004` | Private Keys | credential-access | 1 |

@@ -1,0 +1,102 @@
+id: 90680c78-69dc-5af7-80cd-0beee613cfe9
+name: Risky Service Principal or Rising Workload Identity Risk
+description: >-
+  Detects a new Microsoft Entra ID Protection risk detection for a service principal, such as
+  leaked credentials or anomalous sign-ins, or a rise in its overall risk level. Needs Microsoft
+  Entra Workload ID Premium.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - InitialAccess
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AADServicePrincipalRiskEvents
+  - AADRiskyServicePrincipals
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AADServicePrincipalRiskEvents
+      - AADRiskyServicePrincipals
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppName
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+custom_details:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  Signals: Signals
+  RiskLevel: RiskLevel
+  RiskState: RiskState
+  Tier: Tier
+query: |
+  // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
+  let Apps = _GetWatchlist("WorkloadIdentities")
+      | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
+      | mv-expand Id = Ids to typeof(string)
+      | extend Id = tolower(Id)
+      | where isnotempty(Id)
+      | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;
+  // These detections matter at any risk level.
+  let AlwaysAlert = dynamic(["leakedCredentials", "adminConfirmedServicePrincipalCompromised", "maliciousApplication", "investigationsThreatIntelligence"]);
+  // Entra ID Protection writes a detection again when it changes. Skip versions already seen.
+  let SeenDetections = AADServicePrincipalRiskEvents
+      | where ingestion_time() <= ago(1h)
+      | project Id, RiskState, RiskLevel;
+  let NewDetections = AADServicePrincipalRiskEvents
+      | where ingestion_time() > ago(1h)
+      | where RiskState in~ ("atRisk", "confirmedCompromised")
+      | where RiskLevel in~ ("medium", "high") or RiskEventType in~ (AlwaysAlert)
+      | join kind=leftanti SeenDetections on Id, RiskState, RiskLevel
+      | project TimeGenerated, ServicePrincipalId, AppId, AppName = ServicePrincipalDisplayName, IPAddress = IpAddress, RiskLevel, RiskState, Signal = strcat("Detection: ", RiskEventType);
+  // Rank the overall risk so that only a rise raises an alert.
+  let RiskHistory = AADRiskyServicePrincipals
+      | extend Rank = case(RiskState =~ "confirmedCompromised", 4, RiskState !~ "atRisk", 0, RiskLevel =~ "high", 3, RiskLevel =~ "medium", 2, RiskLevel =~ "low", 1, 0);
+  let PreviousRisk = RiskHistory
+      | where ingestion_time() <= ago(1h)
+      | summarize arg_max(TimeGenerated, Rank) by Id
+      | project Id, PreviousRank = Rank;
+  let Escalations = RiskHistory
+      | where ingestion_time() > ago(1h)
+      | summarize arg_max(TimeGenerated, Rank, AppId, DisplayName, RiskLevel, RiskState) by Id
+      | join kind=leftouter PreviousRisk on Id
+      | where Rank >= 2 and (isnull(PreviousRank) or Rank > PreviousRank)
+      | project TimeGenerated, ServicePrincipalId = Id, AppId, AppName = DisplayName, IPAddress = "", RiskLevel, RiskState, Signal = strcat("Overall risk rose to ", RiskState, ", ", RiskLevel);
+  union isfuzzy=true NewDetections, Escalations
+  | summarize arg_max(TimeGenerated, AppId, AppName, RiskLevel, RiskState), Signals = make_set(Signal, 20), IPAddress = take_anyif(IPAddress, isnotempty(IPAddress)) by ServicePrincipalId
+  | extend Id = tolower(ServicePrincipalId)
+  | join kind=leftouter Apps on Id
+  | where ExemptRules !has "risk"
+  | project TimeGenerated, AppName, AppId, ServicePrincipalId, IPAddress, RiskLevel, RiskState, Signals, Tier
+false_positives:
+  - Approved penetration tests.
+  - A service principal that moved to a new host or region, which raises a suspicious sign-in detection.
+references:
+  - https://learn.microsoft.com/en-us/entra/id-protection/concept-workload-identity-risk
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalriskevents
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadriskyserviceprincipals
+  - https://attack.mitre.org/techniques/T1078/004/

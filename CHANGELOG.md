@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - **SOC baseline** (`detections/rules/soc_*.yaml`) and [guide](docs/soc-baseline.md): seven packs for identity, endpoint, email, Microsoft 365, Azure, network and SOC health. Compiled against the documented Microsoft table schemas and tested against sample data only.
 - **Bulk import with Drover** ([drover.yaml](drover.yaml)): imports every Microsoft Sentinel rule, disabled, with one line for each pack.
+- **Workload identity rules** (`detections/rules/workload_*.yaml`) and [guide](docs/workload-identities.md): seven experimental Microsoft Sentinel rules for service principals, app registrations and managed identities, with one watchlist for exemptions and crown jewels. Compiled against documented columns and tested against sample data only.
+- Rules can set `custom_details` and `event_grouping`, which render to Microsoft Sentinel custom details and alert grouping.
 - `deploy_defender_xdr.py --include` imports one pack at a time. The script now waits when Microsoft Graph throttles it, carries on past a rule the service rejects, and lists it under `failed`.
 - The KQL test harness supports more functions, and `_repeat` for sample rows.
 
