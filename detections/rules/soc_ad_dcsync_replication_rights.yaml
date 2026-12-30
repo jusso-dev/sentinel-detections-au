@@ -1,0 +1,78 @@
+id: 38567a6a-dc35-54ea-9492-fa2ded27c983
+name: 'DCSync: Directory Replication Rights Used by an Account That Is Not a Domain Controller'
+description: >-
+  Detects an account that is not a domain controller using the directory replication rights that
+  DCSync tools such as Mimikatz and Impacket secretsdump need to pull password hashes, including
+  the krbtgt hash. Domain controllers are identified as the computers that issue Kerberos tickets
+  (event 4768). Needs the Audit Directory Service Access subcategory on domain controllers.
+  Microsoft Entra Connect (MSOL_) accounts are skipped because event 4662 has no source address;
+  the rule DCSync: Replication RPC Call From an Unapproved Account or Address covers their misuse.
+  Add any other approved replication accounts to ApprovedAccounts.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1003
+  - T1003.006
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+      - identifier: NTDomain
+        column_name: SubjectDomainName
+      - identifier: Sid
+        column_name: SubjectUserSid
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DomainController
+custom_details:
+  Operations: Operations
+  SubjectDomainName: SubjectDomainName
+event_grouping: AlertPerResult
+query: |
+  let ReplicationRights = dynamic([
+      "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2",  // DS-Replication-Get-Changes-All
+      "89e95b76-444d-4c62-991a-0facbeda640c"   // DS-Replication-Get-Changes-In-Filtered-Set
+  ]);
+  let ApprovedAccounts = dynamic([]);  // approved replication service accounts
+  let DomainControllers = SecurityEvent
+      | where TimeGenerated > ago(1d)
+      | where EventID == 4768
+      | distinct DcName = toupper(tostring(split(Computer, ".")[0]));
+  SecurityEvent
+  | where TimeGenerated > ago(75m)
+  | where EventID == 4662 and ObjectServer =~ "DS"
+  | where Properties has_any (ReplicationRights)
+  | where SubjectUserName !startswith "MSOL_" and SubjectUserName !in~ (ApprovedAccounts)
+  | extend SourceHost = toupper(trim_end(@"\$", SubjectUserName))
+  | where not(SubjectUserName endswith "$" and SourceHost in (DomainControllers))
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Operations = count(), LogonIds = make_set(SubjectLogonId, 10)
+      by SubjectUserName, SubjectDomainName, SubjectUserSid, DomainController = Computer
+false_positives:
+  - Directory synchronisation or identity products that replicate the directory with their own service account. Add them to ApprovedAccounts.
+  - A new domain controller that has not yet issued a Kerberos ticket.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4662
+  - https://attack.mitre.org/techniques/T1003/006/
+  - https://www.cyber.gov.au/sites/default/files/2026-10/Detecting%20and%20mitigating%20Active%20Directory%20compromises%20(August%202026).pdf

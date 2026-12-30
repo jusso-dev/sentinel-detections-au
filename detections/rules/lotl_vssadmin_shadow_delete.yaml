@@ -1,10 +1,14 @@
 id: 6d4e0e1b-8b6a-4f3d-9c2a-1a0b3c4d5e03
 name: Volume Shadow Copy Deletion via Native Utilities
 description: >-
-  Detects deletion of Windows Volume Shadow Copies via vssadmin, wmic or PowerShell to
-  inhibit system recovery during ransomware or destructive post-exploitation activity.
+  Detects deletion of Windows Volume Shadow Copies via vssadmin, wmic, diskshadow or PowerShell,
+  and shrinking of shadow storage with vssadmin resize shadowstorage, which deletes existing
+  copies, to inhibit system recovery during ransomware or destructive post-exploitation activity.
+  Renamed copies of the tools are matched by their original file name. In a ransomware attack
+  these commands run minutes before encryption, so isolate the device first and investigate
+  second. Add backup agents that manage shadow storage to ApprovedParents.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
@@ -55,14 +59,19 @@ defender_xdr:
       identifier: deviceId
       column: DeviceId
 query: |
+  let ApprovedParents = dynamic([]);  // backup agents that manage shadow storage
   DeviceProcessEvents
-  | where FileName in~ ("vssadmin.exe", "wmic.exe", "powershell.exe", "pwsh.exe")
-  | where (ProcessCommandLine has_all ("delete", "shadows"))
-      or (ProcessCommandLine has_all ("shadowcopy", "delete"))
-      or (ProcessCommandLine has_all ("Win32_ShadowCopy", "Delete"))
-  | project Timestamp, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))
+  | where (Tool startswith "vssadmin" and (ProcessCommandLine has_all ("delete", "shadows") or ProcessCommandLine has_all ("resize", "shadowstorage")))
+      or (Tool startswith "wmic" and ProcessCommandLine has_all ("shadowcopy", "delete"))
+      or (Tool startswith "diskshadow" and ProcessCommandLine has_all ("delete", "shadows"))
+      or (Tool in ("powershell.exe", "pwsh.dll", "pwsh.exe") and ProcessCommandLine has "Win32_ShadowCopy" and ProcessCommandLine has_any ("Delete", "Remove-WmiObject", "Remove-CimInstance"))
+  | where InitiatingProcessFileName !in~ (ApprovedParents)
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
 false_positives:
-  - Approved backup software purging expired shadow copies during scheduled maintenance.
+  - Approved backup software purging expired shadow copies or resizing shadow storage during scheduled maintenance.
 references:
   - https://www.cyber.gov.au/advisory/digital-camouflage-crypters-make-malware-undetectable
+  - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/vssadmin-resize-shadowstorage
+  - https://attack.mitre.org/techniques/T1490/
   - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table

@@ -1,0 +1,73 @@
+rule: detections/rules/soc_ad_dcsync_replication_rights.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+  - name: User account replicates password data from a domain controller
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC01.contoso.example
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4662
+          Computer: DC01.contoso.example
+          ObjectServer: DS
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          SubjectUserSid: S-1-5-21-1-1-1-1105
+          SubjectLogonId: '0x3e7a12'
+          Properties: '%%7688 {1131f6ad-9c07-11d1-f79f-00c04fc2dcd2} {19195a5b-6da0-11d0-afd3-00c04fd930c9}'
+  - name: Workstation machine account replicates
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC01.contoso.example
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4662
+          Computer: DC01.contoso.example
+          ObjectServer: DS
+          SubjectUserName: WS042$
+          SubjectDomainName: CONTOSO
+          SubjectUserSid: S-1-5-21-1-1-1-2042
+          SubjectLogonId: '0x3e7a13'
+          Properties: '%%7688 {1131f6ad-9c07-11d1-f79f-00c04fc2dcd2}'
+negative_cases:
+  - name: Domain controller replicates with its partner
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC01.contoso.example
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC02.contoso.example
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4662
+          Computer: DC01.contoso.example
+          ObjectServer: DS
+          SubjectUserName: DC02$
+          SubjectDomainName: CONTOSO
+          SubjectUserSid: S-1-5-21-1-1-1-1001
+          SubjectLogonId: '0x3e7a14'
+          Properties: '%%7688 {1131f6ad-9c07-11d1-f79f-00c04fc2dcd2}'
+  - name: Entra Connect account and ordinary property read
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4662
+          Computer: DC01.contoso.example
+          ObjectServer: DS
+          SubjectUserName: MSOL_0a1b2c3d4e5f
+          SubjectDomainName: CONTOSO
+          SubjectUserSid: S-1-5-21-1-1-1-1300
+          SubjectLogonId: '0x3e7a15'
+          Properties: '%%7688 {1131f6ad-9c07-11d1-f79f-00c04fc2dcd2}'
+        - TimeGenerated: '2026-12-01T03:12:00Z'
+          EventID: 4662
+          Computer: DC01.contoso.example
+          ObjectServer: DS
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          SubjectUserSid: S-1-5-21-1-1-1-1105
+          SubjectLogonId: '0x3e7a12'
+          Properties: '%%7684 {bf967a86-0de6-11d0-a285-00aa003049e2}'

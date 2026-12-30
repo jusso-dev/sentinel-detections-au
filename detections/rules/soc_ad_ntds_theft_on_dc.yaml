@@ -1,0 +1,75 @@
+id: eebb3724-61aa-5d91-be79-73a113a0b17e
+name: Active Directory Database Theft With Shadow Copy or Ntdsutil on a Domain Controller
+description: >-
+  Detects the tools used to copy the Active Directory database (NTDS.dit) on a domain controller:
+  ntdsutil install from media or activate instance, diskshadow, vssadmin create shadow, esentutl
+  against ntds.dit, and copy commands that name ntds.dit or a shadow copy volume. Domain
+  controllers are identified as the computers that issue Kerberos tickets (event 4768). Needs
+  process creation auditing with command lines (event 4688) on domain controllers. The rule Active
+  Directory Database or LSASS Memory Dump Written to Disk covers the same behaviour through
+  Defender for Endpoint.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT15M
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1003
+  - T1003.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: Actor
+      - identifier: NTDomain
+        column_name: SubjectDomainName
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: CommandLine
+custom_details:
+  NewProcessName: NewProcessName
+  ParentProcessName: ParentProcessName
+event_grouping: AlertPerResult
+query: |
+  let DomainControllers = SecurityEvent
+      | where TimeGenerated > ago(1d)
+      | where EventID == 4768
+      | distinct Computer;
+  SecurityEvent
+  | where TimeGenerated > ago(25m)
+  | where EventID == 4688 and Computer in (DomainControllers)
+  | where (NewProcessName endswith @"\ntdsutil.exe" and CommandLine has_any ("ifm", "create full", "ac i ntds", "activate instance ntds"))
+      or (NewProcessName endswith @"\vssadmin.exe" and CommandLine has_all ("create", "shadow"))
+      or (NewProcessName endswith @"\diskshadow.exe")
+      or (NewProcessName endswith @"\esentutl.exe" and CommandLine has "ntds.dit")
+      or (CommandLine has "ntds.dit" and CommandLine has_any ("copy", "HarddiskVolumeShadowCopy", "robocopy"))
+  | project TimeGenerated, Actor = SubjectUserName, SubjectDomainName, Computer, NewProcessName, CommandLine, ParentProcessName
+false_positives:
+  - Backup products that create shadow copies on domain controllers with diskshadow or vssadmin.
+  - Planned install from media for a new domain controller.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4688
+  - https://attack.mitre.org/techniques/T1003/003/
+  - https://www.cyber.gov.au/sites/default/files/2026-10/Detecting%20and%20mitigating%20Active%20Directory%20compromises%20(August%202026).pdf

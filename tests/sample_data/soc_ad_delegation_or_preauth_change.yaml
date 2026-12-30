@@ -1,0 +1,38 @@
+rule: detections/rules/soc_ad_delegation_or_preauth_change.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+  - name: Resource-based constrained delegation written to a server
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 5136
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          EventData: '<EventData><Data Name="ObjectDN">CN=FS01,OU=Servers,DC=contoso,DC=example</Data><Data Name="AttributeLDAPDisplayName">msDS-AllowedToActOnBehalfOfOtherIdentity</Data><Data Name="OperationType">%%14674</Data></EventData>'
+  - name: Pre-authentication disabled on a user
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:12:00Z'
+          EventID: 4738
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          TargetUserName: svc-report
+          UserAccountControl: "\r\n\t\t%%2096"
+negative_cases:
+  - name: Password never expires set on a user
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:12:00Z'
+          EventID: 4738
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          TargetUserName: svc-report
+          UserAccountControl: "\r\n\t\t%%2089"
+  - name: Description attribute changed
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 5136
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          EventData: '<EventData><Data Name="ObjectDN">CN=FS01,OU=Servers,DC=contoso,DC=example</Data><Data Name="AttributeLDAPDisplayName">description</Data><Data Name="OperationType">%%14674</Data></EventData>'

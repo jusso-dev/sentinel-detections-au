@@ -1,0 +1,69 @@
+id: 51e15a8b-c27f-5c75-a3e0-5b3676768001
+name: VMware ESXi Virtual Machines Killed, Snapshots Removed or Host Hardening Disabled
+description: >-
+  Detects the ESXi shell commands that ransomware operators run before encrypting datastores:
+  killing or powering off virtual machines from the shell, removing all snapshots, allowing
+  unsigned binaries to run by turning off execInstalledOnly, and changing remote syslog. Needs ESXi
+  hosts to forward syslog, including shell.log and hostd.log, to a Linux collector running the
+  Azure Monitor Agent.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT15M
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+  - DefenseEvasion
+techniques:
+  - T1489
+  - T1490
+  - T1685
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1511
+  - ISM-1228
+tables:
+  - Syslog
+required_data_connectors:
+  - connector_id: SyslogAma
+    data_types:
+      - Syslog
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: EsxiHost
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: HostAddress
+custom_details:
+  Findings: Findings
+  Events: Events
+event_grouping: AlertPerResult
+query: |
+  Syslog
+  | where TimeGenerated > ago(25m)
+  | where SyslogMessage has_any ("esxcli", "vim-cmd", "execInstalledOnly", "vmkfstools", "esxcfg-advcfg")
+  | extend Finding = case(
+      SyslogMessage matches regex @"(?i)vm\s+process\s+kill", "Virtual machine killed",
+      SyslogMessage matches regex @"(?i)vmsvc/power\.(off|shutdown)", "Virtual machine powered off from the shell",
+      SyslogMessage matches regex @"(?i)vmsvc/snapshot\.removeall", "All snapshots removed",
+      SyslogMessage has "execInstalledOnly" and SyslogMessage matches regex @"(?i)(false|=\s*0|\s0\b)", "Unsigned binaries allowed",
+      SyslogMessage matches regex @"(?i)syslog\s+config\s+set|system\s+syslog\s+.*loghost", "Remote logging changed",
+      "")
+  | where isnotempty(Finding)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Findings = strcat_array(make_set(Finding, 10), "; "), Commands = make_set(SyslogMessage, 25)
+      by EsxiHost = coalesce(HostName, Computer), HostAddress = HostIP
+false_positives:
+  - Administrators powering off virtual machines or cleaning up snapshots from the ESXi shell during maintenance.
+references:
+  - https://learn.microsoft.com/en-us/azure/sentinel/connect-cef-syslog-ama
+  - https://attack.mitre.org/techniques/T1489/
+  - https://attack.mitre.org/techniques/T1490/

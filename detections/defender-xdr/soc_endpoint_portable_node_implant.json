@@ -1,0 +1,69 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "bb53e0f1-b7e7-5cd0-9ab4-6b724329e873",
+  "displayName": "Portable Node.js Implant or Fake EdgeUpdate Run Key",
+  "description": "Detects a Node.js runtime, including a renamed copy, started from a user-writable folder by a script host, shell or installer, and a Run key named like EdgeUpdate that does not point to the real Microsoft Edge updater. Both were used in the help desk impersonation intrusions Microsoft described in 2026, where a portable Node.js runtime runs a JavaScript backdoor. Developer tools that bundle Node.js are excluded by path. Extend DeveloperPaths for developer machines. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "let DeveloperPaths = dynamic([\"Microsoft VS Code\", \"cursor\", \"nvm\", \"fnm\", \"volta\", \"npm-cache\", \"JetBrains\", \"Postman\", \"GitHubDesktop\", \"node_modules\", \"ms-playwright\", \"Programs\\\\nodejs\"]);\nlet Node = DeviceProcessEvents\n    | where ProcessVersionInfoOriginalFileName =~ \"node.exe\" or FileName =~ \"node.exe\"\n    | where FolderPath matches regex @\"(?i)\\\\(appdata|programdata|temp|users\\\\public)\\\\\" and not(FolderPath has_any (DeveloperPaths))\n    | where InitiatingProcessFileName in~ (\"wscript.exe\", \"cscript.exe\", \"cmd.exe\", \"powershell.exe\", \"msiexec.exe\", \"mshta.exe\", \"explorer.exe\")\n    | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, Finding = iff(FileName =~ \"node.exe\", \"Portable Node.js\", \"Renamed Node.js\"),\n        Evidence = strcat(FolderPath, \" | \", ProcessCommandLine, \" | parent \", InitiatingProcessFileName);\nlet RunKey = DeviceRegistryEvents\n    | where ActionType == \"RegistryValueSet\" and RegistryKey has @\"\\CurrentVersion\\Run\" and RegistryValueName contains \"EdgeUpdate\"\n    | where RegistryValueData !has @\"\\Microsoft\\EdgeUpdate\\\"\n    | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Finding = \"Fake EdgeUpdate Run key\", Evidence = RegistryValueData;\nunion Node, RunKey\n| summarize arg_max(Timestamp, ReportId), StartTime = min(Timestamp), Findings = strcat_array(make_set(Finding, 5), \"; \"), Evidence = strcat_array(make_set(Evidence, 15), \" || \")\n    by DeviceId, DeviceName, AccountName\n| extend Evidence = substring(Evidence, 0, 1500)"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Portable Node.js Implant or Fake EdgeUpdate Run Key",
+      "description": "Detects a Node.js runtime, including a renamed copy, started from a user-writable folder by a script host, shell or installer, and a Run key named like EdgeUpdate that does not point to the real Microsoft Edge updater. Both were used in the help desk impersonation intrusions Microsoft described in 2026, where a portable Node.js runtime runs a JavaScript backdoor. Developer tools that bundle Node.js are excluded by path. Extend DeveloperPaths for developer machines. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
+      "severity": "medium",
+      "recommendedActions": "Isolate the device, collect the Node.js folder and the scripts it ran, and remove the Run key (ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1059",
+              "subTechniques": [
+                "T1059.007"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1547",
+              "subTechniques": [
+                "T1547.001"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1036",
+              "subTechniques": [
+                "T1036.005"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ]
+      }
+    }
+  }
+}

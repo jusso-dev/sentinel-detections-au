@@ -1,0 +1,85 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/73d021ff-c934-5377-9e0b-93cb5db82b00')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/73d021ff-c934-5377-9e0b-93cb5db82b00')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Windows Security Log Cleared or Audit Policy Subcategory Disabled",
+        "description": "Detects the Windows Security log being cleared (event 1102) and success or failure auditing being removed from an audit policy subcategory (event 4719) on any server that sends Security events, including domain controllers, AD CS and AD FS servers. Either one blinds the other Active Directory rules. The rule Windows Event Log Cleared or Disabled by Command covers the same intent through Defender for Endpoint process events. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "SecurityEvent\n| where TimeGenerated > ago(25m)\n| where (EventID == 1102 and EventSourceName =~ \"Microsoft-Windows-Eventlog\")\n    or (EventID == 4719 and coalesce(AuditPolicyChanges, EventData) has_any (\"8448\", \"8450\"))  // %%8448 success removed, %%8450 failure removed\n| extend Actor = coalesce(SubjectUserName, extract(@'Name=\"SubjectUserName\">([^<]*)<', 1, EventData), extract(@\"<SubjectUserName>([^<]*)<\", 1, EventData), Account)\n| extend Finding = iff(EventID == 1102, \"Security log cleared\", \"Audit policy subcategory disabled\")\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Subcategories = make_set(SubcategoryGuid, 20)\n    by Computer, Actor, Finding",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562",
+          "T1070"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.001",
+          "T1562.002",
+          "T1070.001"
+        ],
+        "customDetails": {
+          "Finding": "Finding",
+          "Events": "Events"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

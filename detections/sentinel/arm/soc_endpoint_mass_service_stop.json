@@ -1,0 +1,85 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/62925208-17ce-5a62-a757-3c8559848425')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/62925208-17ce-5a62-a757-3c8559848425')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Ransomware Precursor: Many Services or Processes Stopped Within Minutes",
+        "description": "Detects 10 or more different stop, disable or kill commands (net, sc, taskkill, Stop-Service or Stop-Process) on one device within 5 minutes. Encryptors do this to release locked database, mail and backup files and to stop security tools. Security or Backup Service Stopped or Deleted alerts on named services one at a time; this rule catches the burst whatever the service names. Add patching or backup tools that stop services in bulk to ApprovedParents. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let ApprovedParents = dynamic([]);  // patching or backup tools that stop services in bulk\nDeviceProcessEvents\n| where (FileName in~ (\"net.exe\", \"net1.exe\", \"sc.exe\") and ProcessCommandLine has_any (\"stop\", \"disabled\"))\n    or (FileName =~ \"taskkill.exe\" and ProcessCommandLine has_any (\"/f\", \"/im\", \"-im\"))\n    or (FileName in~ (\"powershell.exe\", \"pwsh.exe\") and ProcessCommandLine has_any (\"Stop-Service\", \"Stop-Process\"))\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| summarize arg_max(TimeGenerated, ReportId), StartTime = min(TimeGenerated), DistinctCommands = dcount(ProcessCommandLine), Commands = make_set(ProcessCommandLine, 40),\n    Parents = strcat_array(make_set(InitiatingProcessFileName, 10), \"; \")\n    by DeviceId, DeviceName, AccountName, Window = bin(TimeGenerated, 5m)\n| where DistinctCommands >= 10\n| extend SampleCommand = tostring(Commands[0])\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, StartTime, DistinctCommands, Parents, SampleCommand, Commands",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1489",
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1562.001"
+        ],
+        "customDetails": {
+          "DistinctCommands": "DistinctCommands",
+          "Parents": "Parents",
+          "SampleCommand": "SampleCommand"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

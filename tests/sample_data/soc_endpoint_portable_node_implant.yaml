@@ -1,0 +1,53 @@
+rule: detections/rules/soc_endpoint_portable_node_implant.yaml
+positive_cases:
+  - name: Script host starts Node.js from AppData
+    tables:
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 9001
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          AccountName: jcitizen
+          FileName: node.exe
+          ProcessVersionInfoOriginalFileName: node.exe
+          FolderPath: C:\Users\jcitizen\AppData\Roaming\nodejs\node.exe
+          ProcessCommandLine: node.exe C:\Users\jcitizen\AppData\Roaming\nodejs\app.js
+          InitiatingProcessFileName: wscript.exe
+      DeviceRegistryEvents: []
+  - name: EdgeUpdate Run key points at a script
+    tables:
+      DeviceProcessEvents: []
+      DeviceRegistryEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 9002
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: RegistryValueSet
+          RegistryKey: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run
+          RegistryValueName: MicrosoftEdgeUpdate
+          RegistryValueData: C:\Users\jcitizen\AppData\Roaming\nodejs\node.exe C:\Users\jcitizen\AppData\Roaming\nodejs\app.js
+          InitiatingProcessAccountName: jcitizen
+negative_cases:
+  - name: VS Code bundled Node.js and the real Edge updater
+    tables:
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 9003
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          AccountName: jcitizen
+          FileName: node.exe
+          ProcessVersionInfoOriginalFileName: node.exe
+          FolderPath: C:\Users\jcitizen\AppData\Local\Programs\Microsoft VS Code\node.exe
+          ProcessCommandLine: node.exe server.js
+          InitiatingProcessFileName: cmd.exe
+      DeviceRegistryEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 9004
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: RegistryValueSet
+          RegistryKey: HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
+          RegistryValueName: MicrosoftEdgeUpdate
+          RegistryValueData: '"C:\Program Files (x86)\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe" /c'
+          InitiatingProcessAccountName: system

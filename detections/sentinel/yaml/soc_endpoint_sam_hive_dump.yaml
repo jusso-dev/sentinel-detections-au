@@ -1,7 +1,8 @@
 id: e22e9516-0571-5ec2-bb7a-44c567d0056e
 name: Registry Hive Saved to Steal Password Hashes
-description: 'Detects the SAM, SECURITY or SYSTEM registry hive being saved to a file. ISM controls: ISM-0580,
-  ISM-1405, ISM-0843, ISM-1228.'
+description: 'Detects the SAM, SECURITY or SYSTEM registry hive being saved or exported to a file, from
+  which local password hashes and LSA secrets can be extracted offline. Renamed copies of reg.exe are
+  matched by their original file name. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.'
 severity: High
 status: Available
 kind: Scheduled
@@ -17,7 +18,7 @@ relevantTechniques:
 - T1003.004
 query: 'DeviceProcessEvents
 
-  | where FileName =~ "reg.exe"
+  | where tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName)) == "reg.exe"
 
   | where ProcessCommandLine has_any ("save", "export")
 
@@ -27,7 +28,7 @@ query: 'DeviceProcessEvents
   ProcessCommandLine, ReportId
 
   '
-version: 1.0.0
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

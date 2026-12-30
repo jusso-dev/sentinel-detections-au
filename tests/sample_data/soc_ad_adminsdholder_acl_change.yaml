@@ -1,0 +1,34 @@
+rule: detections/rules/soc_ad_adminsdholder_acl_change.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+  - name: Replication rights granted on the domain root
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 5136
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          SubjectLogonId: '0x3e7a12'
+          EventData: '<EventData><Data Name="ObjectDN">DC=contoso,DC=example</Data><Data Name="ObjectClass">domainDNS</Data><Data Name="AttributeLDAPDisplayName">nTSecurityDescriptor</Data><Data Name="AttributeValue">O:DAG:DAD:(OA;;CR;1131f6ad-9c07-11d1-f79f-00c04fc2dcd2;;S-1-5-21-1-1-1-1105)</Data><Data Name="OperationType">%%14674</Data></EventData>'
+  - name: AdminSDHolder permissions changed
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 5136
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          SubjectLogonId: '0x3e7a12'
+          EventData: '<EventData><Data Name="ObjectDN">CN=AdminSDHolder,CN=System,DC=contoso,DC=example</Data><Data Name="ObjectClass">container</Data><Data Name="AttributeLDAPDisplayName">nTSecurityDescriptor</Data><Data Name="AttributeValue">O:DAG:DAD:(A;;GA;;;S-1-5-21-1-1-1-1105)</Data><Data Name="OperationType">%%14674</Data></EventData>'
+negative_cases:
+  - name: Permissions changed on an ordinary organisational unit
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 5136
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          SubjectLogonId: '0x3e7a12'
+          EventData: '<EventData><Data Name="ObjectDN">OU=Staff,DC=contoso,DC=example</Data><Data Name="ObjectClass">organizationalUnit</Data><Data Name="AttributeLDAPDisplayName">nTSecurityDescriptor</Data><Data Name="AttributeValue">O:DAG:DAD:(A;;RP;;;S-1-5-21-1-1-1-1105)</Data><Data Name="OperationType">%%14674</Data></EventData>'

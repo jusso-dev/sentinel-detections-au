@@ -1,0 +1,74 @@
+rule: detections/rules/soc_endpoint_remote_support_recon.yaml
+table: DeviceProcessEvents
+now: '2026-12-01T03:40:00Z'
+positive_cases:
+  - name: Quick Assist then whoami, nltest and net group
+    rows:
+      - TimeGenerated: '2026-12-01T03:01:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.contoso.example
+        AccountName: jcitizen
+        AccountUpn: jcitizen@contoso.example
+        FileName: QuickAssist.exe
+        ProcessCommandLine: '"QuickAssist.exe"'
+      - TimeGenerated: '2026-12-01T03:12:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.contoso.example
+        AccountName: jcitizen
+        AccountUpn: jcitizen@contoso.example
+        FileName: whoami.exe
+        ProcessCommandLine: whoami /all
+      - TimeGenerated: '2026-12-01T03:13:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.contoso.example
+        AccountName: jcitizen
+        AccountUpn: jcitizen@contoso.example
+        FileName: nltest.exe
+        ProcessCommandLine: nltest /domain_trusts
+      - TimeGenerated: '2026-12-01T03:14:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.contoso.example
+        AccountName: jcitizen
+        AccountUpn: jcitizen@contoso.example
+        FileName: net.exe
+        ProcessCommandLine: net group "domain admins" /domain
+negative_cases:
+  - name: Discovery commands with no remote session
+    rows:
+      - TimeGenerated: '2026-12-01T03:12:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.contoso.example
+        AccountName: jcitizen
+        AccountUpn: jcitizen@contoso.example
+        FileName: whoami.exe
+        ProcessCommandLine: whoami
+      - TimeGenerated: '2026-12-01T03:13:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.contoso.example
+        AccountName: jcitizen
+        AccountUpn: jcitizen@contoso.example
+        FileName: ipconfig.exe
+        ProcessCommandLine: ipconfig /all
+      - TimeGenerated: '2026-12-01T03:14:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.contoso.example
+        AccountName: jcitizen
+        AccountUpn: jcitizen@contoso.example
+        FileName: nslookup.exe
+        ProcessCommandLine: nslookup intranet
+  - name: Quick Assist session with only one check
+    rows:
+      - TimeGenerated: '2026-12-01T03:01:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.contoso.example
+        AccountName: jcitizen
+        AccountUpn: jcitizen@contoso.example
+        FileName: QuickAssist.exe
+        ProcessCommandLine: '"QuickAssist.exe"'
+      - TimeGenerated: '2026-12-01T03:12:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.contoso.example
+        AccountName: jcitizen
+        AccountUpn: jcitizen@contoso.example
+        FileName: ipconfig.exe
+        ProcessCommandLine: ipconfig /all

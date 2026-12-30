@@ -1,0 +1,112 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/df174b7b-2f25-5d33-8736-2b023c4bf5cd')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/df174b7b-2f25-5d33-8736-2b023c4bf5cd')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Remote Access Tool Never Seen in the Organisation Before",
+        "description": "Detects a remote monitoring or access product running for the first time in 14 days anywhere in the organisation's estate. Attackers often install a second remote access tool as backup access, or bring one in during fake help desk calls. The organisation's normal tools are learned from the 14-day baseline, so this stays quiet where Remote Access Tool Running, which alerts on every execution of a listed tool, would be noisy. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let RemoteTools = dynamic([\"AnyDesk\", \"TeamViewer\", \"ScreenConnect\", \"ConnectWise\", \"Atera\", \"AteraAgent\", \"Splashtop\", \"RustDesk\", \"MeshAgent\", \"MeshCentral\", \"NetSupport\", \"SimpleHelp\", \"Action1\", \"Level Software\", \"LogMeIn\", \"GoToAssist\", \"BeyondTrust\", \"Bomgar\", \"Zoho Assist\", \"ZohoMeeting\", \"UltraViewer\", \"Supremo\", \"RemotePC\", \"FleetDeck\", \"PDQConnect\", \"Tactical RMM\", \"NinjaRMM\", \"DWAgent\", \"HopToDesk\", \"ISL Light\", \"Syncro\", \"N-able\"]);\nDeviceProcessEvents\n| where TimeGenerated > ago(14d)\n| where FileName !in~ (\"msedge.exe\", \"chrome.exe\", \"firefox.exe\")\n| where ProcessVersionInfoProductName has_any (RemoteTools) or ProcessVersionInfoCompanyName has_any (RemoteTools)\n    or FileName has_any (\"anydesk\", \"rustdesk\", \"meshagent\", \"screenconnect\", \"ateraagent\", \"client32\", \"level-windows\", \"dwagent\", \"hoptodesk\", \"ultraviewer\", \"tacticalrmm\")\n| extend Product = coalesce(ProcessVersionInfoProductName, ProcessVersionInfoCompanyName, FileName)\n| summarize FirstSeen = min(TimeGenerated), Devices = dcount(DeviceId), arg_min(TimeGenerated, DeviceId, DeviceName, AccountName, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName, SHA256)\n    by Product\n| where FirstSeen > ago(75m)\n| project-away TimeGenerated\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1219"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Product": "Product",
+          "Devices": "Devices",
+          "FolderPath": "FolderPath",
+          "ParentProcess": "InitiatingProcessFileName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+rule: detections/rules/soc_ad_kerberoasting.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+  - name: Four RC4 tickets for user service accounts in a few minutes
+    tables:
+      SecurityEvent:
+        - _repeat: 4
+          TimeGenerated: '2026-12-01T03:0{i}:00Z'
+          EventID: 4769
+          Computer: DC01.contoso.example
+          EventData: '<EventData><Data Name="TargetUserName">jcitizen@CONTOSO.EXAMPLE</Data><Data Name="ServiceName">svc-app{i}</Data><Data Name="TicketEncryptionType">0x17</Data><Data Name="IpAddress">::ffff:192.0.2.44</Data><Data Name="Status">0x0</Data></EventData>'
+negative_cases:
+  - name: AES tickets for a few services and RC4 for computer accounts
+    tables:
+      SecurityEvent:
+        - _repeat: 4
+          TimeGenerated: '2026-12-01T03:0{i}:00Z'
+          EventID: 4769
+          Computer: DC01.contoso.example
+          EventData: '<EventData><Data Name="TargetUserName">jcitizen@CONTOSO.EXAMPLE</Data><Data Name="ServiceName">svc-app{i}</Data><Data Name="TicketEncryptionType">0x12</Data><Data Name="IpAddress">::ffff:192.0.2.44</Data><Data Name="Status">0x0</Data></EventData>'
+        - _repeat: 4
+          TimeGenerated: '2026-12-01T03:0{i}:00Z'
+          EventID: 4769
+          Computer: DC01.contoso.example
+          EventData: '<EventData><Data Name="TargetUserName">jcitizen@CONTOSO.EXAMPLE</Data><Data Name="ServiceName">FS0{i}$</Data><Data Name="TicketEncryptionType">0x17</Data><Data Name="IpAddress">::ffff:192.0.2.44</Data><Data Name="Status">0x0</Data></EventData>'

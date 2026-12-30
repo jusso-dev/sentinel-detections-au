@@ -1,0 +1,92 @@
+id: 9c21815f-b8c0-54e1-a8ea-16a801332874
+name: Driver Abused to Kill Security Tools Loaded or Registered as a Service
+description: >-
+  Detects kernel drivers that ransomware operators bring to stop endpoint security tools (bring
+  your own vulnerable driver): drivers with names seen in recent intrusions, such as the Zemana,
+  ThrottleStop, RTCore64 and Process Hacker drivers, loaded from any folder, and a driver service
+  registered with one of those names or with a path in a user-writable folder. Names are easy to
+  change, so treat this as a complement to Kernel Driver Loaded From a User-Writable Folder and
+  the attack surface reduction rule for vulnerable signed drivers. The real fix is to turn on the
+  Microsoft vulnerable driver blocklist and that attack surface reduction rule.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - PrivilegeEscalation
+  - Persistence
+techniques:
+  - T1068
+  - T1685
+  - T1543
+  - T1543.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+  - ISM-1228
+tables:
+  - DeviceEvents
+  - DeviceRegistryEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceEvents
+      - DeviceRegistryEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: Driver
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
+custom_details:
+  Driver: Driver
+  Findings: Findings
+  DriverPaths: DriverPaths
+defender_xdr:
+  recommended_actions: Isolate the device, check that Defender and other security agents are still
+    running, and block the driver hash.
+query: |
+  let AbusedDrivers = dynamic(["zam64.sys", "zamguard64.sys", "amsdk.sys", "rwdrv.sys", "hlpdrv.sys", "throttlestop.sys", "rtcore64.sys", "gdrv.sys", "dbutil_2_3.sys", "truesight.sys", "aswarpot.sys", "kprocesshacker.sys", "iqvw64e.sys", "mhyprot2.sys", "wsftprm.sys", "k7rkscan.sys"]);
+  let WritablePath = @"(?i)\\(users|programdata|temp|perflogs|\$recycle\.bin)\\";
+  let Loads = DeviceEvents
+      | where ActionType == "DriverLoad" and FileName in~ (AbusedDrivers)
+      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Driver = FileName, DriverPath = FolderPath, SHA256, Finding = "Known abused driver loaded";
+  let Services = DeviceRegistryEvents
+      | where ActionType == "RegistryValueSet" and RegistryKey has @"\Services\" and RegistryValueName =~ "ImagePath" and RegistryValueData endswith ".sys"
+      | extend Driver = tostring(split(RegistryValueData, "\\")[-1])
+      | where Driver in~ (AbusedDrivers) or RegistryValueData matches regex WritablePath
+      | where RegistryValueData !has @"\ProgramData\Microsoft\Windows Defender\"
+      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Driver, DriverPath = RegistryValueData, SHA256 = "", Finding = "Driver service registered";
+  union Loads, Services
+  | summarize arg_max(Timestamp, ReportId), StartTime = min(Timestamp), Findings = strcat_array(make_set(Finding, 5), "; "), DriverPaths = strcat_array(make_set(DriverPath, 10), "; "), SHA256 = max(SHA256)
+      by DeviceId, DeviceName, AccountName, Driver
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+false_positives:
+  - Hardware tuning and diagnostic tools that ship one of these drivers, such as ThrottleStop or MSI Afterburner.
+references:
+  - https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/microsoft-recommended-driver-block-rules
+  - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
+  - https://attack.mitre.org/techniques/T1068/
+  - https://attack.mitre.org/techniques/T1543/003/

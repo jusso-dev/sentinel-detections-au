@@ -1,0 +1,30 @@
+rule: detections/rules/soc_ad_adcs_san_or_template_change.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+  - name: Certificate issued with a requester-supplied administrator name
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4887
+          Computer: CA01.contoso.example
+          Requester: CONTOSO\jcitizen
+          Attributes: "CertificateTemplate:WebServer\nSAN:upn=administrator@contoso.example"
+          SubjectUserName: jcitizen
+  - name: Certificate template permissions changed
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:12:00Z'
+          EventID: 4900
+          Computer: CA01.contoso.example
+          SubjectUserName: jcitizen
+          TemplateInternalName: WebServer
+negative_cases:
+  - name: Ordinary certificate request using the template subject
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4887
+          Computer: CA01.contoso.example
+          Requester: CONTOSO\WS042$
+          Attributes: "CertificateTemplate:Machine\nccm:ws042.contoso.example"
+          SubjectUserName: WS042$
