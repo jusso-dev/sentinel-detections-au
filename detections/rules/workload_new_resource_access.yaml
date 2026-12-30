@@ -9,8 +9,10 @@ description: >-
   is where a stolen token most likely came from. Sign-in failures of managed identities are not
   used, because Entra issues a managed identity token whatever the identity may access, so a
   failure points to a broken configuration rather than an attacker.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Medium
 status: experimental
 targets:
@@ -34,6 +36,7 @@ ism_controls:
 tables:
   - AADServicePrincipalSignInLogs
   - AADManagedIdentitySignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -66,7 +69,17 @@ custom_details:
   MsiResourceId: MsiResourceId
   SignIns: SignIns
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -95,7 +108,9 @@ query: |
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "resource"
   | where ResourceIdentity in~ (SensitiveIds) or NewResource in~ (SensitiveNames) or Tier =~ "CrownJewel"
-  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IdentityType, NewResource, ResourceIdentity, KnownResources = strcat_array(KnownResources, ", "), SignIns = SignInCount, IPAddress, MsiResourceId, Tier
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IdentityType, NewResource, ResourceIdentity, KnownResources = strcat_array(KnownResources, ", "), SignIns = SignInCount, IPAddress, MsiResourceId, Tier, ThreatIntelMatch
 false_positives:
   - A new application release that calls another API.
   - Jobs that run less often than every 14 days.
@@ -104,3 +119,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadmanagedidentitysigninlogs
   - https://attack.mitre.org/techniques/T1550/001/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

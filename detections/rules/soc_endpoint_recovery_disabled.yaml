@@ -8,7 +8,7 @@ description: >-
   ApprovedParents. Shadow copy deletion is covered by Volume Shadow Copy Deletion via Native
   Utilities.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
@@ -42,14 +42,26 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   recommended_actions: Isolate the device now and check the rest of the network for the same command.
 query: |
@@ -60,7 +72,8 @@ query: |
       or (Tool startswith "wbadmin" and ProcessCommandLine has "delete")
       or (Tool startswith "reagentc" and ProcessCommandLine has "disable")
   | where InitiatingProcessFileName !in~ (ApprovedParents)
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - Imaging and appliance build processes.
 references:

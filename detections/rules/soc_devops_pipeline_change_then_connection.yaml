@@ -5,8 +5,10 @@ description: >-
   followed within two hours by a service connection running in the same project. This is how a
   stolen developer account reaches production credentials. See also 'Azure DevOps Service
   Connection Created, Shared or Opened by a New Account'.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added
+  to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -28,6 +30,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AzureDevOpsAuditing
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -44,7 +47,17 @@ custom_details:
   RunTime: RunTime
   Pipelines: PipelineList
   Connections: ConnectionList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Edits = AzureDevOpsAuditing
       | where TimeGenerated > ago(14d)
       | where OperationName in ("Pipelines.PipelineCreated", "Pipelines.PipelineModified", "Release.ReleasePipelineCreated", "Release.ReleasePipelineModified", "Pipelines.VariablesSetAtRuntime")
@@ -62,7 +75,9 @@ query: |
   | summarize EditTime = min(EditTime), RunTime = min(RunTime), Pipelines = make_set(PipelineName, 10), Connections = make_set(ConnectionName, 10), ConnectionTypes = make_set(ConnectionType, 5)
       by Actor, IpAddress, ProjectName, Organisation
   | extend PipelineList = strcat_array(Pipelines, ", "), ConnectionList = strcat_array(Connections, ", ")
-  | project TimeGenerated = RunTime, EditTime, RunTime, Actor, IpAddress, ProjectName, Organisation, PipelineList, ConnectionList, ConnectionTypes
+  | extend IpKey = tolower(IpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = RunTime, EditTime, RunTime, Actor, IpAddress, ProjectName, Organisation, PipelineList, ConnectionList, ConnectionTypes, ThreatIntelMatch
 false_positives:
   - A developer new to a project making a first pipeline change that deploys normally.
 references:
@@ -70,3 +85,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
   - https://attack.mitre.org/techniques/T1072/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

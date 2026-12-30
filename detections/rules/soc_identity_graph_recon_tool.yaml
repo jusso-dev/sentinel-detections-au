@@ -4,14 +4,16 @@ description: Detects Microsoft Graph requests whose user agent names a known Ent
   or attack tool, such as AzureHound, ROADtools, GraphRunner, TokenTactics, MicroBurst or
   Stormspotter, from a user or an application. Service Principal Signed In With an Attack Tool or
   a New Scripting Client looks for the same tools when an application signs in.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -25,6 +27,7 @@ ism_controls:
   - ISM-1228
 tables:
   - MicrosoftGraphActivityLogs
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -38,14 +41,29 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: IPAddress
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   MicrosoftGraphActivityLogs
+  | where TimeGenerated > ago(1h)
   | where UserAgent has_any ("azurehound", "bloodhound", "roadtools", "roadrecon", "aadinternals", "graphrunner", "teamfiltration", "scoutsuite", "tokentactics", "microburst", "stormspotter")
   | summarize Requests = count(), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by UserId, ServicePrincipalId, AppId, IPAddress, UserAgent
-  | project TimeGenerated = LastSeen, UserId, ServicePrincipalId, AppId, IPAddress, UserAgent, Requests, Uris
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastSeen, UserId, ServicePrincipalId, AppId, IPAddress, UserAgent, Requests, Uris, ThreatIntelMatch
 false_positives:
   - Approved security assessments.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/microsoftgraphactivitylogs
   - https://attack.mitre.org/techniques/T1087/004/
   - https://attack.mitre.org/techniques/T1069/003/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

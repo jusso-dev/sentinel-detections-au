@@ -3,14 +3,16 @@ name: Tenant-Wide Consent to Let an AI Agent Act for Users
 description: >-
   Detects an access_agent delegated permission granted for all users. After this grant an
   interactive agent can be used on behalf of anyone in the tenant without asking each person.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -23,6 +25,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -32,17 +35,42 @@ entity_mappings:
     field_mappings:
       - identifier: FullName
         column_name: InitiatingUser
+      - identifier: AadUserId
+        column_name: InitiatingUserId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: ResourceName
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AuditLogs
+  | where TimeGenerated > ago(1h)
   | where OperationName =~ "Add delegated permission grant"
   | where Result =~ "success"
   | extend GrantDetail = tostring(TargetResources)
   | where GrantDetail has "access_agent" and GrantDetail has "AllPrincipals"
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), ResourceName = tostring(TargetResources[0].displayName)
-  | project TimeGenerated, OperationName, InitiatingUser, ResourceName, GrantDetail, CorrelationId
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), IPAddress = tostring(InitiatedBy.user.ipAddress), ResourceName = tostring(TargetResources[0].displayName)
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, IPAddress, ResourceName, GrantDetail, CorrelationId, ThreatIntelMatch
 false_positives:
   - Planned rollout of an approved agent. The scope name is a convention, so agents that expose a different scope are missed.
 references:
   - https://learn.microsoft.com/en-us/entra/agent-id/create-blueprint
   - https://learn.microsoft.com/en-us/entra/agent-id/sign-in-audit-logs-agents
   - https://www.zscaler.com/blogs/cybersecurity-best-practices/entra-id-ai-workflows-assistive-agents
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

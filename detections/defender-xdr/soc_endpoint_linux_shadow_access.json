@@ -5,7 +5,7 @@
   "description": "Detects a command reading the shadow password file. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
   "status": "disabled",
   "queryCondition": {
-    "queryText": "DeviceProcessEvents\n| where ProcessCommandLine has \"/etc/shadow\"\n| where FileName in~ (\"cat\", \"cp\", \"scp\", \"tar\", \"base64\", \"vi\", \"vim\", \"nano\", \"less\", \"more\", \"head\", \"tail\", \"curl\", \"unshadow\", \"python3\", \"grep\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+    "queryText": "DeviceProcessEvents\n| where ProcessCommandLine has \"/etc/shadow\"\n| where FileName in~ (\"cat\", \"cp\", \"scp\", \"tar\", \"base64\", \"vi\", \"vim\", \"nano\", \"less\", \"more\", \"head\", \"tail\", \"curl\", \"unshadow\", \"python3\", \"grep\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -39,12 +39,14 @@
         "accounts": [
           {
             "sidColumn": "AccountSid",
-            "nameColumn": "AccountName"
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
           }
         ],
         "files": [
           {
-            "nameColumn": "FileName"
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
           }
         ]
       }

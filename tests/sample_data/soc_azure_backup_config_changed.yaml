@@ -92,6 +92,38 @@ positive_cases:
     CorrelationId: 00000000-0000-0000-0000-000000000001
     Properties: '{}'
     OperationNameValue: MICROSOFT.RECOVERYSERVICES/VAULTS/BACKUPCONFIG/WRITE
+- name: Recovery Services vault soft delete turned off, from an address in threat intelligence
+  tables:
+    AzureActivity:
+    - TimeGenerated: '2026-12-01T02:59:50Z'
+      Caller: admin@contoso.example
+      CallerIpAddress: 203.0.113.20
+      ActivityStatusValue: Start
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.RecoveryServices/vaults/rsv-prod
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: c-1
+      Properties: '{"requestbody":"{\"properties\":{\"securitySettings\":{\"softDeleteSettings\":{\"softDeleteState\":\"Disabled\",\"softDeleteRetentionPeriodInDays\":14}}}}"}'
+      OperationNameValue: Microsoft.RecoveryServices/vaults/write
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      Caller: admin@contoso.example
+      CallerIpAddress: 203.0.113.20
+      ActivityStatusValue: Success
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.RecoveryServices/vaults/rsv-prod
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: c-1
+      Properties: '{}'
+      OperationNameValue: Microsoft.RecoveryServices/vaults/write
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T03:30:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.20
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-01-30T03:30:00Z'
 negative_cases:
 - name: Backup vault updated with soft delete always on
   rows:

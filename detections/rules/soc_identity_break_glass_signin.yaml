@@ -7,14 +7,16 @@ description: >-
   account. Replace the placeholder accounts with your own before enabling this rule, or load them
   from a watchlist. Microsoft recommends alerting on every use of these accounts; shorten the
   query frequency if you need a faster response.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -31,6 +33,7 @@ ism_controls:
 tables:
   - SigninLogs
   - AADNonInteractiveUserSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -58,14 +61,27 @@ custom_details:
   Country: Location
   Resource: ResourceDisplayName
   CAStatus: ConditionalAccessStatus
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Replace with your emergency access accounts, or read them from a watchlist.
   let BreakGlassAccounts = dynamic(["breakglass1@example.com.au", "breakglass2@example.com.au"]);
   union isfuzzy=true
       (SigninLogs | extend SignInType = "Interactive"),
       (AADNonInteractiveUserSignInLogs | extend SignInType = "NonInteractive")
+  | where TimeGenerated > ago(1h)
   | where UserPrincipalName in~ (BreakGlassAccounts)
-  | project TimeGenerated, SignInType, UserPrincipalName, UserId, ResultType, ResultDescription, IPAddress, Location, AppDisplayName, ResourceDisplayName, UserAgent, ConditionalAccessStatus
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, SignInType, UserPrincipalName, UserId, ResultType, ResultDescription, IPAddress, Location, AppDisplayName, ResourceDisplayName, UserAgent, ConditionalAccessStatus, ThreatIntelMatch
 false_positives:
   - Scheduled tests of the emergency access accounts.
 references:
@@ -73,3 +89,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

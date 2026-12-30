@@ -26,8 +26,8 @@ query: "let WinRm = DeviceNetworkEvents\n    | where TimeGenerated > ago(14d)\n 
   \ EndTime = max(TimeGenerated), Targets = dcount(RemoteIP), TargetList = make_set(coalesce(RemoteUrl,\
   \ RemoteIP), 50),\n    Processes = make_set(InitiatingProcessFileName, 10), Commands = make_set(InitiatingProcessCommandLine,\
   \ 10)\n    by DeviceId, DeviceName, AccountName = InitiatingProcessAccountName\n| where Targets >= 3\n\
-  | extend SampleTargets = strcat_array(array_slice(TargetList, 0, 9), \", \")\n"
-version: 1.0.0
+  | extend SampleTargets = strcat_array(array_slice(TargetList, 0, 9), \", \"), SampleCommand = tostring(Commands[0])\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -41,6 +41,10 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: SampleCommand
 customDetails:
   Targets: Targets
   SampleTargets: SampleTargets

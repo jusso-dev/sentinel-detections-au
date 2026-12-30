@@ -21,7 +21,7 @@
         "description": "Detects a user choosing to continue after Microsoft Defender SmartScreen warned about a file or site. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
         "severity": "Medium",
         "enabled": false,
-        "query": "DeviceEvents\n| where ActionType == \"SmartScreenUserOverride\"\n| project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId",
+        "query": "DeviceEvents\n| where ActionType == \"SmartScreenUserOverride\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, HashAlgorithm, AdditionalFields, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -68,6 +68,10 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
               }
             ]
           },
@@ -77,6 +81,32 @@
               {
                 "identifier": "Name",
                 "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "InitiatingProcessCommandLine"
               }
             ]
           }

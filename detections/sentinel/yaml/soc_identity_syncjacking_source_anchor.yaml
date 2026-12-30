@@ -13,14 +13,15 @@ description: 'Detects the cloud side of a directory synchronisation takeover (Sy
   their routine writes do not alert. Planned tenant migrations change source anchors in bulk, so suppress
   the rule for the migration window rather than adding the migration account to SyncIdentities. Directory
   Synchronisation Account Signed In From a New IP Address or Application (soc_identity_sync_account_unusual_signin)
-  covers the sync account signing in from somewhere other than the Entra Connect server. ISM controls:
-  ISM-0580, ISM-1405, ISM-1650, ISM-1228.'
+  covers the sync account signing in from somewhere other than the Entra Connect server. If a threat intelligence
+  feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires
+  either way. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT3H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -32,46 +33,54 @@ relevantTechniques:
 - T1098
 - T1556.007
 - T1484
-query: "// Extra directory sync identities (for example an application-based Entra Connect identity),\
-  \ in lower case.\nlet SyncIdentities = dynamic([]);\nlet Audit = materialize(AuditLogs\n| where OperationName\
-  \ in~ (\"Update user\", \"Set DirSync feature\", \"Set DirSyncEnabled flag\")\n    or OperationName\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Extra directory sync identities (for example an application-based\
+  \ Entra Connect identity), in lower case.\nlet SyncIdentities = dynamic([]);\nlet Audit = materialize(AuditLogs\n\
+  | where TimeGenerated > ago(3h)\n| where OperationName in~ (\"Update user\", \"Set DirSync feature\"\
+  , \"Set DirSyncEnabled flag\")\n    or OperationName has_any (\"Reset user password\", \"Reset password\"\
+  , \"Change user password\", \"Add member to role\", \"Add eligible member to role\", \"registered security\
+  \ info\")\n    or ResultReason has \"InvalidHardMatch\" or tostring(AdditionalDetails) has \"InvalidHardMatch\"\
+  \n| extend Actor = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)))\n\
+  | extend IsSyncActor = Actor startswith \"sync_\" or Actor has_any (\"on-premises directory synchronization\"\
+  , \"directory synchronization\", \"entra connect\", \"azure ad connect\", \"aad connect\", \"cloud sync\"\
+  , \"adtoaadsyncserviceaccount\") or Actor in (SyncIdentities)\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n\
+  | extend TargetUser = tolower(tostring(TargetResources[0].userPrincipalName)), TargetUserId = tostring(TargetResources[0].id)\n\
+  | extend Props = tostring(TargetResources[0].modifiedProperties));\nlet AnchorChanges = Audit\n| where\
+  \ OperationName =~ \"Update user\"\n| where Props has_any (\"ImmutableId\", \"SourceAnchor\", \"OnPremisesImmutableId\"\
+  );\nlet OutsideSync = AnchorChanges\n| where TimeGenerated > ago(1h) and not(IsSyncActor) and Result\
+  \ =~ \"success\"\n| project TimeGenerated, Reason = \"Source anchor set by an account other than the\
+  \ sync identity\", Actor, ActorIP, TargetUser, TargetUserId, OperationName, Evidence = substring(Props,\
+  \ 0, 600);\nlet Blocked = Audit\n| where TimeGenerated > ago(1h)\n| where ResultReason has \"InvalidHardMatch\"\
+  \ or tostring(AdditionalDetails) has \"InvalidHardMatch\"\n| project TimeGenerated, Reason = \"Entra\
+  \ blocked a hard match (InvalidHardMatch)\", Actor, ActorIP, TargetUser, TargetUserId, OperationName,\
+  \ Evidence = substring(strcat(ResultReason, \" \", tostring(AdditionalDetails)), 0, 600);\nlet FeatureFlags\
+  \ = Audit\n| where TimeGenerated > ago(1h) and Result =~ \"success\"\n| where OperationName in~ (\"\
+  Set DirSync feature\", \"Set DirSyncEnabled flag\")\n| project TimeGenerated, Reason = \"Tenant directory\
+  \ sync feature or flag changed\", Actor, ActorIP, TargetUser = \"\", TargetUserId = \"\", OperationName,\
+  \ Evidence = substring(strcat(tostring(TargetResources), \" \", tostring(AdditionalDetails)), 0, 600);\n\
+  let FollowOn = Audit\n| where TimeGenerated > ago(1h) and Result =~ \"success\"\n| where OperationName\
   \ has_any (\"Reset user password\", \"Reset password\", \"Change user password\", \"Add member to role\"\
-  , \"Add eligible member to role\", \"registered security info\")\n    or ResultReason has \"InvalidHardMatch\"\
-  \ or tostring(AdditionalDetails) has \"InvalidHardMatch\"\n| extend Actor = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName),\
-  \ tostring(InitiatedBy.app.displayName)))\n| extend IsSyncActor = Actor startswith \"sync_\" or Actor\
-  \ has_any (\"on-premises directory synchronization\", \"directory synchronization\", \"entra connect\"\
-  , \"azure ad connect\", \"aad connect\", \"cloud sync\", \"adtoaadsyncserviceaccount\") or Actor in\
-  \ (SyncIdentities)\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend TargetUser = tolower(tostring(TargetResources[0].userPrincipalName)),\
-  \ TargetUserId = tostring(TargetResources[0].id)\n| extend Props = tostring(TargetResources[0].modifiedProperties));\n\
-  let AnchorChanges = Audit\n| where OperationName =~ \"Update user\"\n| where Props has_any (\"ImmutableId\"\
-  , \"SourceAnchor\", \"OnPremisesImmutableId\");\nlet OutsideSync = AnchorChanges\n| where TimeGenerated\
-  \ > ago(1h) and not(IsSyncActor) and Result =~ \"success\"\n| project TimeGenerated, Reason = \"Source\
-  \ anchor set by an account other than the sync identity\", Actor, ActorIP, TargetUser, TargetUserId,\
-  \ OperationName, Evidence = substring(Props, 0, 600);\nlet Blocked = Audit\n| where TimeGenerated >\
-  \ ago(1h)\n| where ResultReason has \"InvalidHardMatch\" or tostring(AdditionalDetails) has \"InvalidHardMatch\"\
-  \n| project TimeGenerated, Reason = \"Entra blocked a hard match (InvalidHardMatch)\", Actor, ActorIP,\
-  \ TargetUser, TargetUserId, OperationName, Evidence = substring(strcat(ResultReason, \" \", tostring(AdditionalDetails)),\
-  \ 0, 600);\nlet FeatureFlags = Audit\n| where TimeGenerated > ago(1h) and Result =~ \"success\"\n| where\
-  \ OperationName in~ (\"Set DirSync feature\", \"Set DirSyncEnabled flag\")\n| project TimeGenerated,\
-  \ Reason = \"Tenant directory sync feature or flag changed\", Actor, ActorIP, TargetUser = \"\", TargetUserId\
-  \ = \"\", OperationName, Evidence = substring(strcat(tostring(TargetResources), \" \", tostring(AdditionalDetails)),\
-  \ 0, 600);\nlet FollowOn = Audit\n| where TimeGenerated > ago(1h) and Result =~ \"success\"\n| where\
-  \ OperationName has_any (\"Reset user password\", \"Reset password\", \"Change user password\", \"Add\
-  \ member to role\", \"Add eligible member to role\", \"User registered security info\", \"Admin registered\
-  \ security info\")\n| where isnotempty(TargetUser)\n| project FollowTime = TimeGenerated, TargetUser,\
-  \ FollowOperation = OperationName, FollowActor = Actor, FollowIP = ActorIP;\nlet SyncThenTakeover =\
-  \ AnchorChanges\n| where IsSyncActor and Result =~ \"success\" and isnotempty(TargetUser)\n| project\
-  \ AnchorTime = TimeGenerated, TargetUser, TargetUserId, AnchorActor = Actor, Props\n| join kind=inner\
-  \ FollowOn on TargetUser\n| where FollowTime between (AnchorTime .. (AnchorTime + 2h))\n| summarize\
-  \ TimeGenerated = max(FollowTime), FollowOperations = make_set(FollowOperation, 5), Actor = take_any(FollowActor),\
-  \ ActorIP = take_any(FollowIP), Props = take_any(Props)\n    by TargetUser, TargetUserId, AnchorActor\n\
-  | project TimeGenerated, Reason = strcat(\"Sync changed the source anchor, then \", strcat_array(FollowOperations,\
-  \ \", \")), Actor, ActorIP, TargetUser, TargetUserId, OperationName = \"Update user\", Evidence = substring(Props,\
-  \ 0, 600);\nunion OutsideSync, Blocked, FeatureFlags, SyncThenTakeover\n| summarize TimeGenerated =\
-  \ max(TimeGenerated), StartTime = min(TimeGenerated), Reasons = strcat_array(make_set(Reason, 5), \"\
-  ; \"), Operations = strcat_array(make_set(OperationName, 5), \", \"),\n    Evidence = take_any(Evidence),\
-  \ ActorIP = take_any(ActorIP), TargetUserId = take_any(TargetUserId)\n    by Actor, TargetUser\n"
-version: 1.0.0
+  , \"Add eligible member to role\", \"User registered security info\", \"Admin registered security info\"\
+  )\n| where isnotempty(TargetUser)\n| project FollowTime = TimeGenerated, TargetUser, FollowOperation\
+  \ = OperationName, FollowActor = Actor, FollowIP = ActorIP;\nlet SyncThenTakeover = AnchorChanges\n\
+  | where IsSyncActor and Result =~ \"success\" and isnotempty(TargetUser)\n| project AnchorTime = TimeGenerated,\
+  \ TargetUser, TargetUserId, AnchorActor = Actor, Props\n| join kind=inner FollowOn on TargetUser\n|\
+  \ where FollowTime between (AnchorTime .. (AnchorTime + 2h))\n| summarize TimeGenerated = max(FollowTime),\
+  \ FollowOperations = make_set(FollowOperation, 5), Actor = take_any(FollowActor), ActorIP = take_any(FollowIP),\
+  \ Props = take_any(Props)\n    by TargetUser, TargetUserId, AnchorActor\n| project TimeGenerated, Reason\
+  \ = strcat(\"Sync changed the source anchor, then \", strcat_array(FollowOperations, \", \")), Actor,\
+  \ ActorIP, TargetUser, TargetUserId, OperationName = \"Update user\", Evidence = substring(Props, 0,\
+  \ 600);\nunion OutsideSync, Blocked, FeatureFlags, SyncThenTakeover\n| summarize TimeGenerated = max(TimeGenerated),\
+  \ StartTime = min(TimeGenerated), Reasons = strcat_array(make_set(Reason, 5), \"; \"), Operations =\
+  \ strcat_array(make_set(OperationName, 5), \", \"),\n    Evidence = take_any(Evidence), ActorIP = take_any(ActorIP),\
+  \ TargetUserId = take_any(TargetUserId)\n    by Actor, TargetUser\n| extend IpKey = tolower(ActorIP)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, StartTime, Actor, ActorIP, TargetUser,\
+  \ TargetUserId, Reasons, Operations, Evidence, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -95,5 +104,6 @@ customDetails:
   Reasons: Reasons
   Operations: Operations
   Evidence: Evidence
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

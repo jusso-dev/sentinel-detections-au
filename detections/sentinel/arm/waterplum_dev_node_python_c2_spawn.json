@@ -21,7 +21,7 @@
         "description": "Detects Node.js, npm or Python developer runtimes executing remote download or encoded shell commands, matching WaterPlum (Contagious Interview) tradecraft targeting IT staff. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623. Advisories: acsc-2026-09-22-north-korean-waterplum-contagious-interview.",
         "severity": "High",
         "enabled": true,
-        "query": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\", \"npm\", \"npx\", \"python.exe\", \"python3\")\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"sh\", \"bash\", \"curl\", \"wget\")\n| where ProcessCommandLine has_any (\"-enc\", \"-encodedcommand\", \"base64\", \"eval(\", \"curl \", \"wget \", \"http://\", \"https://\")\n| where ProcessCommandLine has_any (\"| sh\", \"| bash\", \"iex\", \"invoke-expression\", \"-enc\", \"-encodedcommand\", \"base64\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\", \"npm\", \"npx\", \"python.exe\", \"python3\")\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"sh\", \"bash\", \"curl\", \"wget\")\n| where ProcessCommandLine has_any (\"-enc\", \"-encodedcommand\", \"base64\", \"eval(\", \"curl \", \"wget \", \"http://\", \"https://\")\n| where ProcessCommandLine has_any (\"| sh\", \"| bash\", \"iex\", \"invoke-expression\", \"-enc\", \"-encodedcommand\", \"base64\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -58,7 +58,7 @@
             "entityType": "Host",
             "fieldMappings": [
               {
-                "identifier": "HostName",
+                "identifier": "FullName",
                 "columnName": "DeviceName"
               }
             ]
@@ -69,6 +69,14 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              },
+              {
+                "identifier": "Sid",
+                "columnName": "AccountSid"
               }
             ]
           },
@@ -78,6 +86,32 @@
               {
                 "identifier": "CommandLine",
                 "columnName": "ProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
               }
             ]
           }

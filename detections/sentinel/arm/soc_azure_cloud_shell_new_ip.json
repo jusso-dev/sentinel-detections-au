@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Azure Cloud Shell Used From a New IP Address",
-        "description": "Detects a user signing in to Azure Cloud Shell from an IP address they have not used for Cloud Shell in the past fourteen days, including users who have never used it. Cloud Shell gives a ready made, authenticated command line with the Azure CLI and PowerShell, so it is a convenient way for someone with a stolen session to run commands against the estate. Review the user's other activity from the address and whether they hold privileged Azure roles. ISM controls: ISM-0580, ISM-1405.",
+        "description": "Detects a user signing in to Azure Cloud Shell from an IP address they have not used for Cloud Shell in the past fourteen days, including users who have never used it. Cloud Shell gives a ready made, authenticated command line with the Azure CLI and PowerShell, so it is a convenient way for someone with a stolen session to run commands against the estate. Review the user's other activity from the address and whether they hold privileged Azure roles. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the sign-in address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Low",
         "enabled": false,
-        "query": "let Known = SigninLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where AppDisplayName has \"Cloud Shell\" or ResourceDisplayName has \"Cloud Shell\"\n| where ResultType == \"0\"\n| summarize KnownIPs = make_set(IPAddress, 100) by UserPrincipalName;\nSigninLogs\n| where TimeGenerated > ago(1h)\n| where AppDisplayName has \"Cloud Shell\" or ResourceDisplayName has \"Cloud Shell\"\n| where ResultType == \"0\"\n| join kind=leftouter Known on UserPrincipalName\n| where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress))\n| summarize arg_max(TimeGenerated, AppDisplayName, UserAgent, RiskLevelDuringSignIn, LocationDetails) by UserPrincipalName, IPAddress\n| project TimeGenerated, UserPrincipalName, IPAddress, Country = tostring(LocationDetails.countryOrRegion), AppDisplayName, UserAgent, RiskLevelDuringSignIn",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nlet Known = SigninLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where AppDisplayName has \"Cloud Shell\" or ResourceDisplayName has \"Cloud Shell\"\n| where ResultType == \"0\"\n| summarize KnownIPs = make_set(IPAddress, 100) by UserPrincipalName;\nSigninLogs\n| where TimeGenerated > ago(1h)\n| where AppDisplayName has \"Cloud Shell\" or ResourceDisplayName has \"Cloud Shell\"\n| where ResultType == \"0\"\n| join kind=leftouter Known on UserPrincipalName\n| where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress))\n| summarize arg_max(TimeGenerated, AppDisplayName, UserAgent, RiskLevelDuringSignIn, LocationDetails) by UserPrincipalName, IPAddress\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, UserPrincipalName, IPAddress, Country = tostring(LocationDetails.countryOrRegion), AppDisplayName, UserAgent, RiskLevelDuringSignIn, ThreatIntelMatch",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -56,7 +56,8 @@
         ],
         "customDetails": {
           "Country": "Country",
-          "RiskLevel": "RiskLevelDuringSignIn"
+          "RiskLevel": "RiskLevelDuringSignIn",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {

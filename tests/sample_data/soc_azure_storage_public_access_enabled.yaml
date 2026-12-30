@@ -83,6 +83,38 @@ positive_cases:
     Properties: '{}'
     OperationNameValue: Microsoft.Storage/storageAccounts/blobServices/write
     CategoryValue: Administrative
+- name: Start record carries requestbody and Succeeded record carries escaped responseBody, from an address in threat intelligence
+  tables:
+    AzureActivity:
+    - TimeGenerated: '2026-12-01T03:35:00Z'
+      OperationNameValue: Microsoft.Storage/storageAccounts/write
+      ActivityStatusValue: Start
+      Caller: admin@example.com.au
+      CallerIpAddress: 198.51.100.55
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      ResourceGroup: rg-data
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+      CorrelationId: 00000000-0000-0000-0000-000000000050
+      Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
+    - TimeGenerated: '2026-12-01T03:35:02Z'
+      OperationNameValue: Microsoft.Storage/storageAccounts/write
+      ActivityStatusValue: Succeeded
+      Caller: admin@example.com.au
+      CallerIpAddress: 198.51.100.55
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      ResourceGroup: rg-data
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+      CorrelationId: 00000000-0000-0000-0000-000000000050
+      Properties: '{"responseBody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T04:00:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.55
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-01-30T04:00:00Z'
 negative_cases:
 - name: Storage account hardened with public access disabled and firewall set to Deny
   rows:

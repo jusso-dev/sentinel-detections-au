@@ -5,7 +5,7 @@
   "description": "Detects deletion of Windows Volume Shadow Copies via vssadmin, wmic, diskshadow or PowerShell, and shrinking of shadow storage with vssadmin resize shadowstorage, which deletes existing copies, to inhibit system recovery during ransomware or destructive post-exploitation activity. Renamed copies of the tools are matched by their original file name. In a ransomware attack these commands run minutes before encryption, so isolate the device first and investigate second. Add backup agents that manage shadow storage to ApprovedParents. ISM controls: ISM-0580, ISM-1405, ISM-1511. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques, acsc-2026-09-08-digital-camouflage-crypters-malware.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "let ApprovedParents = dynamic([]);  // backup agents that manage shadow storage\nDeviceProcessEvents\n| extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))\n| where (Tool startswith \"vssadmin\" and (ProcessCommandLine has_all (\"delete\", \"shadows\") or ProcessCommandLine has_all (\"resize\", \"shadowstorage\")))\n    or (Tool startswith \"wmic\" and ProcessCommandLine has_all (\"shadowcopy\", \"delete\"))\n    or (Tool startswith \"diskshadow\" and ProcessCommandLine has_all (\"delete\", \"shadows\"))\n    or (Tool in (\"powershell.exe\", \"pwsh.dll\", \"pwsh.exe\") and ProcessCommandLine has \"Win32_ShadowCopy\" and ProcessCommandLine has_any (\"Delete\", \"Remove-WmiObject\", \"Remove-CimInstance\"))\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+    "queryText": "let ApprovedParents = dynamic([]);  // backup agents that manage shadow storage\nDeviceProcessEvents\n| extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))\n| where (Tool startswith \"vssadmin\" and (ProcessCommandLine has_all (\"delete\", \"shadows\") or ProcessCommandLine has_all (\"resize\", \"shadowstorage\")))\n    or (Tool startswith \"wmic\" and ProcessCommandLine has_all (\"shadowcopy\", \"delete\"))\n    or (Tool startswith \"diskshadow\" and ProcessCommandLine has_all (\"delete\", \"shadows\"))\n    or (Tool in (\"powershell.exe\", \"pwsh.dll\", \"pwsh.exe\") and ProcessCommandLine has \"Win32_ShadowCopy\" and ProcessCommandLine has_any (\"Delete\", \"Remove-WmiObject\", \"Remove-CimInstance\"))\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -35,13 +35,15 @@
         ],
         "accounts": [
           {
+            "sidColumn": "AccountSid",
             "nameColumn": "AccountName",
             "ntDomainColumn": "AccountDomain"
           }
         ],
         "files": [
           {
-            "nameColumn": "FileName"
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
           }
         ]
       }

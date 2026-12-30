@@ -13,8 +13,9 @@ description: 'Detects a user registering or changing a security info method (aut
   registering methods for someone else are covered by Administrator Changed Another User''s Authentication
   Methods, Password or Sessions (soc_identity_admin_changed_user_auth), and one account registering many
   devices by Many Devices Registered by One Account (soc_identity_bulk_device_registration). Add the organisation''s
-  own networks to TrustedAsns as strings, for example "64512". ISM controls: ISM-0580, ISM-1405, ISM-1504,
-  ISM-1683, ISM-1228.'
+  own networks to TrustedAsns as strings, for example "64512". If a threat intelligence feed writes to
+  ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way.
+  ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -30,47 +31,53 @@ tactics:
 relevantTechniques:
 - T1556.006
 - T1098.005
-query: "// The organisation's own networks, as ASN strings such as \"64512\".\nlet TrustedAsns = dynamic([]);\n\
-  let Changes = materialize(AuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in~ (\"\
-  User registered security info\", \"User changed default security info\", \"User updated security info\"\
-  ,\n    \"Register device\", \"Add device\", \"Add registered owner to device\", \"Add registered users\
-  \ to device\")\n| where Result =~ \"success\"\n| extend User = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName),\
-  \ tostring(TargetResources[1].userPrincipalName), tostring(TargetResources[0].userPrincipalName)))\n\
-  | where User has \"@\"\n| extend UserId = coalesce(tostring(InitiatedBy.user.id), tostring(TargetResources[1].id))\n\
-  | extend Device = iff(OperationName has \"device\", tostring(TargetResources[0].displayName), \"\")\n\
-  | project ChangeTime = TimeGenerated, User, UserId, OperationName, Detail = coalesce(ResultReason, tostring(AdditionalDetails)),\
-  \ Device, AuditIP = tostring(InitiatedBy.user.ipAddress), CorrelationId);\nlet Users = Changes | distinct\
-  \ User;\nlet Signins = materialize(union isfuzzy=true\n    (SigninLogs | where TimeGenerated > ago(14d)\
-  \ | where ResultType == \"0\" | extend User = tolower(UserPrincipalName) | where User in (Users)\n \
-  \   | project TimeGenerated, User, IPAddress, Asn = tostring(AutonomousSystemNumber), Risk = RiskLevelDuringSignIn,\
-  \ Country = Location),\n    (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(14d) | where\
-  \ ResultType == \"0\" | extend User = tolower(UserPrincipalName) | where User in (Users)\n    | project\
-  \ TimeGenerated, User, IPAddress, Asn = tostring(AutonomousSystemNumber), Risk = RiskLevelDuringSignIn,\
-  \ Country = Location)\n| where isnotempty(Asn));\nlet Baseline = Signins\n| where TimeGenerated < ago(5h)\n\
-  | summarize KnownAsns = make_set(Asn, 200), KnownIPs = make_set(IPAddress, 1000), HistoryDays = dcount(bin(TimeGenerated,\
-  \ 1d)) by User;\nlet IpAsns = Signins\n| where TimeGenerated > ago(5h)\n| summarize AuditAsn = take_any(Asn)\
-  \ by User, AuditIP = IPAddress;\nlet Context = Changes\n| join kind=inner (Signins | where TimeGenerated\
-  \ > ago(5h)) on User\n| where TimeGenerated between ((ChangeTime - 4h) .. (ChangeTime + 15m))\n| summarize\
-  \ SessionAsns = make_set_if(Asn, TimeGenerated >= ChangeTime - 30m, 10), SessionIPs = make_set_if(IPAddress,\
-  \ TimeGenerated >= ChangeTime - 30m, 10),\n    Countries = make_set(Country, 5), RiskySignins = countif(Risk\
-  \ in~ (\"medium\", \"high\"))\n    by ChangeTime, User, OperationName, CorrelationId;\nChanges\n| lookup\
-  \ kind=leftouter Context on ChangeTime, User, OperationName, CorrelationId\n| lookup kind=leftouter\
-  \ Baseline on User\n| lookup kind=leftouter IpAsns on User, AuditIP\n| extend SessionAsns = coalesce(SessionAsns,\
-  \ dynamic([])), KnownAsns = coalesce(KnownAsns, dynamic([])), KnownIPs = coalesce(KnownIPs, dynamic([])),\
-  \ HistoryDays = coalesce(HistoryDays, 0), RiskySignins = coalesce(RiskySignins, 0)\n| extend SessionAsns\
-  \ = iff(isnotempty(AuditAsn), set_union(SessionAsns, pack_array(AuditAsn)), SessionAsns)\n| extend NewAsns\
-  \ = set_difference(set_difference(SessionAsns, KnownAsns), TrustedAsns)\n// ipv4_is_private returns\
-  \ null for IPv6, so treat that as public.\n| extend AuditIpUnknown = isnotempty(AuditIP) and isempty(AuditAsn)\
-  \ and not(set_has_element(KnownIPs, AuditIP)) and not(coalesce(ipv4_is_private(AuditIP), false))\n|\
-  \ where RiskySignins > 0 or (HistoryDays >= 3 and (array_length(NewAsns) > 0 or AuditIpUnknown))\n|\
-  \ extend Reason = case(RiskySignins > 0 and array_length(NewAsns) > 0, \"Risky sign-in and new network\
-  \ before the change\",\n    RiskySignins > 0, \"Risky sign-in in the four hours before the change\"\
-  ,\n    array_length(NewAsns) > 0, \"Changed from a network not used in 14 days\",\n    \"Changed from\
-  \ an IP address with no sign-in from this user in 14 days\")\n| extend SourceIP = coalesce(AuditIP,\
-  \ tostring(SessionIPs[0])), NewNetworks = strcat_array(NewAsns, \", \"), Countries = strcat_array(Countries,\
-  \ \", \")\n| project TimeGenerated = ChangeTime, User, UserId, OperationName, Reason, Detail, Device,\
-  \ SourceIP, NewNetworks, Countries, RiskySignins, HistoryDays, CorrelationId\n"
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// The organisation's own networks, as ASN strings such as\
+  \ \"64512\".\nlet TrustedAsns = dynamic([]);\nlet Changes = materialize(AuditLogs\n| where TimeGenerated\
+  \ > ago(1h)\n| where OperationName in~ (\"User registered security info\", \"User changed default security\
+  \ info\", \"User updated security info\",\n    \"Register device\", \"Add device\", \"Add registered\
+  \ owner to device\", \"Add registered users to device\")\n| where Result =~ \"success\"\n| extend User\
+  \ = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(TargetResources[1].userPrincipalName),\
+  \ tostring(TargetResources[0].userPrincipalName)))\n| where User has \"@\"\n| extend UserId = coalesce(tostring(InitiatedBy.user.id),\
+  \ tostring(TargetResources[1].id))\n| extend Device = iff(OperationName has \"device\", tostring(TargetResources[0].displayName),\
+  \ \"\")\n| project ChangeTime = TimeGenerated, User, UserId, OperationName, Detail = coalesce(ResultReason,\
+  \ tostring(AdditionalDetails)), Device, AuditIP = tostring(InitiatedBy.user.ipAddress), CorrelationId);\n\
+  let Users = Changes | distinct User;\nlet Signins = materialize(union isfuzzy=true\n    (SigninLogs\
+  \ | where TimeGenerated > ago(14d) | where ResultType == \"0\" | extend User = tolower(UserPrincipalName)\
+  \ | where User in (Users)\n    | project TimeGenerated, User, IPAddress, Asn = tostring(AutonomousSystemNumber),\
+  \ Risk = RiskLevelDuringSignIn, Country = Location),\n    (AADNonInteractiveUserSignInLogs | where TimeGenerated\
+  \ > ago(14d) | where ResultType == \"0\" | extend User = tolower(UserPrincipalName) | where User in\
+  \ (Users)\n    | project TimeGenerated, User, IPAddress, Asn = tostring(AutonomousSystemNumber), Risk\
+  \ = RiskLevelDuringSignIn, Country = Location)\n| where isnotempty(Asn));\nlet Baseline = Signins\n\
+  | where TimeGenerated < ago(5h)\n| summarize KnownAsns = make_set(Asn, 200), KnownIPs = make_set(IPAddress,\
+  \ 1000), HistoryDays = dcount(bin(TimeGenerated, 1d)) by User;\nlet IpAsns = Signins\n| where TimeGenerated\
+  \ > ago(5h)\n| summarize AuditAsn = take_any(Asn) by User, AuditIP = IPAddress;\nlet Context = Changes\n\
+  | join kind=inner (Signins | where TimeGenerated > ago(5h)) on User\n| where TimeGenerated between ((ChangeTime\
+  \ - 4h) .. (ChangeTime + 15m))\n| summarize SessionAsns = make_set_if(Asn, TimeGenerated >= ChangeTime\
+  \ - 30m, 10), SessionIPs = make_set_if(IPAddress, TimeGenerated >= ChangeTime - 30m, 10),\n    Countries\
+  \ = make_set(Country, 5), RiskySignins = countif(Risk in~ (\"medium\", \"high\"))\n    by ChangeTime,\
+  \ User, OperationName, CorrelationId;\nChanges\n| lookup kind=leftouter Context on ChangeTime, User,\
+  \ OperationName, CorrelationId\n| lookup kind=leftouter Baseline on User\n| lookup kind=leftouter IpAsns\
+  \ on User, AuditIP\n| extend SessionAsns = coalesce(SessionAsns, dynamic([])), KnownAsns = coalesce(KnownAsns,\
+  \ dynamic([])), KnownIPs = coalesce(KnownIPs, dynamic([])), HistoryDays = coalesce(HistoryDays, 0),\
+  \ RiskySignins = coalesce(RiskySignins, 0)\n| extend SessionAsns = iff(isnotempty(AuditAsn), set_union(SessionAsns,\
+  \ pack_array(AuditAsn)), SessionAsns)\n| extend NewAsns = set_difference(set_difference(SessionAsns,\
+  \ KnownAsns), TrustedAsns)\n// ipv4_is_private returns null for IPv6, so treat that as public.\n| extend\
+  \ AuditIpUnknown = isnotempty(AuditIP) and isempty(AuditAsn) and not(set_has_element(KnownIPs, AuditIP))\
+  \ and not(coalesce(ipv4_is_private(AuditIP), false))\n| where RiskySignins > 0 or (HistoryDays >= 3\
+  \ and (array_length(NewAsns) > 0 or AuditIpUnknown))\n| extend Reason = case(RiskySignins > 0 and array_length(NewAsns)\
+  \ > 0, \"Risky sign-in and new network before the change\",\n    RiskySignins > 0, \"Risky sign-in in\
+  \ the four hours before the change\",\n    array_length(NewAsns) > 0, \"Changed from a network not used\
+  \ in 14 days\",\n    \"Changed from an IP address with no sign-in from this user in 14 days\")\n| extend\
+  \ SourceIP = coalesce(AuditIP, tostring(SessionIPs[0])), NewNetworks = strcat_array(NewAsns, \", \"\
+  ), Countries = strcat_array(Countries, \", \")\n| extend IpKey = tolower(SourceIP)\n| lookup kind=leftouter\
+  \ Indicators on IpKey\n| project TimeGenerated = ChangeTime, User, UserId, OperationName, Reason, Detail,\
+  \ Device, SourceIP, NewNetworks, Countries, RiskySignins, HistoryDays, CorrelationId, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -99,5 +106,6 @@ customDetails:
   Countries: Countries
   RiskySignins: RiskySignins
   Detail: Detail
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

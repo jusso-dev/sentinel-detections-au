@@ -25,11 +25,11 @@ query: 'DeviceEvents
   | where PipeName matches regex "(?i)\\\\(msagent_[0-9a-f]{2}|MSSE-[0-9]{2,5}-server|postex_[0-9a-f]{4}|postex_ssh_[0-9a-f]{4}|status_[0-9a-f]{2}|meterpreter|sliver|havoc|DserNamePipe[0-9a-f]{2})"
 
   | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
-  InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields,
-  ReportId
+  AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine,
+  FileName, FolderPath, SHA256, AdditionalFields, ReportId
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -43,7 +43,15 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
 - entityType: File
   fieldMappings:
   - identifier: Name
     columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: InitiatingProcessCommandLine

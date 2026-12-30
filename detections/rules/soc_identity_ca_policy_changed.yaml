@@ -2,14 +2,16 @@ id: b4e450a3-ec77-55a6-928a-3355f6890cb2
 name: Conditional Access Policy Changed or Deleted
 description: Detects a Conditional Access policy or named location being changed or deleted, which
   can weaken sign-in controls for the whole tenant.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -24,6 +26,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -37,14 +40,29 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: IPAddress
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AuditLogs
+  | where TimeGenerated > ago(1h)
   | where OperationName in~ ("Update conditional access policy", "Delete conditional access policy", "Update named location", "Delete named location")
   | where Result =~ "success"
   | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
-  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources, ThreatIntelMatch
 false_positives:
   - Approved identity configuration changes.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1556/009/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

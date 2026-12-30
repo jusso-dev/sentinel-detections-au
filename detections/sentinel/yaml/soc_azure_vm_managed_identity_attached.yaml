@@ -7,8 +7,9 @@ description: 'Detects a user-assigned managed identity, or a system-assigned ide
   the instance metadata service for tokens, gaining the identity''s Azure roles without ever holding its
   credentials. RoleAssignmentsSameHour counts role assignments the same caller made in the hour, which
   together with the attachment points to a planned privilege pivot. Resources created for the first time
-  with an identity also alert, so expect some alerts from deployment pipelines. ISM controls: ISM-0580,
-  ISM-1405, ISM-1650.'
+  with an identity also alert, so expect some alerts from deployment pipelines. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -26,6 +27,24 @@ relevantTechniques:
 query: 'let AttachOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Microsoft.Compute/virtualMachineScaleSets/write",
   "Microsoft.Web/sites/write", "Microsoft.Web/sites/slots/write", "Microsoft.App/containerApps/write",
   "Microsoft.Logic/workflows/write", "Microsoft.Automation/automationAccounts/write", "Microsoft.ContainerInstance/containerGroups/write"]);
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
 
   let Attachments = AzureActivity
 
@@ -78,13 +97,17 @@ query: 'let AttachOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Mic
   | extend RoleAssignmentsSameHour = coalesce(RoleAssignments, 0), CallerIpAddress = tostring(IPs[0]),
   IdentityList = strcat_array(Identities, ", "), OperationList = strcat_array(Operations, ", ")
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Target, IdentityList, OperationList,
-  RoleAssignmentsSameHour, Identities, IPs
+  RoleAssignmentsSameHour, Identities, IPs, ThreatIntelMatch
 
   | order by RoleAssignmentsSameHour desc
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -106,5 +129,6 @@ customDetails:
   Identities: IdentityList
   Operations: OperationList
   RoleAssignments: RoleAssignmentsSameHour
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

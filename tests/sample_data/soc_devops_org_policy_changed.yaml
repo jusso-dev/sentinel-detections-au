@@ -4,7 +4,8 @@ positive_cases:
 - name: Third-party OAuth access enabled
   tables:
     AzureDevOpsAuditing:
-    - TimeGenerated: '2026-12-20T11:10:00Z'
+    - &id001
+      TimeGenerated: '2026-12-20T11:10:00Z'
       OperationName: OrganizationPolicy.PolicyValueUpdated
       ActorUPN: owner@contoso.example
       ActorDisplayName: owner
@@ -35,6 +36,19 @@ positive_cases:
       ProjectId: 11111111-0000-0000-0000-000000000001
       Details: Organisation disconnected from directory
       Data: {}
+- name: Same activity from an address that matches threat intelligence
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-19T00:00:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.10
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-02-19T00:00:00Z'
 negative_cases:
 - name: Project setting changed
   tables:

@@ -6,14 +6,16 @@ description: >-
   address. The sign-in succeeded, so the password (and any MFA) was satisfied from that network.
   Check the autonomous system number and user agent, and whether the user normally uses a
   privacy VPN.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Medium
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -29,6 +31,7 @@ ism_controls:
   - ISM-1228
 tables:
   - SigninLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -55,13 +58,25 @@ custom_details:
   Asn: Asn
   CAStatus: ConditionalAccessStatus
   AuthRequirement: AuthenticationRequirement
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   SigninLogs
+  | where TimeGenerated > ago(1h)
   | where ResultType == "0"
   | extend RiskEvents = strcat(tostring(column_ifexists("RiskEventTypes_V2", "")), " ", RiskEventTypes)
   | where RiskEvents has_any ("anonymizedIPAddress", "maliciousIPAddress", "malwareInfectedIPAddress", "suspiciousIPAddress", "nationStateIP")
-  | extend Asn = tostring(AutonomousSystemNumber)
-  | project TimeGenerated, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, RiskEvents, RiskLevelDuringSignIn, ConditionalAccessStatus, AuthenticationRequirement, UserAgent
+  | extend Asn = tostring(AutonomousSystemNumber), IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, RiskEvents, RiskLevelDuringSignIn, ConditionalAccessStatus, AuthenticationRequirement, UserAgent, ThreatIntelMatch
 false_positives:
   - Users of privacy VPN services on personal devices.
   - Staff travelling through networks that threat intelligence lists as suspicious.
@@ -70,3 +85,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://attack.mitre.org/techniques/T1078/004/
   - https://attack.mitre.org/techniques/T1090/003/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

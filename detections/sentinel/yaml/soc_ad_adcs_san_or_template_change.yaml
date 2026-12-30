@@ -30,8 +30,9 @@ query: "SecurityEvent\n| where TimeGenerated > ago(75m)\n| where EventID in (488
   \ isnotempty(Finding)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events\
   \ = count(), Issued = countif(EventID == 4887), RequestAttributes = make_set(RequestAttributes, 10)\n\
   \    by Finding, RequestedBy, Template, CertificateAuthority = Computer\n| extend AccountName = tostring(split(RequestedBy,\
-  \ \"\\\\\")[-1])\n"
-version: 1.0.0
+  \ \"\\\\\")[-1]),\n    AccountDomain = iff(array_length(split(RequestedBy, \"\\\\\")) > 1, tostring(split(RequestedBy,\
+  \ \"\\\\\")[0]), \"\")\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:
@@ -41,6 +42,8 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
 - entityType: Host
   fieldMappings:
   - identifier: FullName

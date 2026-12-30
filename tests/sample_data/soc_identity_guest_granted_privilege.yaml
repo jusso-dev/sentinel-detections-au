@@ -1,25 +1,36 @@
 rule: detections/rules/soc_identity_guest_granted_privilege.yaml
 table: AuditLogs
+now: '2026-12-20T03:30:00Z'
 positive_cases:
-  - name: Guest given an administrator role
-    rows:
-      - TimeGenerated: '2026-12-20T03:00:00Z'
-        OperationName: Add member to role
-        Result: success
-        CorrelationId: 00000000-0000-0000-0000-000000000801
-        InitiatedBy:
-          user:
-            userPrincipalName: admin@contoso.example
-            id: 00000000-0000-0000-0000-000000000802
-            ipAddress: 203.0.113.40
-        TargetResources:
-          - userPrincipalName: partner_example.com#EXT#@contoso.example
-            id: 00000000-0000-0000-0000-000000000803
-            modifiedProperties:
-              - displayName: Role.DisplayName
-                oldValue: ''
-                newValue: '"Exchange Administrator"'
-          - displayName: Exchange Administrator
+  - name: Guest given an administrator role (address matches threat intelligence)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-20T03:00:00Z'
+          OperationName: Add member to role
+          Result: success
+          CorrelationId: 00000000-0000-0000-0000-000000000801
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@contoso.example
+              id: 00000000-0000-0000-0000-000000000802
+              ipAddress: 203.0.113.40
+          TargetResources:
+            - userPrincipalName: partner_example.com#EXT#@contoso.example
+              id: 00000000-0000-0000-0000-000000000803
+              modifiedProperties:
+                - displayName: Role.DisplayName
+                  oldValue: ''
+                  newValue: '"Exchange Administrator"'
+            - displayName: Exchange Administrator
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.40
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Member user added to a group
     rows:

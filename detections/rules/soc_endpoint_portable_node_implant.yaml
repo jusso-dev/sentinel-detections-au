@@ -8,7 +8,7 @@ description: >-
   Developer tools that bundle Node.js are excluded by path. Extend DeveloperPaths for developer
   machines.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -51,6 +51,10 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: CommandLine
 custom_details:
   Findings: Findings
   Evidence: Evidence
@@ -64,13 +68,13 @@ query: |
       | where FolderPath matches regex @"(?i)\\(appdata|programdata|temp|users\\public)\\" and not(FolderPath has_any (DeveloperPaths))
       | where InitiatingProcessFileName in~ ("wscript.exe", "cscript.exe", "cmd.exe", "powershell.exe", "msiexec.exe", "mshta.exe", "explorer.exe")
       | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, Finding = iff(FileName =~ "node.exe", "Portable Node.js", "Renamed Node.js"),
-          Evidence = strcat(FolderPath, " | ", ProcessCommandLine, " | parent ", InitiatingProcessFileName);
+          Evidence = strcat(FolderPath, " | ", ProcessCommandLine, " | parent ", InitiatingProcessFileName), CommandLine = ProcessCommandLine;
   let RunKey = DeviceRegistryEvents
       | where ActionType == "RegistryValueSet" and RegistryKey has @"\CurrentVersion\Run" and RegistryValueName contains "EdgeUpdate"
       | where RegistryValueData !has @"\Microsoft\EdgeUpdate\"
-      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Finding = "Fake EdgeUpdate Run key", Evidence = RegistryValueData;
+      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Finding = "Fake EdgeUpdate Run key", Evidence = RegistryValueData, CommandLine = RegistryValueData;
   union Node, RunKey
-  | summarize arg_max(Timestamp, ReportId), StartTime = min(Timestamp), Findings = strcat_array(make_set(Finding, 5), "; "), Evidence = strcat_array(make_set(Evidence, 15), " || ")
+  | summarize arg_max(Timestamp, ReportId, CommandLine), StartTime = min(Timestamp), Findings = strcat_array(make_set(Finding, 5), "; "), Evidence = strcat_array(make_set(Evidence, 15), " || ")
       by DeviceId, DeviceName, AccountName
   | extend Evidence = substring(Evidence, 0, 1500)
 false_positives:

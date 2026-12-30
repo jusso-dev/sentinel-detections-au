@@ -6,7 +6,7 @@ description: >-
   files they touched and which commands they ran. Event log clearing is covered by Windows Event
   Log Cleared or Disabled by Command.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -44,6 +44,10 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: CommandLine
 custom_details:
   Actions: Actions
   Evidence: Evidence
@@ -53,12 +57,12 @@ defender_xdr:
 query: |
   let Commands = DeviceProcessEvents
       | where FileName =~ "fsutil.exe" and ProcessCommandLine has "usn" and ProcessCommandLine has "deletejournal"
-      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, Evidence = ProcessCommandLine;
+      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, Evidence = ProcessCommandLine, CommandLine = ProcessCommandLine;
   let History = DeviceFileEvents
       | where ActionType == "FileDeleted" and FileName =~ "ConsoleHost_history.txt"
-      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Evidence = strcat("PowerShell history deleted by ", InitiatingProcessCommandLine);
+      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Evidence = strcat("PowerShell history deleted by ", InitiatingProcessCommandLine), CommandLine = InitiatingProcessCommandLine;
   union Commands, History
-  | summarize arg_max(Timestamp, ReportId), StartTime = min(Timestamp), Actions = count(), Evidence = strcat_array(make_set(Evidence, 25), " | ")
+  | summarize arg_max(Timestamp, ReportId, CommandLine), StartTime = min(Timestamp), Actions = count(), Evidence = strcat_array(make_set(Evidence, 25), " | ")
       by DeviceId, DeviceName, AccountName
   | extend Evidence = substring(Evidence, 0, 1500)
 false_positives:

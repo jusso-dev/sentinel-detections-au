@@ -1,21 +1,42 @@
 id: 52e1ed32-f3db-550e-8d0e-ab1065765bae
 name: Azure WAF Policy or Front Door Configuration Changed or Deleted
 description: 'Detects changes to or deletion of Azure Front Door profiles, security policies, routes,
-  origins, Application Gateways or Web Application Firewall policies. ISM controls: ISM-0580, ISM-1405,
-  ISM-2185.'
+  origins, Application Gateways or Web Application Firewall policies. If a threat intelligence feed writes
+  to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the
+  rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-2185.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - DefenseEvasion
 relevantTechniques:
 - T1562.007
-query: 'AzureActivity
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AzureActivity
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationNameValue in~ ("Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write", "Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/delete",
   "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/write", "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/delete",
@@ -27,11 +48,15 @@ query: 'AzureActivity
 
   | where ActivityStatusValue in~ ("Success", "Succeeded")
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
-  ResourceId, CorrelationId
+  ResourceId, CorrelationId, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -45,3 +70,9 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

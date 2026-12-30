@@ -6,9 +6,11 @@ description: Detects a new or changed extension on an Azure virtual machine, sca
   extension types and publishers and whether the caller has added extensions in the past fourteen days.
   Script extensions such as the Custom Script Extension are reported by Command Run on a Virtual Machine
   Through Azure, and VMAccess password or SSH key resets by Virtual Machine Password or SSH Key Reset
-  Through Azure, so they are left out here.
+  Through Azure, so they are left out here. If a threat intelligence feed writes to
+  ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the
+  rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Low
 status: experimental
 targets:
@@ -28,6 +30,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -50,11 +53,21 @@ custom_details:
   Machines: Machines
   Extensions: ExtensionList
   Publishers: PublisherList
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   let ExtensionOps = dynamic(["Microsoft.Compute/virtualMachines/extensions/write", "Microsoft.Compute/virtualMachineScaleSets/extensions/write", "Microsoft.HybridCompute/machines/extensions/write", "Microsoft.ClassicCompute/virtualMachines/extensions/write"]);
   // Reported by Command Run on a Virtual Machine Through Azure and Virtual Machine Password or SSH Key Reset Through Azure.
   let CoveredElsewhere = dynamic(["customscriptextension", "customscript", "customscriptforlinux", "runcommandwindows", "runcommandlinux", "runcommandhandlerwindows", "runcommandhandlerlinux", "vmaccessagent", "vmaccessforlinux", "enablevmaccess"]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Known = AzureActivity
   | where TimeGenerated between (ago(14d) .. ago(1h))
   | where OperationNameValue in~ (ExtensionOps)
@@ -72,7 +85,9 @@ query: |
   | summarize TimeGenerated = max(TimeGenerated), Ops = dcount(CorrelationId), Machines = dcount(Machine), Targets = make_set(Machine, 25), Extensions = make_set(ExtensionType, 10), Publishers = make_set_if(Publisher, isnotempty(Publisher), 10), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
   | extend NewCaller = not(Caller in (Known))
   | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Targets[0]), ExtensionList = strcat_array(Extensions, ", "), PublisherList = strcat_array(Publishers, ", ")
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, NewCaller, Machines, Ops, ExtensionList, PublisherList, Targets, IPs
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, NewCaller, Machines, Ops, ExtensionList, PublisherList, Targets, IPs, ThreatIntelMatch
 false_positives:
   - Monitoring, backup and security agents deployed by Azure Policy, Defender for Cloud or Azure Arc.
     Exclude the deploying identities once you know them.
@@ -81,3 +96,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/virtual-machines/extensions/overview
   - https://attack.mitre.org/techniques/T1651/
   - https://attack.mitre.org/techniques/T1098/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

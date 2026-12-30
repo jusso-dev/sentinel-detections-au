@@ -1,13 +1,15 @@
 id: e5a7d4d8-0950-5d2a-abb1-dd19ebab309a
 name: Entra ID Brute Force Followed by a Successful Sign-In
 description: 'Detects an account with many failed password attempts from one IP address that then signs
-  in successfully from the same address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+  in successfully from the same address. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1504, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -16,7 +18,27 @@ tactics:
 relevantTechniques:
 - T1110.001
 - T1078.004
-query: 'SigninLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  SigninLogs
+
+  | where TimeGenerated > ago(1h)
 
   | summarize Failures = countif(ResultType == "50126"), Successes = countif(ResultType == "0"), LastSuccess
   = maxif(TimeGenerated, ResultType == "0"), FirstFailure = minif(TimeGenerated, ResultType == "50126")
@@ -24,10 +46,15 @@ query: 'SigninLogs
 
   | where Failures >= 10 and Successes >= 1 and LastSuccess > FirstFailure
 
-  | project TimeGenerated = LastSuccess, UserPrincipalName, IPAddress, Failures, Successes, FirstFailure
+  | extend IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated = LastSuccess, UserPrincipalName, IPAddress, Failures, Successes, FirstFailure,
+  ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -41,3 +68,5 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

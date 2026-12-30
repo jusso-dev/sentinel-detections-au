@@ -6,7 +6,9 @@ description: 'Detects a Privileged Identity Management role activation that happ
   often at night in the victim''s time zone. Business hours default to 07:00 to 19:00 Monday to Friday
   in Australian Eastern Standard Time (UTC+10). Change TzOffset, BusinessStart and BusinessEnd at the
   top of the query to suit, for example 8h for Western Australia. Users activating a role for the first
-  time in 14 days always alert. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.'
+  time in 14 days always alert. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405,
+  ISM-1650, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -20,7 +22,25 @@ tactics:
 relevantTechniques:
 - T1078.004
 - T1098.003
-query: '// Local time zone offset from UTC and business hours (24 hour clock).
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  // Local time zone offset from UTC and business hours (24 hour clock).
 
   let TzOffset = 10h;
 
@@ -62,11 +82,15 @@ query: '// Local time zone offset from UTC and business hours (24 hour clock).
 
   | where OffHours or NewIP
 
+  | extend IpKey = tolower(ActorIP)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, Actor, ActorId, ActorIP, Role, OffHours, NewIP, Justification = coalesce(ResultReason,
-  tostring(AdditionalDetails)), CorrelationId
+  tostring(AdditionalDetails)), CorrelationId, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -87,5 +111,6 @@ customDetails:
   OffHours: OffHours
   NewIP: NewIP
   Justification: Justification
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

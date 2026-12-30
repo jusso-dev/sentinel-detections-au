@@ -14,8 +14,9 @@ description: >-
   registered in your own tenant are kept and flagged. Add approved backup, archiving and eDiscovery
   apps to ExcludedApps. Application Reading Mail for the First Time in 14 Days covers new apps, and
   Application Reading Many Mailboxes covers breadth.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -41,6 +42,7 @@ tables:
   - AADServicePrincipalSignInLogs
   - AADNonInteractiveUserSignInLogs
   - SigninLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: MicrosoftThreatProtection
     data_types:
@@ -70,8 +72,18 @@ custom_details:
   FileItems: FileItems
   GraphReads: GraphReads
   UsersOrMailboxes: Targets
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let ExcludedApps = dynamic([]);  // approved backup, archiving and eDiscovery app ids, lower case
   let IncludeUnknownOwner = false;
   // Microsoft Services and Microsoft corporate tenants, which own first-party apps
@@ -123,7 +135,9 @@ query: |
   | extend Owner = case(isempty(AppOwnerTenantId), "Unknown (no sign-in in 14 days)", AppOwnerTenantId == HomeTenantId, "This tenant", "Third party"),
       AppName = coalesce(AppName, AppId), SpikeRatio = iff(AvgBusyHour > 0, round(RecentItems / AvgBusyHour, 1), real(null)), PrimaryIP = tostring(IPs[0]),
       AvgBusyHour = round(AvgBusyHour, 1), Targets = coalesce(Targets, 0)
-  | project TimeGenerated = SpikeEnd, AppId, AppName, Owner, AppOwnerTenantId, RecentItems, AvgBusyHour, MaxHour, SpikeRatio, ActiveHours, MailItems, FileItems, GraphReads, Targets, PrimaryIP
+  | extend IpKey = tolower(PrimaryIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = SpikeEnd, AppId, AppName, Owner, AppOwnerTenantId, RecentItems, AvgBusyHour, MaxHour, SpikeRatio, ActiveHours, MailItems, FileItems, GraphReads, Targets, PrimaryIP, ThreatIntelMatch
 false_positives:
   - Backup, archiving, migration and eDiscovery products running a full pass or catching up after an
     outage. Add their application ids to ExcludedApps.
@@ -133,5 +147,6 @@ references:
   - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
   - https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts
   - https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
   - https://attack.mitre.org/techniques/T1530/
   - https://attack.mitre.org/techniques/T1199/

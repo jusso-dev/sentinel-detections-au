@@ -7,8 +7,9 @@ description: 'Detects a service principal signing in with a user agent that name
   someone is using its credential by hand. Only the client name is compared, not the version, because
   SDK updates change the full user agent all the time. Directory Reconnaissance Tool Calling Microsoft
   Graph (soc_identity_graph_recon_tool) looks for the same tools in Microsoft Graph requests. Exempt an
-  application with the `useragent` keyword in the WorkloadIdentities watchlist. ISM controls: ISM-0580,
-  ISM-1405, ISM-1228.'
+  application with the `useragent` keyword in the WorkloadIdentities watchlist. If a threat intelligence
+  feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires
+  either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -22,14 +23,20 @@ tactics:
 - Persistence
 relevantTechniques:
 - T1078.004
-query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
-  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
-  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
-  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
-  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
-  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
-  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Entra ID\
-  \ attack and reconnaissance tools. These alert for any service principal.\nlet AttackTools = \"roadtools|roadrecon|azurehound|graphrunner|aadinternals|tokentactics|token-tactics|microburst|stormspotter\"\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Optional watchlist, one row for each application. Without\
+  \ it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project\
+  \ Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\"\
+  , \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"\
+  Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"\
+  ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n \
+  \   | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules\
+  \ = take_any(ExemptRules) by Id;\n// Entra ID attack and reconnaissance tools. These alert for any service\
+  \ principal.\nlet AttackTools = \"roadtools|roadrecon|azurehound|graphrunner|aadinternals|tokentactics|token-tactics|microburst|stormspotter\"\
   ;\n// Scripting and HTTP clients. MSAL for Python sends python-requests, so these alert only when the\
   \ client is new for the application.\nlet ScriptClients = dynamic([\"python-requests\", \"python-urllib\"\
   , \"python\", \"aiohttp\", \"curl\", \"wget\", \"postmanruntime\", \"postman\", \"insomnia\", \"httpie\"\
@@ -52,10 +59,11 @@ query: "// Optional watchlist, one row for each application. Without it nothing 
   \ join kind=leftouter Apps on Id\n| where ExemptRules !has \"useragent\"\n| extend UserAgent = coalesce(iff(NewTool,\
   \ ToolUserAgent, \"\"), RecentUserAgent), Reason = iff(NewTool, \"Attack tool in the user agent\", \"\
   New scripting client for an established application\"), KnownFamilyList = iff(isnull(HistoryStart),\
-  \ \"\", strcat_array(KnownFamilies, \", \")), ResourceList = strcat_array(Resources, \", \")\n| project\
-  \ TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, UserAgent, Family, Reason,\
-  \ KnownFamilyList, Country, SignIns, ResourceList, Tier\n"
-version: 1.0.0
+  \ \"\", strcat_array(KnownFamilies, \", \")), ResourceList = strcat_array(Resources, \", \")\n| extend\
+  \ IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated =\
+  \ LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, UserAgent, Family, Reason, KnownFamilyList,\
+  \ Country, SignIns, ResourceList, Tier, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -84,5 +92,6 @@ customDetails:
   SignIns: SignIns
   Resources: ResourceList
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

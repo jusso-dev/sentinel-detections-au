@@ -1,15 +1,17 @@
 id: 52e1ed32-f3db-550e-8d0e-ab1065765bae
 name: Azure WAF Policy or Front Door Configuration Changed or Deleted
 description: Detects changes to or deletion of Azure Front Door profiles, security policies, routes,
-  origins, Application Gateways or Web Application Firewall policies.
+  origins, Application Gateways or Web Application Firewall policies. If a threat intelligence feed
+  writes to ThreatIntelIndicators, an indicator matching the caller address is added to
+  ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -22,6 +24,7 @@ ism_controls:
   - ISM-2185
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -35,14 +38,33 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1h)
   | where OperationNameValue in~ ("Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write", "Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/delete", "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/write", "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/delete", "Microsoft.Cdn/profiles/securityPolicies/write", "Microsoft.Cdn/profiles/securityPolicies/delete", "Microsoft.Cdn/profiles/afdEndpoints/routes/write", "Microsoft.Cdn/profiles/afdEndpoints/routes/delete", "Microsoft.Cdn/profiles/originGroups/origins/write", "Microsoft.Cdn/profiles/originGroups/origins/delete", "Microsoft.Cdn/profiles/write", "Microsoft.Cdn/profiles/delete", "Microsoft.Network/frontDoors/write", "Microsoft.Network/frontDoors/delete", "Microsoft.Network/applicationGateways/write", "Microsoft.Network/applicationGateways/delete")
   | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
 false_positives:
   - Infrastructure deployment pipelines updating WAF policies or Front Door routes.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/afds-overview
   - https://attack.mitre.org/techniques/T1686/001/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -1,13 +1,15 @@
 id: 25351d3f-14ab-5d97-b441-e4dd9b4ff565
 name: Session Token Theft or Adversary-in-the-Middle Risk Detected
 description: 'Detects Microsoft Entra ID Protection findings for a stolen or replayed token, or for an
-  adversary-in-the-middle phishing proxy. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+  adversary-in-the-middle phishing proxy. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1504, ISM-1228.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -15,7 +17,27 @@ tactics:
 relevantTechniques:
 - T1539
 - T1557
-query: 'AADUserRiskEvents
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AADUserRiskEvents
+
+  | where TimeGenerated > ago(1h)
 
   | where RiskEventType in~ ("anomalousToken", "attackerinTheMiddle", "tokenIssuerAnomaly", "suspiciousAPITraffic")
 
@@ -23,10 +45,15 @@ query: 'AADUserRiskEvents
 
   | where RiskState !in~ ("dismissed", "confirmedSafe")
 
-  | project TimeGenerated, UserPrincipalName, IpAddress, RiskEventType, RiskLevel, RiskState
+  | extend IpKey = tolower(IpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated, UserPrincipalName, UserId, IpAddress, RiskEventType, RiskLevel, RiskState,
+  ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -36,7 +63,11 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: UserPrincipalName
+  - identifier: AadUserId
+    columnName: UserId
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: IpAddress
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

@@ -21,7 +21,7 @@
         "description": "Detects Remote Desktop being turned on, or its network level authentication being turned off, through the registry. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
         "severity": "Medium",
         "enabled": false,
-        "query": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where (RegistryValueName =~ \"fDenyTSConnections\" or RegistryValueName =~ \"UserAuthentication\")\n| where RegistryKey contains \"\\\\Terminal Server\"\n| where RegistryValueData in (\"0\", \"0x0\", \"0x00000000\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId",
+        "query": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where (RegistryValueName =~ \"fDenyTSConnections\" or RegistryValueName =~ \"UserAuthentication\")\n| where RegistryKey contains \"\\\\Terminal Server\"\n| where RegistryValueData in (\"0\", \"0x0\", \"0x00000000\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -70,6 +70,10 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
               }
             ]
           },
@@ -79,6 +83,15 @@
               {
                 "identifier": "Key",
                 "columnName": "RegistryKey"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "InitiatingProcessCommandLine"
               }
             ]
           }

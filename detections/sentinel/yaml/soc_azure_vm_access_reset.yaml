@@ -5,13 +5,15 @@ description: 'Detects the VMAccess extension being used on an Azure virtual mach
   replace an SSH key. An attacker with Virtual Machine Contributor rights can use it to create their own
   login on a machine, including a domain controller, without knowing any existing credential. Each reset
   is reported once, with the extension type and the settings named in the request. Expect this to be rare
-  outside of help desk recovery of a locked out machine. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.'
+  outside of help desk recovery of a locked out machine. If a threat intelligence feed writes to ThreatIntelIndicators,
+  an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM
+  controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -20,7 +22,27 @@ tactics:
 relevantTechniques:
 - T1098
 - T1098.004
-query: 'AzureActivity
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AzureActivity
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationNameValue in~ ("Microsoft.Compute/virtualMachines/extensions/write", "Microsoft.Compute/virtualMachineScaleSets/extensions/write")
 
@@ -46,11 +68,15 @@ query: 'AzureActivity
 
   | extend Machine = extract(@"(?i)^(.+?/(?:virtualmachines|virtualmachinescalesets)/[^/]+)", 1, ResourceId)
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId,
-  OperationNameValue, ExtensionType, SettingList, Statuses, CorrelationId
+  OperationNameValue, ExtensionType, SettingList, Statuses, CorrelationId, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -72,5 +98,6 @@ customDetails:
   Operation: OperationNameValue
   Extension: ExtensionType
   Settings: SettingList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

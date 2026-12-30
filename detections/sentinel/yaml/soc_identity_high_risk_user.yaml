@@ -7,13 +7,14 @@ description: 'Detects an unresolved Microsoft Entra ID Protection risk event tha
   compromise. Events are grouped by user. Token theft and leaked credential detections also raise Session
   Token Theft or Adversary-in-the-Middle Risk Detected (soc_identity_token_theft_risk) and Leaked Credentials
   Reported for a User (soc_identity_leaked_credentials), so group incidents by account to avoid duplicates.
-  ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -23,17 +24,24 @@ relevantTechniques:
 - T1078.004
 - T1557
 - T1539
-query: "let HighSignal = dynamic([\n    \"anomalousToken\", \"tokenIssuerAnomaly\", \"attackerinTheMiddle\"\
-  , \"attemptedPrtAccess\",\n    \"suspiciousBrowser\", \"leakedCredentials\", \"investigationsThreatIntelligence\"\
-  ,\n    \"nationStateIP\", \"maliciousIPAddress\", \"passwordSpray\", \"mcasSuspiciousInboxManipulationRules\"\
-  ,\n    \"suspiciousInboxForwarding\", \"anomalousUserActivity\", \"suspiciousAPITraffic\",\n    \"riskyIPAddress\"\
-  , \"adminConfirmedUserCompromised\", \"suspiciousSendingPatterns\"]);\nAADUserRiskEvents\n| where RiskLevel\
-  \ =~ \"high\" or RiskEventType in~ (HighSignal)\n| where RiskState in~ (\"atRisk\", \"confirmedCompromised\"\
-  )\n| extend Country = tostring(Location.countryOrRegion)\n| summarize RiskEvents = make_set(RiskEventType,\
-  \ 10), arg_max(TimeGenerated, UserId, IpAddress, RiskLevel, RiskState, Country, DetectionTimingType)\
-  \ by UserPrincipalName\n| extend RiskEventList = strcat_array(RiskEvents, \", \")\n| project TimeGenerated,\
-  \ UserPrincipalName, UserId, IpAddress, RiskEventList, RiskLevel, RiskState, Country, DetectionTimingType\n"
-version: 1.1.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet HighSignal = dynamic([\n    \"anomalousToken\", \"tokenIssuerAnomaly\"\
+  , \"attackerinTheMiddle\", \"attemptedPrtAccess\",\n    \"suspiciousBrowser\", \"leakedCredentials\"\
+  , \"investigationsThreatIntelligence\",\n    \"nationStateIP\", \"maliciousIPAddress\", \"passwordSpray\"\
+  , \"mcasSuspiciousInboxManipulationRules\",\n    \"suspiciousInboxForwarding\", \"anomalousUserActivity\"\
+  , \"suspiciousAPITraffic\",\n    \"riskyIPAddress\", \"adminConfirmedUserCompromised\", \"suspiciousSendingPatterns\"\
+  ]);\nAADUserRiskEvents\n| where TimeGenerated > ago(1h)\n| where RiskLevel =~ \"high\" or RiskEventType\
+  \ in~ (HighSignal)\n| where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n| extend Country =\
+  \ tostring(Location.countryOrRegion)\n| summarize RiskEvents = make_set(RiskEventType, 10), arg_max(TimeGenerated,\
+  \ UserId, IpAddress, RiskLevel, RiskState, Country, DetectionTimingType) by UserPrincipalName\n| extend\
+  \ RiskEventList = strcat_array(RiskEvents, \", \"), IpKey = tolower(IpAddress)\n| lookup kind=leftouter\
+  \ Indicators on IpKey\n| project TimeGenerated, UserPrincipalName, UserId, IpAddress, RiskEventList,\
+  \ RiskLevel, RiskState, Country, DetectionTimingType, ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -55,3 +63,4 @@ customDetails:
   RiskState: RiskState
   Country: Country
   DetectionTiming: DetectionTimingType
+  ThreatIntelMatch: ThreatIntelMatch

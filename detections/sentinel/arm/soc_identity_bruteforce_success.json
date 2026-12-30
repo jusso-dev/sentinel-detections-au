@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Entra ID Brute Force Followed by a Successful Sign-In",
-        "description": "Detects an account with many failed password attempts from one IP address that then signs in successfully from the same address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects an account with many failed password attempts from one IP address that then signs in successfully from the same address. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": false,
-        "query": "SigninLogs\n| summarize Failures = countif(ResultType == \"50126\"), Successes = countif(ResultType == \"0\"), LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstFailure = minif(TimeGenerated, ResultType == \"50126\") by UserPrincipalName, IPAddress\n| where Failures >= 10 and Successes >= 1 and LastSuccess > FirstFailure\n| project TimeGenerated = LastSuccess, UserPrincipalName, IPAddress, Failures, Successes, FirstFailure",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nSigninLogs\n| where TimeGenerated > ago(1h)\n| summarize Failures = countif(ResultType == \"50126\"), Successes = countif(ResultType == \"0\"), LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstFailure = minif(TimeGenerated, ResultType == \"50126\") by UserPrincipalName, IPAddress\n| where Failures >= 10 and Successes >= 1 and LastSuccess > FirstFailure\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastSuccess, UserPrincipalName, IPAddress, Failures, Successes, FirstFailure, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -55,6 +55,9 @@
           "T1110.001",
           "T1078.004"
         ],
+        "customDetails": {
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "Account",

@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "AI Agent Repeatedly Blocked by Conditional Access",
-        "description": "Detects an agent identity that Conditional Access blocked at least five times in an hour, which suggests a policy gap or an agent operating outside its approved conditions. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects an agent identity that Conditional Access blocked at least five times in an hour, which suggests a policy gap or an agent operating outside its approved conditions. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Low",
         "enabled": false,
-        "query": "AADServicePrincipalSignInLogs\n| extend AgentInfo = parse_json(Agent)\n| where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\", \"agentIdentityBlueprintPrincipal\")\n| where ConditionalAccessStatus =~ \"failure\"\n| summarize Blocks = count(), Resources = make_set(ResourceDisplayName, 20), IPAddresses = make_set(IPAddress, 20) by ServicePrincipalName, ServicePrincipalId\n| where Blocks >= 5",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAADServicePrincipalSignInLogs\n| where TimeGenerated > ago(1h)\n| extend AgentInfo = parse_json(Agent)\n| where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\", \"AgentIdentity\", \"agentIdentityBlueprintPrincipal\")\n| where ConditionalAccessStatus =~ \"failure\"\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| summarize Blocks = count(), Resources = make_set(ResourceDisplayName, 20), IPAddresses = make_set(IPAddress, 20), TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 5) by ServicePrincipalName, ServicePrincipalId\n| where Blocks >= 5\n| extend ThreatIntelMatch = strcat_array(TIMatches, \", \")\n| project-away TIMatches",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -52,6 +52,9 @@
         "subTechniques": [
           "T1078.004"
         ],
+        "customDetails": {
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "CloudApplication",
@@ -59,6 +62,15 @@
               {
                 "identifier": "Name",
                 "columnName": "ServicePrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
               }
             ]
           }

@@ -11,8 +11,10 @@ description: >-
   alert each time they run, so exempt them in the watchlist. Service Principal Signed In From a New
   Network or Country covers a third-party application that changes network. Does not need Workload
   ID Premium.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -35,6 +37,7 @@ ism_controls:
 tables:
   - AADServicePrincipalSignInLogs
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -65,7 +68,17 @@ custom_details:
   CredentialTypes: CredentialTypeList
   Country: Country
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -94,7 +107,9 @@ query: |
   | where ExemptRules !has "dormant"
   | extend Reason = case(IsThirdParty and IsNew, "Third-party application first seen", IsThirdParty, "Third-party application, no successful sign-in for at least 13 days", "No successful sign-in for at least 13 days")
   | extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), ResourceList = strcat_array(Resources, ", "), CredentialTypeList = strcat_array(CredentialTypes, ", ")
-  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, Reason, OwnerTenant, SignIns, FirstSignIn, IPList, ResourceList, CredentialTypeList, Country, Tier
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, Reason, OwnerTenant, SignIns, FirstSignIn, IPList, ResourceList, CredentialTypeList, Country, Tier, ThreatIntelMatch
 false_positives:
   - Monthly, quarterly or yearly jobs, such as reporting, licensing or certificate renewal.
   - Applications brought back into use after a project pause or a disaster recovery test.
@@ -105,3 +120,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity-platform/app-objects-and-service-principals
   - https://attack.mitre.org/techniques/T1078/004/
   - https://attack.mitre.org/techniques/T1199/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

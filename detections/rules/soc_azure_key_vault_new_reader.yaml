@@ -5,9 +5,11 @@ description: Detects a user or application reading, listing, backing up or decry
   the same vaults every day, so a new reader is a sign of a stolen identity or a new path to the secrets.
   Backup operations are listed first because they export the whole object. The Bulk Reading of Key Vault
   Secrets rule covers volume. Needs Key Vault diagnostic settings that send AuditEvent logs to the
-  resource-specific AZKVAuditLogs table.
+  resource-specific AZKVAuditLogs table. If a threat intelligence feed writes to
+  ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the
+  rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -26,6 +28,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AZKVAuditLogs
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -48,9 +51,19 @@ custom_details:
   AppId: AppId
   DistinctObjects: DistinctObjects
   BackupOps: BackupOps
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   let ReadOps = dynamic(["SecretGet", "KeyGet", "CertificateGet", "SecretList", "KeyList", "CertificateList", "KeyDecrypt", "KeyUnwrap", "SecretBackup", "KeyBackup", "CertificateBackup"]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Reads = AZKVAuditLogs
   | where TimeGenerated > ago(14d)
   | where OperationName in (ReadOps)
@@ -65,10 +78,13 @@ query: |
   | join kind=leftanti Known on VaultResourceId, Principal
   | summarize TimeGenerated = max(TimeGenerated), Ops = count(), DistinctObjects = dcount(tostring(split(RequestUri, "?")[0])), Operations = make_set(OperationName, 10), Objects = make_set(tostring(split(RequestUri, "?")[0]), 15), IPs = make_set(CallerIpAddress, 10), Clients = make_set(ClientInfo, 5), Upn = take_any(Upn), ObjectId = take_any(ObjectId), AppId = take_any(AppId) by VaultResourceId, Principal
   | extend BackupOps = Operations has "Backup", PrimaryIP = tostring(IPs[0])
-  | project TimeGenerated, VaultResourceId, Principal, Upn, ObjectId, AppId, PrimaryIP, Ops, DistinctObjects, BackupOps, Operations, Objects, IPs, Clients
+  | extend IpKey = tolower(PrimaryIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, VaultResourceId, Principal, Upn, ObjectId, AppId, PrimaryIP, Ops, DistinctObjects, BackupOps, Operations, Objects, IPs, Clients, ThreatIntelMatch
 false_positives:
   - New applications, new deployment pipelines and administrators reading a vault for the first time.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azkvauditlogs
   - https://learn.microsoft.com/en-us/azure/key-vault/general/logging
   - https://attack.mitre.org/techniques/T1555/006/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

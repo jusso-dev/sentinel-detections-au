@@ -2,30 +2,40 @@ rule: detections/rules/soc_identity_ca_change_new_actor_or_ip.yaml
 table: AuditLogs
 now: '2026-12-20T12:00:00Z'
 positive_cases:
-  - name: Known administrator changes a policy from a new address
-    rows:
-      - TimeGenerated: '2026-12-15T02:00:00Z'
-        OperationName: Update conditional access policy
-        Result: success
-        CorrelationId: 11111111-0000-0000-0000-000000000031
-        InitiatedBy:
-          user:
-            userPrincipalName: admin@contoso.example
-            id: 00000000-0000-0000-0000-000000000201
-            ipAddress: 203.0.113.40
-        TargetResources:
-          - displayName: Require MFA for all users
-      - TimeGenerated: '2026-12-20T11:40:00Z'
-        OperationName: Update conditional access policy
-        Result: success
-        CorrelationId: 11111111-0000-0000-0000-000000000032
-        InitiatedBy:
-          user:
-            userPrincipalName: admin@contoso.example
-            id: 00000000-0000-0000-0000-000000000201
-            ipAddress: 198.51.100.110
-        TargetResources:
-          - displayName: Require MFA for all users
+  - name: Known administrator changes a policy from a new address (address matches threat intelligence)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-15T02:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 11111111-0000-0000-0000-000000000031
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@contoso.example
+              id: 00000000-0000-0000-0000-000000000201
+              ipAddress: 203.0.113.40
+          TargetResources:
+            - displayName: Require MFA for all users
+        - TimeGenerated: '2026-12-20T11:40:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 11111111-0000-0000-0000-000000000032
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@contoso.example
+              id: 00000000-0000-0000-0000-000000000201
+              ipAddress: 198.51.100.110
+          TargetResources:
+            - displayName: Require MFA for all users
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T12:00:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.110
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
   - name: Account with no Conditional Access history adds a named location
     rows:
       - TimeGenerated: '2026-12-20T11:40:00Z'

@@ -6,14 +6,15 @@ description: 'Detects a diagnostic setting being deleted, or rewritten with ever
   identity or an infrastructure pipeline, are ignored. Not covered is a setting repointed to another workspace,
   because the Activity log does not show the old destination. Entra ID diagnostic settings are written
   to the tenant activity log, which the Azure Activity connector does not collect. The Azure Monitoring,
-  Alerting or Data Collection Removed rule covers data collection rules and alerts. ISM controls: ISM-0580,
-  ISM-1405.'
+  Alerting or Data Collection Removed rule covers data collection rules and alerts. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -21,25 +22,31 @@ tactics:
 relevantTechniques:
 - T1562.008
 query: "// Add identities that manage diagnostic settings, such as the Azure Policy remediation identity\
-  \ or an infrastructure pipeline.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue\
-  \ in~ (\"Microsoft.Insights/diagnosticSettings/delete\", \"microsoft.aadiam/diagnosticSettings/delete\"\
-  , \"Microsoft.Insights/diagnosticSettings/write\")\n| extend Details = todynamic(Properties)\n| extend\
-  \ Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody),\
-  \ tostring(Details.responsebody)), @'[\\\\\" ]', \"\")\n| extend Succeeded = ActivityStatusValue in~\
-  \ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in\
-  \ the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated\
-  \ = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue\
-  \ = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress =\
-  \ take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId),\
-  \ ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body, isnotempty(Body)) by CorrelationId,\
-  \ ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where\
-  \ CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend LogSettings = extract(@\"\
-  logs:\\[([^\\]]*)\\]\", 1, Body)\n| extend Change = case(\n    OperationNameValue endswith \"/delete\"\
-  , \"Diagnostic setting deleted\",\n    isnotempty(LogSettings) and LogSettings contains \"enabled:false\"\
-  \ and not(LogSettings contains \"enabled:true\"), \"Diagnostic setting rewritten with every log category\
-  \ off\",\n    \"\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue,\
-  \ Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId\n"
-version: 1.1.0
+  \ or an infrastructure pipeline.\nlet ApprovedCallers = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n\
+  | where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\"\
+  )\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by\
+  \ Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil)\
+  \ or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n\
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\n\
+  AzureActivity\n| where TimeGenerated > ago(1d)\n| where OperationNameValue in~ (\"Microsoft.Insights/diagnosticSettings/delete\"\
+  , \"microsoft.aadiam/diagnosticSettings/delete\", \"Microsoft.Insights/diagnosticSettings/write\")\n\
+  | extend Details = todynamic(Properties)\n| extend Body = replace_regex(coalesce(tostring(Details.requestbody),\
+  \ tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\\
+  \\\" ]', \"\")\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt\
+  \ = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in\
+  \ a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded),\
+  \ CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue),\
+  \ Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)),\
+  \ SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body,\
+  \ isnotempty(Body)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the\
+  \ successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n\
+  | extend LogSettings = extract(@\"logs:\\[([^\\]]*)\\]\", 1, Body)\n| extend Change = case(\n    OperationNameValue\
+  \ endswith \"/delete\", \"Diagnostic setting deleted\",\n    isnotempty(LogSettings) and LogSettings\
+  \ contains \"enabled:false\" and not(LogSettings contains \"enabled:true\"), \"Diagnostic setting rewritten\
+  \ with every log category off\",\n    \"\")\n| where isnotempty(Change)\n| extend IpKey = tolower(CallerIpAddress)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Change, OperationNameValue, Caller,\
+  \ CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -60,5 +67,6 @@ entityMappings:
 customDetails:
   Change: Change
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

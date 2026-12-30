@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Serial Console, Boot Diagnostics or Image Capture Used on a Virtual Machine",
-        "description": "Detects Azure Serial Console connections, retrieval of boot diagnostics data such as the screenshot and serial log, and redeploy, reimage, generalise or capture of an Azure virtual machine. Serial Console gives an interactive login that bypasses network controls, boot diagnostics can expose secrets written to the console, and capture or generalise can copy a machine image out of its normal controls. These are uncommon, so each use is reported for review at low severity. Just-in-time VM access requests are reported by Defender for Cloud JIT Access, Connector or Automation Changed. ISM controls: ISM-0580, ISM-1405.",
+        "description": "Detects Azure Serial Console connections, retrieval of boot diagnostics data such as the screenshot and serial log, and redeploy, reimage, generalise or capture of an Azure virtual machine. Serial Console gives an interactive login that bypasses network controls, boot diagnostics can expose secrets written to the console, and capture or generalise can copy a machine image out of its normal controls. These are uncommon, so each use is reported for review at low severity. Just-in-time VM access requests are reported by Defender for Cloud JIT Access, Connector or Automation Changed. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Low",
         "enabled": false,
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.SerialConsole/serialPorts/connect/action\", \"Microsoft.Compute/virtualMachines/retrieveBootDiagnosticsData/action\", \"Microsoft.Compute/virtualMachines/redeploy/action\", \"Microsoft.Compute/virtualMachines/reimage/action\", \"Microsoft.Compute/virtualMachines/generalize/action\", \"Microsoft.Compute/virtualMachines/capture/action\")\n| summarize TimeGenerated = min(TimeGenerated), Statuses = make_set(ActivityStatusValue, 5) by Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, CorrelationId\n| extend Machine = extract(@\"(?i)^(.+?/virtualmachines/[^/]+)\", 1, ResourceId)\n| extend Machine = iff(isempty(Machine), ResourceId, Machine), StatusList = strcat_array(Statuses, \", \")\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, StatusList, CorrelationId",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue in~ (\"Microsoft.SerialConsole/serialPorts/connect/action\", \"Microsoft.Compute/virtualMachines/retrieveBootDiagnosticsData/action\", \"Microsoft.Compute/virtualMachines/redeploy/action\", \"Microsoft.Compute/virtualMachines/reimage/action\", \"Microsoft.Compute/virtualMachines/generalize/action\", \"Microsoft.Compute/virtualMachines/capture/action\")\n| summarize TimeGenerated = min(TimeGenerated), Statuses = make_set(ActivityStatusValue, 5) by Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, CorrelationId\n| extend Machine = extract(@\"(?i)^(.+?/virtualmachines/[^/]+)\", 1, ResourceId)\n| extend Machine = iff(isempty(Machine), ResourceId, Machine), StatusList = strcat_array(Statuses, \", \")\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, StatusList, CorrelationId, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -56,7 +56,8 @@
         ],
         "customDetails": {
           "Operation": "OperationNameValue",
-          "Statuses": "StatusList"
+          "Statuses": "StatusList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {

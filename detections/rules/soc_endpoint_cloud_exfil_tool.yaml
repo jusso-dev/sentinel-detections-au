@@ -6,7 +6,7 @@ description: >-
   by Rclone's distinctive options together with a remote:path argument. Add servers with an
   approved transfer job to ApprovedDevices.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
@@ -40,14 +40,26 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 custom_details:
   Tool: Tool
 defender_xdr:
@@ -65,7 +77,8 @@ query: |
       "")
   | where isnotempty(Tool)
   | where ProcessCommandLine has_any ("copy", "sync", "move", "put", "backup", "--config", "/command", "/script", "--no-check-certificate")
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, Tool, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, Tool, ReportId
 false_positives:
   - Approved backup and migration jobs.
 references:

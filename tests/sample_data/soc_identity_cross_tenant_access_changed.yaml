@@ -1,23 +1,34 @@
 rule: detections/rules/soc_identity_cross_tenant_access_changed.yaml
 table: AuditLogs
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Unknown partner tenant added
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        OperationName: Add a partner to cross-tenant access setting
-        Result: success
-        ResultReason: ''
-        CorrelationId: 11111111-0000-0000-0000-000000000001
-        InitiatedBy:
-          user:
-            userPrincipalName: admin@example.com.au
-            id: 00000000-0000-0000-0000-000000000201
-            ipAddress: 203.0.113.20
-        TargetResources:
-          - displayName: Partner tenant
-            id: 22222222-0000-0000-0000-000000000001
-            type: Other
-            modifiedProperties: []
+  - name: Unknown partner tenant added (address matches threat intelligence)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          OperationName: Add a partner to cross-tenant access setting
+          Result: success
+          ResultReason: ''
+          CorrelationId: 11111111-0000-0000-0000-000000000001
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              id: 00000000-0000-0000-0000-000000000201
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Partner tenant
+              id: 22222222-0000-0000-0000-000000000001
+              type: Other
+              modifiedProperties: []
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.20
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
   - name: Inbound user synchronisation turned on for a partner
     rows:
       - TimeGenerated: '2026-12-01T03:00:00Z'

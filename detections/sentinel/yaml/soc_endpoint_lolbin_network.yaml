@@ -16,6 +16,11 @@ tactics:
 relevantTechniques:
 - T1105
 - T1218
+- T1218.003
+- T1218.004
+- T1218.005
+- T1218.009
+- T1218.010
 query: 'DeviceNetworkEvents
 
   | where ActionType == "ConnectionSuccess" and RemoteIPType == "Public"
@@ -28,10 +33,11 @@ query: 'DeviceNetworkEvents
   endswith ".digicert.com")
 
   | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,
-  InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort
+  AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine,
+  RemoteIP, RemoteUrl, RemotePort
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -45,6 +51,8 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
 - entityType: IP
   fieldMappings:
   - identifier: Address
@@ -53,3 +61,7 @@ entityMappings:
   fieldMappings:
   - identifier: Url
     columnName: RemoteUrl
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: InitiatingProcessCommandLine

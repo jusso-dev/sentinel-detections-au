@@ -1,5 +1,6 @@
 rule: detections/rules/soc_health_sentinel_rule_changed.yaml
 table: SentinelAudit
+now: '2026-12-01T03:10:00Z'
 positive_cases:
   - name: Rule deleted
     rows:
@@ -54,6 +55,29 @@ positive_cases:
           UpdatedResourceState:
             properties:
               enabled: true
+  - name: Rule deleted, from an address in threat intelligence
+    tables:
+      SentinelAudit:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: Microsoft.SecurityInsights/alertRules/Delete
+        SentinelResourceName: Password Spray
+        SentinelResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-soc/providers/Microsoft.OperationalInsights/workspaces/law-soc/providers/Microsoft.SecurityInsights/alertRules/22222222-2222-2222-2222-222222222222
+        SentinelResourceType: Analytic Rule
+        SentinelResourceKind: Scheduled
+        Status: Success
+        Description: ''
+        ExtendedProperties:
+          CallerName: admin@contoso.example
+          CallerIpAddress: 203.0.113.20
+      ThreatIntelIndicators:
+      - TimeGenerated: '2026-11-30T03:10:00Z'
+        Id: indicator--1
+        ObservableKey: ipv4-addr:value
+        ObservableValue: 203.0.113.20
+        IsActive: true
+        Revoked: false
+        IsDeleted: false
+        ValidUntil: '2027-01-30T03:10:00Z'
 negative_cases:
   - name: Rule deletion failed
     rows:

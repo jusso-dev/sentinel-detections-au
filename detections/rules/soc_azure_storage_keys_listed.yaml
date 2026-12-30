@@ -5,9 +5,11 @@ description: Detects an identity listing or regenerating storage account keys, g
   the past fourteen days. The keys give full access to the data with no user identity, and a SAS made
   from them can be used from anywhere until it expires. Key regeneration always alerts, because it can
   also lock out legitimate applications. There is one alert for each caller and subscription, listing
-  the accounts, operations and addresses.
+  the accounts, operations and addresses. If a threat intelligence feed writes to
+  ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the
+  rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Medium
 status: experimental
 targets:
@@ -28,6 +30,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -49,9 +52,19 @@ custom_details:
   Operations: OperationList
   StorageAccounts: AccountCount
   Regenerated: Regenerated
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   let KeyOps = dynamic(["Microsoft.Storage/storageAccounts/listKeys/action", "Microsoft.Storage/storageAccounts/regenerateKey/action", "Microsoft.Storage/storageAccounts/listAccountSas/action", "Microsoft.Storage/storageAccounts/listServiceSas/action", "Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Known = AzureActivity
   | where TimeGenerated between (ago(14d) .. ago(1h))
   | where OperationNameValue in~ (KeyOps)
@@ -66,7 +79,9 @@ query: |
   | where IsRegenerate or isnull(Seen)
   | summarize TimeGenerated = max(TimeGenerated), Ops = count(), Operations = make_set(OperationNameValue, 6), Accounts = make_set(AccountId, 20), IPs = make_set(CallerIpAddress, 5), Regenerated = max(toint(IsRegenerate)) by Caller, SubscriptionId
   | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Accounts[0]), OperationList = strcat_array(Operations, ", "), AccountCount = array_length(Accounts), Regenerated = Regenerated == 1
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, OperationList, AccountCount, Regenerated, Ops, Accounts, IPs
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, OperationList, AccountCount, Regenerated, Ops, Accounts, IPs, ThreatIntelMatch
 false_positives:
   - Administrators opening the access keys page in the Azure portal for an account they have not managed before.
   - New deployment pipelines and scheduled key rotation.
@@ -75,3 +90,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/storage/common/storage-account-keys-manage
   - https://learn.microsoft.com/en-us/azure/storage/common/shared-key-authorization-prevent
   - https://attack.mitre.org/techniques/T1552/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

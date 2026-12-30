@@ -1,23 +1,34 @@
 rule: detections/rules/soc_identity_privileged_role_outside_pim.yaml
 table: AuditLogs
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-- name: Global Administrator assigned directly
-  rows:
-  - TimeGenerated: '2026-12-01T03:00:00Z'
-    OperationName: Add member to role
-    Result: success
-    ResultReason: ''
-    InitiatedBy:
-      user:
-        userPrincipalName: admin@example.com.au
-        ipAddress: 203.0.113.20
-    TargetResources:
-    - displayName: newadmin@example.com.au
-      userPrincipalName: newadmin@example.com.au
-      type: Other
-      modifiedProperties:
-      - displayName: Role.DisplayName
-        newValue: '"Global Administrator"'
+- name: Global Administrator assigned directly (address matches threat intelligence)
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      OperationName: Add member to role
+      Result: success
+      ResultReason: ''
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com.au
+          ipAddress: 203.0.113.20
+      TargetResources:
+      - displayName: newadmin@example.com.au
+        userPrincipalName: newadmin@example.com.au
+        type: Other
+        modifiedProperties:
+        - displayName: Role.DisplayName
+          newValue: '"Global Administrator"'
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T03:30:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.20
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
 - name: PIM activates an eligible role
   rows:

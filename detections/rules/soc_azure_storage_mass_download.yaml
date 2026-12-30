@@ -7,15 +7,16 @@ description: Detects one identity or address reading far more data from a storag
   The caller is the Entra ID user or application, or the authentication type and address for key, SAS
   and anonymous access. This finds bulk exfiltration by a stolen identity or key without alerting on
   applications that always move a lot of data. The Anonymous Download of Many Storage Blobs rule covers
-  unauthenticated reads.
+  unauthenticated reads. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator
+  matching the client address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P8D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -29,6 +30,7 @@ ism_controls:
   - ISM-1405
 tables:
   - StorageBlobLogs
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -48,8 +50,18 @@ custom_details:
   BaselineP95GB: BaselineP95GB
   DistinctBlobs: DistinctBlobs
   Copies: Copies
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Reads = StorageBlobLogs
   | where TimeGenerated > ago(8d)
   | where OperationName in ("GetBlob", "ListBlobs", "ListContainers", "CopyBlob", "GetBlobProperties", "StartCopyFromURL", "CopyBlobFromURL")
@@ -67,10 +79,13 @@ query: |
   | extend P95Bytes = coalesce(P95Bytes, 0.0), P95Blobs = coalesce(P95Blobs, 0.0)
   | where (BytesOut > 1073741824 and BytesOut > 5 * P95Bytes) or (DistinctBlobs >= 1000 and DistinctBlobs > 5 * P95Blobs) or Copies >= 100
   | extend PrimaryIP = tostring(IPs[0]), GB = round(BytesOut / 1073741824.0, 2), BaselineP95GB = round(P95Bytes / 1073741824.0, 2)
-  | project TimeGenerated, AccountName, StorageResourceId, Principal, PrimaryIP, GB, BaselineP95GB, DistinctBlobs, Gets, Lists, Copies, IPs, AuthTypes, UserAgents
+  | extend IpKey = tolower(PrimaryIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, AccountName, StorageResourceId, Principal, PrimaryIP, GB, BaselineP95GB, DistinctBlobs, Gets, Lists, Copies, IPs, AuthTypes, UserAgents, ThreatIntelMatch
 false_positives:
   - New backup, analytics or migration jobs, and existing jobs that process much more data than usual.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagebloblogs
   - https://learn.microsoft.com/en-us/azure/storage/blobs/monitor-blob-storage
   - https://attack.mitre.org/techniques/T1530/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -10,14 +10,16 @@ description: >-
   covered by Sign-In Session Used From Different Networks and Countries
   (soc_identity_session_multiple_networks), which reads interactive and non-interactive sign-ins
   by session ID. Expect some alerts from users on mobile networks or VPNs that change country.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: SingleAlert
@@ -34,6 +36,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AADNonInteractiveUserSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -57,12 +60,25 @@ custom_details:
   Apps: AppList
   ResultCodes: ResultCodeList
   StatusCodes: StatusCodeList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AADNonInteractiveUserSignInLogs
+  | where TimeGenerated > ago(1h)
   | extend TP = parse_json(TokenProtectionStatusDetails)
   | extend SignInSessionStatus = tostring(TP.signInSessionStatus), SignInSessionStatusCode = tostring(TP.signInSessionStatusCode)
   | where SignInSessionStatus =~ "unbound" or SignInEventTypes has "continuousAccessEvaluation"
   | extend Loc = parse_json(LocationDetails)
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
   | summarize
       TimeGenerated = max(TimeGenerated),
       Events = count(),
@@ -72,11 +88,13 @@ query: |
       Apps = make_set(AppDisplayName, 10),
       ResultCodes = make_set(ResultType, 10),
       StatusCodes = make_set(SignInSessionStatusCode, 5),
-      UserId = take_any(UserId)
+      UserId = take_any(UserId),
+      TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5)
       by UserPrincipalName, SignInSessionStatus
   | where Failures > 0 or array_length(Countries) > 1
   | extend PrimaryIP = tostring(IPs[0]), CountryList = strcat_array(Countries, ", "), AppList = strcat_array(Apps, ", "),
-      ResultCodeList = strcat_array(ResultCodes, ", "), StatusCodeList = strcat_array(StatusCodes, ", ")
+      ResultCodeList = strcat_array(ResultCodes, ", "), StatusCodeList = strcat_array(StatusCodes, ", "), ThreatIntelMatch = strcat_array(TIMatches, ", ")
+  | project-away TIMatches
   | order by Failures desc
 false_positives:
   - Users on mobile networks, travel or VPNs whose location changes between countries within the hour.
@@ -87,3 +105,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
   - https://attack.mitre.org/techniques/T1550/001/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

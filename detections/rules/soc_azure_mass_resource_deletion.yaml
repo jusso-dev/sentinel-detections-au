@@ -5,15 +5,16 @@ description: Detects one identity deleting ten or more different Azure resources
   databases, storage accounts, Key Vaults, clusters and whole resource groups. The resource provider
   namespaces are listed, and BackupTouched marks bursts that also deleted Recovery Services or Backup
   vault items, which means recovery is being removed too. Single backup deletions are covered by the
-  Azure Backup Protection Removed rule.
+  Azure Backup Protection Removed rule. If a threat intelligence feed writes to ThreatIntelIndicators,
+  an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -26,6 +27,7 @@ ism_controls:
   - ISM-1511
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -48,19 +50,33 @@ custom_details:
   ResourceTypes: ResourceTypeList
   BackupTouched: BackupTouched
   SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1h)
   | where OperationNameValue endswith "/delete"
   | where ActivityStatusValue in~ ("Success", "Succeeded")
   | extend Namespace = tostring(split(OperationNameValue, "/")[0])
   | summarize Deleted = dcount(tolower(ResourceId)), Resources = make_set(ResourceId, 50), ResourceTypes = make_set(Namespace, 10), BackupDeletes = countif(Namespace in~ ("Microsoft.RecoveryServices", "Microsoft.DataProtection")), arg_max(TimeGenerated, CallerIpAddress) by Caller, SubscriptionId
   | where Deleted >= 10
   | extend BackupTouched = BackupDeletes > 0, ResourceTypeList = strcat_array(ResourceTypes, ", "), PrimaryResource = tostring(Resources[0])
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Deleted, ResourceTypeList, BackupTouched, PrimaryResource, Resources
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Deleted, ResourceTypeList, BackupTouched, PrimaryResource, Resources, ThreatIntelMatch
 false_positives:
   - Tearing down test environments and infrastructure as code destroy runs.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://www.microsoft.com/en-us/security/blog/2025/08/27/storm-0501s-evolving-techniques-lead-to-cloud-based-ransomware/
   - https://attack.mitre.org/techniques/T1485/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

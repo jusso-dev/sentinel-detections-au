@@ -1,13 +1,15 @@
 id: c3e41c1c-e23d-558b-a424-c34756fe4ef8
 name: Strong Authentication Disabled or Removed for a User
 description: 'Detects an administrator disabling multi-factor authentication or deleting the registered
-  security methods of another user. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.'
+  security methods of another user. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405,
+  ISM-1504, ISM-1650.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -15,20 +17,47 @@ tactics:
 - Persistence
 relevantTechniques:
 - T1556.006
-query: 'AuditLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AuditLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationName in~ ("Disable Strong Authentication", "Admin deleted security info", "Delete all
   available strong authentication devices")
 
   | where Result =~ "success"
 
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
-  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id),
+  InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress),
+  Target = tostring(TargetResources[0].displayName)
 
-  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+  | extend TargetUser = tostring(TargetResources[0].userPrincipalName), TargetUserId = tostring(TargetResources[0].id),
+  IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress,
+  Target, TargetUser, TargetUserId, TargetResources, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -38,7 +67,17 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: InitiatingUser
+  - identifier: AadUserId
+    columnName: InitiatingUserId
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: TargetUser
+  - identifier: AadUserId
+    columnName: TargetUserId
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

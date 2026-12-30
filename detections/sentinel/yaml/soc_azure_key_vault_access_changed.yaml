@@ -7,14 +7,15 @@ description: 'Detects changes to who can reach a Key Vault and how well it is pr
   a vault is deleted or purged. Weakening settings are read only from the request, because the response
   holds the full vault state including defaults. AllPermissions marks access policies that grant all permissions
   or purge. The alert is raised once, in the hour the successful result arrives. The Key Vault Secret,
-  Key or Certificate Deleted or Purged rule covers deletions inside a vault. ISM controls: ISM-0580, ISM-1405,
-  ISM-1228.'
+  Key or Certificate Deleted or Purged rule covers deletions inside a vault. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -23,32 +24,38 @@ tactics:
 relevantTechniques:
 - T1555.006
 - T1562.007
-query: "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.KeyVault/vaults/accessPolicies/write\"\
-  , \"Microsoft.KeyVault/vaults/write\", \"Microsoft.KeyVault/vaults/delete\", \"Microsoft.KeyVault/locations/deletedVaults/purge/action\"\
-  , \"Microsoft.KeyVault/vaults/privateEndpointConnections/delete\")\n    or (OperationNameValue =~ \"\
-  Microsoft.Authorization/roleAssignments/write\" and ResourceId has \"/providers/Microsoft.KeyVault/\"\
-  )\n| extend Details = todynamic(Properties)\n| extend RequestBody = coalesce(tostring(Details.requestbody),\
-  \ tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"\
-  ), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome\
-  \ only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded),\
-  \ CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue),\
-  \ Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)),\
-  \ SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody =\
-  \ take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n\
-  // Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n|\
-  \ extend Req = replace_regex(RequestBody, @'[\\\\\" ]', \"\"), Operation = tolower(OperationNameValue)\n\
-  | extend AllPermissions = Req matches regex @\"(?i)permissions:\\{[^}]*:\\[[^\\]]*\\b(all|purge)\\b\"\
-  \n| extend Change = case(\n    Operation endswith \"/delete\" and Operation has \"privateEndpointConnections\"\
-  , \"Private endpoint connection deleted\",\n    Operation endswith \"vaults/delete\", \"Vault deleted\"\
-  ,\n    Operation endswith \"purge/action\", \"Deleted vault purged\",\n    Operation endswith \"accesspolicies/write\"\
-  , \"Access policy written\",\n    Operation endswith \"roleassignments/write\", \"Role assigned on the\
-  \ vault\",\n    Req contains \"publicNetworkAccess:Enabled\" or Req contains \"defaultAction:Allow\"\
-  , \"Public network access enabled\",\n    Req contains \"enableSoftDelete:false\" or Req contains \"\
-  enablePurgeProtection:false\", \"Soft delete or purge protection turned off\",\n    Req contains \"\
-  accessPolicies:[\", \"Access policies written in a vault update\",\n    \"\")\n| where isnotempty(Change)\n\
-  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,\
-  \ ResourceId, AllPermissions, CorrelationId\n"
-version: 1.1.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1d)\n| where OperationNameValue\
+  \ in~ (\"Microsoft.KeyVault/vaults/accessPolicies/write\", \"Microsoft.KeyVault/vaults/write\", \"Microsoft.KeyVault/vaults/delete\"\
+  , \"Microsoft.KeyVault/locations/deletedVaults/purge/action\", \"Microsoft.KeyVault/vaults/privateEndpointConnections/delete\"\
+  )\n    or (OperationNameValue =~ \"Microsoft.Authorization/roleAssignments/write\" and ResourceId has\
+  \ \"/providers/Microsoft.KeyVault/\")\n| extend Details = todynamic(Properties)\n| extend RequestBody\
+  \ = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue\
+  \ in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only\
+  \ in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated\
+  \ = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue\
+  \ = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress =\
+  \ take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId),\
+  \ ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody))\
+  \ by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result\
+  \ arrives.\n| where CompletedIngestedAt > ago(1h)\n| extend Req = replace_regex(RequestBody, @'[\\\\\
+  \" ]', \"\"), Operation = tolower(OperationNameValue)\n| extend AllPermissions = Req matches regex @\"\
+  (?i)permissions:\\{[^}]*:\\[[^\\]]*\\b(all|purge)\\b\"\n| extend Change = case(\n    Operation endswith\
+  \ \"/delete\" and Operation has \"privateEndpointConnections\", \"Private endpoint connection deleted\"\
+  ,\n    Operation endswith \"vaults/delete\", \"Vault deleted\",\n    Operation endswith \"purge/action\"\
+  , \"Deleted vault purged\",\n    Operation endswith \"accesspolicies/write\", \"Access policy written\"\
+  ,\n    Operation endswith \"roleassignments/write\", \"Role assigned on the vault\",\n    Req contains\
+  \ \"publicNetworkAccess:Enabled\" or Req contains \"defaultAction:Allow\", \"Public network access enabled\"\
+  ,\n    Req contains \"enableSoftDelete:false\" or Req contains \"enablePurgeProtection:false\", \"Soft\
+  \ delete or purge protection turned off\",\n    Req contains \"accessPolicies:[\", \"Access policies\
+  \ written in a vault update\",\n    \"\")\n| where isnotempty(Change)\n| extend IpKey = tolower(CallerIpAddress)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Change, OperationNameValue, Caller,\
+  \ CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, AllPermissions, CorrelationId, ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -70,5 +77,6 @@ customDetails:
   Change: Change
   Operation: OperationNameValue
   AllPermissions: AllPermissions
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

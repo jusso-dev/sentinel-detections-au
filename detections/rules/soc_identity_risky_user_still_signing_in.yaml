@@ -9,8 +9,10 @@ description: >-
   rule allows. Remediate the user or fix the policy; an alert repeats each hour while the user
   stays at risk and keeps signing in. High-Risk User Detected by Entra ID Protection
   (soc_identity_high_risk_user) alerts on the risk itself.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -34,6 +36,7 @@ tables:
   - AADRiskyUsers
   - SigninLogs
   - AADNonInteractiveUserSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -58,7 +61,17 @@ custom_details:
   Sources: SourceList
   Countries: CountryList
   Apps: AppList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let RiskyUsers = AADRiskyUsers
   | where TimeGenerated > ago(14d)
   | summarize arg_max(RiskLastUpdatedDateTime, RiskLevel, RiskState, RiskDetail) by UserPrincipalName = tolower(UserPrincipalName)
@@ -69,16 +82,19 @@ query: |
   | where ResultType == "0"
   | extend UserPrincipalName = tolower(UserPrincipalName)
   | join kind=inner RiskyUsers on UserPrincipalName
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
   | summarize
       SignIns = count(),
       LastSeen = max(TimeGenerated),
       Sources = make_set(Src, 2),
       IPs = make_set(IPAddress, 20),
       Countries = make_set(Country, 10),
-      Apps = make_set(AppDisplayName, 15)
+      Apps = make_set(AppDisplayName, 15),
+      TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5)
       by UserPrincipalName, RiskLevel, RiskState, RiskDetail, RiskLastUpdatedDateTime
-  | extend PrimaryIP = tostring(IPs[0]), SourceList = strcat_array(Sources, ", "), CountryList = strcat_array(Countries, ", "), AppList = strcat_array(Apps, ", ")
-  | project TimeGenerated = LastSeen, UserPrincipalName, PrimaryIP, RiskLevel, RiskState, RiskDetail, RiskLastUpdatedDateTime, SignIns, SourceList, CountryList, AppList, IPs
+  | extend PrimaryIP = tostring(IPs[0]), SourceList = strcat_array(Sources, ", "), CountryList = strcat_array(Countries, ", "), AppList = strcat_array(Apps, ", "), ThreatIntelMatch = strcat_array(TIMatches, ", ")
+  | project TimeGenerated = LastSeen, UserPrincipalName, PrimaryIP, RiskLevel, RiskState, RiskDetail, RiskLastUpdatedDateTime, SignIns, SourceList, CountryList, AppList, IPs, ThreatIntelMatch
 false_positives:
   - Users whose risk was raised by a benign event and not yet dismissed, while no risk-based policy is in place.
   - Users deliberately excluded from risk-based Conditional Access, such as emergency access accounts.
@@ -87,3 +103,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-configure-risk-policies
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadriskyusers
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

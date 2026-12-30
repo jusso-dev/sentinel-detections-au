@@ -7,15 +7,16 @@ description: Detects a change that exposes an Azure database or cache. It alerts
   virtual network filter, when local or SQL authentication is turned back on, and when Redis allows its
   non-TLS port. Settings are read from the request body, so a full redeployment that writes these values
   also alerts. The Azure SQL Firewall Opened or Security Auditing Changed rule covers every SQL firewall,
-  auditing and administrator change.
+  auditing and administrator change. If a threat intelligence feed writes to ThreatIntelIndicators, an
+  indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -28,6 +29,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -48,9 +50,20 @@ entity_mappings:
 custom_details:
   Reasons: ReasonList
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue in~ ("Microsoft.Sql/servers/firewallRules/write", "Microsoft.Sql/servers/write", "Microsoft.Sql/managedInstances/write", "Microsoft.Sql/servers/azureADOnlyAuthentications/write", "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/write", "Microsoft.DBforMySQL/flexibleServers/firewallRules/write", "Microsoft.DocumentDB/databaseAccounts/write", "Microsoft.Cache/redis/firewallRules/write", "Microsoft.Cache/redis/write", "Microsoft.Synapse/workspaces/firewallRules/write")
   | extend Details = todynamic(Properties)
   | extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
@@ -69,7 +82,9 @@ query: |
       iff(Req contains "enableNonSslPort:true", dynamic(["RedisNonTls"]), dynamic([])))
   | where array_length(Reasons) > 0
   | extend ReasonList = strcat_array(Reasons, ", ")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, ReasonList, Reasons, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, ReasonList, Reasons, CorrelationId, ThreatIntelMatch
 false_positives:
   - Infrastructure as code redeployments that write public access settings already in place.
   - Temporary firewall rules for migrations or support work.
@@ -78,3 +93,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-sql/database/firewall-configure
   - https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-firewall
   - https://attack.mitre.org/techniques/T1686/001/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

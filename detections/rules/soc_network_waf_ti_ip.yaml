@@ -3,7 +3,7 @@ name: Application Gateway Traffic From a Known Malicious Address
 description: Detects a client address in threat intelligence receiving successful or redirect
   responses from an Azure Application Gateway.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -37,6 +37,14 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: ClientIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: Host
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Gateway
 query: |
   let Indicators = ThreatIntelIndicators
   | where TimeGenerated >= ago(14d)
@@ -50,8 +58,8 @@ query: |
   | where HttpStatus >= 200 and HttpStatus < 400 and isnotempty(ClientIp)
   | extend ClientIp = tolower(ClientIp)
   | join kind=inner Indicators on ClientIp
-  | summarize Requests = count(), StatusCodes = make_set(HttpStatus, 10), Uris = make_set(RequestUri, 20), UserAgents = make_set(UserAgent, 5), Confidence = max(Confidence), IndicatorIds = take_any(IndicatorIds), LastSeen = max(TimeGenerated) by ClientIp, Host
-  | project TimeGenerated = LastSeen, ClientIp, Host, Requests, StatusCodes, Uris, UserAgents, Confidence, IndicatorIds
+  | summarize Requests = count(), StatusCodes = make_set(HttpStatus, 10), Uris = make_set(RequestUri, 20), UserAgents = make_set(UserAgent, 5), Confidence = max(Confidence), IndicatorIds = take_any(IndicatorIds), Gateway = take_any(_ResourceId), LastSeen = max(TimeGenerated) by ClientIp, Host
+  | project TimeGenerated = LastSeen, ClientIp, Host, Gateway, Requests, StatusCodes, Uris, UserAgents, Confidence, IndicatorIds
 false_positives:
   - Shared proxy or cloud egress addresses and stale threat intelligence indicators.
 references:

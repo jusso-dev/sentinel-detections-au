@@ -8,8 +8,10 @@ description: >-
   risk is remediated or dismissed. Risky Service Principal or Rising Workload Identity Risk alerts
   when the risk first appears; this rule follows up on containment. Needs Microsoft Entra Workload
   ID Premium for the risk tables. Raise GracePeriod if the organisation needs longer to contain.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -32,6 +34,7 @@ tables:
   - AADRiskyServicePrincipals
   - AADServicePrincipalRiskEvents
   - AADServicePrincipalSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -63,7 +66,17 @@ custom_details:
   Resources: ResourceList
   CredentialKeyIds: CredentialKeyIdList
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -104,7 +117,9 @@ query: |
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "riskongoing"
   | extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), ResourceList = strcat_array(Resources, ", "), CredentialKeyIdList = strcat_array(CredentialKeyIds, ", "), RiskEventTypeList = strcat_array(RiskEventTypes, ", ")
-  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, RiskLevel, RiskState, RiskRaised, RiskEventTypeList, SignIns, IPList, ResourceList, CredentialKeyIdList, Tier
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, RiskLevel, RiskState, RiskRaised, RiskEventTypeList, SignIns, IPList, ResourceList, CredentialKeyIdList, Tier, ThreatIntelMatch
 false_positives:
   - A risk that analysts have contained in another way but not yet marked as remediated or dismissed in Entra ID Protection.
   - Approved penetration tests that set off a workload identity risk detection.
@@ -114,3 +129,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalriskevents
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

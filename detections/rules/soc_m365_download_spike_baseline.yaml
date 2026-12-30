@@ -7,8 +7,9 @@ description: >-
   comparing each user with their own history. A first OneDrive sync on a new laptop looks the same,
   so check the ManagedDevice detail and the user agent. Raise the threshold or the multiplier if
   data teams routinely pull large libraries.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -30,6 +31,7 @@ ism_controls:
   - ISM-1228
 tables:
   - OfficeActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: Office365
     data_types:
@@ -49,8 +51,18 @@ custom_details:
   ManagedDevice: ManagedDevice
   SourceIPs: SourceIPs
   StartTime: StartTime
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Threshold = 100;
   let Multiplier = 5;
   let Downloads = OfficeActivity
@@ -70,11 +82,15 @@ query: |
   | lookup kind=leftouter Baseline on UserId
   | extend BusiestHour = coalesce(BusiestHour, 0)
   | where Files >= Multiplier * BusiestHour
+  | extend IpKey = tolower(case(ClientIP startswith "[", extract(@"^\[([^\]]+)\]", 1, ClientIP), countof(ClientIP, ":") == 1, tostring(split(ClientIP, ":")[0]), ClientIP))
+  | lookup kind=leftouter Indicators on IpKey
+  | project-away IpKey
 false_positives:
   - First synchronisation of a library to a new or rebuilt device.
   - Migration and backup tools that run under a user account.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/officeactivity
   - https://learn.microsoft.com/en-us/purview/audit-log-activities
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
   - https://attack.mitre.org/techniques/T1213/002/
   - https://attack.mitre.org/techniques/T1530/

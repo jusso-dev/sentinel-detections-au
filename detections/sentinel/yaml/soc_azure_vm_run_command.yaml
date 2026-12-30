@@ -8,8 +8,9 @@ description: 'Detects Run Command, or a script extension such as the Custom Scri
   script that was logged. NewCaller is true when the caller has not used Run Command or extensions in
   the past fourteen days, and these alerts deserve the most attention, as do callers touching many machines
   at once. Other extensions are reported by Virtual Machine Extension Added, and VMAccess password or
-  SSH key resets by Virtual Machine Password or SSH Key Reset Through Azure. ISM controls: ISM-0580, ISM-1405,
-  ISM-1228.'
+  SSH key resets by Virtual Machine Password or SSH Key Reset Through Azure. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -31,6 +32,24 @@ query: 'let RunOps = dynamic(["Microsoft.Compute/virtualMachines/runCommand/acti
 
   let ScriptExtensions = dynamic(["customscriptextension", "customscript", "customscriptforlinux", "runcommandwindows",
   "runcommandlinux", "runcommandhandlerwindows", "runcommandhandlerlinux"]);
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
 
   let Known = AzureActivity
 
@@ -75,13 +94,17 @@ query: 'let RunOps = dynamic(["Microsoft.Compute/virtualMachines/runCommand/acti
   ", "), CommandList = strcat_array(Commands, ", "), ScriptList = substring(strcat_array(Scripts, " |
   "), 0, 1000)
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, NewCaller, Machines, Ops,
-  OperationList, CommandList, ScriptList, Targets, IPs
+  OperationList, CommandList, ScriptList, Targets, IPs, ThreatIntelMatch
 
   | order by NewCaller desc, Machines desc
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -105,5 +128,6 @@ customDetails:
   Operations: OperationList
   Commands: CommandList
   Scripts: ScriptList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

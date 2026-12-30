@@ -10,8 +10,10 @@ description: >-
   Reconnaissance Tool Calling Microsoft Graph (soc_identity_graph_recon_tool) looks for the same
   tools in Microsoft Graph requests. Exempt an application with the `useragent` keyword in the
   WorkloadIdentities watchlist.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -32,6 +34,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AADServicePrincipalSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -60,7 +63,17 @@ custom_details:
   SignIns: SignIns
   Resources: ResourceList
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -91,7 +104,9 @@ query: |
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "useragent"
   | extend UserAgent = coalesce(iff(NewTool, ToolUserAgent, ""), RecentUserAgent), Reason = iff(NewTool, "Attack tool in the user agent", "New scripting client for an established application"), KnownFamilyList = iff(isnull(HistoryStart), "", strcat_array(KnownFamilies, ", ")), ResourceList = strcat_array(Resources, ", ")
-  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, UserAgent, Family, Reason, KnownFamilyList, Country, SignIns, ResourceList, Tier
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, UserAgent, Family, Reason, KnownFamilyList, Country, SignIns, ResourceList, Tier, ThreatIntelMatch
 false_positives:
   - Approved security assessments that use these tools.
   - A developer testing an application's credential with curl or Postman. Ask whether that credential should be on a laptop at all.
@@ -100,3 +115,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
   - https://learn.microsoft.com/en-us/entra/architecture/security-operations-applications
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

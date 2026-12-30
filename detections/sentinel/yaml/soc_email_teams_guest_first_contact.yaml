@@ -5,7 +5,9 @@ description: 'Detects Microsoft Teams chat activity, including links and files, 
   who pose as IT support or a supplier start with a first chat, often followed by a link or file. External
   Teams Message Posing as the Help Desk covers federated senders seen in MessageEvents; this rule uses
   the Office 365 audit log so it also works without Defender for Office 365. Review the chat with the
-  internal participant before they act on it. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+  internal participant before they act on it. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -18,18 +20,25 @@ tactics:
 - InitialAccess
 relevantTechniques:
 - T1566.003
-query: "let KnownActors = OfficeActivity\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where\
-  \ OfficeWorkload =~ \"MicrosoftTeams\" and Operation in~ (\"ChatCreated\", \"MessageSent\")\n| where\
-  \ CommunicationType has_any (\"OneOnOne\", \"GroupChat\")\n| distinct UserId;\nOfficeActivity\n| where\
-  \ TimeGenerated > ago(1h)\n| where OfficeWorkload =~ \"MicrosoftTeams\"\n| where Operation in~ (\"ChatCreated\"\
-  , \"MessageSent\", \"MessageCreatedHasLink\", \"MessageCreatedHasFile\", \"MemberAdded\")\n| where UserId\
-  \ contains \"#ext#\" or tostring(Members) contains \"#ext#\"\n| where UserId !in (KnownActors)\n| summarize\
-  \ Events = count(), Chats = dcount(ChatThreadId), Operations = make_set(Operation, 10), MemberList =\
-  \ make_set(tostring(Members), 5), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated)\n    by\
-  \ ExternalSender = UserId, ChatName\n| extend PrimaryIP = tostring(IPs[0]), OperationList = strcat_array(Operations,\
-  \ \", \")\n| project TimeGenerated = LastSeen, ExternalSender, ChatName, Chats, Events, OperationList,\
-  \ MemberList, PrimaryIP, IPs\n"
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet KnownActors = OfficeActivity\n| where TimeGenerated between\
+  \ (ago(14d) .. ago(1h))\n| where OfficeWorkload =~ \"MicrosoftTeams\" and Operation in~ (\"ChatCreated\"\
+  , \"MessageSent\")\n| where CommunicationType has_any (\"OneOnOne\", \"GroupChat\")\n| distinct UserId;\n\
+  OfficeActivity\n| where TimeGenerated > ago(1h)\n| where OfficeWorkload =~ \"MicrosoftTeams\"\n| where\
+  \ Operation in~ (\"ChatCreated\", \"MessageSent\", \"MessageCreatedHasLink\", \"MessageCreatedHasFile\"\
+  , \"MemberAdded\")\n| where UserId contains \"#ext#\" or tostring(Members) contains \"#ext#\"\n| where\
+  \ UserId !in (KnownActors)\n| summarize Events = count(), Chats = dcount(ChatThreadId), Operations =\
+  \ make_set(Operation, 10), MemberList = make_set(tostring(Members), 5), IPs = make_set(ClientIP, 5),\
+  \ LastSeen = max(TimeGenerated)\n    by ExternalSender = UserId, ChatName\n| extend PrimaryIP = tostring(IPs[0]),\
+  \ OperationList = strcat_array(Operations, \", \")\n| extend IpKey = tolower(case(PrimaryIP startswith\
+  \ \"[\", extract(@\"^\\[([^\\]]+)\\]\", 1, PrimaryIP), countof(PrimaryIP, \":\") == 1, tostring(split(PrimaryIP,\
+  \ \":\")[0]), PrimaryIP))\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastSeen,\
+  \ ExternalSender, ChatName, Chats, Events, OperationList, MemberList, PrimaryIP, IPs, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: Office365
   dataTypes:
@@ -48,5 +57,6 @@ customDetails:
   Chats: Chats
   Events: Events
   Operations: OperationList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

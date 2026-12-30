@@ -22,11 +22,11 @@ query: 'DeviceEvents
   | where tostring(AdditionalFields) has_any ("Administrators", "S-1-5-32-544")
 
   | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
-  InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields,
-  ReportId
+  AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine,
+  FileName, FolderPath, SHA256, MemberSid = AccountSid, AdditionalFields, ReportId
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -40,7 +40,17 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
 - entityType: File
   fieldMappings:
   - identifier: Name
     columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: InitiatingProcessCommandLine
+- entityType: Account
+  fieldMappings:
+  - identifier: Sid
+    columnName: MemberSid

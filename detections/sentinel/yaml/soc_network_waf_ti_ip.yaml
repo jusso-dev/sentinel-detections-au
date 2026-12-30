@@ -43,13 +43,13 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | summarize Requests = count(), StatusCodes = make_set(HttpStatus, 10), Uris = make_set(RequestUri,
   20), UserAgents = make_set(UserAgent, 5), Confidence = max(Confidence), IndicatorIds = take_any(IndicatorIds),
-  LastSeen = max(TimeGenerated) by ClientIp, Host
+  Gateway = take_any(_ResourceId), LastSeen = max(TimeGenerated) by ClientIp, Host
 
-  | project TimeGenerated = LastSeen, ClientIp, Host, Requests, StatusCodes, Uris, UserAgents, Confidence,
-  IndicatorIds
+  | project TimeGenerated = LastSeen, ClientIp, Host, Gateway, Requests, StatusCodes, Uris, UserAgents,
+  Confidence, IndicatorIds
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:
@@ -62,3 +62,11 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: ClientIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: Host
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Gateway

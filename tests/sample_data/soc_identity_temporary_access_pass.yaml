@@ -1,21 +1,32 @@
 rule: detections/rules/soc_identity_temporary_access_pass.yaml
 table: AuditLogs
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-- name: Pass created by an administrator
-  rows:
-  - TimeGenerated: '2026-12-01T03:00:00Z'
-    OperationName: Admin registered security info
-    Result: success
-    ResultReason: Admin registered temporary access pass method for user
-    InitiatedBy:
-      user:
-        userPrincipalName: admin@example.com.au
-        ipAddress: 203.0.113.20
-    TargetResources:
-    - displayName: jcitizen@example.com.au
-      userPrincipalName: jcitizen@example.com.au
-      type: Other
-      modifiedProperties: []
+- name: Pass created by an administrator (address matches threat intelligence)
+  tables:
+    AuditLogs:
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      OperationName: Admin registered security info
+      Result: success
+      ResultReason: Admin registered temporary access pass method for user
+      InitiatedBy:
+        user:
+          userPrincipalName: admin@example.com.au
+          ipAddress: 203.0.113.20
+      TargetResources:
+      - displayName: jcitizen@example.com.au
+        userPrincipalName: jcitizen@example.com.au
+        type: Other
+        modifiedProperties: []
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T03:30:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.20
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-06-30T00:00:00Z'
 - name: Pass created by an application
   rows:
   - TimeGenerated: '2026-12-01T03:00:00Z'

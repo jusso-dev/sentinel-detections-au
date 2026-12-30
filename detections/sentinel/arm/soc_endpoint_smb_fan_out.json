@@ -21,7 +21,7 @@
         "description": "Detects a process connecting to many internal hosts over file sharing, Remote Desktop or WinRM ports, as in lateral movement or ransomware deployment. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": false,
-        "query": "DeviceNetworkEvents\n| where RemotePort in (445, 3389, 5985, 5986, 135)\n| where RemoteIPType == \"Private\" and ActionType in (\"ConnectionSuccess\", \"ConnectionAttempt\", \"ConnectionFailed\")\n| summarize Hosts = dcount(RemoteIP), Ports = make_set(RemotePort, 5), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName\n| where Hosts >= 30\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, Hosts, Ports",
+        "query": "DeviceNetworkEvents\n| where RemotePort in (445, 3389, 5985, 5986, 135)\n| where RemoteIPType == \"Private\" and ActionType in (\"ConnectionSuccess\", \"ConnectionAttempt\", \"ConnectionFailed\")\n| summarize Hosts = dcount(RemoteIP), Ports = make_set(RemotePort, 5), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName, InitiatingProcessCommandLine) by DeviceId, DeviceName, InitiatingProcessFileName\n| where Hosts >= 30\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, Hosts, Ports",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -70,6 +70,15 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "InitiatingProcessCommandLine"
               }
             ]
           }

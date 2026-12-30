@@ -6,13 +6,15 @@ description: 'Detects an Azure Resource Manager deployment, deployment stack, te
   rights can use infrastructure as code to run commands or escalate without the usual run command or role
   assignment calls. The request body is only in the Start record, so the rule fires when the deployment
   is submitted, whether or not it later succeeds. HasIdentity marks deployments that also use a user assigned
-  managed identity. Add infrastructure pipelines to ApprovedCallers. ISM controls: ISM-0580, ISM-1405.'
+  managed identity. Add infrastructure pipelines to ApprovedCallers. If a threat intelligence feed writes
+  to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the
+  rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -22,17 +24,23 @@ relevantTechniques:
 - T1651
 - T1098.003
 query: "// Add infrastructure pipelines that deploy scripts or role assignments as part of normal work.\n\
-  let ApprovedCallers = dynamic([]);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where ActivityStatusValue\
-  \ in~ (\"Start\", \"Started\", \"Accepted\")\n| where OperationNameValue in~ (\"Microsoft.Resources/deploymentScripts/write\"\
-  , \"Microsoft.Resources/deployments/write\", \"Microsoft.Resources/deploymentStacks/write\", \"Microsoft.Resources/templateSpecs/versions/write\"\
-  )\n| where Caller !in~ (ApprovedCallers)\n| extend Details = todynamic(Properties)\n| extend Body =\
-  \ coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend HasScript = OperationNameValue\
-  \ contains \"deploymentScripts\" or Body contains \"Microsoft.Resources/deploymentScripts\" or Body\
-  \ has_any (\"scriptContent\", \"primaryScriptUri\"),\n    HasRoleAssign = Body contains \"Microsoft.Authorization/roleAssignments\"\
-  ,\n    HasIdentity = Body has \"userAssignedIdentities\"\n| where HasScript or HasRoleAssign\n| project\
-  \ TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId,\
-  \ HasScript, HasRoleAssign, HasIdentity, CorrelationId\n"
-version: 1.0.0
+  let ApprovedCallers = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated >\
+  \ ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated,\
+  \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked\
+  \ != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds\
+  \ = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds,\
+  \ \", \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where\
+  \ ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\")\n| where OperationNameValue in~ (\"\
+  Microsoft.Resources/deploymentScripts/write\", \"Microsoft.Resources/deployments/write\", \"Microsoft.Resources/deploymentStacks/write\"\
+  , \"Microsoft.Resources/templateSpecs/versions/write\")\n| where Caller !in~ (ApprovedCallers)\n| extend\
+  \ Details = todynamic(Properties)\n| extend Body = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n\
+  | extend HasScript = OperationNameValue contains \"deploymentScripts\" or Body contains \"Microsoft.Resources/deploymentScripts\"\
+  \ or Body has_any (\"scriptContent\", \"primaryScriptUri\"),\n    HasRoleAssign = Body contains \"Microsoft.Authorization/roleAssignments\"\
+  ,\n    HasIdentity = Body has \"userAssignedIdentities\"\n| where HasScript or HasRoleAssign\n| extend\
+  \ IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated,\
+  \ OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, HasScript,\
+  \ HasRoleAssign, HasIdentity, CorrelationId, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -55,5 +63,6 @@ customDetails:
   HasScript: HasScript
   HasRoleAssign: HasRoleAssign
   HasIdentity: HasIdentity
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

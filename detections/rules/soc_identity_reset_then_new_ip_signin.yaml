@@ -8,8 +8,10 @@ description: >-
   signs in from their own infrastructure. New starters with no sign-in history alert on their
   first sign-in; suppress the rule for bulk onboarding if needed. The same reset can alert on more
   than one hourly run while the four hour window is open.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -34,6 +36,7 @@ ism_controls:
 tables:
   - AuditLogs
   - SigninLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -60,7 +63,17 @@ custom_details:
   IPAddresses: IPList
   Countries: CountryList
   Apps: AppList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Resets = AuditLogs
   | where TimeGenerated > ago(5h)
   | where OperationName in~ ("Reset password (by admin)", "Admin registered security info", "Reset user password")
@@ -79,11 +92,14 @@ query: |
   | where TimeGenerated between (ResetTime .. (ResetTime + 4h))
   | join kind=leftouter KnownIPs on TargetUser
   | where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress))
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
   | summarize FirstSignIn = min(TimeGenerated), IPs = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 10),
-      Countries = make_set(tostring(LocationDetails.countryOrRegion), 5), TargetUserId = take_any(UserId)
+      Countries = make_set(tostring(LocationDetails.countryOrRegion), 5), TargetUserId = take_any(UserId),
+      TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5)
       by TargetUser, ResetTime, Actor, ResetOperation
-  | extend PrimaryIP = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), AppList = strcat_array(Apps, ", "), CountryList = strcat_array(Countries, ", ")
-  | project TimeGenerated = FirstSignIn, TargetUser, TargetUserId, Actor, ResetOperation, ResetTime, PrimaryIP, IPList, CountryList, AppList
+  | extend PrimaryIP = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), AppList = strcat_array(Apps, ", "), CountryList = strcat_array(Countries, ", "), ThreatIntelMatch = strcat_array(TIMatches, ", ")
+  | project TimeGenerated = FirstSignIn, TargetUser, TargetUserId, Actor, ResetOperation, ResetTime, PrimaryIP, IPList, CountryList, AppList, ThreatIntelMatch
 false_positives:
   - Users who call the service desk while travelling or working from a new location.
   - New starters signing in for the first time after their initial password is set.
@@ -91,3 +107,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://attack.mitre.org/techniques/T1098/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -5,7 +5,7 @@
   "description": "Detects Microsoft Defender Antivirus reporting a failed remediation action or a detection that was not remediated. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "DeviceEvents\n| where ActionType in (\"AntivirusMalwareActionFailed\", \"AntivirusDetection\")\n| extend Fields = parse_json(AdditionalFields)\n| extend ThreatName = tostring(Fields.ThreatName), WasRemediated = tostring(Fields.WasRemediated)\n| where ActionType == \"AntivirusMalwareActionFailed\" or WasRemediated =~ \"false\"\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, FileName, FolderPath, SHA256, ThreatName, WasRemediated, AdditionalFields, ReportId"
+    "queryText": "DeviceEvents\n| where ActionType in (\"AntivirusMalwareActionFailed\", \"AntivirusDetection\")\n| extend Fields = parse_json(AdditionalFields)\n| extend ThreatName = tostring(Fields.ThreatName), WasRemediated = tostring(Fields.WasRemediated)\n| where ActionType == \"AntivirusMalwareActionFailed\" or WasRemediated =~ \"false\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, FileName, FolderPath, SHA256, HashAlgorithm, ThreatName, WasRemediated, AdditionalFields, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -49,7 +49,8 @@
         ],
         "accounts": [
           {
-            "nameColumn": "AccountName"
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
           }
         ],
         "files": [

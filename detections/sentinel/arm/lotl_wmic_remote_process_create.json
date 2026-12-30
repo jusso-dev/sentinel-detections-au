@@ -21,7 +21,7 @@
         "description": "Detects wmic.exe executing process call create against remote hosts (/node:), a living off the land lateral movement and execution technique covered in ASD/ACSC joint guidance. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
         "severity": "High",
         "enabled": true,
-        "query": "DeviceProcessEvents\n| where FileName =~ \"wmic.exe\"\n| where ProcessCommandLine has_all (\"/node:\", \"process\", \"call\", \"create\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where FileName =~ \"wmic.exe\"\n| where ProcessCommandLine has_all (\"/node:\", \"process\", \"call\", \"create\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -54,7 +54,7 @@
             "entityType": "Host",
             "fieldMappings": [
               {
-                "identifier": "HostName",
+                "identifier": "FullName",
                 "columnName": "DeviceName"
               }
             ]
@@ -65,6 +65,14 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              },
+              {
+                "identifier": "Sid",
+                "columnName": "AccountSid"
               }
             ]
           },
@@ -74,6 +82,32 @@
               {
                 "identifier": "CommandLine",
                 "columnName": "ProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
               }
             ]
           }

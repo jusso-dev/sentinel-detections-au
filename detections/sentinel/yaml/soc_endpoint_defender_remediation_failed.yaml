@@ -26,11 +26,14 @@ query: 'DeviceEvents
 
   | where ActionType == "AntivirusMalwareActionFailed" or WasRemediated =~ "false"
 
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+
   | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
-  FileName, FolderPath, SHA256, ThreatName, WasRemediated, AdditionalFields, ReportId
+  AccountDomain = InitiatingProcessAccountDomain, FileName, FolderPath, SHA256, HashAlgorithm, ThreatName,
+  WasRemediated, AdditionalFields, ReportId
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -44,7 +47,17 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
 - entityType: File
   fieldMappings:
   - identifier: Name
     columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
+- entityType: FileHash
+  fieldMappings:
+  - identifier: Algorithm
+    columnName: HashAlgorithm
+  - identifier: Value
+    columnName: SHA256

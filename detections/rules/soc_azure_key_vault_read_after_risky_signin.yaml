@@ -4,15 +4,17 @@ description: Detects a user reading or listing Key Vault secrets, keys or certif
   after a successful sign-in that Microsoft Entra ID Protection rated medium or high risk. Reading
   secrets straight after a risky sign-in is a common step once an attacker has taken over an
   administrator or developer account. Sign-in risk needs Microsoft Entra ID P2, and Key Vault diagnostic
-  settings must send AuditEvent logs to the resource-specific AZKVAuditLogs table.
+  settings must send AuditEvent logs to the resource-specific AZKVAuditLogs table. If a threat
+  intelligence feed writes to ThreatIntelIndicators, an indicator matching the Key Vault caller
+  address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT2H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -28,6 +30,7 @@ ism_controls:
 tables:
   - SigninLogs
   - AZKVAuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -41,14 +44,28 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: PrimaryIP
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: VaultResourceId
 custom_details:
   RiskySignIn: RiskySignIn
   RiskLevel: RiskLevel
   Reads: Reads
   Secrets: Secrets
   SignInIPs: RiskIPList
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Risky = SigninLogs
   | where TimeGenerated > ago(2h)
   | where ResultType == "0" and RiskLevelDuringSignIn in~ ("medium", "high")
@@ -62,8 +79,10 @@ query: |
   | join kind=inner Risky on Upn
   | where TimeGenerated between (RiskySignIn .. (RiskySignIn + 1h))
   | summarize TimeGenerated = max(TimeGenerated), RiskySignIn = min(RiskySignIn), RiskLevel = max(RiskLevel), RiskIPs = make_set(RiskIP, 10), Reads = count(), Secrets = dcount(tostring(split(RequestUri, "?")[0])), Vaults = make_set(_ResourceId, 10), IPs = make_set(CallerIpAddress, 10) by Upn
-  | extend PrimaryIP = tostring(IPs[0]), RiskIPList = strcat_array(RiskIPs, ", ")
-  | project TimeGenerated, Upn, RiskySignIn, RiskLevel, RiskIPList, PrimaryIP, Reads, Secrets, Vaults, IPs
+  | extend PrimaryIP = tostring(IPs[0]), VaultResourceId = tostring(Vaults[0]), RiskIPList = strcat_array(RiskIPs, ", ")
+  | extend IpKey = tolower(PrimaryIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Upn, RiskySignIn, RiskLevel, RiskIPList, PrimaryIP, VaultResourceId, Reads, Secrets, Vaults, IPs, ThreatIntelMatch
 false_positives:
   - Risk detections on legitimate sign-ins, such as travel or a new device, followed by normal administration.
 references:
@@ -71,3 +90,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://attack.mitre.org/techniques/T1555/006/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

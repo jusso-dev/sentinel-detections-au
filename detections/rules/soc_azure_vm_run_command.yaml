@@ -8,9 +8,11 @@ description: Detects Run Command, or a script extension such as the Custom Scrip
   script that was logged. NewCaller is true when the caller has not used Run Command or extensions in
   the past fourteen days, and these alerts deserve the most attention, as do callers touching many
   machines at once. Other extensions are reported by Virtual Machine Extension Added, and VMAccess
-  password or SSH key resets by Virtual Machine Password or SSH Key Reset Through Azure.
+  password or SSH key resets by Virtual Machine Password or SSH Key Reset Through Azure. If a threat
+  intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address is added
+  to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
@@ -29,6 +31,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -52,11 +55,21 @@ custom_details:
   Operations: OperationList
   Commands: CommandList
   Scripts: ScriptList
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   let RunOps = dynamic(["Microsoft.Compute/virtualMachines/runCommand/action", "Microsoft.Compute/virtualMachines/runCommands/write", "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/runCommand/action", "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/runCommands/write", "Microsoft.HybridCompute/machines/runCommands/write"]);
   let ExtensionOps = dynamic(["Microsoft.Compute/virtualMachines/extensions/write", "Microsoft.Compute/virtualMachineScaleSets/extensions/write", "Microsoft.HybridCompute/machines/extensions/write", "Microsoft.ClassicCompute/virtualMachines/extensions/write"]);
   let ScriptExtensions = dynamic(["customscriptextension", "customscript", "customscriptforlinux", "runcommandwindows", "runcommandlinux", "runcommandhandlerwindows", "runcommandhandlerlinux"]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Known = AzureActivity
   | where TimeGenerated between (ago(14d) .. ago(1h))
   | where OperationNameValue in~ (RunOps) or OperationNameValue in~ (ExtensionOps)
@@ -75,7 +88,9 @@ query: |
   | summarize TimeGenerated = max(TimeGenerated), Ops = dcount(CorrelationId), Machines = dcount(Machine), Targets = make_set(Machine, 25), Operations = make_set(OperationNameValue, 6), Commands = make_set_if(CommandId, isnotempty(CommandId), 10), Scripts = make_set_if(Script, isnotempty(Script), 5), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
   | extend NewCaller = not(Caller in (Known))
   | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Targets[0]), OperationList = strcat_array(Operations, ", "), CommandList = strcat_array(Commands, ", "), ScriptList = substring(strcat_array(Scripts, " | "), 0, 1000)
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, NewCaller, Machines, Ops, OperationList, CommandList, ScriptList, Targets, IPs
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, NewCaller, Machines, Ops, OperationList, CommandList, ScriptList, Targets, IPs, ThreatIntelMatch
   | order by NewCaller desc, Machines desc
 false_positives:
   - Patching, configuration management and deployment tools that use Run Command or the Custom Script
@@ -87,3 +102,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/virtual-machines/extensions/custom-script-windows
   - https://www.microsoft.com/en-us/security/blog/2024/09/26/storm-0501-ransomware-attacks-expanding-to-hybrid-cloud-environments/
   - https://attack.mitre.org/techniques/T1651/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

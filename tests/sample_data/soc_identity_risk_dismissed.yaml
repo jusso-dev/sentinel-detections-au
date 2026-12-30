@@ -1,23 +1,34 @@
 rule: detections/rules/soc_identity_risk_dismissed.yaml
 table: AuditLogs
+now: '2026-12-20T03:30:00Z'
 positive_cases:
-  - name: Administrator dismisses user risk
-    rows:
-      - TimeGenerated: '2026-12-20T03:00:00Z'
-        LoggedByService: Identity Protection
-        Category: IdentityProtection
-        OperationName: Dismiss user risk
-        Result: success
-        CorrelationId: 00000000-0000-0000-0000-000000000201
-        InitiatedBy:
-          user:
-            userPrincipalName: admin@contoso.example
-            id: 00000000-0000-0000-0000-000000000202
-            ipAddress: 203.0.113.40
-        TargetResources:
-          - userPrincipalName: jcitizen@contoso.example
-            id: 00000000-0000-0000-0000-000000000203
-            displayName: Jane Citizen
+  - name: Administrator dismisses user risk (address matches threat intelligence)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-20T03:00:00Z'
+          LoggedByService: Identity Protection
+          Category: IdentityProtection
+          OperationName: Dismiss user risk
+          Result: success
+          CorrelationId: 00000000-0000-0000-0000-000000000201
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@contoso.example
+              id: 00000000-0000-0000-0000-000000000202
+              ipAddress: 203.0.113.40
+          TargetResources:
+            - userPrincipalName: jcitizen@contoso.example
+              id: 00000000-0000-0000-0000-000000000203
+              displayName: Jane Citizen
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.40
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Identity Protection records a risk detection
     rows:

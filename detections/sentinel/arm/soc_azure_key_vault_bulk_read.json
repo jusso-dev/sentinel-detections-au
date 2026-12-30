@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Bulk Reading of Key Vault Secrets",
-        "description": "Detects one identity reading twenty or more different secrets, keys or certificates in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects one identity reading twenty or more different secrets, keys or certificates in an hour. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": false,
-        "query": "AZKVAuditLogs\n| where OperationName in (\"SecretGet\", \"KeyGet\", \"CertificateGet\", \"SecretBackup\", \"KeyBackup\", \"CertificateBackup\")\n| where HttpStatusCode == 200\n| extend ObjectId = tostring(Identity.claim.oid), AppId = tostring(Identity.claim.appid)\n| summarize Items = dcount(RequestUri), Uris = make_set(RequestUri, 50), LastSeen = max(TimeGenerated) by CallerIpAddress, ObjectId, AppId\n| where Items >= 20\n| project TimeGenerated = LastSeen, CallerIpAddress, ObjectId, AppId, Items, Uris",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAZKVAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in (\"SecretGet\", \"KeyGet\", \"CertificateGet\", \"SecretBackup\", \"KeyBackup\", \"CertificateBackup\")\n| where HttpStatusCode == 200\n| extend ObjectId = tostring(Identity.claim.oid), AppId = tostring(Identity.claim.appid)\n| summarize Items = dcount(RequestUri), Uris = make_set(RequestUri, 50), Vaults = make_set(_ResourceId, 10), LastSeen = max(TimeGenerated) by CallerIpAddress, ObjectId, AppId\n| where Items >= 20\n| extend VaultResourceId = tostring(Vaults[0])\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastSeen, CallerIpAddress, ObjectId, AppId, VaultResourceId, Items, Uris, Vaults, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -52,6 +52,9 @@
         "subTechniques": [
           "T1555.006"
         ],
+        "customDetails": {
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "IP",
@@ -59,6 +62,24 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ObjectId"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "VaultResourceId"
               }
             ]
           }

@@ -9,8 +9,9 @@ description: >-
   or File Reads Spike Against Its 14-Day Baseline covers sudden volume. The Exchange branch needs
   MailItemsAccessed auditing on the mailboxes, and the Graph branch needs Microsoft Graph activity
   logs sent to the workspace.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -30,6 +31,7 @@ ism_controls:
 tables:
   - OfficeActivity
   - MicrosoftGraphActivityLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: Office365
     data_types:
@@ -55,8 +57,18 @@ custom_details:
   Source: Source
   Mailboxes: Mailboxes
   Events: Events
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let MailUris = dynamic(["/messages", "/mailFolders", "/mailboxSettings", "/sendMail", "/attachments"]);
   let KnownMailApps = OfficeActivity
   | where TimeGenerated between (ago(14d) .. ago(1h))
@@ -84,7 +96,10 @@ query: |
       | summarize Events = count(), Mailboxes = dcount(Mailbox), SampleMailboxes = make_set(Mailbox, 10), IPs = make_set(IPAddress, 5), LastSeen = max(TimeGenerated)
           by AppId, Source)
   | extend PrimaryIP = tostring(IPs[0]), PrimaryMailbox = tostring(SampleMailboxes[0])
-  | project TimeGenerated = LastSeen, AppId, Source, Events, Mailboxes, SampleMailboxes, PrimaryIP, PrimaryMailbox, IPs
+  | extend IpKey = tolower(case(PrimaryIP startswith "[", extract(@"^\[([^\]]+)\]", 1, PrimaryIP), countof(PrimaryIP, ":") == 1, tostring(split(PrimaryIP, ":")[0]), PrimaryIP))
+  | lookup kind=leftouter Indicators on IpKey
+  | extend PrimaryIP = IpKey
+  | project TimeGenerated = LastSeen, AppId, Source, Events, Mailboxes, SampleMailboxes, PrimaryIP, PrimaryMailbox, IPs, ThreatIntelMatch
 false_positives:
   - Newly approved mail integrations, such as a CRM, signature or archiving product, on their first
     day.
@@ -92,4 +107,5 @@ references:
   - https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts
   - https://learn.microsoft.com/en-us/graph/microsoft-graph-activity-logs-overview
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/officeactivity
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
   - https://attack.mitre.org/techniques/T1114/002/

@@ -10,15 +10,17 @@ description: Detects Azure changes that quietly stop logs or alerts. It alerts w
   cover the rest of this tampering. Azure Diagnostic Settings Deleted or Logging Turned Off covers
   diagnostic settings, Azure Resource Lock or Policy Assignment Removed or Not Enforced covers policy and
   locks, Defender for Cloud Plan, Protection or Alerting Weakened covers Defender for Cloud, and Microsoft
-  Sentinel Rule, Connector or Automation Deleted or Disabled covers Microsoft Sentinel content.
+  Sentinel Rule, Connector or Automation Deleted or Disabled covers Microsoft Sentinel content. If a
+  threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address
+  is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -31,6 +33,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -51,6 +54,7 @@ entity_mappings:
 custom_details:
   Change: Change
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   // Add identities that manage monitoring, such as an infrastructure pipeline.
@@ -58,7 +62,17 @@ query: |
   // Retention below this many days alerts.
   let MinRetentionDays = 90;
   let AgentExtensions = dynamic(["MDE.Windows", "MDE.Linux", "AzureMonitorWindowsAgent", "AzureMonitorLinuxAgent", "MicrosoftMonitoringAgent", "OmsAgentForLinux", "AzureSecurityWindowsAgent", "AzureSecurityLinuxAgent", "Sense"]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue in~ ("Microsoft.Insights/activityLogAlerts/delete", "Microsoft.Insights/scheduledQueryRules/delete", "Microsoft.Insights/actionGroups/delete", "Microsoft.Insights/dataCollectionRules/delete", "Microsoft.Insights/dataCollectionRuleAssociations/delete", "Microsoft.OperationalInsights/workspaces/dataExports/delete", "Microsoft.OperationalInsights/workspaces/tables/write", "Microsoft.Compute/virtualMachines/extensions/delete", "Microsoft.Compute/virtualMachineScaleSets/extensions/delete", "Microsoft.HybridCompute/machines/extensions/delete")
   | extend Details = todynamic(Properties)
   | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))
@@ -80,7 +94,9 @@ query: |
       Operation has "dataExports", "Workspace data export deleted",
       "Alerting removed")
   | where isnotempty(Change)
-  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
 false_positives:
   - Decommissioning virtual machines, alert rules or data collection rules.
   - Moving verbose tables to a cheaper plan to manage cost. Confirm no analytics rule reads them.
@@ -90,3 +106,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure
   - https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/data-collection-rule-overview
   - https://attack.mitre.org/techniques/T1685/002/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

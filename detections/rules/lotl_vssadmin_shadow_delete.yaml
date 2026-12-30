@@ -8,7 +8,7 @@ description: >-
   these commands run minutes before encryption, so isolate the device first and investigate
   second. Add backup agents that manage shadow storage to ApprovedParents.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
@@ -38,16 +38,32 @@ required_data_connectors:
 entity_mappings:
   - entity_type: Host
     field_mappings:
-      - identifier: HostName
+      - identifier: FullName
         column_name: DeviceName
   - entity_type: Account
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   period: 1H
   category: Impact
@@ -67,7 +83,8 @@ query: |
       or (Tool startswith "diskshadow" and ProcessCommandLine has_all ("delete", "shadows"))
       or (Tool in ("powershell.exe", "pwsh.dll", "pwsh.exe") and ProcessCommandLine has "Win32_ShadowCopy" and ProcessCommandLine has_any ("Delete", "Remove-WmiObject", "Remove-CimInstance"))
   | where InitiatingProcessFileName !in~ (ApprovedParents)
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - Approved backup software purging expired shadow copies or resizing shadow storage during scheduled maintenance.
 references:

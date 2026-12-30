@@ -1,13 +1,15 @@
 id: a7da720e-e16e-5ba0-8980-eb28160707ad
 name: Domain Federation or Authentication Settings Changed
 description: 'Detects changes to domain federation or authentication type. A rogue federated domain lets
-  an attacker sign in as any user. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
+  an attacker sign in as any user. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405,
+  ISM-1650.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -15,7 +17,27 @@ tactics:
 - PrivilegeEscalation
 relevantTechniques:
 - T1484.002
-query: 'AuditLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AuditLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationName in~ ("Set federation settings on domain", "Set domain authentication", "Add unverified
   domain", "Verify domain")
@@ -25,10 +47,15 @@ query: 'AuditLogs
   | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
   IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
 
-  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+  | extend IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources,
+  ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -42,3 +69,5 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

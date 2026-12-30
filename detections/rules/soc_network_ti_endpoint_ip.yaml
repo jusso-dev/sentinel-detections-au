@@ -2,7 +2,7 @@ id: 53c56e31-a1b0-5b10-b010-340895622bb9
 name: Device Connected to a Known Malicious Address
 description: Detects a device connecting to an address in your threat intelligence.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -41,6 +41,22 @@ entity_mappings:
     field_mappings:
       - identifier: Url
         column_name: RemoteUrl
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: InitiatingProcessAccountName
+      - identifier: NTDomain
+        column_name: InitiatingProcessAccountDomain
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: InitiatingProcessSHA256
 query: |
   let Indicators = ThreatIntelIndicators
   | where TimeGenerated >= ago(14d)
@@ -53,7 +69,9 @@ query: |
   | where TimeGenerated >= ago(1h)
   | where ActionType == "ConnectionSuccess" and RemoteIPType == "Public"
   | join kind=leftsemi Indicators on RemoteIP
-  | project TimeGenerated, DeviceId, DeviceName, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort
+  | extend HashAlgorithm = iff(isnotempty(InitiatingProcessSHA256), "SHA256", "")
+  | project TimeGenerated, DeviceId, DeviceName, InitiatingProcessAccountName, InitiatingProcessAccountDomain, InitiatingProcessFileName,
+      InitiatingProcessCommandLine, InitiatingProcessSHA256, HashAlgorithm, RemoteIP, RemoteUrl, RemotePort
 false_positives:
   - Shared hosting addresses and stale indicators. Raise the confidence limit if this is noisy.
 references:

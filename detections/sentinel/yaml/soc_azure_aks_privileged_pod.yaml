@@ -6,13 +6,15 @@ description: 'Detects a person or non-system identity creating or changing a pod
   powerful Linux capabilities such as SYS_ADMIN, SYS_PTRACE or NET_ADMIN, a mount of the container runtime
   socket, or a host path mount of /, /etc, /root, /proc or /var/lib/kubelet. From the node an attacker
   can read every pod''s secrets and the kubelet credentials. Add namespaces that are approved to run privileged
-  agents to AllowedNamespaces. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+  agents to AllowedNamespaces. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator
+  matching the client address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -25,7 +27,27 @@ query: '// Namespaces approved to run privileged workloads, such as monitoring o
 
   let AllowedNamespaces = dynamic([]);
 
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
   AKSAudit
+
+  | where TimeGenerated > ago(1h)
 
   | where Verb in ("create", "update", "patch")
 
@@ -64,11 +86,15 @@ query: '// Namespaces approved to run privileged workloads, such as monitoring o
   ", "), CapabilityList = strcat_array(Capabilities, ", "), HostPathList = strcat_array(HostPaths, ",
   "), ImageList = strcat_array(Images, ", ")
 
+  | extend IpKey = tolower(SourceIP)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, UserName, SourceIP, Cluster = _ResourceId, Verb, Resource, ObjectName, FlagList,
-  CapabilityList, HostPathList, RuntimeSocket, ImageList, UserAgent
+  CapabilityList, HostPathList, RuntimeSocket, ImageList, UserAgent, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureKubernetes
   dataTypes:
@@ -93,5 +119,6 @@ customDetails:
   Capabilities: CapabilityList
   HostPaths: HostPathList
   Images: ImageList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

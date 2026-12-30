@@ -7,13 +7,14 @@ description: 'Detects one identity or address reading far more data from a stora
   is the Entra ID user or application, or the authentication type and address for key, SAS and anonymous
   access. This finds bulk exfiltration by a stolen identity or key without alerting on applications that
   always move a lot of data. The Anonymous Download of Many Storage Blobs rule covers unauthenticated
-  reads. ISM controls: ISM-0580, ISM-1405.'
+  reads. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the client
+  address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P8D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -22,7 +23,25 @@ tactics:
 relevantTechniques:
 - T1530
 - T1567
-query: 'let Reads = StorageBlobLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  let Reads = StorageBlobLogs
 
   | where TimeGenerated > ago(8d)
 
@@ -68,11 +87,15 @@ query: 'let Reads = StorageBlobLogs
   | extend PrimaryIP = tostring(IPs[0]), GB = round(BytesOut / 1073741824.0, 2), BaselineP95GB = round(P95Bytes
   / 1073741824.0, 2)
 
+  | extend IpKey = tolower(PrimaryIP)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, AccountName, StorageResourceId, Principal, PrimaryIP, GB, BaselineP95GB, DistinctBlobs,
-  Gets, Lists, Copies, IPs, AuthTypes, UserAgents
+  Gets, Lists, Copies, IPs, AuthTypes, UserAgents, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 entityMappings:
 - entityType: Account
   fieldMappings:
@@ -92,5 +115,6 @@ customDetails:
   BaselineP95GB: BaselineP95GB
   DistinctBlobs: DistinctBlobs
   Copies: Copies
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

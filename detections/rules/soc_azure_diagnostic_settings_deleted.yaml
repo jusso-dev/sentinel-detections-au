@@ -7,14 +7,16 @@ description: Detects a diagnostic setting being deleted, or rewritten with every
   workspace, because the Activity log does not show the old destination. Entra ID diagnostic settings
   are written to the tenant activity log, which the Azure Activity connector does not collect. The
   Azure Monitoring, Alerting or Data Collection Removed rule covers data collection rules and alerts.
+  If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller
+  address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -26,6 +28,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -46,11 +49,22 @@ entity_mappings:
 custom_details:
   Change: Change
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   // Add identities that manage diagnostic settings, such as the Azure Policy remediation identity or an infrastructure pipeline.
   let ApprovedCallers = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue in~ ("Microsoft.Insights/diagnosticSettings/delete", "microsoft.aadiam/diagnosticSettings/delete", "Microsoft.Insights/diagnosticSettings/write")
   | extend Details = todynamic(Properties)
   | extend Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\" ]', "")
@@ -66,10 +80,13 @@ query: |
       isnotempty(LogSettings) and LogSettings contains "enabled:false" and not(LogSettings contains "enabled:true"), "Diagnostic setting rewritten with every log category off",
       "")
   | where isnotempty(Change)
-  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
 false_positives:
   - Decommissioning a resource or moving its logs to a new destination.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings
   - https://attack.mitre.org/techniques/T1685/002/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

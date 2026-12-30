@@ -6,15 +6,17 @@ description: Detects one address deleting fifty or more distinct blobs, containe
   signs of data destruction or of ransomware that encrypts storage data in place. Blob Storage and Azure
   Files logs are both read, and the Files branch is skipped if StorageFileLogs does not exist. The caller
   address is normalised so different source ports are counted together. Raise the thresholds for
-  accounts that hold build artefacts or backups that are rewritten in bulk.
+  accounts that hold build artefacts or backups that are rewritten in bulk. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the client address is added to
+  ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -29,6 +31,7 @@ ism_controls:
 tables:
   - StorageBlobLogs
   - StorageFileLogs
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: IP
     field_mappings:
@@ -45,11 +48,22 @@ custom_details:
   Overwrites: Overwrites
   TierOrPolicy: TierOrPolicy
   Principals: PrincipalList
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   union isfuzzy=true
       (StorageBlobLogs | extend Service = "Blob"),
       (StorageFileLogs | extend Service = "File")
+  | where TimeGenerated > ago(1h)
   | where OperationName in ("DeleteBlob", "DeleteContainer", "DeleteFile", "DeleteDirectory", "DeleteShare", "PutBlob", "PutBlockList", "Create", "Write", "SetBlobTier", "SetBlobExpiry", "SetImmutabilityPolicy", "DeleteImmutabilityPolicy")
   | where StatusText =~ "Success" or StatusCode in ("200", "201", "202", "204")
   | extend NormalizedIp = case(CallerIpAddress startswith "[", extract("^\\[([^\\]]+)\\]", 1, CallerIpAddress), CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):", 1, CallerIpAddress), CallerIpAddress)
@@ -58,7 +72,9 @@ query: |
   | summarize DeletedItems = dcountif(Uri, Kind == "Delete"), Overwrites = dcountif(Uri, Kind == "Overwrite"), TierOrPolicy = dcountif(Uri, Kind == "TierOrPolicy"), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader, 5), Principals = make_set(Principal, 5), SampleUris = make_set(Uri, 25), StorageResourceId = take_any(_ResourceId), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, Service, CallerIpAddress = NormalizedIp
   | where DeletedItems >= 50 or Overwrites >= 500 or TierOrPolicy >= 50
   | extend PrincipalList = strcat_array(Principals, ", ")
-  | project TimeGenerated = LastSeen, StorageAccount, StorageResourceId, Service, CallerIpAddress, PrincipalList, AuthTypes, UserAgents, DeletedItems, Overwrites, TierOrPolicy, SampleUris
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastSeen, StorageAccount, StorageResourceId, Service, CallerIpAddress, PrincipalList, AuthTypes, UserAgents, DeletedItems, Overwrites, TierOrPolicy, SampleUris, ThreatIntelMatch
 false_positives:
   - Lifecycle clean-up jobs, data migrations and backup products that rewrite many objects.
 references:
@@ -67,3 +83,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview
   - https://attack.mitre.org/techniques/T1485/
   - https://attack.mitre.org/techniques/T1486/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -14,34 +14,16 @@ tactics:
 - CommandAndControl
 relevantTechniques:
 - T1071
-query: 'let Indicators = ThreatIntelIndicators
-
-  | where TimeGenerated >= ago(14d)
-
-  | where ObservableKey =~ "ipv4-addr:value"
-
-  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by
-  Id
-
-  | where IsActive == true and IsDeleted != true and Confidence >= 50
-
-  | where isnull(ValidUntil) or ValidUntil > now()
-
-  | project RemoteIP = tolower(ObservableValue);
-
-  DeviceNetworkEvents
-
-  | where TimeGenerated >= ago(1h)
-
-  | where ActionType == "ConnectionSuccess" and RemoteIPType == "Public"
-
-  | join kind=leftsemi Indicators on RemoteIP
-
-  | project TimeGenerated, DeviceId, DeviceName, InitiatingProcessAccountName, InitiatingProcessFileName,
-  InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort
-
-  '
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where ObservableKey\
+  \ =~ \"ipv4-addr:value\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence,\
+  \ ValidUntil) by Id\n| where IsActive == true and IsDeleted != true and Confidence >= 50\n| where isnull(ValidUntil)\
+  \ or ValidUntil > now()\n| project RemoteIP = tolower(ObservableValue);\nDeviceNetworkEvents\n| where\
+  \ TimeGenerated >= ago(1h)\n| where ActionType == \"ConnectionSuccess\" and RemoteIPType == \"Public\"\
+  \n| join kind=leftsemi Indicators on RemoteIP\n| extend HashAlgorithm = iff(isnotempty(InitiatingProcessSHA256),\
+  \ \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, InitiatingProcessAccountName, InitiatingProcessAccountDomain,\
+  \ InitiatingProcessFileName,\n    InitiatingProcessCommandLine, InitiatingProcessSHA256, HashAlgorithm,\
+  \ RemoteIP, RemoteUrl, RemotePort\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -62,3 +44,19 @@ entityMappings:
   fieldMappings:
   - identifier: Url
     columnName: RemoteUrl
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: InitiatingProcessAccountName
+  - identifier: NTDomain
+    columnName: InitiatingProcessAccountDomain
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: InitiatingProcessCommandLine
+- entityType: FileHash
+  fieldMappings:
+  - identifier: Algorithm
+    columnName: HashAlgorithm
+  - identifier: Value
+    columnName: InitiatingProcessSHA256

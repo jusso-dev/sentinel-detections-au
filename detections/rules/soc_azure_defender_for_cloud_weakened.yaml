@@ -7,15 +7,17 @@ description: Detects changes that blind Microsoft Defender for Cloud. It alerts 
   vulnerability assessment is removed, when an alert suppression rule is written, and when security
   contacts are deleted. Upgrading a plan to Standard does not alert when the request body shows the
   tier. Changes by the identities in ApprovedCallers, such as the Azure Policy remediation identity or an
-  infrastructure pipeline, are ignored. When the tier is unknown, check the plan in Defender for Cloud.
+  infrastructure pipeline, are ignored. When the tier is unknown, check the plan in Defender for
+  Cloud. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the
+  caller address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -48,11 +51,22 @@ custom_details:
   Change: Change
   Plan: Plan
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   // Add identities that manage Defender for Cloud, such as the Azure Policy remediation identity or an infrastructure pipeline.
   let ApprovedCallers = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue in~ ("Microsoft.Security/pricings/write", "Microsoft.Security/pricings/delete", "Microsoft.Security/alertsSuppressionRules/write", "Microsoft.Security/securityContacts/delete", "Microsoft.Security/autoProvisioningSettings/write", "Microsoft.Security/advancedThreatProtectionSettings/write", "Microsoft.Security/defenderForStorageSettings/write", "Microsoft.Security/workspaceSettings/delete", "Microsoft.Security/serverVulnerabilityAssessments/delete")
   | extend Details = todynamic(Properties)
   | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))
@@ -78,7 +92,9 @@ query: |
       "")
   | where isnotempty(Change)
   | extend Plan = iff(Operation has "pricings", tostring(split(ResourceId, "/")[-1]), "")
-  | project TimeGenerated, Change, Plan, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Change, Plan, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
 false_positives:
   - Planned cost reductions that move non-production subscriptions to the Free tier.
   - Suppression rules written by the security team to tune known benign alerts.
@@ -87,3 +103,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/defender-for-cloud/connect-azure-subscription
   - https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-suppression-rules
   - https://attack.mitre.org/techniques/T1685/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

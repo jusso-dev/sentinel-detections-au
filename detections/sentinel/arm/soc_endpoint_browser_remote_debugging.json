@@ -21,7 +21,7 @@
         "description": "Detects a browser started with remote debugging against a real user profile, which lets malware read session cookies. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
         "severity": "High",
         "enabled": false,
-        "query": "DeviceProcessEvents\n| where FileName in~ (\"chrome.exe\", \"msedge.exe\", \"brave.exe\", \"firefox.exe\")\n| where ProcessCommandLine has \"remote-debugging-port\"\n| where InitiatingProcessFileName !in~ (\"chromedriver.exe\", \"msedgedriver.exe\", \"node.exe\", \"code.exe\", \"devenv.exe\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where FileName in~ (\"chrome.exe\", \"msedge.exe\", \"brave.exe\", \"firefox.exe\")\n| where ProcessCommandLine has \"remote-debugging-port\"\n| where InitiatingProcessFileName !in~ (\"chromedriver.exe\", \"msedgedriver.exe\", \"node.exe\", \"code.exe\", \"devenv.exe\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -65,6 +65,14 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              },
+              {
+                "identifier": "Sid",
+                "columnName": "AccountSid"
               }
             ]
           },
@@ -74,6 +82,10 @@
               {
                 "identifier": "Name",
                 "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
               }
             ]
           },
@@ -83,6 +95,19 @@
               {
                 "identifier": "CommandLine",
                 "columnName": "ProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
               }
             ]
           }

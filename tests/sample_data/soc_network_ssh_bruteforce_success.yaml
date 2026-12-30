@@ -1,10 +1,11 @@
 rule: detections/rules/soc_network_ssh_bruteforce_success.yaml
+now: '2026-12-01T04:00:00Z'
 table: Syslog
 positive_cases:
   - name: Failures then a success
     rows:
       - _repeat: 25
-        TimeGenerated: '2026-12-01T03:00:00Z'
+        TimeGenerated: '2026-12-01T03:05:00Z'
         Computer: lnx-au-01
         HostIP: 192.0.2.30
         Facility: auth
@@ -18,14 +19,58 @@ positive_cases:
         ProcessName: sshd
         SeverityLevel: info
         SyslogMessage: Accepted password for root from 203.0.113.5 port 5999 ssh2
+  - name: Failures then a success from an address on a threat intelligence feed
+    tables:
+      Syslog:
+        - _repeat: 25
+          TimeGenerated: '2026-12-01T03:10:00Z'
+          Computer: lnx-au-02
+          HostIP: 192.0.2.31
+          Facility: authpriv
+          ProcessName: sshd
+          SeverityLevel: info
+          SyslogMessage: Invalid user admin from 198.51.100.77 port 6{i}
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          Computer: lnx-au-02
+          HostIP: 192.0.2.31
+          Facility: authpriv
+          ProcessName: sshd
+          SeverityLevel: info
+          SyslogMessage: Accepted publickey for deploy from 198.51.100.77 port 6999 ssh2
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--ssh1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.77
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
 negative_cases:
   - name: Failures with no success
     rows:
       - _repeat: 25
-        TimeGenerated: '2026-12-01T03:00:00Z'
+        TimeGenerated: '2026-12-01T03:05:00Z'
         Computer: lnx-au-01
         HostIP: 192.0.2.30
         Facility: auth
         ProcessName: sshd
         SeverityLevel: info
         SyslogMessage: Failed password for root from 203.0.113.5 port 5{i} ssh2
+  - name: Failures and a success older than the one-hour window
+    rows:
+      - _repeat: 25
+        TimeGenerated: '2026-11-30T03:00:00Z'
+        Computer: lnx-au-01
+        HostIP: 192.0.2.30
+        Facility: auth
+        ProcessName: sshd
+        SeverityLevel: info
+        SyslogMessage: Failed password for root from 203.0.113.5 port 5{i} ssh2
+      - TimeGenerated: '2026-11-30T03:20:00Z'
+        Computer: lnx-au-01
+        HostIP: 192.0.2.30
+        Facility: auth
+        ProcessName: sshd
+        SeverityLevel: info
+        SyslogMessage: Accepted password for root from 203.0.113.5 port 5999 ssh2

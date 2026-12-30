@@ -5,7 +5,8 @@ description: 'Detects a user downloading 100 or more different files from ShareP
   thefts than Mass Download From SharePoint or OneDrive, which fires on a fixed count, by comparing each
   user with their own history. A first OneDrive sync on a new laptop looks the same, so check the ManagedDevice
   detail and the user agent. Raise the threshold or the multiplier if data teams routinely pull large
-  libraries. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+  libraries. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added
+  to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -21,7 +22,25 @@ relevantTechniques:
 - T1213.002
 - T1530
 - T1567
-query: 'let Threshold = 100;
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  let Threshold = 100;
 
   let Multiplier = 5;
 
@@ -61,8 +80,15 @@ query: 'let Threshold = 100;
 
   | where Files >= Multiplier * BusiestHour
 
+  | extend IpKey = tolower(case(ClientIP startswith "[", extract(@"^\[([^\]]+)\]", 1, ClientIP), countof(ClientIP,
+  ":") == 1, tostring(split(ClientIP, ":")[0]), ClientIP))
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project-away IpKey
+
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: Office365
   dataTypes:
@@ -82,5 +108,6 @@ customDetails:
   ManagedDevice: ManagedDevice
   SourceIPs: SourceIPs
   StartTime: StartTime
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

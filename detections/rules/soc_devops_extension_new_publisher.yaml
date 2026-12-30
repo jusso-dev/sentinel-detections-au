@@ -5,8 +5,10 @@ description: >-
   updated or enabled an extension from in the previous 14 days. Extensions can run inside
   pipelines and can read code, tokens and variables. Microsoft publishers are excluded, and
   trusted publishers can be added to ApprovedPublishers.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added
+  to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureDevOpsAuditing
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -40,7 +43,17 @@ custom_details:
   Organisation: Organisation
   Publisher: Publisher
   ExtensionName: ExtensionName
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Trusted Marketplace publishers in addition to Microsoft, by publisher name.
   let ApprovedPublishers = dynamic([]);
   let Installs = AzureDevOpsAuditing
@@ -52,7 +65,9 @@ query: |
   Installs
   | where IngestedAt > ago(1h) and OperationName == "Extension.Installed"
   | where Publisher !in (KnownPublishers) and Publisher !in~ ("Microsoft", "Microsoft DevLabs", "ms") and Publisher !in~ (ApprovedPublishers)
-  | project TimeGenerated, Actor, IpAddress, UserAgent, OperationName, Publisher, ExtensionName, Organisation = ScopeDisplayName, Details
+  | extend IpKey = tolower(IpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Actor, IpAddress, UserAgent, OperationName, Publisher, ExtensionName, Organisation = ScopeDisplayName, Details, ThreatIntelMatch
 false_positives:
   - A new, approved tool from a publisher not used before.
 references:
@@ -60,3 +75,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
   - https://attack.mitre.org/techniques/T1195/002/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

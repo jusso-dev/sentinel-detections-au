@@ -25,6 +25,7 @@ relevantTechniques:
 - T1219
 - T1082
 - T1033
+- T1219.002
 query: "let RemoteTools = dynamic([\"quickassist.exe\", \"anydesk.exe\", \"teamviewer.exe\", \"rustdesk.exe\"\
   , \"screenconnect.windowsclient.exe\", \"ultraviewer_desktop.exe\", \"supremo.exe\"]);\nlet ReconTools\
   \ = dynamic([\"whoami.exe\", \"systeminfo.exe\", \"nltest.exe\", \"net.exe\", \"ipconfig.exe\", \"arp.exe\"\
@@ -37,8 +38,8 @@ query: "let RemoteTools = dynamic([\"quickassist.exe\", \"anydesk.exe\", \"teamv
   \ Sessions on DeviceId\n| where ReconTime between (SessionStart .. (SessionStart + 40m))\n| summarize\
   \ SessionStart = min(SessionStart), LastRecon = max(ReconTime), ReconTools = dcount(ReconTool), Commands\
   \ = make_set(ProcessCommandLine, 30)\n    by DeviceId, DeviceName, AccountName, AccountUpn, RemoteTool\n\
-  | where ReconTools >= 3 and LastRecon > ago(75m)\n"
-version: 1.0.0
+  | where ReconTools >= 3 and LastRecon > ago(75m)\n| extend SampleCommand = tostring(Commands[0])\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -54,6 +55,10 @@ entityMappings:
     columnName: AccountName
   - identifier: FullName
     columnName: AccountUpn
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: SampleCommand
 customDetails:
   RemoteTool: RemoteTool
   ReconTools: ReconTools

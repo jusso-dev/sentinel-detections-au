@@ -8,15 +8,16 @@ description: 'Detects one client address that triggers 10 or more Application Ga
   for local file inclusion and so on). The anomaly scoring, outbound evaluation and correlation groups
   (949, 959 and 980) are not counted, because they fire alongside every real match. The public rules ''Web
   Application Attack From One Address'' and ''Azure Front Door Web Application Attack From One Address''
-  look at a full hour and a rule count; this rule looks for the short machine-speed burst. Tuning: list
-  authorised external DAST scanner addresses in ApprovedScanners. ISM controls: ISM-0580, ISM-1405, ISM-1228,
-  ISM-2185.'
+  look at a full hour and a rule count; this rule looks for the short machine-speed burst. If a threat
+  intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch;
+  the rule fires either way. Tuning: list authorised external DAST scanner addresses in ApprovedScanners.
+  ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -25,24 +26,32 @@ tactics:
 relevantTechniques:
 - T1595.002
 - T1190
-query: "// Authorised external DAST scanner addresses. Empty by default.\nlet ApprovedScanners = dynamic([]);\n\
-  union isfuzzy=true\n    (AGWFirewallLogs\n    | project TimeGenerated, ClientIP = ClientIp, TargetResource\
-  \ = Hostname, RuleRef = RuleId, RequestUri),\n    (AzureDiagnostics\n    | where Category == \"ApplicationGatewayFirewallLog\"\
-  \n    | project TimeGenerated, ClientIP = coalesce(clientIp_s, clientIP_s), TargetResource = Resource,\n\
-  \        RuleRef = coalesce(tostring(column_ifexists(\"ruleGroup_s\", \"\")), tostring(column_ifexists(\"\
-  ruleId_s\", \"\"))), RequestUri = requestUri_s),\n    (AzureDiagnostics\n    | where Category in~ (\"\
-  FrontDoorWebApplicationFirewallLog\", \"FrontdoorWebApplicationFirewallLog\")\n    | project TimeGenerated,\
-  \ ClientIP = coalesce(clientIP_s, clientIp_s), TargetResource = coalesce(host_s, Resource),\n      \
-  \  RuleRef = ruleName_s, RequestUri = requestUri_s)\n| where isnotempty(ClientIP) and isnotempty(RuleRef)\
-  \ and ClientIP !in (ApprovedScanners)\n// Rule set category: the first three digits of a six-digit rule\
-  \ id, or the number inside a REQUEST-942-... group name.\n| extend RuleGroup = coalesce(extract(@\"\
-  (\\d{3})\\d{3}$\", 1, RuleRef), extract(@\"-(\\d{3})-\", 1, RuleRef), RuleRef)\n| where RuleGroup !in\
-  \ (\"949\", \"959\", \"980\")\n| summarize AlertCount = count(), DistinctRuleGroups = dcount(RuleGroup),\
-  \ RuleGroupSet = make_set(RuleGroup, 15),\n    UriSet = make_set(RequestUri, 10), LastSeen = max(TimeGenerated)\n\
-  \    by ClientIP, TargetResource, Window = bin(TimeGenerated, 10m)\n| where DistinctRuleGroups >= 3\
-  \ and AlertCount >= 10\n| project TimeGenerated = LastSeen, ClientIP, TargetResource, AlertCount, DistinctRuleGroups,\n\
-  \    RuleGroups = strcat_array(RuleGroupSet, \", \"), SampleUris = strcat_array(UriSet, \", \")\n"
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Authorised external DAST scanner addresses. Empty by default.\n\
+  let ApprovedScanners = dynamic([]);\nunion isfuzzy=true\n    (AGWFirewallLogs\n    | where TimeGenerated\
+  \ > ago(1h)\n    | project TimeGenerated, ClientIP = ClientIp, TargetResource = Hostname, RuleRef =\
+  \ RuleId, RequestUri),\n    (AzureDiagnostics\n    | where TimeGenerated > ago(1h)\n    | where Category\
+  \ == \"ApplicationGatewayFirewallLog\"\n    | project TimeGenerated, ClientIP = coalesce(clientIp_s,\
+  \ clientIP_s), TargetResource = Resource,\n        RuleRef = coalesce(tostring(column_ifexists(\"ruleGroup_s\"\
+  , \"\")), tostring(column_ifexists(\"ruleId_s\", \"\"))), RequestUri = requestUri_s),\n    (AzureDiagnostics\n\
+  \    | where TimeGenerated > ago(1h)\n    | where Category in~ (\"FrontDoorWebApplicationFirewallLog\"\
+  , \"FrontdoorWebApplicationFirewallLog\")\n    | project TimeGenerated, ClientIP = coalesce(clientIP_s,\
+  \ clientIp_s), TargetResource = coalesce(host_s, Resource),\n        RuleRef = ruleName_s, RequestUri\
+  \ = requestUri_s)\n| where isnotempty(ClientIP) and isnotempty(RuleRef) and ClientIP !in (ApprovedScanners)\n\
+  // Rule set category: the first three digits of a six-digit rule id, or the number inside a REQUEST-942-...\
+  \ group name.\n| extend RuleGroup = coalesce(extract(@\"(\\d{3})\\d{3}$\", 1, RuleRef), extract(@\"\
+  -(\\d{3})-\", 1, RuleRef), RuleRef)\n| where RuleGroup !in (\"949\", \"959\", \"980\")\n| summarize\
+  \ AlertCount = count(), DistinctRuleGroups = dcount(RuleGroup), RuleGroupSet = make_set(RuleGroup, 15),\n\
+  \    UriSet = make_set(RequestUri, 10), LastSeen = max(TimeGenerated)\n    by ClientIP, TargetResource,\
+  \ Window = bin(TimeGenerated, 10m)\n| where DistinctRuleGroups >= 3 and AlertCount >= 10\n| extend IpKey\
+  \ = tolower(ClientIP)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastSeen,\
+  \ ClientIP, TargetResource, AlertCount, DistinctRuleGroups,\n    RuleGroups = strcat_array(RuleGroupSet,\
+  \ \", \"), SampleUris = strcat_array(UriSet, \", \"), ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:
@@ -59,5 +68,6 @@ customDetails:
   DistinctRuleGroups: DistinctRuleGroups
   RuleGroups: RuleGroups
   SampleUris: SampleUris
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

@@ -18,7 +18,8 @@ positive_cases:
       ProjectId: 11111111-0000-0000-0000-000000000001
       Details: ''
       Data: {}
-    - TimeGenerated: '2026-12-20T11:30:00Z'
+    - &id002
+      TimeGenerated: '2026-12-20T11:30:00Z'
       OperationName: Git.RepositoryCloned
       ActorUPN: dev.user@contoso.example
       ActorDisplayName: dev.user
@@ -35,7 +36,7 @@ positive_cases:
   tables:
     AzureDevOpsAuditing:
     - *id001
-    - &id002
+    - &id003
       TimeGenerated: '2026-12-20T11:10:00Z'
       OperationName: Token.PatCreateEvent
       ActorUPN: dev.user@contoso.example
@@ -50,7 +51,7 @@ positive_cases:
       Details: ''
       Data:
         DisplayName: token-0
-    - &id003
+    - &id004
       TimeGenerated: '2026-12-20T11:11:00Z'
       OperationName: Token.PatCreateEvent
       ActorUPN: dev.user@contoso.example
@@ -107,6 +108,20 @@ positive_cases:
       Details: ''
       Data:
         DisplayName: token-4
+- name: Same activity from an address that matches threat intelligence
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - *id002
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-19T00:00:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.20
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-02-19T00:00:00Z'
 negative_cases:
 - name: Token used from the usual address
   tables:
@@ -146,5 +161,5 @@ negative_cases:
   tables:
     AzureDevOpsAuditing:
     - *id001
-    - *id002
     - *id003
+    - *id004

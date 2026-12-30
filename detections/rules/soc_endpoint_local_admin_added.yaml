@@ -2,7 +2,7 @@ id: 27e24ceb-29d8-5460-b12b-42b7a4675381
 name: Account Added to the Local Administrators Group
 description: Detects an account being added to the local Administrators group of a device.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -36,10 +36,20 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
+  - entity_type: Account
+    field_mappings:
+      - identifier: Sid
+        column_name: MemberSid
 defender_xdr:
   recommended_actions: Confirm the change with the support team. Remove the account if nobody approved
     it.
@@ -47,7 +57,7 @@ query: |
   DeviceEvents
   | where ActionType == "UserAccountAddedToLocalGroup"
   | where tostring(AdditionalFields) has_any ("Administrators", "S-1-5-32-544")
-  | project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId
+  | project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, MemberSid = AccountSid, AdditionalFields, ReportId
 false_positives:
   - Device provisioning and approved elevation tools.
 references:

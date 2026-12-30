@@ -1,19 +1,30 @@
 rule: detections/rules/soc_identity_signin_outside_au_nz.yaml
 table: SigninLogs
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Member signs in from an unexpected country
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        UserPrincipalName: jcitizen@example.com.au
-        IPAddress: 203.0.113.10
-        Location: RO
-        AppDisplayName: Office 365 Exchange Online
-        ResultType: '0'
-        ClientAppUsed: Browser
-        UserType: Member
-        AuthenticationProtocol: none
-        UserAgent: Mozilla/5.0
-        RiskEventTypes: '[]'
+  - name: Member signs in from an unexpected country (address matches threat intelligence)
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          IPAddress: 203.0.113.10
+          Location: RO
+          AppDisplayName: Office 365 Exchange Online
+          ResultType: '0'
+          ClientAppUsed: Browser
+          UserType: Member
+          AuthenticationProtocol: none
+          UserAgent: Mozilla/5.0
+          RiskEventTypes: '[]'
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.10
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Member signs in from Australia
     rows:

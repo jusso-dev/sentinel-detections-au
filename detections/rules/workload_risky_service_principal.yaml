@@ -8,8 +8,10 @@ description: >-
   secret or certificate to rotate. Risky Service Principal Still Signing In follows up when the
   service principal keeps getting tokens after the risk was raised. Needs Microsoft Entra
   Workload ID Premium.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
@@ -32,6 +34,7 @@ ism_controls:
 tables:
   - AADServicePrincipalRiskEvents
   - AADRiskyServicePrincipals
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -60,7 +63,17 @@ custom_details:
   RiskLevel: RiskLevel
   RiskState: RiskState
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -99,7 +112,9 @@ query: |
   | extend Id = tolower(ServicePrincipalId)
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "risk"
-  | project TimeGenerated, AppName, AppId, ServicePrincipalId, IPAddress, Country, RiskLevel, RiskState, Signals = strcat_array(Signals, "; "), RiskEventTypes = strcat_array(RiskEventTypes, ", "), CredentialKeyIds = strcat_array(CredentialKeyIds, ", "), Tier
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, AppName, AppId, ServicePrincipalId, IPAddress, Country, RiskLevel, RiskState, Signals = strcat_array(Signals, "; "), RiskEventTypes = strcat_array(RiskEventTypes, ", "), CredentialKeyIds = strcat_array(CredentialKeyIds, ", "), Tier, ThreatIntelMatch
 false_positives:
   - Approved penetration tests.
   - A service principal that moved to a new host or region, which raises a suspicious sign-in detection.
@@ -108,3 +123,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalriskevents
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadriskyserviceprincipals
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

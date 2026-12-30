@@ -5,7 +5,7 @@
   "description": "Detects regsvr32.exe loading a scriptlet or a remote file, known as Squiblydoo. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "DeviceProcessEvents\n| where FileName =~ \"regsvr32.exe\"\n| where ProcessCommandLine has_any (\"scrobj.dll\", \"http:\", \"https:\") or ProcessCommandLine has \".sct\"\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+    "queryText": "DeviceProcessEvents\n| where FileName =~ \"regsvr32.exe\"\n| where ProcessCommandLine has_any (\"scrobj.dll\", \"http:\", \"https:\") or ProcessCommandLine has \".sct\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -39,12 +39,14 @@
         "accounts": [
           {
             "sidColumn": "AccountSid",
-            "nameColumn": "AccountName"
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
           }
         ],
         "files": [
           {
-            "nameColumn": "FileName"
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
           }
         ]
       }

@@ -1,13 +1,14 @@
 id: a657271a-b0c3-5498-bc91-9bce09fadb37
 name: Log Analytics Workspace, Table or Data Purged
-description: 'Detects a Log Analytics workspace or table being deleted, or its data purged. ISM controls:
-  ISM-0580, ISM-1405.'
+description: 'Detects a Log Analytics workspace or table being deleted, or its data purged. If a threat
+  intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address is added
+  to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -16,18 +17,42 @@ tactics:
 relevantTechniques:
 - T1562.008
 - T1485
-query: 'AzureActivity
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AzureActivity
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationNameValue in~ ("Microsoft.OperationalInsights/workspaces/delete", "Microsoft.OperationalInsights/workspaces/purge/action",
   "Microsoft.OperationalInsights/workspaces/tables/delete")
 
   | where ActivityStatusValue in~ ("Success", "Succeeded")
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
-  ResourceId, CorrelationId
+  ResourceId, CorrelationId, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -41,3 +66,9 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

@@ -2,7 +2,7 @@ id: 865872d0-6709-5219-98a5-1389846c0211
 name: PowerShell Download and Execute in Memory
 description: Detects PowerShell that downloads content and runs it without saving a file.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -38,14 +38,26 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   recommended_actions: Isolate the device, collect an investigation package, and review what the
     account did before and after this event.
@@ -54,7 +66,8 @@ query: |
   | where FileName in~ ("powershell.exe", "pwsh.exe")
   | where ProcessCommandLine has_any ("DownloadString", "DownloadData", "Invoke-WebRequest", "Invoke-RestMethod", "iwr", "irm", "Net.WebClient")
   | where ProcessCommandLine has_any ("iex", "Invoke-Expression", "FromBase64String", "Reflection.Assembly")
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - Package managers such as Chocolatey, whose installer uses this pattern.
 references:

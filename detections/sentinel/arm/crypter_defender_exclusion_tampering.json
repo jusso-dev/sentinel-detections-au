@@ -21,7 +21,7 @@
         "description": "Detects PowerShell Add-MpPreference commands or registry modifications adding exclusions to Microsoft Defender Antivirus, commonly performed by crypted malware loaders to evade scans. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623. Advisories: acsc-2026-09-08-digital-camouflage-crypters-malware.",
         "severity": "High",
         "enabled": true,
-        "query": "DeviceProcessEvents\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"reg.exe\")\n| where ProcessCommandLine has_any (\"Add-MpPreference\", \"Set-MpPreference\", \"Windows Defender\\\\Exclusions\")\n| where ProcessCommandLine has_any (\"ExclusionPath\", \"ExclusionProcess\", \"ExclusionExtension\", \"DisableRealtimeMonitoring\", \"Exclusions\\\\Paths\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"reg.exe\")\n| where ProcessCommandLine has_any (\"Add-MpPreference\", \"Set-MpPreference\", \"Windows Defender\\\\Exclusions\")\n| where ProcessCommandLine has_any (\"ExclusionPath\", \"ExclusionProcess\", \"ExclusionExtension\", \"DisableRealtimeMonitoring\", \"Exclusions\\\\Paths\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -33,7 +33,8 @@
         ],
         "techniques": [
           "T1027",
-          "T1112"
+          "T1112",
+          "T1562"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -50,12 +51,15 @@
         "eventGroupingSettings": {
           "aggregationKind": "SingleAlert"
         },
+        "subTechniques": [
+          "T1562.001"
+        ],
         "entityMappings": [
           {
             "entityType": "Host",
             "fieldMappings": [
               {
-                "identifier": "HostName",
+                "identifier": "FullName",
                 "columnName": "DeviceName"
               }
             ]
@@ -66,6 +70,14 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              },
+              {
+                "identifier": "Sid",
+                "columnName": "AccountSid"
               }
             ]
           },
@@ -75,6 +87,32 @@
               {
                 "identifier": "CommandLine",
                 "columnName": "ProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
               }
             ]
           }

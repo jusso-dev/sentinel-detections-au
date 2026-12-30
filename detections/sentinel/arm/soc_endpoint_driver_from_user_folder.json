@@ -21,7 +21,7 @@
         "description": "Detects a kernel driver loaded from a temporary, user profile, ProgramData, PerfLogs or Recycle Bin folder, as in attacks that bring a vulnerable driver to stop security tools. Microsoft Defender's own platform drivers under ProgramData are ignored. Known abused driver names and driver services are covered by Driver Abused to Kill Security Tools Loaded or Registered as a Service. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
         "severity": "High",
         "enabled": false,
-        "query": "DeviceEvents\n| where ActionType == \"DriverLoad\"\n| where FolderPath contains \"\\\\Temp\\\\\" or FolderPath contains \"\\\\Users\\\\\" or FolderPath contains \"\\\\ProgramData\\\\\" or FolderPath contains \"\\\\Perflogs\\\\\" or FolderPath contains \"\\\\$Recycle.Bin\\\\\"\n| where FolderPath !contains \"\\\\ProgramData\\\\Microsoft\\\\Windows Defender\\\\\"\n| project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId",
+        "query": "DeviceEvents\n| where ActionType == \"DriverLoad\"\n| where FolderPath contains \"\\\\Temp\\\\\" or FolderPath contains \"\\\\Users\\\\\" or FolderPath contains \"\\\\ProgramData\\\\\" or FolderPath contains \"\\\\Perflogs\\\\\" or FolderPath contains \"\\\\$Recycle.Bin\\\\\"\n| where FolderPath !contains \"\\\\ProgramData\\\\Microsoft\\\\Windows Defender\\\\\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, HashAlgorithm, AdditionalFields, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -65,6 +65,10 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
               }
             ]
           },
@@ -74,6 +78,32 @@
               {
                 "identifier": "Name",
                 "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "InitiatingProcessCommandLine"
               }
             ]
           }

@@ -1,23 +1,34 @@
 rule: detections/rules/soc_identity_high_privilege_app_role.yaml
 table: AuditLogs
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Role management permission granted
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        OperationName: Add app role assignment to service principal
-        Result: success
-        ResultReason: ''
-        InitiatedBy:
-          user:
-            userPrincipalName: admin@example.com.au
-            ipAddress: 203.0.113.20
-        TargetResources:
-          - displayName: Microsoft Graph
-            userPrincipalName: Microsoft Graph
-            type: Other
-            modifiedProperties:
-              - displayName: AppRole.Value
-                newValue: '"RoleManagement.ReadWrite.Directory"'
+  - name: Role management permission granted (address matches threat intelligence)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          OperationName: Add app role assignment to service principal
+          Result: success
+          ResultReason: ''
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Microsoft Graph
+              userPrincipalName: Microsoft Graph
+              type: Other
+              modifiedProperties:
+                - displayName: AppRole.Value
+                  newValue: '"RoleManagement.ReadWrite.Directory"'
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.20
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Low-privilege permission granted
     rows:

@@ -5,14 +5,15 @@ description: 'Detects an Azure Lighthouse registration definition or registratio
   group with the roles in the definition, and it does not show up as a normal role assignment in the customer
   tenant. Attackers who reach Owner can use it to keep access from their own tenant. The managing tenant
   and delegated roles come from the request body. Add the tenant ids of your approved managed service
-  providers to ApprovedTenants. The alert is raised once, in the hour the successful result arrives. ISM
-  controls: ISM-0580, ISM-1405, ISM-1650.'
+  providers to ApprovedTenants. The alert is raised once, in the hour the successful result arrives. If
+  a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -25,7 +26,27 @@ query: '// Add the tenant ids of approved managed service providers.
 
   let ApprovedTenants = dynamic([]);
 
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
   AzureActivity
+
+  | where TimeGenerated > ago(1d)
 
   | where OperationNameValue in~ ("Microsoft.ManagedServices/registrationDefinitions/write", "Microsoft.ManagedServices/registrationAssignments/write",
   "Microsoft.ManagedServices/registrationAssignments/delete")
@@ -55,11 +76,15 @@ query: '// Add the tenant ids of approved managed service providers.
 
   | where isempty(ManagedByTenant) or ManagedByTenant !in~ (ApprovedTenants)
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceId, ManagedByTenant,
-  DelegatedRoles, CorrelationId
+  DelegatedRoles, CorrelationId, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -82,5 +107,6 @@ customDetails:
   DelegatedRoles: DelegatedRoles
   Operation: OperationNameValue
   SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

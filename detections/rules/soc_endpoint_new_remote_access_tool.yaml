@@ -5,9 +5,11 @@ description: >-
   the organisation's estate. Attackers often install a second remote access tool as backup
   access, or bring one in during fake help desk calls. The organisation's normal tools are
   learned from the 14-day baseline, so this stays quiet where Remote Access Tool Running, which
-  alerts on every execution of a listed tool, would be noisy.
+  alerts on every execution of a listed tool, would be noisy. If a threat intelligence feed writes
+  to ThreatIntelIndicators, a matching SHA-256 indicator is added to ThreatIntelMatch; the rule
+  fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -20,6 +22,7 @@ tactics:
   - CommandAndControl
 techniques:
   - T1219
+  - T1219.002
 ism_controls:
   - ISM-0580
   - ISM-1405
@@ -27,6 +30,7 @@ ism_controls:
   - ISM-1228
 tables:
   - DeviceProcessEvents
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: MicrosoftThreatProtection
     data_types:
@@ -40,6 +44,8 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
   - entity_type: File
     field_mappings:
       - identifier: Name
@@ -59,8 +65,18 @@ custom_details:
   Devices: Devices
   FolderPath: FolderPath
   ParentProcess: InitiatingProcessFileName
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey matches regex @"(?i)^file:hashes\.'?sha-?256'?$"
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by HashKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project HashKey, ThreatIntelMatch;
   let RemoteTools = dynamic(["AnyDesk", "TeamViewer", "ScreenConnect", "ConnectWise", "Atera", "AteraAgent", "Splashtop", "RustDesk", "MeshAgent", "MeshCentral", "NetSupport", "SimpleHelp", "Action1", "Level Software", "LogMeIn", "GoToAssist", "BeyondTrust", "Bomgar", "Zoho Assist", "ZohoMeeting", "UltraViewer", "Supremo", "RemotePC", "FleetDeck", "PDQConnect", "Tactical RMM", "NinjaRMM", "DWAgent", "HopToDesk", "ISL Light", "Syncro", "N-able"]);
   DeviceProcessEvents
   | where TimeGenerated > ago(14d)
@@ -68,11 +84,14 @@ query: |
   | where ProcessVersionInfoProductName has_any (RemoteTools) or ProcessVersionInfoCompanyName has_any (RemoteTools)
       or FileName has_any ("anydesk", "rustdesk", "meshagent", "screenconnect", "ateraagent", "client32", "level-windows", "dwagent", "hoptodesk", "ultraviewer", "tacticalrmm")
   | extend Product = coalesce(ProcessVersionInfoProductName, ProcessVersionInfoCompanyName, FileName)
-  | summarize FirstSeen = min(TimeGenerated), Devices = dcount(DeviceId), arg_min(TimeGenerated, DeviceId, DeviceName, AccountName, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName, SHA256)
+  | summarize FirstSeen = min(TimeGenerated), Devices = dcount(DeviceId), arg_min(TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName, SHA256)
       by Product
   | where FirstSeen > ago(75m)
   | project-away TimeGenerated
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | extend HashKey = tolower(SHA256)
+  | lookup kind=leftouter Indicators on HashKey
+  | project-away HashKey
 false_positives:
   - A support provider using a new tool, or a product rename after an update. Expect alerts for the first 14 days after the connector starts.
 references:

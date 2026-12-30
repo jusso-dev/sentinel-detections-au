@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Owner Added to an Application or Service Principal",
-        "description": "Detects a new owner on an application or service principal. Owners can add credentials and use the permissions of the application. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "description": "Detects a new owner on an application or service principal. Owners can add credentials and use the permissions of the application. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": false,
-        "query": "AuditLogs\n| where OperationName in~ (\"Add owner to application\", \"Add owner to service principal\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in~ (\"Add owner to application\", \"Add owner to service principal\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -53,6 +53,9 @@
         "subTechniques": [
           "T1098.003"
         ],
+        "customDetails": {
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -69,6 +72,15 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "Target"
               }
             ]
           }

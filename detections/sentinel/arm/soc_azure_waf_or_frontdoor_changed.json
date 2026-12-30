@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Azure WAF Policy or Front Door Configuration Changed or Deleted",
-        "description": "Detects changes to or deletion of Azure Front Door profiles, security policies, routes, origins, Application Gateways or Web Application Firewall policies. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "description": "Detects changes to or deletion of Azure Front Door profiles, security policies, routes, origins, Application Gateways or Web Application Firewall policies. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
         "severity": "High",
         "enabled": false,
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write\", \"Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/delete\", \"Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/write\", \"Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/delete\", \"Microsoft.Cdn/profiles/securityPolicies/write\", \"Microsoft.Cdn/profiles/securityPolicies/delete\", \"Microsoft.Cdn/profiles/afdEndpoints/routes/write\", \"Microsoft.Cdn/profiles/afdEndpoints/routes/delete\", \"Microsoft.Cdn/profiles/originGroups/origins/write\", \"Microsoft.Cdn/profiles/originGroups/origins/delete\", \"Microsoft.Cdn/profiles/write\", \"Microsoft.Cdn/profiles/delete\", \"Microsoft.Network/frontDoors/write\", \"Microsoft.Network/frontDoors/delete\", \"Microsoft.Network/applicationGateways/write\", \"Microsoft.Network/applicationGateways/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue in~ (\"Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write\", \"Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/delete\", \"Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/write\", \"Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/delete\", \"Microsoft.Cdn/profiles/securityPolicies/write\", \"Microsoft.Cdn/profiles/securityPolicies/delete\", \"Microsoft.Cdn/profiles/afdEndpoints/routes/write\", \"Microsoft.Cdn/profiles/afdEndpoints/routes/delete\", \"Microsoft.Cdn/profiles/originGroups/origins/write\", \"Microsoft.Cdn/profiles/originGroups/origins/delete\", \"Microsoft.Cdn/profiles/write\", \"Microsoft.Cdn/profiles/delete\", \"Microsoft.Network/frontDoors/write\", \"Microsoft.Network/frontDoors/delete\", \"Microsoft.Network/applicationGateways/write\", \"Microsoft.Network/applicationGateways/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -52,6 +52,9 @@
         "subTechniques": [
           "T1562.007"
         ],
+        "customDetails": {
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -68,6 +71,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }

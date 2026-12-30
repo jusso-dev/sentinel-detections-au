@@ -7,14 +7,16 @@ description: >-
   Graph and Exchange Online permissions by id when the event leaves the name out. Owners added to
   an application are covered by Suspicious Owner Added to an Application or Service Principal, and
   admin consent to delegated permissions by the consent rules.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: AlertPerResult
@@ -29,6 +31,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -38,14 +41,16 @@ entity_mappings:
     field_mappings:
       - identifier: FullName
         column_name: Actor
-  - entity_type: Account
-    field_mappings:
       - identifier: AadUserId
         column_name: ActorId
   - entity_type: CloudApplication
     field_mappings:
       - identifier: Name
         column_name: AppName
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -59,7 +64,17 @@ custom_details:
   ResourceApi: ResourceApi
   Tier: Tier
   Actor: Actor
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -79,6 +94,7 @@ query: |
   let PermissionIds = dynamic({"9e3f62cf-ca93-4989-b6ce-bf83c28f9fe8": "RoleManagement.ReadWrite.Directory", "06b708a9-e830-4db3-a914-8e69da51d44f": "AppRoleAssignment.ReadWrite.All", "1bfefb4e-e0b5-418b-a88f-73c46d2cc8e9": "Application.ReadWrite.All", "19dbc75e-c2e2-444c-a770-ec69d8559fc7": "Directory.ReadWrite.All", "741f803b-c850-494e-b5df-cde7c675a1ca": "User.ReadWrite.All", "62a82d76-70ea-41e2-9197-370581804d09": "Group.ReadWrite.All", "e2a3a72e-5f79-4c64-b1b1-878b674786c9": "Mail.ReadWrite", "810c84a8-4a9e-49e6-bf7d-12d183f40d01": "Mail.Read", "75359482-378d-4052-8f01-80520e7db3cd": "Files.ReadWrite.All", "9492366f-7969-46a4-8d15-ed1a20078fff": "Sites.ReadWrite.All", "dc890d15-9560-4a4c-9b7f-a736ec74ec40": "full_access_as_app"});
   let DataAccess = dynamic(["Mail.Read", "Mail.ReadWrite", "Mail.Send", "MailboxSettings.ReadWrite", "Files.Read.All", "Files.ReadWrite.All", "Sites.Read.All", "Sites.ReadWrite.All", "Sites.FullControl.All", "Chat.Read.All", "ChannelMessage.Read.All", "full_access_as_app", "Exchange.ManageAsApp", "Exchange Administrator", "SharePoint Administrator", "Global Reader"]);
   AuditLogs
+  | where TimeGenerated > ago(1d)
   | where ingestion_time() > ago(1h)
   | where Result =~ "success"
   | where OperationName in~ ("Add app role assignment to service principal", "Add member to role", "Add eligible member to role", "Add scoped member to role")
@@ -100,7 +116,9 @@ query: |
   | extend SelfGranted = ActorId =~ ServicePrincipalId, Id = tolower(ServicePrincipalId)
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "grant"
-  | project TimeGenerated, AppName, ServicePrincipalId, GrantedAccess, GrantType, Impact, SelfGranted, ResourceApi, Actor, ActorId, ActorIp, Tier
+  | extend IpKey = tolower(ActorIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, AppName, ServicePrincipalId, GrantedAccess, GrantType, Impact, SelfGranted, ResourceApi, Actor, ActorId, ActorIp, Tier, ThreatIntelMatch
 false_positives:
   - Approved onboarding of backup, migration or security products.
   - Terraform or Bicep pipelines that manage application permissions.
@@ -111,3 +129,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/permissions-reference
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1098/003/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

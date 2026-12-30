@@ -5,15 +5,17 @@ description: Detects Azure Serial Console connections, retrieval of boot diagnos
   Serial Console gives an interactive login that bypasses network controls, boot diagnostics can expose
   secrets written to the console, and capture or generalise can copy a machine image out of its normal
   controls. These are uncommon, so each use is reported for review at low severity. Just-in-time VM
-  access requests are reported by Defender for Cloud JIT Access, Connector or Automation Changed.
+  access requests are reported by Defender for Cloud JIT Access, Connector or Automation Changed. If a
+  threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address
+  is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Low
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -47,14 +50,27 @@ entity_mappings:
 custom_details:
   Operation: OperationNameValue
   Statuses: StatusList
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1h)
   | where OperationNameValue in~ ("Microsoft.SerialConsole/serialPorts/connect/action", "Microsoft.Compute/virtualMachines/retrieveBootDiagnosticsData/action", "Microsoft.Compute/virtualMachines/redeploy/action", "Microsoft.Compute/virtualMachines/reimage/action", "Microsoft.Compute/virtualMachines/generalize/action", "Microsoft.Compute/virtualMachines/capture/action")
   | summarize TimeGenerated = min(TimeGenerated), Statuses = make_set(ActivityStatusValue, 5) by Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, CorrelationId
   | extend Machine = extract(@"(?i)^(.+?/virtualmachines/[^/]+)", 1, ResourceId)
   | extend Machine = iff(isempty(Machine), ResourceId, Machine), StatusList = strcat_array(Statuses, ", ")
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, StatusList, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, StatusList, CorrelationId, ThreatIntelMatch
 false_positives:
   - Administrators troubleshooting a machine that will not boot or cannot be reached over the network.
   - Image build pipelines that generalise and capture machines.
@@ -64,3 +80,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/virtual-machines/boot-diagnostics
   - https://attack.mitre.org/techniques/T1021/008/
   - https://attack.mitre.org/techniques/T1651/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

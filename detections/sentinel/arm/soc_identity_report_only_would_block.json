@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Report-Only Conditional Access Policy Would Have Blocked a Successful Sign-In",
-        "description": "Detects successful sign-ins that a Conditional Access policy in report-only mode would have blocked or interrupted, grouped by user and hour and ordered by the highest sign-in risk. Policies left in report-only mode are a common gap: the control looks configured but is not enforced, so the sign-in went through. Review the policies listed and either enforce them or exclude the scenario on purpose. Expect alerts while a new policy is being piloted, and treat medium or high risk sign-ins as the priority. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects successful sign-ins that a Conditional Access policy in report-only mode would have blocked or interrupted, grouped by user and hour and ordered by the highest sign-in risk. Policies left in report-only mode are a common gap: the control looks configured but is not enforced, so the sign-in went through. Review the policies listed and either enforce them or exclude the scenario on purpose. Expect alerts while a new policy is being piloted, and treat medium or high risk sign-ins as the priority. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "Medium",
         "enabled": false,
-        "query": "SigninLogs\n| where ResultType == \"0\"\n| mv-expand Policy = ConditionalAccessPolicies\n| where tostring(Policy.result) in (\"reportOnlyFailure\", \"reportOnlyInterrupted\")\n| extend Loc = parse_json(tostring(LocationDetails))\n| summarize\n    WouldHaveBlocked = make_set(tostring(Policy.displayName), 10),\n    Apps = make_set(AppDisplayName, 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(tostring(Loc.countryOrRegion), 5),\n    MaxRisk = max(case(RiskLevelDuringSignIn == \"high\", 3, RiskLevelDuringSignIn == \"medium\", 2, RiskLevelDuringSignIn == \"low\", 1, 0)),\n    UserId = take_any(UserId)\n    by UserPrincipalName, bin(TimeGenerated, 1h)\n| extend PrimaryIP = tostring(IPs[0]), PolicyList = strcat_array(WouldHaveBlocked, \", \"), AppList = strcat_array(Apps, \", \"), CountryList = strcat_array(Countries, \", \")\n| order by MaxRisk desc",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nSigninLogs\n| where TimeGenerated > ago(1h)\n| where ResultType == \"0\"\n| mv-expand Policy = ConditionalAccessPolicies\n| where tostring(Policy.result) in (\"reportOnlyFailure\", \"reportOnlyInterrupted\")\n| extend Loc = parse_json(tostring(LocationDetails)), IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n    WouldHaveBlocked = make_set(tostring(Policy.displayName), 10),\n    Apps = make_set(AppDisplayName, 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(tostring(Loc.countryOrRegion), 5),\n    MaxRisk = max(case(RiskLevelDuringSignIn == \"high\", 3, RiskLevelDuringSignIn == \"medium\", 2, RiskLevelDuringSignIn == \"low\", 1, 0)),\n    UserId = take_any(UserId),\n    TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 5)\n    by UserPrincipalName, bin(TimeGenerated, 1h)\n| extend PrimaryIP = tostring(IPs[0]), PolicyList = strcat_array(WouldHaveBlocked, \", \"), AppList = strcat_array(Apps, \", \"), CountryList = strcat_array(Countries, \", \"),\n    ThreatIntelMatch = strcat_array(TIMatches, \", \")\n| order by MaxRisk desc",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -59,7 +59,8 @@
           "WouldHaveBlocked": "PolicyList",
           "Apps": "AppList",
           "Countries": "CountryList",
-          "MaxRisk": "MaxRisk"
+          "MaxRisk": "MaxRisk",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {

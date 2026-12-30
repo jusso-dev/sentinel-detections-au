@@ -3,7 +3,7 @@ name: 'ClickFix: Command Pasted Into the Run Dialog'
 description: Detects Explorer starting a script interpreter with a download command, as fake CAPTCHA
   and ClickFix pages instruct users to do.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -38,14 +38,26 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   recommended_actions: Ask the user what page they visited, isolate the device, reset their password
     and revoke their sessions.
@@ -54,7 +66,8 @@ query: |
   | where InitiatingProcessFileName =~ "explorer.exe"
   | where FileName in~ ("powershell.exe", "pwsh.exe", "cmd.exe", "mshta.exe", "curl.exe", "msiexec.exe", "wscript.exe")
   | where ProcessCommandLine has_any ("http:", "https:", "iwr", "irm", "iex", "Invoke-Expression", "Invoke-WebRequest", "DownloadString", "FromBase64String")
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - Technical staff who paste vendor install commands.
 references:

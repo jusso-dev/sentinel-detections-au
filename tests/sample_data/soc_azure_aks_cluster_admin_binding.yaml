@@ -1,5 +1,6 @@
 rule: detections/rules/soc_azure_aks_cluster_admin_binding.yaml
 table: AKSAudit
+now: '2026-12-01T03:10:00Z'
 positive_cases:
   - name: Cluster administrator bound
     rows:
@@ -71,6 +72,39 @@ positive_cases:
                 - '*'
         UserAgent: kubectl
         _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Cluster administrator bound, from an address in threat intelligence
+    tables:
+      AKSAudit:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: create
+        ObjectRef:
+          resource: clusterrolebindings
+          name: backdoor
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+        - 203.0.113.70
+        ResponseStatus:
+          code: 201
+        RequestObject:
+          roleRef:
+            name: cluster-admin
+          subjects:
+          - kind: ServiceAccount
+            name: helper
+            namespace: default
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+      ThreatIntelIndicators:
+      - TimeGenerated: '2026-11-30T03:10:00Z'
+        Id: indicator--1
+        ObservableKey: ipv4-addr:value
+        ObservableValue: 203.0.113.70
+        IsActive: true
+        Revoked: false
+        IsDeleted: false
+        ValidUntil: '2027-01-30T03:10:00Z'
 negative_cases:
   - name: View role bound
     rows:

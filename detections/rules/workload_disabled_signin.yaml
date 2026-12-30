@@ -3,8 +3,10 @@ name: Sign-In Attempt to a Disabled Service Principal
 description: >-
   Detects the first attempt from each address to sign in to a service principal that has been
   disabled. After containment, this shows who still holds its credentials.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: Medium
 status: experimental
 targets:
@@ -25,6 +27,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AADServicePrincipalSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -50,7 +53,17 @@ custom_details:
   Resources: Resources
   Location: Location
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -68,10 +81,13 @@ query: |
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "disabled"
   | extend AddressHistory = iff(Successes > 0, "Signed in from here before it was disabled", "Not seen in the past 14 days")
-  | project TimeGenerated = LastAttempt, AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, AddressHistory, AttemptCount, Resources = strcat_array(Resources, ", "), Tier
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastAttempt, AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, AddressHistory, AttemptCount, Resources = strcat_array(Resources, ", "), Tier, ThreatIntelMatch
 false_positives:
   - A scheduled job or service that still uses a retired application.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
   - https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

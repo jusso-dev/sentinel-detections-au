@@ -7,7 +7,7 @@ description: >-
   driver services are covered by Driver Abused to Kill Security Tools Loaded or Registered as a
   Service.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
@@ -40,10 +40,24 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
 defender_xdr:
   recommended_actions: Isolate the device, check that endpoint protection is still running, and block
     the driver by hash.
@@ -52,7 +66,8 @@ query: |
   | where ActionType == "DriverLoad"
   | where FolderPath contains "\\Temp\\" or FolderPath contains "\\Users\\" or FolderPath contains "\\ProgramData\\" or FolderPath contains "\\Perflogs\\" or FolderPath contains "\\$Recycle.Bin\\"
   | where FolderPath !contains "\\ProgramData\\Microsoft\\Windows Defender\\"
-  | project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, HashAlgorithm, AdditionalFields, ReportId
 false_positives:
   - Hardware diagnostic tools.
   - Security or backup agents that keep drivers under ProgramData. Exclude their folders.

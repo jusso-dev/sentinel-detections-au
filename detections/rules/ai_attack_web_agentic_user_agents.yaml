@@ -9,16 +9,16 @@ description: >-
   reported threat actors using agentic frameworks such as ARTEX. Many operators change the default
   user agent, so pair this rule with the hunt 'AI Threats Machine-Speed Web Request Bursts and ARTEX
   User Agents' and the public rules 'Web Reconnaissance or Path Probing Through Azure Front Door' and
-  'Web Application Attack From One Address'. Tuning: list authorised external scanner and red team
+  'Web Application Attack From One Address'. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. Tuning: list authorised external scanner and red team
   addresses in ApprovedScanners.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: SingleAlert
@@ -38,6 +38,7 @@ tables:
   - AGWAccessLogs
   - AzureDiagnostics
   - CommonSecurityLog
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: WAF
     data_types:
@@ -55,7 +56,17 @@ custom_details:
   UniqueUris: UniqueUris
   SampleUris: SampleUris
   UserAgents: UserAgents
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let AgenticUserAgents = dynamic(["HexStrike-HTTP-Framework", "HexStrike-BrowserAgent", "CyberStrikeAI-WebShell", "PentAGI",
       "ARTEX", "Strix-Agent", "Shannon-Scanner"]);
   let AgenticProbes = dynamic(["/zzz-nonexistent-", "notexist-xyz", "artex-probe"]);
@@ -63,17 +74,21 @@ query: |
   let ApprovedScanners = dynamic([]);
   union isfuzzy=true
       (W3CIISLog
+      | where TimeGenerated > ago(1h)
       | project TimeGenerated, LogSource = "IIS", ClientIP = cIP, TargetHost = Computer, Uri = csUriStem, UserAgent = csUserAgent),
       (AGWAccessLogs
+      | where TimeGenerated > ago(1h)
       | project TimeGenerated, LogSource = "Application Gateway", ClientIP = ClientIp, TargetHost = Host,
           Uri = coalesce(OriginalRequestUriWithArgs, RequestUri), UserAgent),
       (AzureDiagnostics
+      | where TimeGenerated > ago(1h)
       | where Category in~ ("ApplicationGatewayAccessLog", "ApplicationGatewayFirewallLog", "FrontDoorAccessLog", "FrontdoorAccessLog",
           "FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
       | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetHost = coalesce(host_s, Resource),
           Uri = coalesce(requestUri_s, tostring(column_ifexists("originalRequestUriWithArgs_s", ""))),
           UserAgent = tostring(column_ifexists("userAgent_s", ""))),
       (CommonSecurityLog
+      | where TimeGenerated > ago(1h)
       | where isnotempty(RequestURL) or isnotempty(RequestClientApplication)
       | project TimeGenerated, LogSource = "CommonSecurityLog", ClientIP = SourceIP, TargetHost = DestinationHostName,
           Uri = RequestURL, UserAgent = RequestClientApplication)
@@ -81,8 +96,10 @@ query: |
   | where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)
   | summarize Hits = count(), UniqueUris = dcount(Uri), SampleUriSet = make_set(Uri, 15), UserAgentSet = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)
       by LogSource, ClientIP, TargetHost, Window = bin(TimeGenerated, 1h)
+  | extend IpKey = tolower(ClientIP)
+  | lookup kind=leftouter Indicators on IpKey
   | project TimeGenerated = LastSeen, LogSource, ClientIP, TargetHost, Hits, UniqueUris,
-      SampleUris = strcat_array(SampleUriSet, ", "), UserAgents = strcat_array(UserAgentSet, ", ")
+      SampleUris = strcat_array(SampleUriSet, ", "), UserAgents = strcat_array(UserAgentSet, ", "), ThreatIntelMatch
 false_positives:
   - An authorised penetration test that uses one of these frameworks.
   - Security researchers testing the frameworks against their own sites.
@@ -92,3 +109,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/w3ciislog
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwaccesslogs
   - https://learn.microsoft.com/en-us/azure/frontdoor/monitor-front-door
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

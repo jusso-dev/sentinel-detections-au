@@ -1,13 +1,15 @@
 id: 88894682-ebac-51a9-a00a-78a08b426909
 name: SSH Brute Force Followed by a Successful Logon
-description: 'Detects many failed SSH logons to a Linux host from one address, followed by a success.
-  ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+description: 'Detects many failed SSH logons to a Linux host from one address in the last hour, followed
+  by a success. If a threat intelligence feed writes to ThreatIntelIndicators, a matching source address
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1504,
+  ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -16,7 +18,27 @@ tactics:
 relevantTechniques:
 - T1110.001
 - T1078
-query: 'Syslog
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  Syslog
+
+  | where TimeGenerated > ago(1h)
 
   | where Facility in ("auth", "authpriv") and ProcessName startswith "sshd"
 
@@ -32,10 +54,14 @@ query: 'Syslog
 
   | where Failures >= 20 and LastSuccess > FirstFailure
 
-  | project TimeGenerated = LastSuccess, Computer, SourceIP, Failures, FirstFailure
+  | extend IpKey = tolower(SourceIP)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated = LastSuccess, Computer, SourceIP, Failures, FirstFailure, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: SyslogAma
   dataTypes:
@@ -49,3 +75,5 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: SourceIP
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

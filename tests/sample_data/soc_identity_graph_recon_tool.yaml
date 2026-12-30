@@ -1,16 +1,27 @@
 rule: detections/rules/soc_identity_graph_recon_tool.yaml
 table: MicrosoftGraphActivityLogs
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-- name: AzureHound collects the directory
-  rows:
-  - TimeGenerated: '2026-12-01T03:00:00Z'
-    UserId: 00000000-0000-0000-0000-0000000000b1
-    AppId: 00000000-0000-0000-0000-0000000000b2
-    IPAddress: 203.0.113.50
-    UserAgent: azurehound/v2.1.0
-    RequestMethod: GET
-    ResponseStatusCode: 200
-    RequestUri: https://graph.microsoft.com/v1.0/me
+- name: AzureHound collects the directory (address matches threat intelligence)
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      UserId: 00000000-0000-0000-0000-0000000000b1
+      AppId: 00000000-0000-0000-0000-0000000000b2
+      IPAddress: 203.0.113.50
+      UserAgent: azurehound/v2.1.0
+      RequestMethod: GET
+      ResponseStatusCode: 200
+      RequestUri: https://graph.microsoft.com/v1.0/me
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T03:30:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.50
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-06-30T00:00:00Z'
 - name: TokenTactics calls Graph with a stolen application token
   rows:
   - TimeGenerated: '2026-12-01T03:00:00Z'

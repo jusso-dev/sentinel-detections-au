@@ -9,8 +9,10 @@ description: >-
   late are counted and each hour is checked once. A service principal needs at least 12 active
   hours of history. Service Principal Signed In From a New Network or Country covers a change of
   location. Does not need Workload ID Premium. Raise MinimumSignIns for busy tenants.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -31,6 +33,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AADServicePrincipalSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -60,7 +63,17 @@ custom_details:
   IPAddresses: IPList
   Resources: ResourceList
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -88,7 +101,9 @@ query: |
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "volume"
   | extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), ResourceList = strcat_array(Resources, ", "), AvgHourly = round(AvgHourly, 1), P95Hourly = round(todouble(P95Hourly), 1)
-  | project TimeGenerated = Hour, AppName, AppId, ServicePrincipalId = Id, IPAddress, CurrentHourly = HourlyCount, AvgHourly, P95Hourly, Ratio, ZScore, DistinctIPs, IPList, ResourceList, Tier
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = Hour, AppName, AppId, ServicePrincipalId = Id, IPAddress, CurrentHourly = HourlyCount, AvgHourly, P95Hourly, Ratio, ZScore, DistinctIPs, IPList, ResourceList, Tier, ThreatIntelMatch
 false_positives:
   - A release, data migration or backfill that runs the application much harder than usual.
   - An application whose token cache broke, so it requests a new token for every call.
@@ -97,3 +112,4 @@ references:
   - https://learn.microsoft.com/en-us/kusto/query/stdev-aggregation-function
   - https://learn.microsoft.com/en-us/kusto/query/percentile-aggregation-function
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

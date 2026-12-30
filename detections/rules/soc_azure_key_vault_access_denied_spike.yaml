@@ -5,15 +5,16 @@ description: Detects one user or application being refused access by Key Vault t
   to probe which vaults and secrets it can reach. Only 403 Forbidden responses are counted, because Key
   Vault clients receive 401 on every first request as part of the normal authentication challenge.
   Needs Key Vault diagnostic settings that send AuditEvent logs to the resource-specific AZKVAuditLogs
-  table.
+  table. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the
+  caller address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -27,6 +28,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AZKVAuditLogs
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -40,24 +42,42 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: PrimaryIP
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: VaultResourceId
 custom_details:
   Principal: Principal
   AppId: AppId
   Denied: Denied
   Vaults: Vaults
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AZKVAuditLogs
+  | where TimeGenerated > ago(1h)
   | where HttpStatusCode == 403 or ResultSignature =~ "Forbidden"
   | extend Upn = tostring(Identity.claim["http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn"]), ObjectId = coalesce(tostring(Identity.claim["http://schemas.microsoft.com/identity/claims/objectidentifier"]), tostring(Identity.claim.oid)), AppId = tostring(Identity.claim.appid)
   | extend Principal = coalesce(Upn, AppId, ObjectId, "unknown")
   | summarize TimeGenerated = max(TimeGenerated), Denied = count(), Vaults = dcount(_ResourceId), VaultList = make_set(_ResourceId, 10), Operations = make_set(OperationName, 10), IPs = make_set(CallerIpAddress, 10), Upn = take_any(Upn), ObjectId = take_any(ObjectId), AppId = take_any(AppId) by Principal
   | where Denied >= 25 or Vaults >= 3
-  | extend PrimaryIP = tostring(IPs[0])
-  | project TimeGenerated, Principal, Upn, ObjectId, AppId, PrimaryIP, Denied, Vaults, VaultList, Operations, IPs
+  | extend PrimaryIP = tostring(IPs[0]), VaultResourceId = tostring(VaultList[0])
+  | extend IpKey = tolower(PrimaryIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Principal, Upn, ObjectId, AppId, PrimaryIP, VaultResourceId, Denied, Vaults, VaultList, Operations, IPs, ThreatIntelMatch
 false_positives:
   - Applications whose access was removed but that keep retrying, and misconfigured new deployments.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azkvauditlogs
   - https://learn.microsoft.com/en-us/azure/key-vault/general/authentication
   - https://attack.mitre.org/techniques/T1555/006/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

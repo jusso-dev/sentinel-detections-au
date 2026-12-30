@@ -5,7 +5,7 @@
   "description": "Detects commands that disable Microsoft Defender Antivirus features or remove its signatures, including any Set-MpPreference -Disable switch set to true, such as archive or network protection scanning. Changes made in the registry, exclusions and blocked tamper attempts are covered by Microsoft Defender Disabled Through the Registry, the Microsoft Defender Antivirus Exclusion rules and Tampering With Microsoft Defender Attempted. If you push these settings with Configuration Manager or Intune scripts, add those agents to ApprovedParents. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "let ApprovedParents = dynamic([]);  // for example ccmexec.exe or intunemanagementextension.exe, if they push these settings\nDeviceProcessEvents\n| where (ProcessCommandLine has \"Set-MpPreference\" and ProcessCommandLine has_any (\"DisableRealtimeMonitoring\", \"DisableBehaviorMonitoring\", \"DisableIOAVProtection\", \"DisableScriptScanning\", \"DisableBlockAtFirstSeen\", \"MAPSReporting\", \"SubmitSamplesConsent\"))\n    or (ProcessCommandLine has \"Set-MpPreference\" and ProcessCommandLine matches regex @\"(?i)-Disable\\w+\\s+(\\$true|1)\\b\")\n    or (FileName =~ \"MpCmdRun.exe\" and ProcessCommandLine has \"RemoveDefinitions\")\n    or ProcessCommandLine has_all (\"Uninstall-WindowsFeature\", \"Windows-Defender\")\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+    "queryText": "let ApprovedParents = dynamic([]);  // for example ccmexec.exe or intunemanagementextension.exe, if they push these settings\nDeviceProcessEvents\n| where (ProcessCommandLine has \"Set-MpPreference\" and ProcessCommandLine has_any (\"DisableRealtimeMonitoring\", \"DisableBehaviorMonitoring\", \"DisableIOAVProtection\", \"DisableScriptScanning\", \"DisableBlockAtFirstSeen\", \"MAPSReporting\", \"SubmitSamplesConsent\"))\n    or (ProcessCommandLine has \"Set-MpPreference\" and ProcessCommandLine matches regex @\"(?i)-Disable\\w+\\s+(\\$true|1)\\b\")\n    or (FileName =~ \"MpCmdRun.exe\" and ProcessCommandLine has \"RemoveDefinitions\")\n    or ProcessCommandLine has_all (\"Uninstall-WindowsFeature\", \"Windows-Defender\")\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -39,12 +39,14 @@
         "accounts": [
           {
             "sidColumn": "AccountSid",
-            "nameColumn": "AccountName"
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
           }
         ],
         "files": [
           {
-            "nameColumn": "FileName"
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
           }
         ]
       }

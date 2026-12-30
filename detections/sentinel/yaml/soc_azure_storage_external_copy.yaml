@@ -5,13 +5,14 @@ description: 'Detects blob copy operations between a storage account and a diffe
   from the request body. Copying straight from storage to storage keeps the data off the attacker''s network
   and can move it to an account in another tenant, and an object replication policy keeps copying new
   data after the attacker leaves. Add your own storage account names to OwnAccounts so internal copies
-  do not alert. ISM controls: ISM-0580, ISM-1405.'
+  do not alert. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the
+  client address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -21,6 +22,24 @@ relevantTechniques:
 query: '// Your own storage account names, so copies between them do not alert.
 
   let OwnAccounts = dynamic([]);
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
 
   let Copies = StorageBlobLogs
 
@@ -42,6 +61,8 @@ query: '// Your own storage account names, so copies between them do not alert.
   ":")[0]), Bytes = ContentLengthHeader;
 
   let Replication = AzureActivity
+
+  | where TimeGenerated > ago(1d)
 
   | where OperationNameValue =~ "Microsoft.Storage/storageAccounts/objectReplicationPolicies/write"
 
@@ -78,11 +99,15 @@ query: '// Your own storage account names, so copies between them do not alert.
 
   | extend PrimaryIP = tostring(IPs[0]), CallerList = strcat_array(Callers, ", ")
 
+  | extend IpKey = tolower(PrimaryIP)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, AccountName, ResourceId, Kind, SrcAccount, DstAccount, Events, Bytes, PrimaryIP,
-  CallerList, IPs
+  CallerList, IPs, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 entityMappings:
 - entityType: IP
   fieldMappings:
@@ -98,5 +123,6 @@ customDetails:
   SourceAccount: SrcAccount
   DestAccount: DstAccount
   Callers: CallerList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

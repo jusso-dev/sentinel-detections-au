@@ -8,7 +8,7 @@ description: >-
   or more hosts; this rule uses the device's own history instead, and Remote PowerShell or WinRM
   Started a Shell covers the receiving side.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -41,6 +41,10 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: SampleCommand
 custom_details:
   Targets: Targets
   SampleTargets: SampleTargets
@@ -56,7 +60,7 @@ query: |
       Processes = make_set(InitiatingProcessFileName, 10), Commands = make_set(InitiatingProcessCommandLine, 10)
       by DeviceId, DeviceName, AccountName = InitiatingProcessAccountName
   | where Targets >= 3
-  | extend SampleTargets = strcat_array(array_slice(TargetList, 0, 9), ", ")
+  | extend SampleTargets = strcat_array(array_slice(TargetList, 0, 9), ", "), SampleCommand = tostring(Commands[0])
 false_positives:
   - A new management server or administrator workstation, and newly deployed automation that uses PowerShell remoting.
 references:

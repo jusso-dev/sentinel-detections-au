@@ -7,13 +7,15 @@ description: 'Detects member users signing in successfully to sensitive applicat
   a stolen password or token from an attacker''s own machine looks like this. Results are summarised per
   user with the applications, addresses, countries, operating systems and browsers seen. Tenants that
   allow personal devices for these applications will see many alerts, so narrow SensitiveApps to the applications
-  where managed devices are required. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+  where managed devices are required. If a threat intelligence feed writes to ThreatIntelIndicators, a
+  matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1504, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -21,19 +23,28 @@ tactics:
 - DefenseEvasion
 relevantTechniques:
 - T1078.004
-query: "// Applications where a compliant or managed device is required.\nlet SensitiveApps = dynamic([\"\
-  Azure Portal\", \"Microsoft Azure Management\", \"Windows Azure Service Management API\",\n    \"Microsoft\
-  \ Graph\", \"Office 365 Exchange Online\", \"Office 365 SharePoint Online\", \"Microsoft Teams\"]);\n\
-  SigninLogs\n| where ResultType == \"0\"\n| where AppDisplayName in~ (SensitiveApps) or ResourceDisplayName\
-  \ in~ (SensitiveApps)\n| extend Dev = parse_json(tostring(DeviceDetail)), Loc = parse_json(tostring(LocationDetails))\n\
-  | where tostring(Dev.isCompliant) != \"true\" and tostring(Dev.isManaged) != \"true\"\n| where UserType\
-  \ =~ \"member\"\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    SignIns = count(),\n    Apps\
-  \ = make_set(AppDisplayName, 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(tostring(Loc.countryOrRegion),\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Applications where a compliant or managed device is required.\n\
+  let SensitiveApps = dynamic([\"Azure Portal\", \"Microsoft Azure Management\", \"Windows Azure Service\
+  \ Management API\",\n    \"Microsoft Graph\", \"Office 365 Exchange Online\", \"Office 365 SharePoint\
+  \ Online\", \"Microsoft Teams\"]);\nSigninLogs\n| where TimeGenerated > ago(1h)\n| where ResultType\
+  \ == \"0\"\n| where AppDisplayName in~ (SensitiveApps) or ResourceDisplayName in~ (SensitiveApps)\n\
+  | extend Dev = parse_json(tostring(DeviceDetail)), Loc = parse_json(tostring(LocationDetails))\n| where\
+  \ tostring(Dev.isCompliant) != \"true\" and tostring(Dev.isManaged) != \"true\"\n| where UserType =~\
+  \ \"member\"\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n\
+  \    TimeGenerated = max(TimeGenerated),\n    SignIns = count(),\n    Apps = make_set(AppDisplayName,\
+  \ 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(tostring(Loc.countryOrRegion),\
   \ 5),\n    Os = make_set(tostring(Dev.operatingSystem), 5),\n    Browsers = make_set(tostring(Dev.browser),\
-  \ 5),\n    UserId = take_any(UserId)\n    by UserPrincipalName\n| extend PrimaryIP = tostring(IPs[0]),\
+  \ 5),\n    UserId = take_any(UserId),\n    TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch,\
+  \ \")\"), isnotempty(ThreatIntelMatch), 5)\n    by UserPrincipalName\n| extend PrimaryIP = tostring(IPs[0]),\
   \ AppList = strcat_array(Apps, \", \"), CountryList = strcat_array(Countries, \", \"),\n    OsList =\
-  \ strcat_array(Os, \", \"), BrowserList = strcat_array(Browsers, \", \")\n| order by SignIns desc\n"
-version: 1.0.0
+  \ strcat_array(Os, \", \"), BrowserList = strcat_array(Browsers, \", \"), ThreatIntelMatch = strcat_array(TIMatches,\
+  \ \", \")\n| project-away TIMatches\n| order by SignIns desc\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -55,5 +66,6 @@ customDetails:
   Countries: CountryList
   OperatingSystems: OsList
   Browsers: BrowserList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

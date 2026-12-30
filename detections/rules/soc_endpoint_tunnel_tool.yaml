@@ -3,7 +3,7 @@ name: Tunnelling Tool Exposing an Internal Host
 description: Detects tunnelling tools that publish an internal service or proxy traffic through the
   device.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -37,14 +37,26 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   recommended_actions: Block the destination, isolate the device, and check which internal services
     were reachable through it.
@@ -52,7 +64,8 @@ query: |
   DeviceProcessEvents
   | where (FileName in~ ("ngrok.exe", "cloudflared.exe", "chisel.exe", "frpc.exe", "plink.exe", "ligolo-ng.exe", "gost.exe", "devtunnel.exe") and ProcessCommandLine has_any ("tunnel", "tcp", "http", "client", "server", "-R", "-connect", "-L", "-c", "host"))
       or ProcessCommandLine has_all ("chisel", "client")
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - Developers who test webhooks through a tunnel.
 references:

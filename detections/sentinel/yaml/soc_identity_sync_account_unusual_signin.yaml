@@ -7,7 +7,9 @@ description: 'Detects the Microsoft Entra Connect directory synchronisation acco
   so its credentials are a common target once an attacker reaches the server or its configuration database.
   Both successes and failures from a new IP address or application are returned. A sync account with no
   successful sign-ins in the past 14 days alerts on every sign-in. Expect alerts after an Entra Connect
-  server is rebuilt or its public IP address changes. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.'
+  server is rebuilt or its public IP address changes. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1650, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -21,17 +23,23 @@ tactics:
 - PrivilegeEscalation
 relevantTechniques:
 - T1078.004
-query: "let SyncAccounts = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where TimeGenerated\
-  \ > ago(1h)\n| where UserPrincipalName startswith \"sync_\" or UserPrincipalName startswith \"adtoaadsyncserviceaccount\"\
-  \n    or UserDisplayName has \"On-Premises Directory Synchronization Service Account\";\nlet Known =\
-  \ union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where TimeGenerated between (ago(14d)\
-  \ .. ago(1h))\n| where UserPrincipalName startswith \"sync_\" or UserPrincipalName startswith \"adtoaadsyncserviceaccount\"\
-  \n| where ResultType == \"0\"\n| summarize KnownIPs = make_set(IPAddress, 50), KnownApps = make_set(AppDisplayName,\
-  \ 20) by UserPrincipalName;\nSyncAccounts\n| join kind=leftouter Known on UserPrincipalName\n| where\
-  \ isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress)) or not(set_has_element(KnownApps, AppDisplayName))\n\
-  | project TimeGenerated, UserPrincipalName, UserId, ResultType, IPAddress, AppDisplayName, ResourceDisplayName,\
-  \ UserAgent\n"
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet SyncAccounts = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n\
+  | where TimeGenerated > ago(1h)\n| where UserPrincipalName startswith \"sync_\" or UserPrincipalName\
+  \ startswith \"adtoaadsyncserviceaccount\"\n    or UserDisplayName has \"On-Premises Directory Synchronization\
+  \ Service Account\";\nlet Known = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n|\
+  \ where TimeGenerated between (ago(14d) .. ago(1h))\n| where UserPrincipalName startswith \"sync_\"\
+  \ or UserPrincipalName startswith \"adtoaadsyncserviceaccount\"\n| where ResultType == \"0\"\n| summarize\
+  \ KnownIPs = make_set(IPAddress, 50), KnownApps = make_set(AppDisplayName, 20) by UserPrincipalName;\n\
+  SyncAccounts\n| join kind=leftouter Known on UserPrincipalName\n| where isnull(KnownIPs) or not(set_has_element(KnownIPs,\
+  \ IPAddress)) or not(set_has_element(KnownApps, AppDisplayName))\n| extend IpKey = tolower(IPAddress)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, UserPrincipalName, UserId, ResultType,\
+  \ IPAddress, AppDisplayName, ResourceDisplayName, UserAgent, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -56,5 +64,6 @@ customDetails:
   ResultType: ResultType
   Resource: ResourceDisplayName
   UserAgent: UserAgent
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

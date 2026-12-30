@@ -6,14 +6,16 @@ description: Detects one user or application calling Microsoft Graph to list mos
   scripting client such as python-requests needs only four object types. Add approved
   applications to ExemptApps. Directory Reconnaissance Tool Calling Microsoft Graph covers tools
   that name themselves in the user agent.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1228
 tables:
   - MicrosoftGraphActivityLogs
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -48,12 +51,23 @@ custom_details:
   Requests: Requests
   ScriptedClient: ScriptedClient
   UserAgents: UserAgents
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Application ids of approved directory readers, such as sync or governance products. Left empty on purpose.
   let ExemptApps = dynamic([]);
   // HTTP libraries that reconnaissance scripts use. Browsers and Microsoft SDKs are not listed.
   let ScriptClients = dynamic(["python-requests", "aiohttp", "go-http-client", "curl", "azurehound", "roadtools", "roadrecon", "graphrunner"]);
   MicrosoftGraphActivityLogs
+  | where TimeGenerated > ago(1h)
   | where RequestMethod =~ "GET" and ResponseStatusCode == 200
   | where isnotempty(UserId) or isnotempty(ServicePrincipalId)
   | where AppId !in (ExemptApps)
@@ -65,7 +79,9 @@ query: |
   | extend UserAgents = strcat_array(UserAgents, "; ")
   | extend ScriptedClient = UserAgents has_any (ScriptClients)
   | where (CallerType == "User" and ObjectTypes >= 6 and Requests >= 50) or (CallerType == "Application" and ObjectTypes >= 6 and Requests >= 500) or (ScriptedClient and ObjectTypes >= 4 and Requests >= 50)
-  | project TimeGenerated = LastSeen, CallerType, UserId, ServicePrincipalId, AppId, IPAddress, ObjectTypes, Types = strcat_array(Types, ", "), Requests, ScriptedClient, UserAgents
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastSeen, CallerType, UserId, ServicePrincipalId, AppId, IPAddress, ObjectTypes, Types = strcat_array(Types, ", "), Requests, ScriptedClient, UserAgents, ThreatIntelMatch
 false_positives:
   - Administrators working across several Entra ID portal pages.
   - Identity governance, backup and security posture products that read the whole directory. Add them to ExemptApps.
@@ -74,3 +90,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/microsoftgraphactivitylogs
   - https://attack.mitre.org/techniques/T1087/004/
   - https://attack.mitre.org/techniques/T1069/003/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -59,6 +59,36 @@ positive_cases:
           RequestUri: /api/v1/namespaces/prod/pods/db-0/portforward
           UserAgent: kubectl/v1.31.0
           _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Shell opened in a kube-system pod by a new user, from an address in threat intelligence
+    tables:
+      AKSAudit:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        AuditId: 00000000-0000-0000-0000-000000000001
+        Stage: ResponseStarted
+        Verb: create
+        ObjectRef:
+          resource: pods
+          subresource: exec
+          namespace: kube-system
+          name: coredns-1
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+        - 203.0.113.70
+        ResponseStatus:
+          code: 101
+        RequestUri: /api/v1/namespaces/kube-system/pods/coredns-1/exec?command=%2Fbin%2Fsh&command=-c&command=id&stdin=true&tty=true
+        UserAgent: kubectl/v1.31.0
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+      ThreatIntelIndicators:
+      - TimeGenerated: '2026-11-30T03:30:00Z'
+        Id: indicator--1
+        ObservableKey: ipv4-addr:value
+        ObservableValue: 203.0.113.70
+        IsActive: true
+        Revoked: false
+        IsDeleted: false
+        ValidUntil: '2027-01-30T03:30:00Z'
 negative_cases:
   - name: Pod logs read
     tables:

@@ -2,7 +2,7 @@ id: ae82460e-c571-5cc8-b960-c51c9b831c63
 name: Linux or macOS Reverse Shell
 description: Detects command lines that connect a shell to a remote host.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
@@ -36,14 +36,26 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   recommended_actions: Isolate the device and find the process that started the shell. On a web server,
     look for a web shell.
@@ -53,7 +65,8 @@ query: |
       or (FileName in~ ("nc", "ncat", "netcat", "nc.traditional") and ProcessCommandLine has_any ("-e", "-c", "/bin/sh", "/bin/bash"))
       or (ProcessCommandLine has_all ("socket", "subprocess") and ProcessCommandLine has_any ("dup2", "pty.spawn"))
       or ProcessCommandLine has_all ("socat", "exec", "tcp")
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - None expected on production servers.
 references:

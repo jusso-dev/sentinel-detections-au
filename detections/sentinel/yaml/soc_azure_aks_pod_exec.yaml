@@ -5,8 +5,9 @@ description: 'Detects a user opening a shell in, attaching to, or port forwardin
   attacker moves from cluster credentials to running code. There is one alert for each user, cluster and
   type of access, listing the pods, the commands from the request and the source addresses. NewUser is
   true when the user has not done this in the cluster logs for the past fourteen days, and KubeSystem
-  is true when a pod in the kube-system namespace was touched; both deserve priority. ISM controls: ISM-0580,
-  ISM-1405.'
+  is true when a pod in the kube-system namespace was touched; both deserve priority. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the client address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -20,6 +21,24 @@ tactics:
 relevantTechniques:
 - T1609
 query: 'let Interactive = dynamic(["exec", "attach", "portforward"]);
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
 
   let Known = AKSAudit
 
@@ -54,13 +73,17 @@ query: 'let Interactive = dynamic(["exec", "attach", "portforward"]);
   | extend SourceIP = tostring(SourceIPs[0]), PodList = strcat_array(Pods, ", "), CommandList = substring(strcat_array(Commands,
   " | "), 0, 1000)
 
+  | extend IpKey = tolower(SourceIP)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, UserName, SourceIP, Cluster, Subresource, NewUser, KubeSystem, Sessions, PodList,
-  CommandList, SourceIPs, UserAgents
+  CommandList, SourceIPs, UserAgents, ThreatIntelMatch
 
   | order by NewUser desc, KubeSystem desc
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureKubernetes
   dataTypes:
@@ -84,5 +107,6 @@ customDetails:
   KubeSystem: KubeSystem
   Pods: PodList
   Commands: CommandList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "SSH Brute Force Followed by a Successful Logon",
-        "description": "Detects many failed SSH logons to a Linux host from one address, followed by a success. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects many failed SSH logons to a Linux host from one address in the last hour, followed by a success. If a threat intelligence feed writes to ThreatIntelIndicators, a matching source address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": false,
-        "query": "Syslog\n| where Facility in (\"auth\", \"authpriv\") and ProcessName startswith \"sshd\"\n| where SyslogMessage has_any (\"Failed password\", \"Invalid user\", \"Accepted password\", \"Accepted publickey\")\n| extend SourceIP = extract(\"from ([0-9a-fA-F.:]+)\", 1, SyslogMessage)\n| where isnotempty(SourceIP)\n| summarize Failures = countif(SyslogMessage has_any (\"Failed password\", \"Invalid user\")), LastSuccess = maxif(TimeGenerated, SyslogMessage startswith \"Accepted\"), FirstFailure = minif(TimeGenerated, SyslogMessage has_any (\"Failed password\", \"Invalid user\")) by Computer, SourceIP\n| where Failures >= 20 and LastSuccess > FirstFailure\n| project TimeGenerated = LastSuccess, Computer, SourceIP, Failures, FirstFailure",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nSyslog\n| where TimeGenerated > ago(1h)\n| where Facility in (\"auth\", \"authpriv\") and ProcessName startswith \"sshd\"\n| where SyslogMessage has_any (\"Failed password\", \"Invalid user\", \"Accepted password\", \"Accepted publickey\")\n| extend SourceIP = extract(\"from ([0-9a-fA-F.:]+)\", 1, SyslogMessage)\n| where isnotempty(SourceIP)\n| summarize Failures = countif(SyslogMessage has_any (\"Failed password\", \"Invalid user\")), LastSuccess = maxif(TimeGenerated, SyslogMessage startswith \"Accepted\"), FirstFailure = minif(TimeGenerated, SyslogMessage has_any (\"Failed password\", \"Invalid user\")) by Computer, SourceIP\n| where Failures >= 20 and LastSuccess > FirstFailure\n| extend IpKey = tolower(SourceIP)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastSuccess, Computer, SourceIP, Failures, FirstFailure, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -54,6 +54,9 @@
         "subTechniques": [
           "T1110.001"
         ],
+        "customDetails": {
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "Host",

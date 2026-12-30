@@ -4,9 +4,11 @@ description: Detects a user signing in to Azure Cloud Shell from an IP address t
   Cloud Shell in the past fourteen days, including users who have never used it. Cloud Shell gives a
   ready made, authenticated command line with the Azure CLI and PowerShell, so it is a convenient way
   for someone with a stolen session to run commands against the estate. Review the user's other
-  activity from the address and whether they hold privileged Azure roles.
+  activity from the address and whether they hold privileged Azure roles. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the sign-in address is added to
+  ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Low
 status: experimental
 targets:
@@ -26,6 +28,7 @@ ism_controls:
   - ISM-1405
 tables:
   - SigninLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -42,8 +45,18 @@ entity_mappings:
 custom_details:
   Country: Country
   RiskLevel: RiskLevelDuringSignIn
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Known = SigninLogs
   | where TimeGenerated between (ago(14d) .. ago(1h))
   | where AppDisplayName has "Cloud Shell" or ResourceDisplayName has "Cloud Shell"
@@ -56,10 +69,13 @@ query: |
   | join kind=leftouter Known on UserPrincipalName
   | where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress))
   | summarize arg_max(TimeGenerated, AppDisplayName, UserAgent, RiskLevelDuringSignIn, LocationDetails) by UserPrincipalName, IPAddress
-  | project TimeGenerated, UserPrincipalName, IPAddress, Country = tostring(LocationDetails.countryOrRegion), AppDisplayName, UserAgent, RiskLevelDuringSignIn
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, UserPrincipalName, IPAddress, Country = tostring(LocationDetails.countryOrRegion), AppDisplayName, UserAgent, RiskLevelDuringSignIn, ThreatIntelMatch
 false_positives:
   - Administrators using Cloud Shell from home, while travelling or after an internet provider change.
 references:
   - https://learn.microsoft.com/en-us/azure/cloud-shell/overview
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

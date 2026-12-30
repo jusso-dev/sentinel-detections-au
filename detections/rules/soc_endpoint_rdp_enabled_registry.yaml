@@ -3,7 +3,7 @@ name: Remote Desktop Enabled Through the Registry
 description: Detects Remote Desktop being turned on, or its network level authentication being turned
   off, through the registry.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -38,10 +38,16 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
   - entity_type: RegistryKey
     field_mappings:
       - identifier: Key
         column_name: RegistryKey
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
 defender_xdr:
   recommended_actions: Confirm the change is approved and check recent remote logons to the device.
 query: |
@@ -50,7 +56,7 @@ query: |
   | where (RegistryValueName =~ "fDenyTSConnections" or RegistryValueName =~ "UserAuthentication")
   | where RegistryKey contains "\\Terminal Server"
   | where RegistryValueData in ("0", "0x0", "0x00000000")
-  | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+  | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
 false_positives:
   - Server build processes.
 references:

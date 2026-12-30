@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Tenant-Wide Consent to Let an AI Agent Act for Users",
-        "description": "Detects an access_agent delegated permission granted for all users. After this grant an interactive agent can be used on behalf of anyone in the tenant without asking each person. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects an access_agent delegated permission granted for all users. After this grant an interactive agent can be used on behalf of anyone in the tenant without asking each person. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": false,
-        "query": "AuditLogs\n| where OperationName =~ \"Add delegated permission grant\"\n| where Result =~ \"success\"\n| extend GrantDetail = tostring(TargetResources)\n| where GrantDetail has \"access_agent\" and GrantDetail has \"AllPrincipals\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), ResourceName = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, ResourceName, GrantDetail, CorrelationId",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName =~ \"Add delegated permission grant\"\n| where Result =~ \"success\"\n| extend GrantDetail = tostring(TargetResources)\n| where GrantDetail has \"access_agent\" and GrantDetail has \"AllPrincipals\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), IPAddress = tostring(InitiatedBy.user.ipAddress), ResourceName = tostring(TargetResources[0].displayName)\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, IPAddress, ResourceName, GrantDetail, CorrelationId, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -49,6 +49,9 @@
         "eventGroupingSettings": {
           "aggregationKind": "SingleAlert"
         },
+        "customDetails": {
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -56,6 +59,28 @@
               {
                 "identifier": "FullName",
                 "columnName": "InitiatingUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "InitiatingUserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "ResourceName"
               }
             ]
           }

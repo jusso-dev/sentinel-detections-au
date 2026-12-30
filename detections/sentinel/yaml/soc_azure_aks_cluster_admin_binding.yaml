@@ -5,13 +5,15 @@ description: 'Detects a person or non-system identity creating or changing Kuber
   role binding to the admin role, a role or cluster role that grants every verb, resource or API group
   with a wildcard, and any binding to the system:anonymous, system:unauthenticated or system:authenticated
   groups, which can open the cluster to anyone who can reach the API server or to every user in the tenant.
-  Only successful requests are reported. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
+  Only successful requests are reported. If a threat intelligence feed writes to ThreatIntelIndicators,
+  an indicator matching the client address is added to ThreatIntelMatch; the rule fires either way. ISM
+  controls: ISM-0580, ISM-1405, ISM-1650.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -19,7 +21,27 @@ tactics:
 - Persistence
 relevantTechniques:
 - T1098.006
-query: 'AKSAudit
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AKSAudit
+
+  | where TimeGenerated > ago(1h)
 
   | where Verb in ("create", "update", "patch")
 
@@ -46,11 +68,15 @@ query: 'AKSAudit
   ", "), ObjectName = iff(isempty(tostring(ObjectRef.namespace)), tostring(ObjectRef.name), strcat(tostring(ObjectRef.namespace),
   "/", tostring(ObjectRef.name)))
 
+  | extend IpKey = tolower(SourceIP)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, UserName, SourceIP, Cluster = _ResourceId, Verb, Resource, ObjectName, RoleName,
-  SubjectList, Wildcard, BroadSubject, UserAgent, RequestObject
+  SubjectList, Wildcard, BroadSubject, UserAgent, RequestObject, ThreatIntelMatch
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureKubernetes
   dataTypes:
@@ -75,5 +101,6 @@ customDetails:
   Subjects: SubjectList
   Wildcard: Wildcard
   BroadSubject: BroadSubject
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

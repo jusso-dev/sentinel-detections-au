@@ -6,15 +6,17 @@ description: Detects changes that weaken Azure Backup before data is destroyed, 
   backup policy writes in either vault type, which can cut retention, and on the removal of multi-user
   authorisation through a resource guard proxy or resource guard deletion. Vault settings are read from
   the parsed request body, so ordinary vault updates do not alert. The alert is raised once, in the hour
-  the successful result arrives. The Azure Backup Protection Removed rule covers deletions.
+  the successful result arrives. The Azure Backup Protection Removed rule covers deletions. If a
+  threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address
+  is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1511
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -49,9 +52,20 @@ custom_details:
   Operation: OperationNameValue
   SoftDelete: SoftDelete
   Immutability: Immutability
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue in~ ("Microsoft.RecoveryServices/vaults/backupconfig/write", "Microsoft.RecoveryServices/vaults/write", "Microsoft.RecoveryServices/vaults/backupPolicies/write", "Microsoft.RecoveryServices/vaults/backupResourceGuardProxies/delete", "Microsoft.DataProtection/backupVaults/write", "Microsoft.DataProtection/backupVaults/backupPolicies/write", "Microsoft.DataProtection/backupVaults/backupResourceGuardProxies/delete", "Microsoft.DataProtection/resourceGuards/delete")
   | extend Details = todynamic(Properties)
   | extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
@@ -73,7 +87,9 @@ query: |
       Operation endswith "backuppolicies/write", "Backup policy written",
       "")
   | where isnotempty(Change)
-  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, SoftDelete, Immutability, EnhancedSecurity, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, SoftDelete, Immutability, EnhancedSecurity, CorrelationId, ThreatIntelMatch
 false_positives:
   - Planned backup policy changes and decommissioning of vaults.
 references:
@@ -82,3 +98,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept
   - https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept
   - https://attack.mitre.org/techniques/T1490/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

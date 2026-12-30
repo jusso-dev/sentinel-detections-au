@@ -5,7 +5,7 @@
   "description": "Detects Rclone, MEGAcmd, restic, WinSCP, AzCopy and similar tools copying data out, as used in most data theft and extortion cases. Renamed Rclone copies are caught by original file name or by Rclone's distinctive options together with a remote:path argument. Add servers with an approved transfer job to ApprovedDevices. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
   "status": "disabled",
   "queryCondition": {
-    "queryText": "let ApprovedDevices = dynamic([]);  // servers with an approved Rclone, restic or AzCopy job\nDeviceProcessEvents\n| where DeviceName !in~ (ApprovedDevices)\n| extend Tool = case(\n    tolower(ProcessVersionInfoOriginalFileName) == \"rclone.exe\" or FileName =~ \"rclone.exe\" or ProcessCommandLine has_all (\"rclone\", \"copy\"), \"Rclone\",\n    ProcessCommandLine has_any (\"copy\", \"sync\", \"move\") and ProcessCommandLine has_any (\"--transfers\", \"--checkers\", \"--multi-thread-streams\", \"--max-age\") and ProcessCommandLine matches regex @\"\\s\\w[\\w-]+:\", \"Renamed Rclone (options match)\",\n    FileName in~ (\"megacmd.exe\", \"megacmdserver.exe\", \"megaclient.exe\", \"mega-put.bat\", \"megasync.exe\"), \"MEGA\",\n    FileName in~ (\"restic.exe\", \"winscp.com\", \"winscp.exe\", \"azcopy.exe\", \"s5cmd.exe\", \"filezilla.exe\", \"freefilesync.exe\", \"pcloud.exe\"), tolower(FileName),\n    \"\")\n| where isnotempty(Tool)\n| where ProcessCommandLine has_any (\"copy\", \"sync\", \"move\", \"put\", \"backup\", \"--config\", \"/command\", \"/script\", \"--no-check-certificate\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, Tool, ReportId"
+    "queryText": "let ApprovedDevices = dynamic([]);  // servers with an approved Rclone, restic or AzCopy job\nDeviceProcessEvents\n| where DeviceName !in~ (ApprovedDevices)\n| extend Tool = case(\n    tolower(ProcessVersionInfoOriginalFileName) == \"rclone.exe\" or FileName =~ \"rclone.exe\" or ProcessCommandLine has_all (\"rclone\", \"copy\"), \"Rclone\",\n    ProcessCommandLine has_any (\"copy\", \"sync\", \"move\") and ProcessCommandLine has_any (\"--transfers\", \"--checkers\", \"--multi-thread-streams\", \"--max-age\") and ProcessCommandLine matches regex @\"\\s\\w[\\w-]+:\", \"Renamed Rclone (options match)\",\n    FileName in~ (\"megacmd.exe\", \"megacmdserver.exe\", \"megaclient.exe\", \"mega-put.bat\", \"megasync.exe\"), \"MEGA\",\n    FileName in~ (\"restic.exe\", \"winscp.com\", \"winscp.exe\", \"azcopy.exe\", \"s5cmd.exe\", \"filezilla.exe\", \"freefilesync.exe\", \"pcloud.exe\"), tolower(FileName),\n    \"\")\n| where isnotempty(Tool)\n| where ProcessCommandLine has_any (\"copy\", \"sync\", \"move\", \"put\", \"backup\", \"--config\", \"/command\", \"/script\", \"--no-check-certificate\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, Tool, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -42,12 +42,14 @@
         "accounts": [
           {
             "sidColumn": "AccountSid",
-            "nameColumn": "AccountName"
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
           }
         ],
         "files": [
           {
-            "nameColumn": "FileName"
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
           }
         ]
       }

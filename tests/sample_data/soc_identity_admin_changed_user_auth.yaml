@@ -1,24 +1,35 @@
 rule: detections/rules/soc_identity_admin_changed_user_auth.yaml
 table: AuditLogs
+now: '2026-12-20T03:30:00Z'
 positive_cases:
-  - name: Helpdesk administrator registers a Temporary Access Pass for an administrator
-    rows:
-      - TimeGenerated: '2026-12-20T03:00:00Z'
-        OperationName: Admin registered security info
-        Result: success
-        ResultReason: Admin registered temporary access pass method for user
-        CorrelationId: 00000000-0000-0000-0000-000000000601
-        InitiatedBy:
-          user:
-            userPrincipalName: helpdesk@contoso.example
-            id: 00000000-0000-0000-0000-000000000602
-            ipAddress: 198.51.100.66
-        TargetResources:
-          - userPrincipalName: admin@contoso.example
-            id: 00000000-0000-0000-0000-000000000603
-            modifiedProperties:
-              - displayName: StrongAuthenticationMethod
-                newValue: TemporaryAccessPass
+  - name: Helpdesk administrator registers a Temporary Access Pass for an administrator (address matches threat intelligence)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-20T03:00:00Z'
+          OperationName: Admin registered security info
+          Result: success
+          ResultReason: Admin registered temporary access pass method for user
+          CorrelationId: 00000000-0000-0000-0000-000000000601
+          InitiatedBy:
+            user:
+              userPrincipalName: helpdesk@contoso.example
+              id: 00000000-0000-0000-0000-000000000602
+              ipAddress: 198.51.100.66
+          TargetResources:
+            - userPrincipalName: admin@contoso.example
+              id: 00000000-0000-0000-0000-000000000603
+              modifiedProperties:
+                - displayName: StrongAuthenticationMethod
+                  newValue: TemporaryAccessPass
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.66
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
   - name: Administrator resets another user's password
     rows:
       - TimeGenerated: '2026-12-20T03:10:00Z'

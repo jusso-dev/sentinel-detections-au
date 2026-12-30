@@ -24,6 +24,9 @@ relevantTechniques:
 - T1110
 - T1133
 - T1021
+- T1021.001
+- T1021.004
+- T1021.006
 query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
   \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
   \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n\
@@ -43,7 +46,7 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ DestHost = tostring(split(DestVm, \"/\")[1])\n| lookup kind=leftouter Indicators on IpKey\n| project\
   \ TimeGenerated, SourcePublicIp, Country, DestIp, DestHost, DestVm, DestPort, FlowsStarted, Allowed,\n\
   \    MaxBytesOneRecord, TotalBytes, ThreatIntelMatch\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: ThreatIntelligence
   dataTypes:

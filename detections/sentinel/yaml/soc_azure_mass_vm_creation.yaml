@@ -5,14 +5,15 @@ description: 'Detects signs of compute hijacking, such as cryptocurrency mining 
   Learning compute, container groups or container apps in an hour, requests a GPU or HPC size (NC, ND,
   NV, NG, HB or HC series) it has not used in the past eight days, requests a compute quota increase,
   or creates three or more resources in a region it has not used in the past eight days. There is one
-  alert for each caller and subscription, listing the sizes, regions and resources. ISM controls: ISM-0580,
-  ISM-1405, ISM-1228.'
+  alert for each caller and subscription, listing the sizes, regions and resources. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P8D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -28,6 +29,24 @@ query: 'let ComputeOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Mi
   let QuotaOps = dynamic(["Microsoft.Capacity/resourceProviders/locations/serviceLimits/write", "Microsoft.Quota/quotas/write"]);
 
   let GpuSizes = @"standard_(nc|nd|nv|ng|hb|hc)";
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
 
   let Baseline = AzureActivity
 
@@ -77,13 +96,17 @@ query: 'let ComputeOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Mi
   | extend CallerIpAddress = tostring(IPs[0]), SizeList = strcat_array(Sizes, ", "), NewRegionList = strcat_array(NewRegions,
   ", ")
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Created, NewGpuSize, QuotaChange,
-  SizeList, NewRegionList, BaselineResources, Regions, Operations, Resources, IPs
+  SizeList, NewRegionList, BaselineResources, Regions, Operations, Resources, IPs, ThreatIntelMatch
 
   | order by NewGpuSize desc, Created desc
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -103,5 +126,6 @@ customDetails:
   QuotaChange: QuotaChange
   Sizes: SizeList
   NewRegions: NewRegionList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

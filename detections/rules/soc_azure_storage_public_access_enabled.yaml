@@ -8,15 +8,16 @@ description: Detects Azure Storage account, service or container updates that we
   an immutability policy or private endpoint connection is deleted. Public access and firewall settings
   are read from the request or response body, the other settings only from the request, because the
   response holds the full account state including defaults. The alert is raised once, in the hour the
-  successful result arrives.
+  successful result arrives. If a threat intelligence feed writes to ThreatIntelIndicators, an
+  indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -30,6 +31,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -50,9 +52,20 @@ entity_mappings:
 custom_details:
   Reasons: ReasonList
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue in~ ("Microsoft.Storage/storageAccounts/write", "Microsoft.Storage/storageAccounts/blobServices/write", "Microsoft.Storage/storageAccounts/fileServices/write", "Microsoft.Storage/storageAccounts/blobServices/containers/write", "Microsoft.Storage/storageAccounts/networkRuleSets/write", "Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies/delete", "Microsoft.Storage/storageAccounts/localusers/write", "Microsoft.Storage/storageAccounts/privateEndpointConnections/delete")
   | extend Details = todynamic(Properties)
   | extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody)), ResponseBody = coalesce(tostring(Details.responseBody), tostring(Details.responsebody))
@@ -76,7 +89,9 @@ query: |
       iff(Operation endswith "immutabilitypolicies/delete" or Operation endswith "privateendpointconnections/delete", dynamic(["ProtectionRemoved"]), dynamic([])))
   | where array_length(Reasons) > 0
   | extend ReasonList = strcat_array(Reasons, ", ")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, ReasonList, Reasons, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, ReasonList, Reasons, CorrelationId, ThreatIntelMatch
 false_positives:
   - Storage accounts that host public website content or are reached from many networks by design.
   - Legacy clients that still need shared key access or older TLS versions during a migration.
@@ -86,3 +101,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent
   - https://learn.microsoft.com/en-us/azure/storage/common/shared-key-authorization-prevent
   - https://attack.mitre.org/techniques/T1686/001/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

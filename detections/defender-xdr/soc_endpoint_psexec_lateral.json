@@ -5,7 +5,7 @@
   "description": "Detects processes started by PsExec, PAExec, Impacket or similar tools on the target device. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
   "status": "disabled",
   "queryCondition": {
-    "queryText": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"psexesvc.exe\", \"paexec.exe\", \"csexecsvc.exe\", \"remcomsvc.exe\")\n    or (InitiatingProcessFileName =~ \"wmiprvse.exe\" and ProcessCommandLine has_all (\"cmd.exe\", \"127.0.0.1\", \"ADMIN$\"))\n    or (InitiatingProcessFileName =~ \"services.exe\" and ProcessCommandLine has_all (\"cmd.exe\", \"127.0.0.1\"))\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId"
+    "queryText": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"psexesvc.exe\", \"paexec.exe\", \"csexecsvc.exe\", \"remcomsvc.exe\")\n    or (InitiatingProcessFileName =~ \"wmiprvse.exe\" and ProcessCommandLine has_all (\"cmd.exe\", \"127.0.0.1\", \"ADMIN$\"))\n    or (InitiatingProcessFileName =~ \"services.exe\" and ProcessCommandLine has_all (\"cmd.exe\", \"127.0.0.1\"))\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -50,12 +50,14 @@
         "accounts": [
           {
             "sidColumn": "AccountSid",
-            "nameColumn": "AccountName"
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
           }
         ],
         "files": [
           {
-            "nameColumn": "FileName"
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
           }
         ]
       }

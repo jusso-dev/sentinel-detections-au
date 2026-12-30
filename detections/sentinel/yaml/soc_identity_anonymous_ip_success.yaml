@@ -3,14 +3,15 @@ name: Successful Sign-In From an Anonymising Network
 description: 'Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy,
   Tor, a known malicious or malware-infected address, a suspicious address or a nation-state address.
   The sign-in succeeded, so the password (and any MFA) was satisfied from that network. Check the autonomous
-  system number and user agent, and whether the user normally uses a privacy VPN. ISM controls: ISM-0580,
-  ISM-1405, ISM-1504, ISM-1228.'
+  system number and user agent, and whether the user normally uses a privacy VPN. If a threat intelligence
+  feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires
+  either way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
 severity: Medium
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -19,7 +20,27 @@ tactics:
 relevantTechniques:
 - T1078.004
 - T1090.003
-query: 'SigninLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  SigninLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where ResultType == "0"
 
@@ -28,13 +49,15 @@ query: 'SigninLogs
   | where RiskEvents has_any ("anonymizedIPAddress", "maliciousIPAddress", "malwareInfectedIPAddress",
   "suspiciousIPAddress", "nationStateIP")
 
-  | extend Asn = tostring(AutonomousSystemNumber)
+  | extend Asn = tostring(AutonomousSystemNumber), IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
 
   | project TimeGenerated, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, RiskEvents,
-  RiskLevelDuringSignIn, ConditionalAccessStatus, AuthenticationRequirement, UserAgent
+  RiskLevelDuringSignIn, ConditionalAccessStatus, AuthenticationRequirement, UserAgent, ThreatIntelMatch
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -61,3 +84,4 @@ customDetails:
   Asn: Asn
   CAStatus: ConditionalAccessStatus
   AuthRequirement: AuthenticationRequirement
+  ThreatIntelMatch: ThreatIntelMatch

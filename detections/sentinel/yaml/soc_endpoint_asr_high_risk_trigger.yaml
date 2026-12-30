@@ -24,12 +24,14 @@ query: 'DeviceEvents
   "AsrPersistenceThroughWmiBlocked", "AsrPersistenceThroughWmiAudited", "AsrExecutableEmailContentBlocked",
   "AsrExecutableEmailContentAudited", "AsrScriptExecutableDownloadBlocked", "AsrScriptExecutableDownloadAudited")
 
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+
   | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
-  InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields,
-  ReportId
+  AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine,
+  FileName, FolderPath, SHA256, HashAlgorithm, AdditionalFields, ReportId
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -43,7 +45,21 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
 - entityType: File
   fieldMappings:
   - identifier: Name
     columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
+- entityType: FileHash
+  fieldMappings:
+  - identifier: Algorithm
+    columnName: HashAlgorithm
+  - identifier: Value
+    columnName: SHA256
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: InitiatingProcessCommandLine

@@ -6,8 +6,9 @@ description: 'Detects the first time in 14 days that Conditional Access for work
   Both need a look, but each address alerts only once, so a broken pipeline does not alert every hour.
   AddressHistory shows whether the address had signed in before. Conditional Access for workload identities
   needs Microsoft Entra Workload ID Premium and covers single-tenant service principals only. Service
-  Principal Signed In From a New Network or Country covers addresses that are not blocked. ISM controls:
-  ISM-0580, ISM-1405, ISM-1228.'
+  Principal Signed In From a New Network or Country covers addresses that are not blocked. If a threat
+  intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -20,20 +21,26 @@ tactics:
 - InitialAccess
 relevantTechniques:
 - T1078.004
-query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
-  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
-  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
-  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
-  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
-  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
-  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// 53003 means\
-  \ Conditional Access blocked the token request.\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n\
-  \    | where isnotempty(IPAddress)\n    | extend Blocked = ResultType == \"53003\" or ConditionalAccessStatus\
-  \ =~ \"failure\"\n    | where Blocked or ResultType == \"0\"\n    | extend Id = tolower(coalesce(ServicePrincipalId,\
-  \ AppId)), IngestedAt = ingestion_time()\n    | project TimeGenerated, IngestedAt, Id, AppId, ServicePrincipalName,\
-  \ IPAddress, Location, ResultType, ResourceDisplayName, ConditionalAccessPolicies, Blocked);\n// Names\
-  \ of the policies that blocked the new attempts.\nlet Policies = SignIns\n    | where Blocked and IngestedAt\
-  \ > ago(1h)\n    | mv-expand Policy = todynamic(ConditionalAccessPolicies)\n    | where tostring(Policy.result)\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Optional watchlist, one row for each application. Without\
+  \ it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project\
+  \ Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\"\
+  , \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"\
+  Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"\
+  ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n \
+  \   | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules\
+  \ = take_any(ExemptRules) by Id;\n// 53003 means Conditional Access blocked the token request.\nlet\
+  \ SignIns = materialize(AADServicePrincipalSignInLogs\n    | where isnotempty(IPAddress)\n    | extend\
+  \ Blocked = ResultType == \"53003\" or ConditionalAccessStatus =~ \"failure\"\n    | where Blocked or\
+  \ ResultType == \"0\"\n    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt =\
+  \ ingestion_time()\n    | project TimeGenerated, IngestedAt, Id, AppId, ServicePrincipalName, IPAddress,\
+  \ Location, ResultType, ResourceDisplayName, ConditionalAccessPolicies, Blocked);\n// Names of the policies\
+  \ that blocked the new attempts.\nlet Policies = SignIns\n    | where Blocked and IngestedAt > ago(1h)\n\
+  \    | mv-expand Policy = todynamic(ConditionalAccessPolicies)\n    | where tostring(Policy.result)\
   \ =~ \"failure\"\n    | extend PolicyName = tostring(Policy.displayName)\n    | summarize PolicySet\
   \ = make_set(PolicyName, 10) by Id, IPAddress;\nSignIns\n| summarize FirstBlocked = minif(IngestedAt,\
   \ Blocked), LastBlocked = maxif(TimeGenerated, Blocked), Blocks = countif(Blocked), Successes = countif(ResultType\
@@ -43,10 +50,11 @@ query: "// Optional watchlist, one row for each application. Without it nothing 
   \ ago(1h)\n| join kind=leftouter Policies on Id, IPAddress\n| join kind=leftouter Apps on Id\n| where\
   \ ExemptRules !has \"blocked\"\n| extend AddressHistory = iff(Successes > 0, \"Signed in from here in\
   \ the past 14 days\", \"No successful sign-in from here in the past 14 days\")\n| extend PolicyList\
-  \ = strcat_array(PolicySet, \", \"), ResourceList = strcat_array(Resources, \", \")\n| project TimeGenerated\
-  \ = LastBlocked, AppName, AppId, ServicePrincipalId = Id, IPAddress, Country, Blocks, PolicyList, AddressHistory,\
-  \ ResourceList, Tier\n"
-version: 1.0.0
+  \ = strcat_array(PolicySet, \", \"), ResourceList = strcat_array(Resources, \", \")\n| extend IpKey\
+  \ = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastBlocked,\
+  \ AppName, AppId, ServicePrincipalId = Id, IPAddress, Country, Blocks, PolicyList, AddressHistory, ResourceList,\
+  \ Tier, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -73,5 +81,6 @@ customDetails:
   Country: Country
   Resources: ResourceList
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

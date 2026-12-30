@@ -1,32 +1,34 @@
 id: 571c152b-2ff5-5471-8b94-8d91a877c32d
 name: Account Signed In From Three or More Countries in a Day
 description: 'Detects an account with successful sign-ins from three or more countries within a day, consistent
-  with a stolen password or session. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+  with a stolen password or session. If a threat intelligence feed writes to ThreatIntelIndicators, a
+  matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1504, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: P1D
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - InitialAccess
 relevantTechniques:
 - T1078.004
-query: 'SigninLogs
-
-  | where ResultType == "0" and isnotempty(Location)
-
-  | summarize Countries = dcount(Location), CountryList = make_set(Location, 20), IPAddresses = make_set(IPAddress,
-  20), LastSeen = max(TimeGenerated) by UserPrincipalName
-
-  | where Countries >= 3
-
-  | project TimeGenerated = LastSeen, UserPrincipalName, Countries, CountryList, IPAddresses
-
-  '
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nSigninLogs\n| where TimeGenerated > ago(1d)\n| where ResultType\
+  \ == \"0\" and isnotempty(Location)\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators\
+  \ on IpKey\n| summarize Countries = dcount(Location), CountryList = make_set(Location, 20), IPAddresses\
+  \ = make_set(IPAddress, 20), LastSeen = max(TimeGenerated),\n    TIMatches = make_set_if(strcat(IPAddress,\
+  \ \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 5) by UserPrincipalName\n| where Countries\
+  \ >= 3\n| extend ThreatIntelMatch = strcat_array(TIMatches, \", \")\n| project TimeGenerated = LastSeen,\
+  \ UserPrincipalName, Countries, CountryList, IPAddresses, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -36,3 +38,5 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: UserPrincipalName
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

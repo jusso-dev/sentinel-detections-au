@@ -9,13 +9,14 @@ description: 'Detects changes to the tenant-wide authentication methods policy, 
   Settings Changed (soc_identity_domain_federation_changed), per-user MFA being disabled by Strong Authentication
   Disabled or Removed for a User (soc_identity_mfa_disabled_for_user), and cross-tenant access by Cross-Tenant
   Access, Synchronisation or Multitenant Organisation Trust Changed (soc_identity_cross_tenant_access_changed).
-  ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.'
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -24,19 +25,25 @@ tactics:
 relevantTechniques:
 - T1556.006
 - T1484
-query: "AuditLogs\n| where OperationName in~ (\"Authentication Methods Policy Update\", \"Authentication\
-  \ Methods Policy Reset\", \"Update authentication methods policy\", \"Update authorization policy\"\
-  , \"Update external user policy\")\n    or (OperationName =~ \"Update policy\" and tostring(TargetResources)\
-  \ has_any (\"Security Defaults\", \"securityDefaults\"))\n| where Result =~ \"success\"\n| extend InitiatingUser\
-  \ = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id),\
-  \ InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress),\
-  \ tostring(InitiatedBy.app.ipAddress)), Target = tostring(TargetResources[0].displayName)\n| extend\
-  \ Changes = replace_regex(tostring(TargetResources[0].modifiedProperties), @'\\\\', \"\")\n| extend\
-  \ HighRisk = tostring(TargetResources) has_any (\"Security Defaults\", \"securityDefaults\") or Changes\
-  \ contains '\"state\":\"enabled\"'\n| extend ChangeSummary = substring(Changes, 0, 1500)\n| project\
-  \ TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Target,\
-  \ HighRisk, ChangeSummary, TargetResources\n"
-version: 1.1.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName\
+  \ in~ (\"Authentication Methods Policy Update\", \"Authentication Methods Policy Reset\", \"Update authentication\
+  \ methods policy\", \"Update authorization policy\", \"Update external user policy\")\n    or (OperationName\
+  \ =~ \"Update policy\" and tostring(TargetResources) has_any (\"Security Defaults\", \"securityDefaults\"\
+  ))\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName),\
+  \ InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName),\
+  \ IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), Target\
+  \ = tostring(TargetResources[0].displayName)\n| extend Changes = replace_regex(tostring(TargetResources[0].modifiedProperties),\
+  \ @'\\\\', \"\")\n| extend HighRisk = tostring(TargetResources) has_any (\"Security Defaults\", \"securityDefaults\"\
+  ) or Changes contains '\"state\":\"enabled\"'\n| extend ChangeSummary = substring(Changes, 0, 1500)\n\
+  | extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated,\
+  \ OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Target, HighRisk, ChangeSummary,\
+  \ TargetResources, ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -58,3 +65,4 @@ customDetails:
   HighRisk: HighRisk
   InitiatingApp: InitiatingApp
   ChangeSummary: ChangeSummary
+  ThreatIntelMatch: ThreatIntelMatch

@@ -30,6 +30,61 @@ positive_cases:
       _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
       ClientInfo: azsdk-net
       _repeat: 3
+- name: Developer reads a vault for the first time, from an address in threat intelligence
+  tables:
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-11-25T03:00:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity:
+        claim:
+          appid: app-1
+          oid: oid-1
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s1?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity: &id001
+        claim:
+          appid: app-1
+          oid: oid-1
+          http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn: dev@contoso.example
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s1?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity: *id001
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s2?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity: *id001
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s3?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T03:30:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.30
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-01-30T03:30:00Z'
 negative_cases:
 - name: Application that reads the vault every day
   tables:

@@ -4,20 +4,42 @@ description: 'Detects an administrator or application dismissing a user''s risk,
   or user safe, or confirming a user compromised in Microsoft Entra ID Protection. An attacker who holds
   an administrator role can clear risk on an account they control so that risk-based Conditional Access
   stops challenging it, and triage mistakes hide real compromise. Check that each action matches a ticket
-  and that the actor is a member of the security operations team. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+  and that the actor is a member of the security operations team. If a threat intelligence feed writes
+  to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way.
+  ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - DefenseEvasion
 relevantTechniques:
 - T1562.001
-query: 'AuditLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AuditLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where LoggedByService =~ "Identity Protection" or Category =~ "IdentityProtection"
 
@@ -33,12 +55,15 @@ query: 'AuditLogs
   | mv-expand Target = TargetResources
 
   | extend TargetUser = coalesce(tostring(Target.userPrincipalName), tostring(Target.displayName)), TargetUserId
-  = tostring(Target.id)
+  = tostring(Target.id), IpKey = tolower(ActorIP)
 
-  | project TimeGenerated, OperationName, Result, Actor, ActorId, ActorIP, TargetUser, TargetUserId, CorrelationId
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated, OperationName, Result, Actor, ActorId, ActorIP, TargetUser, TargetUserId, CorrelationId,
+  ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -63,5 +88,6 @@ entityMappings:
 customDetails:
   Operation: OperationName
   Result: Result
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

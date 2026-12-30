@@ -6,14 +6,16 @@ description: >-
   an administrator role can clear risk on an account they control so that risk-based Conditional
   Access stops challenging it, and triage mistakes hide real compromise. Check that each action
   matches a ticket and that the actor is a member of the security operations team.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: SingleAlert
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -51,16 +54,28 @@ entity_mappings:
 custom_details:
   Operation: OperationName
   Result: Result
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AuditLogs
+  | where TimeGenerated > ago(1h)
   | where LoggedByService =~ "Identity Protection" or Category =~ "IdentityProtection"
   | where OperationName has_any ("Dismiss", "confirmSafe", "Confirm safe", "ConfirmSafe", "dismissUserRisk", "confirmCompromised")
   | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
   | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))
   | extend ActorIP = tostring(InitiatedBy.user.ipAddress)
   | mv-expand Target = TargetResources
-  | extend TargetUser = coalesce(tostring(Target.userPrincipalName), tostring(Target.displayName)), TargetUserId = tostring(Target.id)
-  | project TimeGenerated, OperationName, Result, Actor, ActorId, ActorIP, TargetUser, TargetUserId, CorrelationId
+  | extend TargetUser = coalesce(tostring(Target.userPrincipalName), tostring(Target.displayName)), TargetUserId = tostring(Target.id), IpKey = tolower(ActorIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationName, Result, Actor, ActorId, ActorIP, TargetUser, TargetUserId, CorrelationId, ThreatIntelMatch
 false_positives:
   - Security analysts closing investigated risk detections as part of normal triage.
   - Automation such as a SOAR playbook that dismisses risk after a verified password reset.
@@ -68,3 +83,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-investigate-risk
   - https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-remediate-unblock
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

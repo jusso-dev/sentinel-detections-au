@@ -4,8 +4,10 @@ description: >-
   Detects an established agent identity signing in from an autonomous system it has not used
   in the previous 14 days. Hosted agents normally run from a stable network, so a new one can
   mean a stolen blueprint credential.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -25,6 +27,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AADServicePrincipalSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -34,7 +37,22 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: ServicePrincipalName
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let AgentSignIns = AADServicePrincipalSignInLogs
       | where TimeGenerated > ago(14d)
       | extend AgentInfo = parse_json(Agent)
@@ -50,10 +68,15 @@ query: |
   | where TimeGenerated > ago(1h)
   | where ServicePrincipalId in (Established)
   | join kind=leftanti KnownNetworks on ServicePrincipalId, AutonomousSystemNumber
-  | summarize SignIns = count(), IPAddresses = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20) by ServicePrincipalName, ServicePrincipalId, AutonomousSystemNumber
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize SignIns = count(), IPAddresses = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5) by ServicePrincipalName, ServicePrincipalId, AutonomousSystemNumber
+  | extend ThreatIntelMatch = strcat_array(TIMatches, ", ")
+  | project-away TIMatches
 false_positives:
   - The agent moved to a new host or region.
   - Local agents on laptops that change networks.
 references:
   - https://learn.microsoft.com/en-us/entra/agent-id/sign-in-audit-logs-agents
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

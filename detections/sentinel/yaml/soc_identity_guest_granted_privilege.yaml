@@ -6,13 +6,15 @@ description: 'Detects a guest (external, #EXT#) user being given a directory rol
   not depend on an internal account and is easy to overlook. Guests are often added to Microsoft 365 and
   Teams groups for normal collaboration; add those group names to AllowedContainers, or remove "Add member
   to group" from the list, if that is too noisy. Role assignments and application ownership for guests
-  should always be reviewed. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.'
+  should always be reviewed. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405,
+  ISM-1650, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -21,19 +23,25 @@ tactics:
 relevantTechniques:
 - T1098.003
 - T1098
-query: "// Groups or applications that guests are routinely added to, by display name.\nlet AllowedContainers\
-  \ = dynamic([]);\nAuditLogs\n| where Result =~ \"success\"\n| where OperationName in~ (\"Add member\
-  \ to role\", \"Add eligible member to role\", \"Add member to group\", \"Add owner to group\",\n   \
-  \ \"Add owner to application\", \"Add owner to service principal\")\n| mv-expand Target = TargetResources\n\
-  | extend TargetUpn = tostring(Target.userPrincipalName)\n| where TargetUpn contains \"#EXT#\"\n| extend\
-  \ Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n\
-  | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n\
-  | extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend Container = tostring(TargetResources[1].displayName)\n\
-  | where Container !in~ (AllowedContainers)\n| extend RoleName = extract(@'Role\\.DisplayName[^\\]]*?newValue\\\
-  \\?\"\\s*:\\s*\\\\?\"\\\\?\"?([^\"\\\\]+)', 1, tostring(TargetResources))\n| project TimeGenerated,\
-  \ OperationName, Actor, ActorId, ActorIP, GuestUser = TargetUpn, GuestUserId = tostring(Target.id),\
-  \ Container, RoleName, CorrelationId\n"
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Groups or applications that guests are routinely added\
+  \ to, by display name.\nlet AllowedContainers = dynamic([]);\nAuditLogs\n| where TimeGenerated > ago(1h)\n\
+  | where Result =~ \"success\"\n| where OperationName in~ (\"Add member to role\", \"Add eligible member\
+  \ to role\", \"Add member to group\", \"Add owner to group\",\n    \"Add owner to application\", \"\
+  Add owner to service principal\")\n| mv-expand Target = TargetResources\n| extend TargetUpn = tostring(Target.userPrincipalName)\n\
+  | where TargetUpn contains \"#EXT#\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName),\
+  \ tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id),\
+  \ tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n\
+  | extend Container = tostring(TargetResources[1].displayName)\n| where Container !in~ (AllowedContainers)\n\
+  | extend RoleName = extract(@'Role\\.DisplayName[^\\]]*?newValue\\\\?\"\\s*:\\s*\\\\?\"\\\\?\"?([^\"\
+  \\\\]+)', 1, tostring(TargetResources))\n| extend IpKey = tolower(ActorIP)\n| lookup kind=leftouter\
+  \ Indicators on IpKey\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, GuestUser =\
+  \ TargetUpn, GuestUserId = tostring(Target.id), Container, RoleName, CorrelationId, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -59,5 +67,6 @@ customDetails:
   Operation: OperationName
   Container: Container
   RoleName: RoleName
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

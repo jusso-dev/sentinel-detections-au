@@ -21,7 +21,7 @@
         "description": "Detects a Node.js runtime, including a renamed copy, started from a user-writable folder by a script host, shell or installer, and a Run key named like EdgeUpdate that does not point to the real Microsoft Edge updater. Both were used in the help desk impersonation intrusions Microsoft described in 2026, where a portable Node.js runtime runs a JavaScript backdoor. Developer tools that bundle Node.js are excluded by path. Extend DeveloperPaths for developer machines. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
         "severity": "Medium",
         "enabled": false,
-        "query": "let DeveloperPaths = dynamic([\"Microsoft VS Code\", \"cursor\", \"nvm\", \"fnm\", \"volta\", \"npm-cache\", \"JetBrains\", \"Postman\", \"GitHubDesktop\", \"node_modules\", \"ms-playwright\", \"Programs\\\\nodejs\"]);\nlet Node = DeviceProcessEvents\n    | where ProcessVersionInfoOriginalFileName =~ \"node.exe\" or FileName =~ \"node.exe\"\n    | where FolderPath matches regex @\"(?i)\\\\(appdata|programdata|temp|users\\\\public)\\\\\" and not(FolderPath has_any (DeveloperPaths))\n    | where InitiatingProcessFileName in~ (\"wscript.exe\", \"cscript.exe\", \"cmd.exe\", \"powershell.exe\", \"msiexec.exe\", \"mshta.exe\", \"explorer.exe\")\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, Finding = iff(FileName =~ \"node.exe\", \"Portable Node.js\", \"Renamed Node.js\"),\n        Evidence = strcat(FolderPath, \" | \", ProcessCommandLine, \" | parent \", InitiatingProcessFileName);\nlet RunKey = DeviceRegistryEvents\n    | where ActionType == \"RegistryValueSet\" and RegistryKey has @\"\\CurrentVersion\\Run\" and RegistryValueName contains \"EdgeUpdate\"\n    | where RegistryValueData !has @\"\\Microsoft\\EdgeUpdate\\\"\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Finding = \"Fake EdgeUpdate Run key\", Evidence = RegistryValueData;\nunion Node, RunKey\n| summarize arg_max(TimeGenerated, ReportId), StartTime = min(TimeGenerated), Findings = strcat_array(make_set(Finding, 5), \"; \"), Evidence = strcat_array(make_set(Evidence, 15), \" || \")\n    by DeviceId, DeviceName, AccountName\n| extend Evidence = substring(Evidence, 0, 1500)",
+        "query": "let DeveloperPaths = dynamic([\"Microsoft VS Code\", \"cursor\", \"nvm\", \"fnm\", \"volta\", \"npm-cache\", \"JetBrains\", \"Postman\", \"GitHubDesktop\", \"node_modules\", \"ms-playwright\", \"Programs\\\\nodejs\"]);\nlet Node = DeviceProcessEvents\n    | where ProcessVersionInfoOriginalFileName =~ \"node.exe\" or FileName =~ \"node.exe\"\n    | where FolderPath matches regex @\"(?i)\\\\(appdata|programdata|temp|users\\\\public)\\\\\" and not(FolderPath has_any (DeveloperPaths))\n    | where InitiatingProcessFileName in~ (\"wscript.exe\", \"cscript.exe\", \"cmd.exe\", \"powershell.exe\", \"msiexec.exe\", \"mshta.exe\", \"explorer.exe\")\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, Finding = iff(FileName =~ \"node.exe\", \"Portable Node.js\", \"Renamed Node.js\"),\n        Evidence = strcat(FolderPath, \" | \", ProcessCommandLine, \" | parent \", InitiatingProcessFileName), CommandLine = ProcessCommandLine;\nlet RunKey = DeviceRegistryEvents\n    | where ActionType == \"RegistryValueSet\" and RegistryKey has @\"\\CurrentVersion\\Run\" and RegistryValueName contains \"EdgeUpdate\"\n    | where RegistryValueData !has @\"\\Microsoft\\EdgeUpdate\\\"\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Finding = \"Fake EdgeUpdate Run key\", Evidence = RegistryValueData, CommandLine = RegistryValueData;\nunion Node, RunKey\n| summarize arg_max(TimeGenerated, ReportId, CommandLine), StartTime = min(TimeGenerated), Findings = strcat_array(make_set(Finding, 5), \"; \"), Evidence = strcat_array(make_set(Evidence, 15), \" || \")\n    by DeviceId, DeviceName, AccountName\n| extend Evidence = substring(Evidence, 0, 1500)",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -78,6 +78,15 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "CommandLine"
               }
             ]
           }

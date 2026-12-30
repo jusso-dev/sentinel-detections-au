@@ -1,21 +1,42 @@
 id: 3a5811be-5773-599d-b54d-12208a50df85
 name: Repeated MFA Prompts Denied or Ignored
 description: 'Detects a user who fails or ignores several multi-factor authentication prompts in an hour.
-  The password is already known to whoever is signing in. ISM controls: ISM-0580, ISM-1405, ISM-1504,
-  ISM-1683.'
+  The password is already known to whoever is signing in. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1504, ISM-1683.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - CredentialAccess
 relevantTechniques:
 - T1621
-query: 'SigninLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  SigninLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where ResultType == "500121"
 
@@ -24,10 +45,14 @@ query: 'SigninLogs
 
   | where Prompts >= 5
 
-  | project TimeGenerated, UserPrincipalName, IPAddress, Prompts, IPAddresses, Apps
+  | extend IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated, UserPrincipalName, IPAddress, Prompts, IPAddresses, Apps, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -41,3 +66,5 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

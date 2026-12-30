@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Successful Sign-In From an Anonymising Network",
-        "description": "Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy, Tor, a known malicious or malware-infected address, a suspicious address or a nation-state address. The sign-in succeeded, so the password (and any MFA) was satisfied from that network. Check the autonomous system number and user agent, and whether the user normally uses a privacy VPN. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy, Tor, a known malicious or malware-infected address, a suspicious address or a nation-state address. The sign-in succeeded, so the password (and any MFA) was satisfied from that network. Check the autonomous system number and user agent, and whether the user normally uses a privacy VPN. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "Medium",
         "enabled": true,
-        "query": "SigninLogs\n| where ResultType == \"0\"\n| extend RiskEvents = strcat(tostring(column_ifexists(\"RiskEventTypes_V2\", \"\")), \" \", RiskEventTypes)\n| where RiskEvents has_any (\"anonymizedIPAddress\", \"maliciousIPAddress\", \"malwareInfectedIPAddress\", \"suspiciousIPAddress\", \"nationStateIP\")\n| extend Asn = tostring(AutonomousSystemNumber)\n| project TimeGenerated, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, RiskEvents, RiskLevelDuringSignIn, ConditionalAccessStatus, AuthenticationRequirement, UserAgent",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nSigninLogs\n| where TimeGenerated > ago(1h)\n| where ResultType == \"0\"\n| extend RiskEvents = strcat(tostring(column_ifexists(\"RiskEventTypes_V2\", \"\")), \" \", RiskEventTypes)\n| where RiskEvents has_any (\"anonymizedIPAddress\", \"maliciousIPAddress\", \"malwareInfectedIPAddress\", \"suspiciousIPAddress\", \"nationStateIP\")\n| extend Asn = tostring(AutonomousSystemNumber), IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, RiskEvents, RiskLevelDuringSignIn, ConditionalAccessStatus, AuthenticationRequirement, UserAgent, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -61,7 +61,8 @@
           "Country": "Location",
           "Asn": "Asn",
           "CAStatus": "ConditionalAccessStatus",
-          "AuthRequirement": "AuthenticationRequirement"
+          "AuthRequirement": "AuthenticationRequirement",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {

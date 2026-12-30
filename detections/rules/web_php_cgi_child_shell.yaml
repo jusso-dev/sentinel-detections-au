@@ -4,7 +4,7 @@ description: >-
   Detects PHP interpreter or PHP-FPM/CGI worker processes launching OS shells or network
   download utilities, indicating exploitation of critical PHP vulnerabilities.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -36,12 +36,32 @@ required_data_connectors:
 entity_mappings:
   - entity_type: Host
     field_mappings:
-      - identifier: HostName
+      - identifier: FullName
         column_name: DeviceName
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   period: 1H
   category: Execution
@@ -56,7 +76,8 @@ query: |
   DeviceProcessEvents
   | where InitiatingProcessFileName startswith "php"
   | where FileName in~ ("sh", "bash", "dash", "cmd.exe", "powershell.exe", "curl", "wget", "python3", "perl")
-  | project Timestamp, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - PHP applications that intentionally invoke shell utilities via exec or proc_open.
 references:

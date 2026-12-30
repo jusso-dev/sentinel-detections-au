@@ -6,47 +6,55 @@ description: 'Detects changes that weaken Azure Backup before data is destroyed,
   writes in either vault type, which can cut retention, and on the removal of multi-user authorisation
   through a resource guard proxy or resource guard deletion. Vault settings are read from the parsed request
   body, so ordinary vault updates do not alert. The alert is raised once, in the hour the successful result
-  arrives. The Azure Backup Protection Removed rule covers deletions. ISM controls: ISM-0580, ISM-1405,
-  ISM-1511.'
+  arrives. The Azure Backup Protection Removed rule covers deletions. If a threat intelligence feed writes
+  to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the
+  rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1511.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - Impact
 relevantTechniques:
 - T1490
-query: "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.RecoveryServices/vaults/backupconfig/write\"\
-  , \"Microsoft.RecoveryServices/vaults/write\", \"Microsoft.RecoveryServices/vaults/backupPolicies/write\"\
-  , \"Microsoft.RecoveryServices/vaults/backupResourceGuardProxies/delete\", \"Microsoft.DataProtection/backupVaults/write\"\
-  , \"Microsoft.DataProtection/backupVaults/backupPolicies/write\", \"Microsoft.DataProtection/backupVaults/backupResourceGuardProxies/delete\"\
-  , \"Microsoft.DataProtection/resourceGuards/delete\")\n| extend Details = todynamic(Properties)\n| extend\
-  \ RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded\
-  \ = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request\
-  \ body is often only in the Start record, and the outcome only in a later one, so read them together.\n\
-  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt,\
-  \ Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)),\
-  \ CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId),\
-  \ ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody))\
-  \ by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result\
-  \ arrives.\n| where CompletedIngestedAt > ago(1h)\n| extend Props = todynamic(RequestBody).properties,\
-  \ Operation = tolower(OperationNameValue)\n// Recovery Services vaults use softDeleteFeatureState or\
-  \ softDeleteSettings.softDeleteState; Backup vaults use softDeleteSettings.state.\n| extend SoftDelete\
-  \ = coalesce(tostring(Props.softDeleteFeatureState), tostring(Props.securitySettings.softDeleteSettings.softDeleteState),\
-  \ tostring(Props.securitySettings.softDeleteSettings.state)),\n    Immutability = tostring(Props.securitySettings.immutabilitySettings.state),\n\
-  \    EnhancedSecurity = tostring(Props.enhancedSecurityState)\n| extend Weakened = SoftDelete in~ (\"\
-  Disabled\", \"Off\") or Immutability =~ \"Disabled\" or EnhancedSecurity =~ \"Disabled\"\n| extend Change\
-  \ = case(\n    Operation endswith \"backupresourceguardproxies/delete\" or Operation endswith \"resourceguards/delete\"\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1d)\n| where OperationNameValue\
+  \ in~ (\"Microsoft.RecoveryServices/vaults/backupconfig/write\", \"Microsoft.RecoveryServices/vaults/write\"\
+  , \"Microsoft.RecoveryServices/vaults/backupPolicies/write\", \"Microsoft.RecoveryServices/vaults/backupResourceGuardProxies/delete\"\
+  , \"Microsoft.DataProtection/backupVaults/write\", \"Microsoft.DataProtection/backupVaults/backupPolicies/write\"\
+  , \"Microsoft.DataProtection/backupVaults/backupResourceGuardProxies/delete\", \"Microsoft.DataProtection/resourceGuards/delete\"\
+  )\n| extend Details = todynamic(Properties)\n| extend RequestBody = coalesce(tostring(Details.requestbody),\
+  \ tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"\
+  ), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome\
+  \ only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded),\
+  \ CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue),\
+  \ Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)),\
+  \ SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody =\
+  \ take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n\
+  // Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n|\
+  \ extend Props = todynamic(RequestBody).properties, Operation = tolower(OperationNameValue)\n// Recovery\
+  \ Services vaults use softDeleteFeatureState or softDeleteSettings.softDeleteState; Backup vaults use\
+  \ softDeleteSettings.state.\n| extend SoftDelete = coalesce(tostring(Props.softDeleteFeatureState),\
+  \ tostring(Props.securitySettings.softDeleteSettings.softDeleteState), tostring(Props.securitySettings.softDeleteSettings.state)),\n\
+  \    Immutability = tostring(Props.securitySettings.immutabilitySettings.state),\n    EnhancedSecurity\
+  \ = tostring(Props.enhancedSecurityState)\n| extend Weakened = SoftDelete in~ (\"Disabled\", \"Off\"\
+  ) or Immutability =~ \"Disabled\" or EnhancedSecurity =~ \"Disabled\"\n| extend Change = case(\n   \
+  \ Operation endswith \"backupresourceguardproxies/delete\" or Operation endswith \"resourceguards/delete\"\
   , \"Multi-user authorisation removed\",\n    Weakened, \"Soft delete, immutability or enhanced security\
   \ turned off\",\n    Operation endswith \"backupconfig/write\", \"Vault security configuration changed\"\
   ,\n    Operation endswith \"backuppolicies/write\", \"Backup policy written\",\n    \"\")\n| where isnotempty(Change)\n\
-  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,\
-  \ ResourceId, SoftDelete, Immutability, EnhancedSecurity, CorrelationId\n"
-version: 1.1.0
+  | extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated,\
+  \ Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, SoftDelete,\
+  \ Immutability, EnhancedSecurity, CorrelationId, ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -69,5 +77,6 @@ customDetails:
   Operation: OperationNameValue
   SoftDelete: SoftDelete
   Immutability: Immutability
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

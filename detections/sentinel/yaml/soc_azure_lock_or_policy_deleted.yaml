@@ -5,13 +5,14 @@ description: 'Detects a guardrail being removed. It alerts when a resource lock 
   assignment in place but stops it denying or remediating anything. Changes by the identities in ApprovedCallers,
   such as a landing zone pipeline, are ignored. The Azure Monitoring, Alerting or Data Collection Removed
   rule and the Defender for Cloud Plan, Protection or Alerting Weakened rule cover other defence changes.
-  ISM controls: ISM-0580, ISM-1405.'
+  If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -19,26 +20,33 @@ tactics:
 relevantTechniques:
 - T1562.001
 query: "// Add identities that manage policy and locks, such as a landing zone pipeline.\nlet ApprovedCallers\
-  \ = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.Authorization/locks/delete\"\
-  , \"Microsoft.Authorization/policyAssignments/delete\", \"Microsoft.Authorization/policyExemptions/write\"\
-  , \"Microsoft.Authorization/policyAssignments/write\")\n| extend Details = todynamic(Properties)\n|\
-  \ extend Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody),\
-  \ tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\\\\" ]', \"\")\n| extend Succeeded\
-  \ = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request\
-  \ body is often only in the Start record, and the outcome only in a later one, so read them together.\n\
-  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt,\
-  \ Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)),\
-  \ CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId),\
-  \ ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body, isnotempty(Body)) by CorrelationId,\
-  \ ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where\
-  \ CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend Operation = tolower(OperationNameValue)\n\
-  | extend Change = case(\n    Operation endswith \"locks/delete\", \"Resource lock deleted\",\n    Operation\
-  \ endswith \"policyassignments/delete\", \"Policy assignment deleted\",\n    Operation endswith \"policyexemptions/write\"\
-  , \"Policy exemption written\",\n    Operation endswith \"policyassignments/write\" and Body contains\
-  \ \"enforcementMode:DoNotEnforce\", \"Policy assignment set to DoNotEnforce\",\n    \"\")\n| where isnotempty(Change)\n\
-  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,\
-  \ ResourceId, CorrelationId\n"
-version: 1.1.0
+  \ = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where\
+  \ ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1d)\n| where OperationNameValue\
+  \ in~ (\"Microsoft.Authorization/locks/delete\", \"Microsoft.Authorization/policyAssignments/delete\"\
+  , \"Microsoft.Authorization/policyExemptions/write\", \"Microsoft.Authorization/policyAssignments/write\"\
+  )\n| extend Details = todynamic(Properties)\n| extend Body = replace_regex(coalesce(tostring(Details.requestbody),\
+  \ tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\\
+  \\\" ]', \"\")\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt\
+  \ = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in\
+  \ a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded),\
+  \ CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue),\
+  \ Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)),\
+  \ SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body,\
+  \ isnotempty(Body)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the\
+  \ successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n\
+  | extend Operation = tolower(OperationNameValue)\n| extend Change = case(\n    Operation endswith \"\
+  locks/delete\", \"Resource lock deleted\",\n    Operation endswith \"policyassignments/delete\", \"\
+  Policy assignment deleted\",\n    Operation endswith \"policyexemptions/write\", \"Policy exemption\
+  \ written\",\n    Operation endswith \"policyassignments/write\" and Body contains \"enforcementMode:DoNotEnforce\"\
+  , \"Policy assignment set to DoNotEnforce\",\n    \"\")\n| where isnotempty(Change)\n| extend IpKey\
+  \ = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated,\
+  \ Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId,\
+  \ ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -59,5 +67,6 @@ entityMappings:
 customDetails:
   Change: Change
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

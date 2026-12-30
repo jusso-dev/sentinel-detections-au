@@ -6,15 +6,17 @@ description: Detects an Azure custom role being created or updated with a wildca
   assignment. A custom role like this can be assigned quietly later and give the same power as Owner
   while avoiding rules that watch built-in privileged roles. Only the actions and dataActions lists are
   checked, so wildcards in notActions do not alert. The alert is raised once, in the hour the successful
-  result arrives. The Privileged Role Assigned in Azure rule covers built-in roles.
+  result arrives. The Privileged Role Assigned in Azure rule covers built-in roles. If a threat
+  intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address is added
+  to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -28,6 +30,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -48,9 +51,20 @@ entity_mappings:
 custom_details:
   RoleName: RoleName
   DangerousActions: DangerousActions
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue =~ "Microsoft.Authorization/roleDefinitions/write"
   | extend Details = todynamic(Properties)
   | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
@@ -64,7 +78,9 @@ query: |
   | extend Matches = extract_all(@'(?i)"(\*|Microsoft\.Authorization/\*|Microsoft\.Authorization/\*/write|Microsoft\.Authorization/roleAssignments/write|Microsoft\.Authorization/roleDefinitions/write|Microsoft\.Compute/virtualMachines/runCommand/action|Microsoft\.Compute/virtualMachines/extensions/write|Microsoft\.Storage/storageAccounts/listKeys/action|Microsoft\.KeyVault/vaults/secrets/getSecret/action|Microsoft\.KeyVault/vaults/\*|Microsoft\.ManagedIdentity/userAssignedIdentities/\*/assign/action|\*/write|\*/action)"', Granted)
   | where array_length(Matches) > 0
   | extend RoleName = extract(@'"roleName"\s*:\s*"([^"]+)"', 1, RawBody), DangerousActions = strcat_array(set_union(Matches, dynamic([])), ", ")
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, RoleName, DangerousActions, Definition = substring(RawBody, 0, 1500), CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, RoleName, DangerousActions, Definition = substring(RawBody, 0, 1500), CorrelationId, ThreatIntelMatch
 false_positives:
   - Platform teams building narrowly scoped operator roles that include run command or key listing.
 references:
@@ -72,3 +88,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/role-based-access-control/role-definitions
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://attack.mitre.org/techniques/T1098/003/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

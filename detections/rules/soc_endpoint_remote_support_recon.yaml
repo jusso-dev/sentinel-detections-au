@@ -9,7 +9,7 @@ description: >-
   user by phone, not by chat. Related rules: Remote Access Tool Running and Remote Access Tool
   Never Seen in the Organisation Before.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -28,6 +28,7 @@ techniques:
   - T1219
   - T1082
   - T1033
+  - T1219.002
 ism_controls:
   - ISM-0580
   - ISM-1405
@@ -49,6 +50,10 @@ entity_mappings:
         column_name: AccountName
       - identifier: FullName
         column_name: AccountUpn
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: SampleCommand
 custom_details:
   RemoteTool: RemoteTool
   ReconTools: ReconTools
@@ -70,6 +75,7 @@ query: |
   | summarize SessionStart = min(SessionStart), LastRecon = max(ReconTime), ReconTools = dcount(ReconTool), Commands = make_set(ProcessCommandLine, 30)
       by DeviceId, DeviceName, AccountName, AccountUpn, RemoteTool
   | where ReconTools >= 3 and LastRecon > ago(75m)
+  | extend SampleCommand = tostring(Commands[0])
 false_positives:
   - Help desk staff troubleshooting network or account problems during a genuine support session.
 references:

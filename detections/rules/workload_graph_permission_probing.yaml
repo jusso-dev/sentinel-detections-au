@@ -4,14 +4,16 @@ description: >-
   Detects a service principal being refused by five or more kinds of Microsoft Graph resource
   within an hour, none of which refused it in the previous two days. Attackers do this to find
   out what a stolen application can reach.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P2D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: AlertPerResult
@@ -25,6 +27,7 @@ ism_controls:
   - ISM-1650
 tables:
   - MicrosoftGraphActivityLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -46,7 +49,17 @@ custom_details:
   Requests: Requests
   UserAgents: UserAgents
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -56,6 +69,7 @@ query: |
       | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;
   let MinimumEndpoints = 5;
   MicrosoftGraphActivityLogs
+  | where TimeGenerated > ago(2d)
   | where ResponseStatusCode == 403 and isempty(UserId) and isnotempty(ServicePrincipalId)
   // Keep the resource after the version, such as "users" in /v1.0/users/{id}.
   | extend Endpoint = tolower(extract("^https?://[^/]+/[^/]+/([^/?(]+)", 1, RequestUri)), Id = tolower(ServicePrincipalId), IngestedAt = ingestion_time()
@@ -66,7 +80,9 @@ query: |
   | where EndpointCount >= MinimumEndpoints
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "probing"
-  | project TimeGenerated = LastDenied, ServicePrincipalId = Id, AppId, IPAddress, EndpointCount, DeniedEndpoints = strcat_array(DeniedEndpoints, ", "), Requests, UserAgents = strcat_array(UserAgents, ", "), Tier
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastDenied, ServicePrincipalId = Id, AppId, IPAddress, EndpointCount, DeniedEndpoints = strcat_array(DeniedEndpoints, ", "), Requests, UserAgents = strcat_array(UserAgents, ", "), Tier, ThreatIntelMatch
 false_positives:
   - A new release that calls Microsoft Graph before its permissions are approved.
   - Security posture tools that check many resources.
@@ -74,3 +90,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/microsoftgraphactivitylogs
   - https://learn.microsoft.com/en-us/graph/microsoft-graph-activity-logs-overview
   - https://attack.mitre.org/techniques/T1526/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

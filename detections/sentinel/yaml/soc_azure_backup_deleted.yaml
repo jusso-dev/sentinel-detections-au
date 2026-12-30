@@ -5,20 +5,41 @@ description: 'Detects a Recovery Services or Backup vault, protected item, prote
   or encrypt data so it cannot be recovered. Removing a backup policy stops every item that uses it from
   being backed up. The Azure Backup Security Settings Weakened or Policy Changed rule covers soft delete,
   immutability and multi-user authorisation, and Mass Deletion of Azure Resources covers wider destruction.
-  ISM controls: ISM-0580, ISM-1405, ISM-1511.'
+  If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1511.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - Impact
 relevantTechniques:
 - T1490
-query: 'AzureActivity
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AzureActivity
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationNameValue in~ ("Microsoft.RecoveryServices/vaults/delete", "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete",
   "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/delete", "Microsoft.RecoveryServices/vaults/backupPolicies/delete",
@@ -27,11 +48,15 @@ query: 'AzureActivity
 
   | where ActivityStatusValue in~ ("Success", "Succeeded")
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
-  ResourceId, CorrelationId
+  ResourceId, CorrelationId, ThreatIntelMatch
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -52,5 +77,6 @@ entityMappings:
 customDetails:
   Operation: OperationNameValue
   SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

@@ -1,22 +1,44 @@
 id: 724d8d02-ed06-5be9-b364-4ee153340639
 name: Successful Sign-In From Outside Expected Countries
 description: 'Detects a successful member sign-in from a country that is not on the expected list. Set
-  the list to where your staff work before enabling this rule. ISM controls: ISM-0580, ISM-1405, ISM-1504.'
+  the list to where your staff work before enabling this rule. If a threat intelligence feed writes to
+  ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way.
+  ISM controls: ISM-0580, ISM-1405, ISM-1504.'
 severity: Low
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - InitialAccess
 relevantTechniques:
 - T1078.004
-query: 'let ExpectedCountries = dynamic(["AU", "NZ"]);
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  let ExpectedCountries = dynamic(["AU", "NZ"]);
 
   SigninLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where ResultType == "0" and UserType =~ "Member"
 
@@ -25,10 +47,14 @@ query: 'let ExpectedCountries = dynamic(["AU", "NZ"]);
   | summarize SignIns = count(), Apps = make_set(AppDisplayName, 10), LastSeen = max(TimeGenerated) by
   UserPrincipalName, IPAddress, Location
 
-  | project TimeGenerated = LastSeen, UserPrincipalName, IPAddress, Location, SignIns, Apps
+  | extend IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated = LastSeen, UserPrincipalName, IPAddress, Location, SignIns, Apps, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -42,3 +68,5 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

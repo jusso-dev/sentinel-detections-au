@@ -5,14 +5,16 @@ description: >-
   Accounts, Project Collection Build Administrators, Project Administrators, Build
   Administrators, Release Administrators or Endpoint Administrators. CollectionWide is true when
   the group applies to the whole organisation, which deserves faster review.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added
+  to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT3H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: AlertPerResult
@@ -20,7 +22,7 @@ tactics:
   - Persistence
   - PrivilegeEscalation
 techniques:
-  - T1098
+  - T1098.003
 ism_controls:
   - ISM-0580
   - ISM-1405
@@ -28,6 +30,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AzureDevOpsAuditing
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -42,14 +45,26 @@ custom_details:
   Organisation: Organisation
   ProjectName: ProjectName
   CollectionWide: CollectionWide
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureDevOpsAuditing
   | where ingestion_time() > ago(1h)
   | where OperationName == "Group.UpdateGroupMembership.Add"
   | where Details has_any ("Project Collection Administrators", "Project Collection Service Accounts", "Project Collection Build Administrators", "Project Administrators", "Build Administrators", "Release Administrators", "Endpoint Administrators")
   | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),
       CollectionWide = Details has "Project Collection"
-  | project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, CollectionWide
+  | extend IpKey = tolower(IpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, CollectionWide, ThreatIntelMatch
 false_positives:
   - Onboarding of a new administrator through an approved request.
   - Project creation, which adds the creator to Project Administrators.
@@ -57,4 +72,5 @@ references:
   - https://learn.microsoft.com/en-us/azure/devops/organizations/security/permissions
   - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
-  - https://attack.mitre.org/techniques/T1098/
+  - https://attack.mitre.org/techniques/T1098/003/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

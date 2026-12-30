@@ -7,14 +7,16 @@ description: >-
   administrators before they can respond, or hide their activity. Offboarding scripts and
   directory clean-up can do the same, so exclude known automation accounts by name once they are
   documented, and check whether the changes were planned.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -47,8 +50,19 @@ custom_details:
   Targets: Targets
   Operations: OperationList
   TargetList: TargetSample
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AuditLogs
+  | where TimeGenerated > ago(1h)
   | where OperationName in~ ("Delete user", "Hard Delete user", "Disable account", "Remove member from role", "Delete group",
       "Remove service principal", "Delete application", "Delete conditional access policy")
   | where Result =~ "success"
@@ -56,7 +70,9 @@ query: |
   | summarize Targets = dcount(Target), TargetList = make_set(Target, 50), Operations = make_set(OperationName, 10), InitiatingUserId = take_any(InitiatingUserId), IPAddress = take_any(IPAddress), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp
   | where Targets >= 10
   | extend OperationList = strcat_array(Operations, ", "), TargetSample = substring(strcat_array(TargetList, ", "), 0, 1000)
-  | project TimeGenerated = LastSeen, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Targets, OperationList, TargetSample, TargetList
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastSeen, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Targets, OperationList, TargetSample, TargetList, ThreatIntelMatch
 false_positives:
   - Offboarding scripts and directory synchronisation changes.
   - Planned clean-up of stale groups, applications or role memberships.
@@ -64,3 +80,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1531/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

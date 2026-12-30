@@ -8,13 +8,15 @@ description: 'Detects a successful interactive sign-in by a privileged account w
   are those listed in PrivilegedUsers plus any account whose name starts with adm- or admin. Fill PrivilegedUsers
   from your administrator list or a watchlist, and change the prefixes to match your naming standard.
   Sign-ins that reuse an earlier MFA claim ("Previously satisfied") also alert, which shows where a session
-  was not established with a phishing-resistant method. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.'
+  was not established with a phishing-resistant method. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1504, ISM-1683.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -22,17 +24,24 @@ tactics:
 - DefenseEvasion
 relevantTechniques:
 - T1078.004
-query: "// Privileged accounts by user principal name, for example from _GetWatchlist(\"PrivilegedUsers\"\
-  ).\nlet PrivilegedUsers = dynamic([]);\nlet PhishingResistantMethods = dynamic([\"FIDO2 security key\"\
-  , \"Windows Hello for Business\", \"Passkey\", \"X.509 Certificate\",\n    \"Certificate-based authentication\"\
-  , \"Passkey (device-bound)\", \"Platform Credential\"]);\nSigninLogs\n| where ResultType == \"0\"\n\
-  | where UserPrincipalName in~ (PrivilegedUsers) or UserPrincipalName startswith \"adm-\" or UserPrincipalName\
-  \ startswith \"admin\"\n| mv-expand Step = todynamic(AuthenticationDetails)\n| summarize Methods = make_set(tostring(Step.authenticationMethod),\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Privileged accounts by user principal name, for example\
+  \ from _GetWatchlist(\"PrivilegedUsers\").\nlet PrivilegedUsers = dynamic([]);\nlet PhishingResistantMethods\
+  \ = dynamic([\"FIDO2 security key\", \"Windows Hello for Business\", \"Passkey\", \"X.509 Certificate\"\
+  ,\n    \"Certificate-based authentication\", \"Passkey (device-bound)\", \"Platform Credential\"]);\n\
+  SigninLogs\n| where TimeGenerated > ago(1h)\n| where ResultType == \"0\"\n| where UserPrincipalName\
+  \ in~ (PrivilegedUsers) or UserPrincipalName startswith \"adm-\" or UserPrincipalName startswith \"\
+  admin\"\n| mv-expand Step = todynamic(AuthenticationDetails)\n| summarize Methods = make_set(tostring(Step.authenticationMethod),\
   \ 10)\n    by TimeGenerated, UserPrincipalName, UserId, IPAddress, AppDisplayName, CorrelationId, Country\
   \ = tostring(LocationDetails.countryOrRegion)\n| where not(Methods has_any (PhishingResistantMethods))\n\
-  | extend MethodList = strcat_array(Methods, \", \")\n| project TimeGenerated, UserPrincipalName, UserId,\
-  \ IPAddress, AppDisplayName, Country, MethodList, CorrelationId\n"
-version: 1.0.0
+  | extend MethodList = strcat_array(Methods, \", \"), IpKey = tolower(IPAddress)\n| lookup kind=leftouter\
+  \ Indicators on IpKey\n| project TimeGenerated, UserPrincipalName, UserId, IPAddress, AppDisplayName,\
+  \ Country, MethodList, CorrelationId, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -56,5 +65,6 @@ customDetails:
   Methods: MethodList
   Country: Country
   CorrelationId: CorrelationId
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

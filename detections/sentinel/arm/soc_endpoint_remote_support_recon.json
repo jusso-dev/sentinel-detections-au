@@ -21,7 +21,7 @@
         "description": "Detects three or more different discovery commands, such as whoami, nltest, net, systeminfo or AdFind, within about 30 minutes of Quick Assist or another remote support tool starting on the same device. This is the hands-on step of the fake IT support campaigns where attackers call or message staff through Microsoft Teams and ask them to start a remote session, as described by Microsoft. Real support staff can trigger it, so confirm the session with the user by phone, not by chat. Related rules: Remote Access Tool Running and Remote Access Tool Never Seen in the Organisation Before. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": false,
-        "query": "let RemoteTools = dynamic([\"quickassist.exe\", \"anydesk.exe\", \"teamviewer.exe\", \"rustdesk.exe\", \"screenconnect.windowsclient.exe\", \"ultraviewer_desktop.exe\", \"supremo.exe\"]);\nlet ReconTools = dynamic([\"whoami.exe\", \"systeminfo.exe\", \"nltest.exe\", \"net.exe\", \"ipconfig.exe\", \"arp.exe\", \"route.exe\", \"quser.exe\", \"tasklist.exe\", \"nslookup.exe\", \"netstat.exe\", \"klist.exe\", \"cmdkey.exe\", \"dsquery.exe\", \"adfind.exe\", \"hostname.exe\"]);\nlet Sessions = DeviceProcessEvents\n    | where TimeGenerated > ago(2h)\n    | where FileName in~ (RemoteTools)\n    | distinct DeviceId, RemoteTool = tolower(FileName), SessionStart = bin(TimeGenerated, 10m);\nDeviceProcessEvents\n| where TimeGenerated > ago(2h)\n| where FileName in~ (ReconTools)\n| project ReconTime = TimeGenerated, DeviceId, DeviceName, AccountName, AccountUpn, ReconTool = tolower(FileName), ProcessCommandLine\n| join kind=inner Sessions on DeviceId\n| where ReconTime between (SessionStart .. (SessionStart + 40m))\n| summarize SessionStart = min(SessionStart), LastRecon = max(ReconTime), ReconTools = dcount(ReconTool), Commands = make_set(ProcessCommandLine, 30)\n    by DeviceId, DeviceName, AccountName, AccountUpn, RemoteTool\n| where ReconTools >= 3 and LastRecon > ago(75m)",
+        "query": "let RemoteTools = dynamic([\"quickassist.exe\", \"anydesk.exe\", \"teamviewer.exe\", \"rustdesk.exe\", \"screenconnect.windowsclient.exe\", \"ultraviewer_desktop.exe\", \"supremo.exe\"]);\nlet ReconTools = dynamic([\"whoami.exe\", \"systeminfo.exe\", \"nltest.exe\", \"net.exe\", \"ipconfig.exe\", \"arp.exe\", \"route.exe\", \"quser.exe\", \"tasklist.exe\", \"nslookup.exe\", \"netstat.exe\", \"klist.exe\", \"cmdkey.exe\", \"dsquery.exe\", \"adfind.exe\", \"hostname.exe\"]);\nlet Sessions = DeviceProcessEvents\n    | where TimeGenerated > ago(2h)\n    | where FileName in~ (RemoteTools)\n    | distinct DeviceId, RemoteTool = tolower(FileName), SessionStart = bin(TimeGenerated, 10m);\nDeviceProcessEvents\n| where TimeGenerated > ago(2h)\n| where FileName in~ (ReconTools)\n| project ReconTime = TimeGenerated, DeviceId, DeviceName, AccountName, AccountUpn, ReconTool = tolower(FileName), ProcessCommandLine\n| join kind=inner Sessions on DeviceId\n| where ReconTime between (SessionStart .. (SessionStart + 40m))\n| summarize SessionStart = min(SessionStart), LastRecon = max(ReconTime), ReconTools = dcount(ReconTool), Commands = make_set(ProcessCommandLine, 30)\n    by DeviceId, DeviceName, AccountName, AccountUpn, RemoteTool\n| where ReconTools >= 3 and LastRecon > ago(75m)\n| extend SampleCommand = tostring(Commands[0])",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT3H",
         "triggerOperator": "GreaterThan",
@@ -55,7 +55,8 @@
           "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
-          "T1566.004"
+          "T1566.004",
+          "T1219.002"
         ],
         "customDetails": {
           "RemoteTool": "RemoteTool",
@@ -82,6 +83,15 @@
               {
                 "identifier": "FullName",
                 "columnName": "AccountUpn"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "SampleCommand"
               }
             ]
           }

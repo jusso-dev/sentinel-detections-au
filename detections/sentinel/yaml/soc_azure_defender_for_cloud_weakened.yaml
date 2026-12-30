@@ -7,14 +7,15 @@ description: 'Detects changes that blind Microsoft Defender for Cloud. It alerts
   vulnerability assessment is removed, when an alert suppression rule is written, and when security contacts
   are deleted. Upgrading a plan to Standard does not alert when the request body shows the tier. Changes
   by the identities in ApprovedCallers, such as the Azure Policy remediation identity or an infrastructure
-  pipeline, are ignored. When the tier is unknown, check the plan in Defender for Cloud. ISM controls:
-  ISM-0580, ISM-1405.'
+  pipeline, are ignored. When the tier is unknown, check the plan in Defender for Cloud. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -22,19 +23,24 @@ tactics:
 relevantTechniques:
 - T1562.001
 query: "// Add identities that manage Defender for Cloud, such as the Azure Policy remediation identity\
-  \ or an infrastructure pipeline.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue\
-  \ in~ (\"Microsoft.Security/pricings/write\", \"Microsoft.Security/pricings/delete\", \"Microsoft.Security/alertsSuppressionRules/write\"\
-  , \"Microsoft.Security/securityContacts/delete\", \"Microsoft.Security/autoProvisioningSettings/write\"\
-  , \"Microsoft.Security/advancedThreatProtectionSettings/write\", \"Microsoft.Security/defenderForStorageSettings/write\"\
-  , \"Microsoft.Security/workspaceSettings/delete\", \"Microsoft.Security/serverVulnerabilityAssessments/delete\"\
-  )\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody),\
-  \ tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))\n|\
-  \ extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n\
-  // The request body is often only in the Start record, and the outcome only in a later one, so read\
-  \ them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt =\
-  \ minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller,\
-  \ isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId\
-  \ = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RawBody = take_anyif(RawBody,\
+  \ or an infrastructure pipeline.\nlet ApprovedCallers = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n\
+  | where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\"\
+  )\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by\
+  \ Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil)\
+  \ or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n\
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\n\
+  AzureActivity\n| where TimeGenerated > ago(1d)\n| where OperationNameValue in~ (\"Microsoft.Security/pricings/write\"\
+  , \"Microsoft.Security/pricings/delete\", \"Microsoft.Security/alertsSuppressionRules/write\", \"Microsoft.Security/securityContacts/delete\"\
+  , \"Microsoft.Security/autoProvisioningSettings/write\", \"Microsoft.Security/advancedThreatProtectionSettings/write\"\
+  , \"Microsoft.Security/defenderForStorageSettings/write\", \"Microsoft.Security/workspaceSettings/delete\"\
+  , \"Microsoft.Security/serverVulnerabilityAssessments/delete\")\n| extend Details = todynamic(Properties)\n\
+  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody),\
+  \ tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"\
+  ), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome\
+  \ only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded),\
+  \ CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue),\
+  \ Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)),\
+  \ SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RawBody = take_anyif(RawBody,\
   \ isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour\
   \ the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n\
   | extend Props = todynamic(RawBody).properties\n| extend Tier = tostring(Props.pricingTier), Enabled\
@@ -50,9 +56,10 @@ query: "// Add identities that manage Defender for Cloud, such as the Azure Poli
   \ contacts deleted\",\n    Operation endswith \"workspacesettings/delete\", \"Defender workspace setting\
   \ deleted\",\n    Operation endswith \"servervulnerabilityassessments/delete\", \"Server vulnerability\
   \ assessment removed\",\n    \"\")\n| where isnotempty(Change)\n| extend Plan = iff(Operation has \"\
-  pricings\", tostring(split(ResourceId, \"/\")[-1]), \"\")\n| project TimeGenerated, Change, Plan, OperationNameValue,\
-  \ Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId\n"
-version: 1.1.0
+  pricings\", tostring(split(ResourceId, \"/\")[-1]), \"\")\n| extend IpKey = tolower(CallerIpAddress)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Change, Plan, OperationNameValue,\
+  \ Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -74,5 +81,6 @@ customDetails:
   Change: Change
   Plan: Plan
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult
