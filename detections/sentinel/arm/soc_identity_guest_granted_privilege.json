@@ -1,0 +1,101 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/5fdfac83-d7d0-5932-b14c-3cc70120d190')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/5fdfac83-d7d0-5932-b14c-3cc70120d190')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Guest User Granted a Role, Group Membership or Ownership",
+        "description": "Detects a guest (external, #EXT#) user being given a directory role, active or eligible, being added as a member or owner of a group, or being made an owner of an application or service principal. Attackers who control a guest account, or who invite one, use these grants to keep access that does not depend on an internal account and is easy to overlook. Guests are often added to Microsoft 365 and Teams groups for normal collaboration; add those group names to AllowedContainers, or remove \"Add member to group\" from the list, if that is too noisy. Role assignments and application ownership for guests should always be reviewed. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "// Groups or applications that guests are routinely added to, by display name.\nlet AllowedContainers = dynamic([]);\nAuditLogs\n| where Result =~ \"success\"\n| where OperationName in~ (\"Add member to role\", \"Add eligible member to role\", \"Add member to group\", \"Add owner to group\",\n    \"Add owner to application\", \"Add owner to service principal\")\n| mv-expand Target = TargetResources\n| extend TargetUpn = tostring(Target.userPrincipalName)\n| where TargetUpn contains \"#EXT#\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend Container = tostring(TargetResources[1].displayName)\n| where Container !in~ (AllowedContainers)\n| extend RoleName = extract(@'Role\\.DisplayName[^\\]]*?newValue\\\\?\"\\s*:\\s*\\\\?\"\\\\?\"?([^\"\\\\]+)', 1, tostring(TargetResources))\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, GuestUser = TargetUpn, GuestUserId = tostring(Target.id), Container, RoleName, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1098.003"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "Container": "Container",
+          "RoleName": "RoleName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "GuestUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "GuestUserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

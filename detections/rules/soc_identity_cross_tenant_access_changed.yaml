@@ -1,9 +1,19 @@
 id: d1945941-262c-55b0-80d6-3df01a91ed8f
-name: Cross-Tenant Access or Synchronisation Partner Added
-description: Detects a new partner in cross-tenant access settings or cross-tenant synchronisation,
-  which can give another tenant lasting access.
+name: Cross-Tenant Access, Synchronisation or Multitenant Organisation Trust Changed
+description: >-
+  Detects any change to cross-tenant access settings (default or partner, including domain-based
+  partners), partner cross-tenant identity synchronisation settings, or multitenant organisation
+  membership and templates, including tenants removed and templates reset. A new or loosened
+  trust can give another tenant lasting access. Each event is labelled with the settings it newly
+  turned on (present in the new value and not in the old one), so the riskiest are obvious:
+  inbound user synchronisation allowed (another tenant can push accounts into this one), inbound
+  MFA or device claims trusted from another tenant, automatic invitation redemption, inbound
+  access opened to all users, and partner settings deleted or defaults reset. These settings
+  change rarely, so every change alerts. Conditional Access changes are covered by Conditional
+  Access Policy Changed or Deleted (soc_identity_ca_policy_changed), and domain federation by
+  Domain Federation or Authentication Settings Changed (soc_identity_domain_federation_changed).
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
@@ -12,11 +22,16 @@ query_frequency: PT1H
 query_period: PT1H
 trigger_operator: gt
 trigger_threshold: 0
+event_grouping: AlertPerResult
 tactics:
   - DefenseEvasion
   - PrivilegeEscalation
+  - Persistence
+  - InitialAccess
 techniques:
   - T1484.002
+  - T1199
+  - T1556
 ism_controls:
   - ISM-0580
   - ISM-1405
@@ -31,19 +46,57 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: InitiatingUser
+        column_name: Actor
+      - identifier: AadUserId
+        column_name: ActorId
   - entity_type: IP
     field_mappings:
       - identifier: Address
-        column_name: IPAddress
+        column_name: ActorIP
+custom_details:
+  Operation: OperationName
+  RiskReason: RiskReason
+  PartnerTenantId: PartnerTenantId
+  ChangeSummary: ChangeSummary
 query: |
+  // True when the new value contains a setting that the old value did not.
+  let TurnedOn = (NewText: string, OldText: string, Setting: string) { NewText contains Setting and not(OldText contains Setting) };
+  let TrustOperations = dynamic([
+      "Add a partner to cross-tenant access setting", "Update a partner cross-tenant access setting", "Delete partner specific cross-tenant access setting",
+      "Add a domain-based partner to cross-tenant access setting", "Update a domain-based partner to cross-tenant access setting", "Delete a domain-based partner to cross-tenant access setting",
+      "Update the company default cross-tenant access setting", "Reset the cross-tenant access default setting",
+      "Create a partner cross-tenant identity sync setting", "Update a partner cross-tenant identity sync setting", "Delete a partner cross-tenant identity sync setting",
+      "Create a MultiTenantOrg", "Update a MultiTenantOrg", "Hard Delete MultiTenantOrg", "Add MultiTenantOrg tenant", "Update MultiTenantOrg tenant", "Delete MultiTenantOrg tenant",
+      "Hard Delete MultiTenantOrg tenant", "Tenant joining MultiTenantOrg tenant",
+      "Update a multi tenant org identity sync policy template", "Reset a multi tenant org identity sync policy template",
+      "Update a multi tenant org partner configuration template", "Reset a multi tenant org partner configuration template"]);
   AuditLogs
-  | where OperationName in~ ("Add a partner to cross-tenant access setting", "Create a partner cross-tenant identity sync setting", "Add a domain-based partner to cross-tenant access setting", "Reset the cross-tenant access default setting")
+  | where OperationName in~ (TrustOperations)
   | where Result =~ "success"
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
-  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+  | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName), tostring(InitiatedBy.app.servicePrincipalId))
+  | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))
+  | extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
+  | extend Props = replace_regex(tostring(TargetResources), @'[\\"]', "")
+  | extend NewValues = replace_regex(strcat_array(extract_all(@'"newValue":"((?:[^"\\]|\\.)*)"', tostring(TargetResources)), " "), @'[\\" ]', "")
+  | extend OldValues = replace_regex(strcat_array(extract_all(@'"oldValue":"((?:[^"\\]|\\.)*)"', tostring(TargetResources)), " "), @'[\\" ]', "")
+  | extend PartnerTenantId = coalesce(extract(@"(?i)tenantId:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", 1, Props), tostring(TargetResources[0].id))
+  | extend RiskReasons = array_concat(
+      iff(OperationName has "identity sync" and TurnedOn(NewValues, OldValues, "isSyncAllowed:true"), dynamic(["Inbound user sync allowed"]), dynamic([])),
+      iff(TurnedOn(NewValues, OldValues, "isMfaAccepted:true") or TurnedOn(NewValues, OldValues, "isCompliantDeviceAccepted:true") or TurnedOn(NewValues, OldValues, "isHybridAzureADJoinedDeviceAccepted:true"), dynamic(["Inbound MFA or device claims trusted"]), dynamic([])),
+      iff(TurnedOn(NewValues, OldValues, "inboundAllowed:true"), dynamic(["Automatic invitation redemption allowed"]), dynamic([])),
+      iff(TurnedOn(NewValues, OldValues, "accessType:allowed") and NewValues contains "AllUsers", dynamic(["Inbound access allowed for all users"]), dynamic([])),
+      iff(OperationName startswith "Delete" or OperationName startswith "Hard Delete" or OperationName startswith "Reset", dynamic(["Partner setting deleted or default reset"]), dynamic([])),
+      iff(OperationName has "MultiTenantOrg" or OperationName has "multi tenant org", dynamic(["Multitenant organisation changed"]), dynamic([])))
+  | extend RiskReason = iff(array_length(RiskReasons) == 0, "Trust setting changed", strcat_array(RiskReasons, "; "))
+  | extend ChangeSummary = substring(Props, 0, 1500)
+  | project TimeGenerated, OperationName, RiskReason, PartnerTenantId, Actor, ActorId, ActorIP, ChangeSummary, CorrelationId
 false_positives:
-  - Approved business-to-business collaboration projects.
+  - Approved business-to-business collaboration projects and planned multitenant organisation setup.
+  - Mergers, acquisitions and tenant migrations that add synchronisation partners in bulk.
 references:
+  - https://learn.microsoft.com/en-us/entra/external-id/cross-tenant-access-overview
+  - https://learn.microsoft.com/en-us/entra/identity/multi-tenant-organizations/cross-tenant-synchronization-overview
+  - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1484/002/
+  - https://attack.mitre.org/techniques/T1199/

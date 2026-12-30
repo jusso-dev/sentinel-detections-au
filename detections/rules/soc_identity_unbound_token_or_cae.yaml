@@ -1,0 +1,89 @@
+id: 52e6b148-7fd9-5881-8cf9-27a30833d743
+name: Unbound Tokens or Continuous Access Evaluation Failures for a User
+description: >-
+  Detects, in non-interactive sign-ins, a user whose tokens were issued without device binding
+  (token protection status unbound) or were re-evaluated by continuous access evaluation, where
+  some of those requests failed or they came from more than one country in the hour. Failed
+  continuous access evaluation checks after an IP address change or account disable, and unbound
+  refresh tokens used from several countries, point to a stolen token being replayed. Token
+  protection must be in use for the unbound status to be meaningful. Session replay across networks is also
+  covered by Sign-In Session Used From Different Networks and Countries
+  (soc_identity_session_multiple_networks), which reads interactive and non-interactive sign-ins
+  by session ID. Expect some alerts from users on mobile networks or VPNs that change country.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - CredentialAccess
+  - LateralMovement
+techniques:
+  - T1528
+  - T1550.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - AADNonInteractiveUserSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AADNonInteractiveUserSignInLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+      - identifier: AadUserId
+        column_name: UserId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIP
+custom_details:
+  SessionStatus: SignInSessionStatus
+  Events: Events
+  Failures: Failures
+  Countries: CountryList
+  Apps: AppList
+  ResultCodes: ResultCodeList
+  StatusCodes: StatusCodeList
+query: |
+  AADNonInteractiveUserSignInLogs
+  | extend TP = parse_json(TokenProtectionStatusDetails)
+  | extend SignInSessionStatus = tostring(TP.signInSessionStatus), SignInSessionStatusCode = tostring(TP.signInSessionStatusCode)
+  | where SignInSessionStatus =~ "unbound" or SignInEventTypes has "continuousAccessEvaluation"
+  | extend Loc = parse_json(LocationDetails)
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Events = count(),
+      Failures = countif(ResultType != "0"),
+      IPs = make_set(IPAddress, 10),
+      Countries = make_set(tostring(Loc.countryOrRegion), 5),
+      Apps = make_set(AppDisplayName, 10),
+      ResultCodes = make_set(ResultType, 10),
+      StatusCodes = make_set(SignInSessionStatusCode, 5),
+      UserId = take_any(UserId)
+      by UserPrincipalName, SignInSessionStatus
+  | where Failures > 0 or array_length(Countries) > 1
+  | extend PrimaryIP = tostring(IPs[0]), CountryList = strcat_array(Countries, ", "), AppList = strcat_array(Apps, ", "),
+      ResultCodeList = strcat_array(ResultCodes, ", "), StatusCodeList = strcat_array(StatusCodes, ", ")
+  | order by Failures desc
+false_positives:
+  - Users on mobile networks, travel or VPNs whose location changes between countries within the hour.
+  - Continuous access evaluation failures after an administrator disables an account or revokes sessions on purpose.
+  - Clients that do not support token protection, which always report unbound tokens.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-token-protection
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
+  - https://attack.mitre.org/techniques/T1550/001/

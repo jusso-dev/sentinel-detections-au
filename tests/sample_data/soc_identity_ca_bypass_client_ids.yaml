@@ -1,0 +1,48 @@
+rule: detections/rules/soc_identity_ca_bypass_client_ids.yaml
+positive_cases:
+  - name: Authentication Broker token for Microsoft Graph from an unregistered device
+    tables:
+      SigninLogs: []
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T10:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          AppId: 29d9ed98-a469-4536-ade2-f981bc1d605e
+          AppDisplayName: Microsoft Authentication Broker
+          ResourceDisplayName: Microsoft Graph
+          ResultType: '0'
+          IPAddress: 198.51.100.80
+          UserAgent: python-requests/2.31
+          DeviceDetail: '{"deviceId":"","operatingSystem":"Linux","isCompliant":false}'
+          LocationDetails: '{"countryOrRegion":"NL"}'
+negative_cases:
+  - name: Company Portal enrolling a new device
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T10:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          AppId: 9ba1a5c7-f17a-4de9-a1f1-6178c8d51223
+          AppDisplayName: Microsoft Intune Company Portal
+          ResourceDisplayName: Microsoft Intune Enrollment
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          UserAgent: Mozilla/5.0
+          DeviceDetail:
+            deviceId: ''
+            operatingSystem: Windows10
+          LocationDetails:
+            countryOrRegion: AU
+      AADNonInteractiveUserSignInLogs: []
+  - name: Authentication Broker on a compliant managed device
+    tables:
+      SigninLogs: []
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T10:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          AppId: 29d9ed98-a469-4536-ade2-f981bc1d605e
+          AppDisplayName: Microsoft Authentication Broker
+          ResourceDisplayName: Microsoft Graph
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          UserAgent: Mozilla/5.0
+          DeviceDetail: '{"deviceId":"44444444-0000-0000-0000-000000000001","operatingSystem":"Windows10","isCompliant":true}'
+          LocationDetails: '{"countryOrRegion":"AU"}'

@@ -1,0 +1,62 @@
+id: 87377fb8-8db9-5e0a-a698-d60eef530f0d
+name: Conditional Access Block Followed by Success From Another IP Address or Client
+description: 'Detects a user who was blocked by Conditional Access and then, within an hour, signed in
+  successfully from a different IP address or with a different user agent. The block codes covered are
+  53000 (device not compliant), 53001 (device not domain joined), 53002 (application not approved), 53003
+  (blocked by Conditional Access), 53004 (security information registration blocked), 530032 (blocked
+  by security policy) and 530034 (token protection). Attackers holding a valid password retry with a spoofed
+  user agent, another client or another resource until they find one that no policy covers. Interactive
+  and non-interactive sign-ins are both read. Users who are blocked on a personal device and then succeed
+  on a managed one will also match, so check whether the successful sign-in came from a known device and
+  network. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT2H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- InitialAccess
+relevantTechniques:
+- T1556.009
+- T1078.004
+query: "let Blocks = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where ResultType\
+  \ in (\"53000\", \"53001\", \"53002\", \"53003\", \"53004\", \"530032\", \"530034\")\n| summarize BlockTime\
+  \ = min(TimeGenerated), BlockedIPs = make_set(IPAddress, 10), BlockedApps = make_set(AppDisplayName,\
+  \ 10),\n    BlockedUAs = make_set(UserAgent, 5), BlockCodes = make_set(ResultType, 5) by UserPrincipalName;\n\
+  union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where ResultType == \"0\"\n| join\
+  \ kind=inner Blocks on UserPrincipalName\n| where TimeGenerated between (BlockTime .. (BlockTime + 1h))\n\
+  | where not(set_has_element(BlockedIPs, IPAddress)) or not(set_has_element(BlockedUAs, UserAgent))\n\
+  | summarize\n    SuccessTime = min(TimeGenerated),\n    SuccessIPs = make_set(IPAddress, 10),\n    SuccessApps\
+  \ = make_set(AppDisplayName, 10),\n    SuccessUAs = make_set(UserAgent, 5),\n    SuccessCAStatus = make_set(ConditionalAccessStatus,\
+  \ 3)\n    by UserPrincipalName, BlockTime, BlockedIPList = tostring(BlockedIPs), BlockedAppList = tostring(BlockedApps),\
+  \ BlockCodeList = tostring(BlockCodes)\n| extend TimeGenerated = SuccessTime, PrimaryIP = tostring(SuccessIPs[0]),\
+  \ SuccessAppList = strcat_array(SuccessApps, \", \"), SuccessCAStatusList = strcat_array(SuccessCAStatus,\
+  \ \", \")\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+  - AADNonInteractiveUserSignInLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryIP
+customDetails:
+  BlockTime: BlockTime
+  BlockCodes: BlockCodeList
+  BlockedIPs: BlockedIPList
+  BlockedApps: BlockedAppList
+  SuccessApps: SuccessAppList
+  SuccessCAStatus: SuccessCAStatusList
+eventGroupingSettings:
+  aggregationKind: SingleAlert

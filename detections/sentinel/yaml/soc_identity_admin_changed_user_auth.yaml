@@ -1,0 +1,65 @@
+id: 45a7426b-d87b-5024-8f11-87b01066aab1
+name: Administrator Changed Another User's Authentication Methods, Password or Sessions
+description: 'Detects an administrator or application registering, updating or deleting another user''s
+  security info, resetting their password, revoking their sessions, or a Temporary Access Pass being registered
+  for a user. Attackers with helpdesk or authentication administrator rights add a Temporary Access Pass
+  or phone method to a target administrator and then sign in as them. Events with a Temporary Access Pass
+  are flagged in IsTap and listed first. Changes a user makes to their own account are excluded. Temporary
+  Access Pass Created for a User (soc_identity_temporary_access_pass) covers Temporary Access Passes alone,
+  and Strong Authentication Disabled or Removed for a User (soc_identity_mfa_disabled_for_user) covers
+  MFA removal. Raise the severity when the target holds a privileged role, and consider excluding service
+  desk staff for low-privilege targets if the volume is high. ISM controls: ISM-0580, ISM-1405, ISM-1504,
+  ISM-1650, ISM-1683.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- CredentialAccess
+relevantTechniques:
+- T1098
+- T1556.006
+query: "AuditLogs\n| where OperationName in~ (\"Admin registered security info\", \"Admin updated security\
+  \ info\", \"Admin deleted security info\",\n    \"Reset password (by admin)\", \"Admin started password\
+  \ reset\", \"Update StsRefreshTokenValidFrom TimeGenerated\")\n    or (OperationName =~ \"User registered\
+  \ security info\" and tostring(TargetResources) has \"TemporaryAccessPass\")\n| where Result =~ \"success\"\
+  \n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n\
+  | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n\
+  | extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend TargetUser = tostring(TargetResources[0].userPrincipalName),\
+  \ TargetUserId = tostring(TargetResources[0].id)\n| extend IsTap = tostring(TargetResources) has \"\
+  TemporaryAccessPass\" or ResultReason has \"Temporary Access Pass\"\n| where Actor !~ TargetUser\n|\
+  \ project TimeGenerated, OperationName, Actor, ActorId, ActorIP, TargetUser, TargetUserId, IsTap, ResultReason,\
+  \ CorrelationId\n| order by IsTap desc, TimeGenerated desc\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+  - identifier: AadUserId
+    columnName: ActorId
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: TargetUser
+  - identifier: AadUserId
+    columnName: TargetUserId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ActorIP
+customDetails:
+  Operation: OperationName
+  IsTap: IsTap
+  ResultReason: ResultReason
+eventGroupingSettings:
+  aggregationKind: SingleAlert

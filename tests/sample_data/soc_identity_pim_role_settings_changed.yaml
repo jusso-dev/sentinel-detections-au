@@ -1,0 +1,52 @@
+rule: detections/rules/soc_identity_pim_role_settings_changed.yaml
+table: AuditLogs
+positive_cases:
+  - name: Approval requirement removed from Global Administrator activation
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        LoggedByService: PIM
+        OperationName: Update role setting in PIM
+        Result: success
+        CorrelationId: 00000000-0000-0000-0000-000000000501
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000502
+            ipAddress: 203.0.113.40
+        TargetResources:
+          - displayName: Global Administrator
+            modifiedProperties:
+              - displayName: IsApprovalRequired
+                oldValue: 'true'
+                newValue: 'false'
+negative_cases:
+  - name: Ordinary role activation
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        LoggedByService: PIM
+        OperationName: Add member to role completed (PIM activation)
+        Result: success
+        CorrelationId: 00000000-0000-0000-0000-000000000503
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000502
+        TargetResources:
+          - displayName: Global Administrator
+            modifiedProperties: []
+  - name: Role setting change that failed
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        LoggedByService: PIM
+        OperationName: Update role setting in PIM
+        Result: failure
+        CorrelationId: 00000000-0000-0000-0000-000000000504
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+        TargetResources:
+          - displayName: Global Administrator
+            modifiedProperties:
+              - displayName: IsApprovalRequired
+                oldValue: 'true'
+                newValue: 'false'

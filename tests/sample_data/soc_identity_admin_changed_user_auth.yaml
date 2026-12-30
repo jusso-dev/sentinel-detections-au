@@ -1,0 +1,64 @@
+rule: detections/rules/soc_identity_admin_changed_user_auth.yaml
+table: AuditLogs
+positive_cases:
+  - name: Helpdesk administrator registers a Temporary Access Pass for an administrator
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        OperationName: Admin registered security info
+        Result: success
+        ResultReason: Admin registered temporary access pass method for user
+        CorrelationId: 00000000-0000-0000-0000-000000000601
+        InitiatedBy:
+          user:
+            userPrincipalName: helpdesk@contoso.example
+            id: 00000000-0000-0000-0000-000000000602
+            ipAddress: 198.51.100.66
+        TargetResources:
+          - userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000603
+            modifiedProperties:
+              - displayName: StrongAuthenticationMethod
+                newValue: TemporaryAccessPass
+  - name: Administrator resets another user's password
+    rows:
+      - TimeGenerated: '2026-12-20T03:10:00Z'
+        OperationName: Reset password (by admin)
+        Result: success
+        CorrelationId: 00000000-0000-0000-0000-000000000604
+        InitiatedBy:
+          user:
+            userPrincipalName: helpdesk@contoso.example
+            id: 00000000-0000-0000-0000-000000000602
+            ipAddress: 198.51.100.66
+        TargetResources:
+          - userPrincipalName: jcitizen@contoso.example
+            id: 00000000-0000-0000-0000-000000000604
+negative_cases:
+  - name: User registers their own authenticator app
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        OperationName: User registered security info
+        Result: success
+        ResultReason: User registered Authenticator App with Notification and Code
+        CorrelationId: 00000000-0000-0000-0000-000000000605
+        InitiatedBy:
+          user:
+            userPrincipalName: jcitizen@contoso.example
+            id: 00000000-0000-0000-0000-000000000604
+            ipAddress: 203.0.113.10
+        TargetResources:
+          - userPrincipalName: jcitizen@contoso.example
+            id: 00000000-0000-0000-0000-000000000604
+  - name: Administrator updates their own security info
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        OperationName: Admin updated security info
+        Result: success
+        CorrelationId: 00000000-0000-0000-0000-000000000606
+        InitiatedBy:
+          user:
+            userPrincipalName: Admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000603
+        TargetResources:
+          - userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000603

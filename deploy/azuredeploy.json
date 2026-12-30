@@ -8386,6 +8386,184 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/45a7426b-d87b-5024-8f11-87b01066aab1')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/45a7426b-d87b-5024-8f11-87b01066aab1')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Administrator Changed Another User's Authentication Methods, Password or Sessions",
+        "description": "Detects an administrator or application registering, updating or deleting another user's security info, resetting their password, revoking their sessions, or a Temporary Access Pass being registered for a user. Attackers with helpdesk or authentication administrator rights add a Temporary Access Pass or phone method to a target administrator and then sign in as them. Events with a Temporary Access Pass are flagged in IsTap and listed first. Changes a user makes to their own account are excluded. Temporary Access Pass Created for a User (soc_identity_temporary_access_pass) covers Temporary Access Passes alone, and Strong Authentication Disabled or Removed for a User (soc_identity_mfa_disabled_for_user) covers MFA removal. Raise the severity when the target holds a privileged role, and consider excluding service desk staff for low-privilege targets if the volume is high. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650, ISM-1683.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AuditLogs\n| where OperationName in~ (\"Admin registered security info\", \"Admin updated security info\", \"Admin deleted security info\",\n    \"Reset password (by admin)\", \"Admin started password reset\", \"Update StsRefreshTokenValidFrom TimeGenerated\")\n    or (OperationName =~ \"User registered security info\" and tostring(TargetResources) has \"TemporaryAccessPass\")\n| where Result =~ \"success\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend TargetUser = tostring(TargetResources[0].userPrincipalName), TargetUserId = tostring(TargetResources[0].id)\n| extend IsTap = tostring(TargetResources) has \"TemporaryAccessPass\" or ResultReason has \"Temporary Access Pass\"\n| where Actor !~ TargetUser\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, TargetUser, TargetUserId, IsTap, ResultReason, CorrelationId\n| order by IsTap desc, TimeGenerated desc",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1098",
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.006"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "IsTap": "IsTap",
+          "ResultReason": "ResultReason"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "TargetUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "TargetUserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/324df9fd-b258-54a0-ae90-c325550ff274')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/324df9fd-b258-54a0-ae90-c325550ff274')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Admin Portal or Management Tool Sign-In Without Conditional Access Enforcement",
+        "description": "Detects a successful sign-in to an administration portal or management tool (Azure portal, Azure Resource Manager, Azure CLI, Azure PowerShell, Microsoft Graph PowerShell, Graph Explorer, the Microsoft 365 and security portals, Exchange Online PowerShell or Visual Studio Code) where no Conditional Access policy enforced a grant control, or where only a single factor was used. These tools can change the whole tenant, so Microsoft recommends requiring multi-factor authentication for them. The alert lists any report-only policy that would have failed, which shows the control that is not yet enforced. Add accounts that are deliberately excluded, such as emergency access accounts that are already watched by Break-Glass Account Used (soc_identity_break_glass_signin), to ExcludedAccounts in lower case. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Accounts deliberately excluded from these policies, in lower case.\nlet ExcludedAccounts = dynamic([]);\nlet AdminApps = dynamic([\n    \"c44b4083-3bb0-49c1-b47d-974e53cbdf3c\", // Azure portal\n    \"797f4846-ba00-4fd7-ba43-dac1f8f63013\", // Azure Resource Manager (resource)\n    \"04b07795-8ddb-461a-bbee-02f9e1bf7b46\", // Azure CLI\n    \"1950a258-227b-4e31-a9cf-717495945fc2\", // Azure PowerShell\n    \"14d82eec-204b-4c2f-b7e8-296a70dab67e\", // Microsoft Graph PowerShell\n    \"de8bc8b5-d9f9-48b1-a8ad-b748da725064\", // Graph Explorer\n    \"0000000c-0000-0000-c000-000000000000\", // Microsoft App Access Panel\n    \"00000006-0000-0ff1-ce00-000000000000\", // Microsoft Office 365 Portal\n    \"80ccca67-54bd-44ab-8625-4b79c4dc7775\", // Microsoft 365 Security and Compliance Center\n    \"fb78d390-0c51-40cd-8e17-fdbfab77341b\", // Exchange REST and Exchange Online PowerShell\n    \"aebc6443-996d-45c2-90f0-388ff96faa56\"  // Visual Studio Code\n]);\nSigninLogs\n| where ResultType == \"0\"\n| where AppId in (AdminApps) or ResourceIdentity in (AdminApps)\n| where tolower(UserPrincipalName) !in (ExcludedAccounts)\n| mv-apply Policy = ConditionalAccessPolicies on (\n    summarize\n        Enforced = countif(tostring(Policy.result) == \"success\" and array_length(Policy.enforcedGrantControls) > 0),\n        ReportOnlyFailures = make_set_if(tostring(Policy.displayName), tostring(Policy.result) == \"reportOnlyFailure\")\n)\n| where Enforced == 0 or AuthenticationRequirement =~ \"singleFactorAuthentication\"\n| extend Loc = parse_json(tostring(LocationDetails)), Dev = parse_json(tostring(DeviceDetail))\n| project TimeGenerated, UserPrincipalName, UserId, AppDisplayName, ResourceDisplayName, IPAddress,\n    Country = tostring(Loc.countryOrRegion), AuthenticationRequirement, ConditionalAccessStatus,\n    ReportOnlyFailureList = strcat_array(ReportOnlyFailures, \", \"), DeviceCompliant = tostring(Dev.isCompliant), DeviceTrust = tostring(Dev.trustType),\n    RiskLevelDuringSignIn, UserAgent",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1078",
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004",
+          "T1556.009"
+        ],
+        "customDetails": {
+          "Resource": "ResourceDisplayName",
+          "AuthRequirement": "AuthenticationRequirement",
+          "CAStatus": "ConditionalAccessStatus",
+          "ReportOnlyFailures": "ReportOnlyFailureList",
+          "DeviceCompliant": "DeviceCompliant",
+          "DeviceTrust": "DeviceTrust",
+          "Country": "Country",
+          "Risk": "RiskLevelDuringSignIn"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d6226c6e-d85e-548e-b0e3-c2959d5beed5')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d6226c6e-d85e-548e-b0e3-c2959d5beed5')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -8393,10 +8571,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Successful Sign-In From an Anonymising Network",
-        "description": "Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy, Tor or a known malicious address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy, Tor, a known malicious or malware-infected address, a suspicious address or a nation-state address. The sign-in succeeded, so the password (and any MFA) was satisfied from that network. Check the autonomous system number and user agent, and whether the user normally uses a privacy VPN. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "SigninLogs\n| where ResultType == \"0\"\n| extend RiskEvents = strcat(tostring(column_ifexists(\"RiskEventTypes_V2\", \"\")), \" \", RiskEventTypes)\n| where RiskEvents has_any (\"anonymizedIPAddress\", \"maliciousIPAddress\", \"nationStateIP\")\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEvents, RiskLevelDuringSignIn",
+        "query": "SigninLogs\n| where ResultType == \"0\"\n| extend RiskEvents = strcat(tostring(column_ifexists(\"RiskEventTypes_V2\", \"\")), \" \", RiskEventTypes)\n| where RiskEvents has_any (\"anonymizedIPAddress\", \"maliciousIPAddress\", \"malwareInfectedIPAddress\", \"suspiciousIPAddress\", \"nationStateIP\")\n| extend Asn = tostring(AutonomousSystemNumber)\n| project TimeGenerated, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, RiskEvents, RiskLevelDuringSignIn, ConditionalAccessStatus, AuthenticationRequirement, UserAgent",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -8430,6 +8608,14 @@
           "T1078.004",
           "T1090.003"
         ],
+        "customDetails": {
+          "RiskEvents": "RiskEvents",
+          "RiskLevel": "RiskLevelDuringSignIn",
+          "Country": "Location",
+          "Asn": "Asn",
+          "CAStatus": "ConditionalAccessStatus",
+          "AuthRequirement": "AuthenticationRequirement"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -8437,6 +8623,10 @@
               {
                 "identifier": "FullName",
                 "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
               }
             ]
           },
@@ -8446,6 +8636,15 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
               }
             ]
           }
@@ -8524,11 +8723,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Tenant Authentication Methods Policy Changed",
-        "description": "Detects changes to the tenant-wide authentication methods or authorisation policy, which decide the sign-in methods and defaults users have. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
+        "displayName": "Tenant Authentication Methods, Security Defaults or External User Policy Changed",
+        "description": "Detects changes to the tenant-wide authentication methods policy, the authorisation policy, the external user policy or security defaults. These decide the sign-in methods and defaults every user has, so an attacker can weaken them to keep access: turning on SMS, voice or email one-time passcodes, enabling Temporary Access Pass, relaxing FIDO2 attestation, turning security defaults off or loosening external collaboration. Changes that turn security defaults off or turn a method on are flagged as higher risk in the HighRisk custom detail. Domain federation changes are covered by Domain Federation or Authentication Settings Changed (soc_identity_domain_federation_changed), per-user MFA being disabled by Strong Authentication Disabled or Removed for a User (soc_identity_mfa_disabled_for_user), and cross-tenant access by Cross-Tenant Access, Synchronisation or Multitenant Organisation Trust Changed (soc_identity_cross_tenant_access_changed). ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AuditLogs\n| where OperationName in~ (\"Authentication Methods Policy Update\", \"Authentication Methods Policy Reset\", \"Update authorization policy\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
+        "query": "AuditLogs\n| where OperationName in~ (\"Authentication Methods Policy Update\", \"Authentication Methods Policy Reset\", \"Update authentication methods policy\", \"Update authorization policy\", \"Update external user policy\")\n    or (OperationName =~ \"Update policy\" and tostring(TargetResources) has_any (\"Security Defaults\", \"securityDefaults\"))\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), Target = tostring(TargetResources[0].displayName)\n| extend Changes = replace_regex(tostring(TargetResources[0].modifiedProperties), @'\\\\', \"\")\n| extend HighRisk = tostring(TargetResources) has_any (\"Security Defaults\", \"securityDefaults\") or Changes contains '\"state\":\"enabled\"'\n| extend ChangeSummary = substring(Changes, 0, 1500)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Target, HighRisk, ChangeSummary, TargetResources",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -8540,7 +8739,8 @@
           "Persistence"
         ],
         "techniques": [
-          "T1556"
+          "T1556",
+          "T1484"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -8560,6 +8760,13 @@
         "subTechniques": [
           "T1556.006"
         ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "Target": "Target",
+          "HighRisk": "HighRisk",
+          "InitiatingApp": "InitiatingApp",
+          "ChangeSummary": "ChangeSummary"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -8567,6 +8774,10 @@
               {
                 "identifier": "FullName",
                 "columnName": "InitiatingUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "InitiatingUserId"
               }
             ]
           },
@@ -8590,10 +8801,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Break-Glass Account Used",
-        "description": "Detects any sign-in attempt by an emergency access account. Replace the placeholder accounts with your own before enabling this rule. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects any sign-in attempt, successful or not, by an emergency access account in interactive or non-interactive sign-in logs. Emergency access accounts are excluded from Conditional Access by design, so every use must be explained, and failed attempts show someone is trying the account. Replace the placeholder accounts with your own before enabling this rule, or load them from a watchlist. Microsoft recommends alerting on every use of these accounts; shorten the query frequency if you need a faster response. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "let BreakGlassAccounts = dynamic([\"breakglass1@example.com.au\", \"breakglass2@example.com.au\"]);\nSigninLogs\n| where UserPrincipalName in~ (BreakGlassAccounts)\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType",
+        "query": "// Replace with your emergency access accounts, or read them from a watchlist.\nlet BreakGlassAccounts = dynamic([\"breakglass1@example.com.au\", \"breakglass2@example.com.au\"]);\nunion isfuzzy=true\n    (SigninLogs | extend SignInType = \"Interactive\"),\n    (AADNonInteractiveUserSignInLogs | extend SignInType = \"NonInteractive\")\n| where UserPrincipalName in~ (BreakGlassAccounts)\n| project TimeGenerated, SignInType, UserPrincipalName, UserId, ResultType, ResultDescription, IPAddress, Location, AppDisplayName, ResourceDisplayName, UserAgent, ConditionalAccessStatus",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -8602,7 +8813,8 @@
         "suppressionEnabled": false,
         "tactics": [
           "InitialAccess",
-          "Persistence"
+          "Persistence",
+          "PrivilegeEscalation"
         ],
         "techniques": [
           "T1078"
@@ -8625,6 +8837,14 @@
         "subTechniques": [
           "T1078.004"
         ],
+        "customDetails": {
+          "SignInType": "SignInType",
+          "ResultType": "ResultType",
+          "Result": "ResultDescription",
+          "Country": "Location",
+          "Resource": "ResourceDisplayName",
+          "CAStatus": "ConditionalAccessStatus"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -8632,6 +8852,10 @@
               {
                 "identifier": "FullName",
                 "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
               }
             ]
           },
@@ -8641,6 +8865,15 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
               }
             ]
           }
@@ -8937,11 +9170,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Bulk Deletion of Entra ID Users",
-        "description": "Detects one identity deleting ten or more users in an hour, which can lock staff out or hide activity. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "displayName": "Bulk Deletion or Disabling of Entra ID Users, Groups, Roles or Applications",
+        "description": "Detects one identity deleting or disabling ten or more distinct users, groups, role memberships, applications, service principals or Conditional Access policies in an hour. Destructive attackers do this to lock staff and administrators out, remove other administrators before they can respond, or hide their activity. Offboarding scripts and directory clean-up can do the same, so exclude known automation accounts by name once they are documented, and check whether the changes were planned. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AuditLogs\n| where OperationName in~ (\"Delete user\", \"Hard Delete user\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))\n| summarize Targets = dcount(Target), TargetList = make_set(Target, 50), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets >= 10\n| project TimeGenerated = LastSeen, InitiatingUser, InitiatingApp, Targets, TargetList",
+        "query": "AuditLogs\n| where OperationName in~ (\"Delete user\", \"Hard Delete user\", \"Disable account\", \"Remove member from role\", \"Delete group\",\n    \"Remove service principal\", \"Delete application\", \"Delete conditional access policy\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))\n| summarize Targets = dcount(Target), TargetList = make_set(Target, 50), Operations = make_set(OperationName, 10), InitiatingUserId = take_any(InitiatingUserId), IPAddress = take_any(IPAddress), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets >= 10\n| extend OperationList = strcat_array(Operations, \", \"), TargetSample = substring(strcat_array(TargetList, \", \"), 0, 1000)\n| project TimeGenerated = LastSeen, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Targets, OperationList, TargetSample, TargetList",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -8969,6 +9202,12 @@
         "eventGroupingSettings": {
           "aggregationKind": "SingleAlert"
         },
+        "customDetails": {
+          "InitiatingApp": "InitiatingApp",
+          "Targets": "Targets",
+          "Operations": "OperationList",
+          "TargetList": "TargetSample"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -8976,6 +9215,255 @@
               {
                 "identifier": "FullName",
                 "columnName": "InitiatingUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "InitiatingUserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/87377fb8-8db9-5e0a-a698-d60eef530f0d')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/87377fb8-8db9-5e0a-a698-d60eef530f0d')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Conditional Access Block Followed by Success From Another IP Address or Client",
+        "description": "Detects a user who was blocked by Conditional Access and then, within an hour, signed in successfully from a different IP address or with a different user agent. The block codes covered are 53000 (device not compliant), 53001 (device not domain joined), 53002 (application not approved), 53003 (blocked by Conditional Access), 53004 (security information registration blocked), 530032 (blocked by security policy) and 530034 (token protection). Attackers holding a valid password retry with a spoofed user agent, another client or another resource until they find one that no policy covers. Interactive and non-interactive sign-ins are both read. Users who are blocked on a personal device and then succeed on a managed one will also match, so check whether the successful sign-in came from a known device and network. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Blocks = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where ResultType in (\"53000\", \"53001\", \"53002\", \"53003\", \"53004\", \"530032\", \"530034\")\n| summarize BlockTime = min(TimeGenerated), BlockedIPs = make_set(IPAddress, 10), BlockedApps = make_set(AppDisplayName, 10),\n    BlockedUAs = make_set(UserAgent, 5), BlockCodes = make_set(ResultType, 5) by UserPrincipalName;\nunion isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where ResultType == \"0\"\n| join kind=inner Blocks on UserPrincipalName\n| where TimeGenerated between (BlockTime .. (BlockTime + 1h))\n| where not(set_has_element(BlockedIPs, IPAddress)) or not(set_has_element(BlockedUAs, UserAgent))\n| summarize\n    SuccessTime = min(TimeGenerated),\n    SuccessIPs = make_set(IPAddress, 10),\n    SuccessApps = make_set(AppDisplayName, 10),\n    SuccessUAs = make_set(UserAgent, 5),\n    SuccessCAStatus = make_set(ConditionalAccessStatus, 3)\n    by UserPrincipalName, BlockTime, BlockedIPList = tostring(BlockedIPs), BlockedAppList = tostring(BlockedApps), BlockCodeList = tostring(BlockCodes)\n| extend TimeGenerated = SuccessTime, PrimaryIP = tostring(SuccessIPs[0]), SuccessAppList = strcat_array(SuccessApps, \", \"), SuccessCAStatusList = strcat_array(SuccessCAStatus, \", \")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT2H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1556",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.009",
+          "T1078.004"
+        ],
+        "customDetails": {
+          "BlockTime": "BlockTime",
+          "BlockCodes": "BlockCodeList",
+          "BlockedIPs": "BlockedIPList",
+          "BlockedApps": "BlockedAppList",
+          "SuccessApps": "SuccessAppList",
+          "SuccessCAStatus": "SuccessCAStatusList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ea8831e1-c074-5b77-ba98-3e4ce6aa3f98')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ea8831e1-c074-5b77-ba98-3e4ce6aa3f98')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Device Enrolment Client Used From an Unmanaged Device for Other Resources",
+        "description": "Detects the Intune Company Portal, the Microsoft Authentication Broker or the device registration clients obtaining tokens, from a device that is not registered or not compliant, for resources other than device enrolment and registration. These clients are exempt from compliant-device requirements so that new devices can enrol, and tools such as TokenSmith, ROADtools and GraphSpy abuse that exemption to get Microsoft Graph tokens from unmanaged hosts or to register rogue devices for a primary refresh token. Interactive and non-interactive sign-ins are both read. Expect some alerts from genuine new device enrolments that touch Microsoft Graph, and compare the resources, user agents and operating systems with normal enrolment activity before escalating. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let BypassClients = dynamic([\n    \"9ba1a5c7-f17a-4de9-a1f1-6178c8d51223\", // Microsoft Intune Company Portal\n    \"29d9ed98-a469-4536-ade2-f981bc1d605e\", // Microsoft Authentication Broker\n    \"b90d5b8f-5503-4153-b545-b31cecfaece2\", // AADJ CSP (device enrolment)\n    \"dd762716-544d-4aeb-a526-687b73838a22\"  // Device Registration Client\n]);\nlet EnrollmentResources = dynamic([\"Microsoft Intune Enrollment\", \"Device Registration Service\", \"Microsoft Intune\", \"Microsoft Device Directory Service\"]);\nunion isfuzzy=true\n    (SigninLogs | extend Dev = parse_json(tostring(DeviceDetail)), Country = tostring(parse_json(tostring(LocationDetails)).countryOrRegion)),\n    (AADNonInteractiveUserSignInLogs | extend Dev = parse_json(DeviceDetail), Country = tostring(parse_json(LocationDetails).countryOrRegion))\n| where ResultType == \"0\"\n| where AppId in (BypassClients)\n| where ResourceDisplayName !in~ (EnrollmentResources)\n| where isempty(tostring(Dev.deviceId)) or tostring(Dev.isCompliant) != \"true\"\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Tokens = count(),\n    Resources = make_set(ResourceDisplayName, 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(Country, 5),\n    UAs = make_set(UserAgent, 5),\n    Os = make_set(tostring(Dev.operatingSystem), 5)\n    by UserPrincipalName, AppDisplayName\n| extend PrimaryIP = tostring(IPs[0]), ResourceList = strcat_array(Resources, \", \"), CountryList = strcat_array(Countries, \", \"),\n    UserAgentList = strcat_array(UAs, \" | \"), OsList = strcat_array(Os, \", \")\n| order by Tokens desc",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "CredentialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1528",
+          "T1550",
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1550.001",
+          "T1556.009"
+        ],
+        "customDetails": {
+          "Tokens": "Tokens",
+          "Resources": "ResourceList",
+          "Countries": "CountryList",
+          "UserAgents": "UserAgentList",
+          "OperatingSystems": "OsList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/a1da0e20-ee54-5e45-b215-0d2da26ebc4f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/a1da0e20-ee54-5e45-b215-0d2da26ebc4f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Conditional Access Changed by a New Administrator or From a New IP Address",
+        "description": "Detects a Conditional Access policy or named location being added, changed or deleted by an account that has not changed Conditional Access in the previous 14 days, or from an IP address that account has not used for such changes in that time. In most organisations a small, stable group of administrators manage Conditional Access from known networks, so a change by someone new, or from somewhere new, is worth confirming even when the change itself looks harmless. Attempts that failed are included because they show intent. Conditional Access Policy Changed or Deleted (soc_identity_ca_policy_changed) alerts on every successful change; this rule adds who made it and from where. Expect alerts when a new administrator joins or an administrator works from a new network. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let CaOps = dynamic([\"Add conditional access policy\", \"Update conditional access policy\", \"Delete conditional access policy\",\n    \"Add named location\", \"Update named location\", \"Delete named location\"]);\nlet Baseline = AuditLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where OperationName in~ (CaOps)\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| summarize KnownIPs = make_set(ActorIP, 200) by Actor;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in~ (CaOps)\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| join kind=leftouter Baseline on Actor\n| extend NewActor = isnull(KnownIPs), NewIP = isnull(KnownIPs) or not(set_has_element(KnownIPs, ActorIP))\n| where NewActor or NewIP\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, NewActor, NewIP, Target = tostring(TargetResources[0].displayName), Result, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.009"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "Target": "Target",
+          "NewActor": "NewActor",
+          "NewIP": "NewIP",
+          "Result": "Result"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
               }
             ]
           }
@@ -9048,29 +9536,29 @@
       }
     },
     {
-      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d1945941-262c-55b0-80d6-3df01a91ed8f')]",
-      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d1945941-262c-55b0-80d6-3df01a91ed8f')]",
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f5bc4816-97a3-53f9-99bd-423a106ef9bc')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f5bc4816-97a3-53f9-99bd-423a106ef9bc')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Cross-Tenant Access or Synchronisation Partner Added",
-        "description": "Detects a new partner in cross-tenant access settings or cross-tenant synchronisation, which can give another tenant lasting access. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "displayName": "Conditional Access Policy Disabled, Deleted or Switched to Report-Only",
+        "description": "Detects a Conditional Access policy that was enforced being turned off, switched to report-only mode, or deleted. Each of these silently removes a sign-in control, and attackers with administrator access use them to stop multi-factor authentication or device requirements from applying to their sessions. The old and new policy state are read from the audit record, so ordinary edits to an enabled policy do not alert here. Conditional Access Policy Changed or Deleted (soc_identity_ca_policy_changed) is the broad rule that alerts on every change; this rule is the narrower, higher-confidence version. Expect alerts during planned policy retirement or troubleshooting, and confirm each one against a change record. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AuditLogs\n| where OperationName in~ (\"Add a partner to cross-tenant access setting\", \"Create a partner cross-tenant identity sync setting\", \"Add a domain-based partner to cross-tenant access setting\", \"Reset the cross-tenant access default setting\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
-        "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "query": "AuditLogs\n| where OperationName in~ (\"Update conditional access policy\", \"Delete conditional access policy\")\n| where Result =~ \"success\"\n| mv-expand Target = TargetResources\n| mv-expand Prop = Target.modifiedProperties\n| where tostring(Prop.displayName) =~ \"ConditionalAccessPolicy\"\n| extend OldPolicy = parse_json(tostring(Prop.oldValue)), NewPolicy = parse_json(tostring(Prop.newValue))\n| extend OldState = tostring(OldPolicy.state), NewState = tostring(NewPolicy.state)\n| extend PolicyName = coalesce(tostring(NewPolicy.displayName), tostring(OldPolicy.displayName), tostring(Target.displayName))\n| where OperationName =~ \"Delete conditional access policy\"\n    or (OldState =~ \"enabled\" and NewState in~ (\"disabled\", \"enabledForReportingButNotEnforced\"))\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, PolicyName, OldState, NewState, CorrelationId",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
           "DefenseEvasion",
-          "PrivilegeEscalation"
+          "Persistence"
         ],
         "techniques": [
-          "T1484"
+          "T1556"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -9088,15 +9576,25 @@
           "aggregationKind": "SingleAlert"
         },
         "subTechniques": [
-          "T1484.002"
+          "T1556.009"
         ],
+        "customDetails": {
+          "PolicyName": "PolicyName",
+          "Operation": "OperationName",
+          "OldState": "OldState",
+          "NewState": "NewState"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
             "fieldMappings": [
               {
                 "identifier": "FullName",
-                "columnName": "InitiatingUser"
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
               }
             ]
           },
@@ -9105,7 +9603,258 @@
             "fieldMappings": [
               {
                 "identifier": "Address",
-                "columnName": "IPAddress"
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c2a08486-1373-5d15-bc71-0105715345c8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c2a08486-1373-5d15-bc71-0105715345c8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Conditional Access Policy Weakened by New Exclusions or Removed Controls",
+        "description": "Detects a Conditional Access policy update that weakens the policy, found by comparing the old and new policy in the audit record. It reports newly excluded users, groups, roles, applications or locations, removed grant controls such as multi-factor authentication or a compliant device, a removed authentication strength, the grant operator changed from AND to OR, the user or application scope narrowed from All, and fewer client app types covered. Attackers exclude their own account or location so that the policy stops applying to them while it still looks enabled. Conditional Access Policy Changed or Deleted (soc_identity_ca_policy_changed) alerts on every change; this rule lists what was weakened. Confirm each change against a change record, and expect alerts when emergency access accounts or service accounts are excluded on purpose. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AuditLogs\n| where OperationName =~ \"Update conditional access policy\"\n| where Result =~ \"success\"\n| mv-expand Target = TargetResources\n| mv-expand Prop = Target.modifiedProperties\n| where tostring(Prop.displayName) =~ \"ConditionalAccessPolicy\"\n| extend O = parse_json(tostring(Prop.oldValue)), N = parse_json(tostring(Prop.newValue))\n| extend PolicyName = coalesce(tostring(N.displayName), tostring(Target.displayName))\n| extend\n    AddedExcludedUsers  = set_difference(todynamic(coalesce(N.conditions.users.excludeUsers, dynamic([]))),  todynamic(coalesce(O.conditions.users.excludeUsers, dynamic([])))),\n    AddedExcludedGroups = set_difference(todynamic(coalesce(N.conditions.users.excludeGroups, dynamic([]))), todynamic(coalesce(O.conditions.users.excludeGroups, dynamic([])))),\n    AddedExcludedRoles  = set_difference(todynamic(coalesce(N.conditions.users.excludeRoles, dynamic([]))),  todynamic(coalesce(O.conditions.users.excludeRoles, dynamic([])))),\n    AddedExcludedApps   = set_difference(todynamic(coalesce(N.conditions.applications.excludeApplications, dynamic([]))), todynamic(coalesce(O.conditions.applications.excludeApplications, dynamic([])))),\n    AddedExcludedLocs   = set_difference(todynamic(coalesce(N.conditions.locations.excludeLocations, dynamic([]))), todynamic(coalesce(O.conditions.locations.excludeLocations, dynamic([])))),\n    RemovedControls     = set_difference(todynamic(coalesce(O.grantControls.builtInControls, dynamic([]))), todynamic(coalesce(N.grantControls.builtInControls, dynamic([])))),\n    RemovedClientTypes  = set_difference(todynamic(coalesce(O.conditions.clientAppTypes, dynamic([]))), todynamic(coalesce(N.conditions.clientAppTypes, dynamic([])))),\n    OldIncludeUsers = tostring(O.conditions.users.includeUsers), NewIncludeUsers = tostring(N.conditions.users.includeUsers),\n    OldIncludeApps  = tostring(O.conditions.applications.includeApplications), NewIncludeApps = tostring(N.conditions.applications.includeApplications),\n    AuthStrengthRemoved = isnotempty(tostring(O.grantControls.authenticationStrength.id)) and isempty(tostring(N.grantControls.authenticationStrength.id)),\n    OperatorLoosened = tostring(O.grantControls.operator) =~ \"AND\" and tostring(N.grantControls.operator) =~ \"OR\"\n| extend IncludeScopeNarrowed = (OldIncludeUsers has \"All\" and NewIncludeUsers !has \"All\") or (OldIncludeApps has \"All\" and NewIncludeApps !has \"All\")\n| extend WeakeningReasons = array_concat(\n    iff(array_length(AddedExcludedUsers) > 0,  dynamic([\"ExcludedUsersAdded\"]), dynamic([])),\n    iff(array_length(AddedExcludedGroups) > 0, dynamic([\"ExcludedGroupsAdded\"]), dynamic([])),\n    iff(array_length(AddedExcludedRoles) > 0,  dynamic([\"ExcludedRolesAdded\"]), dynamic([])),\n    iff(array_length(AddedExcludedApps) > 0,   dynamic([\"ExcludedAppsAdded\"]), dynamic([])),\n    iff(array_length(AddedExcludedLocs) > 0,   dynamic([\"ExcludedLocationsAdded\"]), dynamic([])),\n    iff(array_length(RemovedControls) > 0,     dynamic([\"GrantControlsRemoved\"]), dynamic([])),\n    iff(array_length(RemovedClientTypes) > 0,  dynamic([\"ClientAppTypesReduced\"]), dynamic([])),\n    iff(AuthStrengthRemoved,                   dynamic([\"AuthStrengthRemoved\"]), dynamic([])),\n    iff(OperatorLoosened,                      dynamic([\"GrantOperatorAndToOr\"]), dynamic([])),\n    iff(IncludeScopeNarrowed,                  dynamic([\"IncludeScopeNarrowedFromAll\"]), dynamic([])))\n| where array_length(WeakeningReasons) > 0\n| extend Weakening = strcat_array(WeakeningReasons, \", \")\n| extend AddedExclusions = substring(strcat_array(array_concat(AddedExcludedUsers, AddedExcludedGroups, AddedExcludedRoles, AddedExcludedApps, AddedExcludedLocs), \", \"), 0, 1000)\n| extend RemovedItems = strcat_array(array_concat(RemovedControls, RemovedClientTypes), \", \")\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| project TimeGenerated, Actor, ActorId, ActorIP, PolicyName, Weakening, AddedExclusions, RemovedItems, WeakeningReasons,\n    AddedExcludedUsers, AddedExcludedGroups, AddedExcludedRoles, AddedExcludedApps, AddedExcludedLocs,\n    RemovedControls, RemovedClientTypes, CorrelationId",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.009"
+        ],
+        "customDetails": {
+          "PolicyName": "PolicyName",
+          "Weakening": "Weakening",
+          "AddedExclusions": "AddedExclusions",
+          "RemovedItems": "RemovedItems"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d1945941-262c-55b0-80d6-3df01a91ed8f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d1945941-262c-55b0-80d6-3df01a91ed8f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Cross-Tenant Access, Synchronisation or Multitenant Organisation Trust Changed",
+        "description": "Detects any change to cross-tenant access settings (default or partner, including domain-based partners), partner cross-tenant identity synchronisation settings, or multitenant organisation membership and templates, including tenants removed and templates reset. A new or loosened trust can give another tenant lasting access. Each event is labelled with the settings it newly turned on (present in the new value and not in the old one), so the riskiest are obvious: inbound user synchronisation allowed (another tenant can push accounts into this one), inbound MFA or device claims trusted from another tenant, automatic invitation redemption, inbound access opened to all users, and partner settings deleted or defaults reset. These settings change rarely, so every change alerts. Conditional Access changes are covered by Conditional Access Policy Changed or Deleted (soc_identity_ca_policy_changed), and domain federation by Domain Federation or Authentication Settings Changed (soc_identity_domain_federation_changed). ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// True when the new value contains a setting that the old value did not.\nlet TurnedOn = (NewText: string, OldText: string, Setting: string) { NewText contains Setting and not(OldText contains Setting) };\nlet TrustOperations = dynamic([\n    \"Add a partner to cross-tenant access setting\", \"Update a partner cross-tenant access setting\", \"Delete partner specific cross-tenant access setting\",\n    \"Add a domain-based partner to cross-tenant access setting\", \"Update a domain-based partner to cross-tenant access setting\", \"Delete a domain-based partner to cross-tenant access setting\",\n    \"Update the company default cross-tenant access setting\", \"Reset the cross-tenant access default setting\",\n    \"Create a partner cross-tenant identity sync setting\", \"Update a partner cross-tenant identity sync setting\", \"Delete a partner cross-tenant identity sync setting\",\n    \"Create a MultiTenantOrg\", \"Update a MultiTenantOrg\", \"Hard Delete MultiTenantOrg\", \"Add MultiTenantOrg tenant\", \"Update MultiTenantOrg tenant\", \"Delete MultiTenantOrg tenant\",\n    \"Hard Delete MultiTenantOrg tenant\", \"Tenant joining MultiTenantOrg tenant\",\n    \"Update a multi tenant org identity sync policy template\", \"Reset a multi tenant org identity sync policy template\",\n    \"Update a multi tenant org partner configuration template\", \"Reset a multi tenant org partner configuration template\"]);\nAuditLogs\n| where OperationName in~ (TrustOperations)\n| where Result =~ \"success\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Props = replace_regex(tostring(TargetResources), @'[\\\\\"]', \"\")\n| extend NewValues = replace_regex(strcat_array(extract_all(@'\"newValue\":\"((?:[^\"\\\\]|\\\\.)*)\"', tostring(TargetResources)), \" \"), @'[\\\\\" ]', \"\")\n| extend OldValues = replace_regex(strcat_array(extract_all(@'\"oldValue\":\"((?:[^\"\\\\]|\\\\.)*)\"', tostring(TargetResources)), \" \"), @'[\\\\\" ]', \"\")\n| extend PartnerTenantId = coalesce(extract(@\"(?i)tenantId:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\", 1, Props), tostring(TargetResources[0].id))\n| extend RiskReasons = array_concat(\n    iff(OperationName has \"identity sync\" and TurnedOn(NewValues, OldValues, \"isSyncAllowed:true\"), dynamic([\"Inbound user sync allowed\"]), dynamic([])),\n    iff(TurnedOn(NewValues, OldValues, \"isMfaAccepted:true\") or TurnedOn(NewValues, OldValues, \"isCompliantDeviceAccepted:true\") or TurnedOn(NewValues, OldValues, \"isHybridAzureADJoinedDeviceAccepted:true\"), dynamic([\"Inbound MFA or device claims trusted\"]), dynamic([])),\n    iff(TurnedOn(NewValues, OldValues, \"inboundAllowed:true\"), dynamic([\"Automatic invitation redemption allowed\"]), dynamic([])),\n    iff(TurnedOn(NewValues, OldValues, \"accessType:allowed\") and NewValues contains \"AllUsers\", dynamic([\"Inbound access allowed for all users\"]), dynamic([])),\n    iff(OperationName startswith \"Delete\" or OperationName startswith \"Hard Delete\" or OperationName startswith \"Reset\", dynamic([\"Partner setting deleted or default reset\"]), dynamic([])),\n    iff(OperationName has \"MultiTenantOrg\" or OperationName has \"multi tenant org\", dynamic([\"Multitenant organisation changed\"]), dynamic([])))\n| extend RiskReason = iff(array_length(RiskReasons) == 0, \"Trust setting changed\", strcat_array(RiskReasons, \"; \"))\n| extend ChangeSummary = substring(Props, 0, 1500)\n| project TimeGenerated, OperationName, RiskReason, PartnerTenantId, Actor, ActorId, ActorIP, ChangeSummary, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "PrivilegeEscalation",
+          "Persistence",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1484",
+          "T1199",
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1484.002"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "RiskReason": "RiskReason",
+          "PartnerTenantId": "PartnerTenantId",
+          "ChangeSummary": "ChangeSummary"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c17c0969-6184-5925-93d4-9aec0c26a8fd')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c17c0969-6184-5925-93d4-9aec0c26a8fd')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Device Code Sign-In From a New Network or Replayed From Another Network",
+        "description": "Detects a successful device code sign-in that either came from a network (autonomous system number) the user has not signed in from in 14 days, or whose session was used from a different network within 30 minutes. Device code phishing leaves the second pattern: the user enters the code from their usual network, and the attacker's client then refreshes tokens for the same session from its own hosting provider. Device Code Flow Sign-In (soc_identity_device_code_signin) alerts on every device code sign-in and Sign-In Session Used From Different Networks and Countries (soc_identity_session_multiple_networks) on any session seen from two networks; this rule is the narrower, higher-confidence version of both. Add meeting room, kiosk and IoT accounts that legitimately use device code to AllowedAccounts, and the organisation's own networks to TrustedAsns as strings (for example \"64512\"). Running az login --use-device-code from Codespaces, Cloud Shell or an Azure virtual machine refreshes tokens from Microsoft's own network (ASN 8075), so that one combination of developer tool and network is not counted as replay; a device code sign-in from a new network still alerts. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Accounts that legitimately use device code (meeting rooms, kiosks, IoT), in lower case.\nlet AllowedAccounts = dynamic([]);\n// The organisation's own networks, as ASN strings such as \"64512\".\nlet TrustedAsns = dynamic([]);\nlet MicrosoftCloudAsns = dynamic([\"8075\"]);\nlet DeveloperTools = dynamic([\"Microsoft Azure CLI\", \"Microsoft Azure PowerShell\", \"Visual Studio Code\"]);\nlet DeviceCode = materialize(SigninLogs\n| where TimeGenerated between (ago(90m) .. ago(30m))\n| where ResultType == \"0\"\n| where AuthenticationProtocol =~ \"deviceCode\" or OriginalTransferMethod =~ \"deviceCodeFlow\"\n| extend User = tolower(UserPrincipalName)\n| where User !in (AllowedAccounts)\n| project CodeTime = TimeGenerated, User, UserId, SessionId, CodeIP = IPAddress, CodeAsn = tostring(AutonomousSystemNumber), CodeCountry = Location, AppDisplayName, ResourceDisplayName, UserAgent, RiskLevelDuringSignIn);\nlet Users = DeviceCode | distinct User;\nlet Sessions = DeviceCode | where isnotempty(SessionId) | distinct SessionId;\nlet KnownAsns = SigninLogs\n| where TimeGenerated between (ago(14d) .. ago(90m))\n| where ResultType == \"0\" and isnotempty(AutonomousSystemNumber)\n| extend User = tolower(UserPrincipalName)\n| where User in (Users)\n| summarize KnownAsns = make_set(tostring(AutonomousSystemNumber), 200) by User;\nlet Replay = union isfuzzy=true\n    (SigninLogs | where TimeGenerated > ago(90m) | where SessionId in (Sessions) | project TimeGenerated, SessionId, IPAddress, Asn = tostring(AutonomousSystemNumber), ResultType),\n    (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(90m) | where SessionId in (Sessions) | project TimeGenerated, SessionId, IPAddress, Asn = tostring(AutonomousSystemNumber), ResultType)\n| where ResultType == \"0\" and isnotempty(Asn);\nDeviceCode\n| join kind=leftouter (Replay) on SessionId\n| extend Replayed = isnotempty(Asn) and Asn != CodeAsn and Asn !in (TrustedAsns) and TimeGenerated between (CodeTime .. (CodeTime + 30m))\n    and not(Asn in (MicrosoftCloudAsns) and AppDisplayName in~ (DeveloperTools))\n| summarize ReplayAsns = make_set_if(Asn, Replayed, 10), ReplayIPs = make_set_if(IPAddress, Replayed, 10)\n    by CodeTime, User, UserId, SessionId, CodeIP, CodeAsn, CodeCountry, AppDisplayName, ResourceDisplayName, UserAgent, RiskLevelDuringSignIn\n| lookup kind=leftouter KnownAsns on User\n| extend NewNetwork = CodeAsn !in (TrustedAsns) and not(set_has_element(coalesce(KnownAsns, dynamic([])), CodeAsn))\n| where NewNetwork or array_length(ReplayAsns) > 0\n| extend Reason = case(NewNetwork and array_length(ReplayAsns) > 0, \"Device code from a new network and session replayed from another network\",\n    array_length(ReplayAsns) > 0, \"Session replayed from another network within 30 minutes\",\n    \"Device code from a network not used in 14 days\")\n| extend ReplayIP = tostring(ReplayIPs[0]), ReplayNetworks = strcat_array(ReplayAsns, \", \")\n| project TimeGenerated = CodeTime, User, UserId, Reason, CodeIP, CodeAsn, CodeCountry, ReplayIP, ReplayNetworks, AppDisplayName, ResourceDisplayName, UserAgent, RiskLevelDuringSignIn, SessionId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1528",
+          "T1550"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1550.001"
+        ],
+        "customDetails": {
+          "Reason": "Reason",
+          "CodeNetworkAsn": "CodeAsn",
+          "CodeCountry": "CodeCountry",
+          "ReplayNetworks": "ReplayNetworks",
+          "Resource": "ResourceDisplayName",
+          "Risk": "RiskLevelDuringSignIn",
+          "SessionId": "SessionId"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "User"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CodeIP"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ReplayIP"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
               }
             ]
           }
@@ -9120,10 +9869,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Device Code Flow Sign-In",
-        "description": "Detects a successful sign-in with the device code flow. Attackers send users a code to enter so that the attacker receives the token. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects a successful sign-in with the device code flow, in interactive or non-interactive sign-in logs. Attackers send users a code to enter so that the attacker receives the token. A Conditional Access authentication flows policy should block device code for everyone who does not need it, so any success means that control is missing or the user is excluded from it. Device Code Sign-In From a New Network or Replayed From Another Network (soc_identity_device_code_new_network_or_replay) is the narrower, higher-confidence version of this rule. Treat a sign-in from a network the user does not normally use as more urgent. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "SigninLogs\n| where ResultType == \"0\"\n| where AuthenticationProtocol =~ \"deviceCode\"\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResourceDisplayName, UserAgent",
+        "query": "union isfuzzy=true\n    (SigninLogs | extend SignInType = \"Interactive\"),\n    (AADNonInteractiveUserSignInLogs | extend SignInType = \"NonInteractive\")\n| where ResultType == \"0\"\n| where AuthenticationProtocol =~ \"deviceCode\" or OriginalTransferMethod =~ \"deviceCodeFlow\"\n| extend Asn = tostring(AutonomousSystemNumber)\n| project TimeGenerated, SignInType, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, ResourceDisplayName, UserAgent, ConditionalAccessStatus, RiskLevelDuringSignIn",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -9156,6 +9905,14 @@
         "subTechniques": [
           "T1566.002"
         ],
+        "customDetails": {
+          "Resource": "ResourceDisplayName",
+          "Country": "Location",
+          "Asn": "Asn",
+          "CAStatus": "ConditionalAccessStatus",
+          "Risk": "RiskLevelDuringSignIn",
+          "SignInType": "SignInType"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -9163,6 +9920,10 @@
               {
                 "identifier": "FullName",
                 "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
               }
             ]
           },
@@ -9172,6 +9933,15 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
               }
             ]
           }
@@ -9478,6 +10248,93 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/5fdfac83-d7d0-5932-b14c-3cc70120d190')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/5fdfac83-d7d0-5932-b14c-3cc70120d190')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Guest User Granted a Role, Group Membership or Ownership",
+        "description": "Detects a guest (external, #EXT#) user being given a directory role, active or eligible, being added as a member or owner of a group, or being made an owner of an application or service principal. Attackers who control a guest account, or who invite one, use these grants to keep access that does not depend on an internal account and is easy to overlook. Guests are often added to Microsoft 365 and Teams groups for normal collaboration; add those group names to AllowedContainers, or remove \"Add member to group\" from the list, if that is too noisy. Role assignments and application ownership for guests should always be reviewed. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Groups or applications that guests are routinely added to, by display name.\nlet AllowedContainers = dynamic([]);\nAuditLogs\n| where Result =~ \"success\"\n| where OperationName in~ (\"Add member to role\", \"Add eligible member to role\", \"Add member to group\", \"Add owner to group\",\n    \"Add owner to application\", \"Add owner to service principal\")\n| mv-expand Target = TargetResources\n| extend TargetUpn = tostring(Target.userPrincipalName)\n| where TargetUpn contains \"#EXT#\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend Container = tostring(TargetResources[1].displayName)\n| where Container !in~ (AllowedContainers)\n| extend RoleName = extract(@'Role\\.DisplayName[^\\]]*?newValue\\\\?\"\\s*:\\s*\\\\?\"\\\\?\"?([^\"\\\\]+)', 1, tostring(TargetResources))\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, GuestUser = TargetUpn, GuestUserId = tostring(Target.id), Container, RoleName, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1098.003"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "Container": "Container",
+          "RoleName": "RoleName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "GuestUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "GuestUserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d4d7d4d4-29a9-519d-a1b2-89d522f15509')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d4d7d4d4-29a9-519d-a1b2-89d522f15509')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -9549,11 +10406,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "High-Risk User Detected by Entra ID Protection",
-        "description": "Detects any high-level Microsoft Entra ID Protection risk event that has not been resolved. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "displayName": "High-Risk or High-Signal User Risk Detected by Entra ID Protection",
+        "description": "Detects an unresolved Microsoft Entra ID Protection risk event that is either rated high, or is one of the detection types that most reliably indicate account takeover at any level: token theft and adversary-in-the-middle, attempted primary refresh token access, leaked credentials, threat intelligence, malicious or nation-state addresses, password spray, suspicious inbox rules or forwarding, and administrator-confirmed compromise. Events are grouped by user. Token theft and leaked credential detections also raise Session Token Theft or Adversary-in-the-Middle Risk Detected (soc_identity_token_theft_risk) and Leaked Credentials Reported for a User (soc_identity_leaked_credentials), so group incidents by account to avoid duplicates. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AADUserRiskEvents\n| where RiskLevel =~ \"high\"\n| where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n| summarize RiskEvents = make_set(RiskEventType, 10), arg_max(TimeGenerated, IpAddress, RiskState) by UserPrincipalName\n| project TimeGenerated, UserPrincipalName, IpAddress, RiskEvents, RiskState",
+        "query": "let HighSignal = dynamic([\n    \"anomalousToken\", \"tokenIssuerAnomaly\", \"attackerinTheMiddle\", \"attemptedPrtAccess\",\n    \"suspiciousBrowser\", \"leakedCredentials\", \"investigationsThreatIntelligence\",\n    \"nationStateIP\", \"maliciousIPAddress\", \"passwordSpray\", \"mcasSuspiciousInboxManipulationRules\",\n    \"suspiciousInboxForwarding\", \"anomalousUserActivity\", \"suspiciousAPITraffic\",\n    \"riskyIPAddress\", \"adminConfirmedUserCompromised\", \"suspiciousSendingPatterns\"]);\nAADUserRiskEvents\n| where RiskLevel =~ \"high\" or RiskEventType in~ (HighSignal)\n| where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n| extend Country = tostring(Location.countryOrRegion)\n| summarize RiskEvents = make_set(RiskEventType, 10), arg_max(TimeGenerated, UserId, IpAddress, RiskLevel, RiskState, Country, DetectionTimingType) by UserPrincipalName\n| extend RiskEventList = strcat_array(RiskEvents, \", \")\n| project TimeGenerated, UserPrincipalName, UserId, IpAddress, RiskEventList, RiskLevel, RiskState, Country, DetectionTimingType",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -9561,10 +10418,13 @@
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "InitialAccess"
+          "InitialAccess",
+          "CredentialAccess"
         ],
         "techniques": [
-          "T1078"
+          "T1078",
+          "T1557",
+          "T1539"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -9584,6 +10444,13 @@
         "subTechniques": [
           "T1078.004"
         ],
+        "customDetails": {
+          "RiskEvents": "RiskEventList",
+          "RiskLevel": "RiskLevel",
+          "RiskState": "RiskState",
+          "Country": "Country",
+          "DetectionTiming": "DetectionTimingType"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -9591,6 +10458,10 @@
               {
                 "identifier": "FullName",
                 "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
               }
             ]
           },
@@ -9669,10 +10540,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Successful Legacy Authentication Sign-In",
-        "description": "Detects a successful sign-in over a legacy protocol, which cannot perform multi-factor authentication. ISM controls: ISM-0580, ISM-1405, ISM-1504.",
+        "description": "Detects a successful sign-in over a legacy protocol, in interactive or non-interactive sign-in logs. Legacy protocols cannot perform multi-factor authentication, and a Conditional Access policy that blocks legacy authentication should stop all of them, so any success means the block is missing or the account is excluded. Results are grouped by user, client and application for the hour. Exclude approved service accounts, such as multifunction printers that send with SMTP AUTH, by user name once they are documented. ISM controls: ISM-0580, ISM-1405, ISM-1504.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "SigninLogs\n| where ResultType == \"0\"\n| where ClientAppUsed in~ (\"IMAP4\", \"POP3\", \"Authenticated SMTP\", \"Exchange ActiveSync\", \"Exchange Web Services\", \"MAPI Over HTTP\", \"Autodiscover\", \"Other clients\")\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, ClientAppUsed, AppDisplayName",
+        "query": "let LegacyClients = dynamic([\n    \"Exchange ActiveSync\", \"IMAP4\", \"POP3\", \"Authenticated SMTP\", \"Exchange Web Services\",\n    \"MAPI Over HTTP\", \"Offline Address Book\", \"Outlook Anywhere (RPC over HTTP)\",\n    \"Exchange Online PowerShell\", \"Other clients\", \"Autodiscover\", \"Reporting Web Services\",\n    \"Universal Outlook\"]);\nunion isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where ResultType == \"0\"\n| where ClientAppUsed in~ (LegacyClients)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    SignIns = count(),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(Location, 5),\n    UAs = make_set(UserAgent, 5),\n    CAStatus = make_set(ConditionalAccessStatus, 3)\n    by UserPrincipalName, ClientAppUsed, AppDisplayName\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, \", \"), CountryList = strcat_array(Countries, \", \"), CAStatusList = strcat_array(CAStatus, \", \")\n| project TimeGenerated, UserPrincipalName, IPAddress, ClientAppUsed, AppDisplayName, SignIns, IPList, CountryList, CAStatusList, UAs",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -9680,10 +10551,12 @@
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "InitialAccess"
+          "InitialAccess",
+          "CredentialAccess"
         ],
         "techniques": [
-          "T1078"
+          "T1078",
+          "T1110"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -9703,6 +10576,13 @@
         "subTechniques": [
           "T1078.004"
         ],
+        "customDetails": {
+          "ClientApp": "ClientAppUsed",
+          "SignIns": "SignIns",
+          "IPAddresses": "IPList",
+          "Countries": "CountryList",
+          "CAStatus": "CAStatusList"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -9713,6 +10593,80 @@
               }
             ]
           },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/cf923673-b250-5c36-8ba0-3a7cde5d675e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/cf923673-b250-5c36-8ba0-3a7cde5d675e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Low and Slow Password Spray Across Interactive and Non-Interactive Sign-Ins",
+        "description": "Detects one IP address that, over a day, failed to sign in to 15 or more different accounts across at least four separate hours with no more than about three attempts per account, using both interactive and non-interactive sign-in logs. Spray tools pace their attempts to stay under hourly thresholds and smart lockout, which this daily view catches. Failure codes are 50126 (wrong password), 50053 (smart lockout), 50055 (expired password), 50056 (no password) and 50034 (unknown user, which shows username enumeration). Accounts that also signed in successfully from the same IP address are listed in CompromisedUsers and should be reset first. Password Spray Against Microsoft Entra ID (soc_identity_password_spray) is the hourly counterpart for faster sprays. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where ResultType in (\"50126\", \"50053\", \"50055\", \"50056\", \"50034\")\n| summarize\n    Attempts = count(),\n    DistinctUsers = dcount(UserPrincipalName),\n    Hours = dcount(bin(TimeGenerated, 1h)),\n    LastSeen = max(TimeGenerated),\n    SampleUsers = make_set(UserPrincipalName, 15),\n    Apps = make_set(AppDisplayName, 10),\n    UserAgents = make_set(UserAgent, 5),\n    Codes = make_set(ResultType, 6)\n    by AutonomousSystemNumber, IPAddress\n| where DistinctUsers >= 15 and Hours >= 4 and Attempts / DistinctUsers <= 3\n| join kind=leftouter (\n    union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n    | where ResultType == \"0\"\n    | summarize CompromisedUsers = make_set(UserPrincipalName, 20) by IPAddress\n) on IPAddress\n| project-away IPAddress1\n| extend CompromisedCount = coalesce(array_length(CompromisedUsers), 0)\n| extend CompromisedList = strcat_array(CompromisedUsers, \", \"), SampleUserList = strcat_array(SampleUsers, \", \"), CodeList = strcat_array(Codes, \", \")\n| project TimeGenerated = LastSeen, IPAddress, AutonomousSystemNumber, Attempts, DistinctUsers, Hours, CodeList, CompromisedCount, CompromisedList, SampleUserList, Apps, UserAgents\n| order by CompromisedCount desc, DistinctUsers desc",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1110"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1110.003"
+        ],
+        "customDetails": {
+          "Asn": "AutonomousSystemNumber",
+          "Attempts": "Attempts",
+          "DistinctUsers": "DistinctUsers",
+          "Hours": "Hours",
+          "ResultCodes": "CodeList",
+          "CompromisedCount": "CompromisedCount",
+          "CompromisedUsers": "CompromisedList",
+          "SampleUsers": "SampleUserList"
+        },
+        "entityMappings": [
           {
             "entityType": "IP",
             "fieldMappings": [
@@ -9914,12 +10868,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "MFA Prompt Bombing Followed by an Approved Sign-In",
-        "description": "Detects a user who rejects or ignores several multi-factor authentication prompts and then completes a sign-in, which suggests a prompt was approved under pressure. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.",
+        "description": "Detects a user who rejects or ignores four or more multi-factor authentication prompts (result 500121) and then completes a sign-in within the two hour window, which suggests a prompt was approved under pressure. The two hour lookback catches prompt bombing that spans two hourly runs. Repeated MFA Prompts Denied or Ignored (soc_identity_mfa_fatigue) alerts on the prompts alone. Check whether the successful sign-in came from the same addresses and countries as the denied prompts; a success from a new address is a strong sign of compromise. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "SigninLogs\n| summarize Denied = countif(ResultType == \"500121\"), LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstDenied = minif(TimeGenerated, ResultType == \"500121\"), IPAddresses = make_set(IPAddress, 10) by UserPrincipalName\n| where Denied >= 4 and LastSuccess > FirstDenied\n| project TimeGenerated = LastSuccess, UserPrincipalName, Denied, FirstDenied, IPAddresses",
+        "query": "SigninLogs\n| where ResultType in (\"500121\", \"50074\", \"50076\", \"0\")\n| summarize Denied = countif(ResultType == \"500121\"), MfaPrompts = countif(ResultType in (\"500121\", \"50074\", \"50076\")),\n    LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstDenied = minif(TimeGenerated, ResultType == \"500121\"),\n    UserId = take_any(UserId), SuccessIPs = make_set_if(IPAddress, ResultType == \"0\", 5),\n    IPAddresses = make_set(IPAddress, 10), Countries = make_set(Location, 5), Apps = make_set(AppDisplayName, 5) by UserPrincipalName\n| where Denied >= 4 and LastSuccess > FirstDenied\n| extend SuccessIP = tostring(SuccessIPs[0]), IPList = strcat_array(IPAddresses, \", \"), CountryList = strcat_array(Countries, \", \"), AppList = strcat_array(Apps, \", \")\n| project TimeGenerated = LastSuccess, UserPrincipalName, UserId, SuccessIP, Denied, MfaPrompts, FirstDenied, IPList, CountryList, AppList",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "PT2H",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -9950,6 +10904,14 @@
         "subTechniques": [
           "T1078.004"
         ],
+        "customDetails": {
+          "Denied": "Denied",
+          "MfaPrompts": "MfaPrompts",
+          "FirstDenied": "FirstDenied",
+          "IPAddresses": "IPList",
+          "Countries": "CountryList",
+          "Apps": "AppList"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -9957,6 +10919,257 @@
               {
                 "identifier": "FullName",
                 "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SuccessIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/715e261e-e56b-53b7-9ddc-d77019461e9e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/715e261e-e56b-53b7-9ddc-d77019461e9e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "MFA Method or Device Registered From a New Network or After a Risky Sign-In",
+        "description": "Detects a user registering or changing a security info method (authenticator app, phone, FIDO2 key or Temporary Access Pass), or registering, joining or becoming owner of a device, when the sign-in session that made the change came from a network (autonomous system number) the user has not used in 14 days, or followed a medium or high risk sign-in within four hours. This is how attackers keep access after adversary-in-the-middle or device code phishing: their own MFA method, or a rogue device holding a primary refresh token, survives a password reset. Interactive and non-interactive sign-ins are both used, so token-only activity is seen, and the IP address recorded on the audit event itself is checked too. \"Add device\" events that name no user are skipped; the owner or user assignment that follows a device join is what is matched. Users with fewer than three days of sign-in history are skipped unless a risky sign-in preceded the change, so new starters enrolling MFA do not alert. Administrators registering methods for someone else are covered by Administrator Changed Another User's Authentication Methods, Password or Sessions (soc_identity_admin_changed_user_auth), and one account registering many devices by Many Devices Registered by One Account (soc_identity_bulk_device_registration). Add the organisation's own networks to TrustedAsns as strings, for example \"64512\". ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// The organisation's own networks, as ASN strings such as \"64512\".\nlet TrustedAsns = dynamic([]);\nlet Changes = materialize(AuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in~ (\"User registered security info\", \"User changed default security info\", \"User updated security info\",\n    \"Register device\", \"Add device\", \"Add registered owner to device\", \"Add registered users to device\")\n| where Result =~ \"success\"\n| extend User = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(TargetResources[1].userPrincipalName), tostring(TargetResources[0].userPrincipalName)))\n| where User has \"@\"\n| extend UserId = coalesce(tostring(InitiatedBy.user.id), tostring(TargetResources[1].id))\n| extend Device = iff(OperationName has \"device\", tostring(TargetResources[0].displayName), \"\")\n| project ChangeTime = TimeGenerated, User, UserId, OperationName, Detail = coalesce(ResultReason, tostring(AdditionalDetails)), Device, AuditIP = tostring(InitiatedBy.user.ipAddress), CorrelationId);\nlet Users = Changes | distinct User;\nlet Signins = materialize(union isfuzzy=true\n    (SigninLogs | where TimeGenerated > ago(14d) | where ResultType == \"0\" | extend User = tolower(UserPrincipalName) | where User in (Users)\n    | project TimeGenerated, User, IPAddress, Asn = tostring(AutonomousSystemNumber), Risk = RiskLevelDuringSignIn, Country = Location),\n    (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(14d) | where ResultType == \"0\" | extend User = tolower(UserPrincipalName) | where User in (Users)\n    | project TimeGenerated, User, IPAddress, Asn = tostring(AutonomousSystemNumber), Risk = RiskLevelDuringSignIn, Country = Location)\n| where isnotempty(Asn));\nlet Baseline = Signins\n| where TimeGenerated < ago(5h)\n| summarize KnownAsns = make_set(Asn, 200), KnownIPs = make_set(IPAddress, 1000), HistoryDays = dcount(bin(TimeGenerated, 1d)) by User;\nlet IpAsns = Signins\n| where TimeGenerated > ago(5h)\n| summarize AuditAsn = take_any(Asn) by User, AuditIP = IPAddress;\nlet Context = Changes\n| join kind=inner (Signins | where TimeGenerated > ago(5h)) on User\n| where TimeGenerated between ((ChangeTime - 4h) .. (ChangeTime + 15m))\n| summarize SessionAsns = make_set_if(Asn, TimeGenerated >= ChangeTime - 30m, 10), SessionIPs = make_set_if(IPAddress, TimeGenerated >= ChangeTime - 30m, 10),\n    Countries = make_set(Country, 5), RiskySignins = countif(Risk in~ (\"medium\", \"high\"))\n    by ChangeTime, User, OperationName, CorrelationId;\nChanges\n| lookup kind=leftouter Context on ChangeTime, User, OperationName, CorrelationId\n| lookup kind=leftouter Baseline on User\n| lookup kind=leftouter IpAsns on User, AuditIP\n| extend SessionAsns = coalesce(SessionAsns, dynamic([])), KnownAsns = coalesce(KnownAsns, dynamic([])), KnownIPs = coalesce(KnownIPs, dynamic([])), HistoryDays = coalesce(HistoryDays, 0), RiskySignins = coalesce(RiskySignins, 0)\n| extend SessionAsns = iff(isnotempty(AuditAsn), set_union(SessionAsns, pack_array(AuditAsn)), SessionAsns)\n| extend NewAsns = set_difference(set_difference(SessionAsns, KnownAsns), TrustedAsns)\n// ipv4_is_private returns null for IPv6, so treat that as public.\n| extend AuditIpUnknown = isnotempty(AuditIP) and isempty(AuditAsn) and not(set_has_element(KnownIPs, AuditIP)) and not(coalesce(ipv4_is_private(AuditIP), false))\n| where RiskySignins > 0 or (HistoryDays >= 3 and (array_length(NewAsns) > 0 or AuditIpUnknown))\n| extend Reason = case(RiskySignins > 0 and array_length(NewAsns) > 0, \"Risky sign-in and new network before the change\",\n    RiskySignins > 0, \"Risky sign-in in the four hours before the change\",\n    array_length(NewAsns) > 0, \"Changed from a network not used in 14 days\",\n    \"Changed from an IP address with no sign-in from this user in 14 days\")\n| extend SourceIP = coalesce(AuditIP, tostring(SessionIPs[0])), NewNetworks = strcat_array(NewAsns, \", \"), Countries = strcat_array(Countries, \", \")\n| project TimeGenerated = ChangeTime, User, UserId, OperationName, Reason, Detail, Device, SourceIP, NewNetworks, Countries, RiskySignins, HistoryDays, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "CredentialAccess",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1556",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1556.006",
+          "T1098.005"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "Reason": "Reason",
+          "NewNetworks": "NewNetworks",
+          "Countries": "Countries",
+          "RiskySignins": "RiskySignins",
+          "Detail": "Detail"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "User"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "Device"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e837e7d7-9c3e-548d-8be8-392d5b7c2fb7')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e837e7d7-9c3e-548d-8be8-392d5b7c2fb7')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Named Location or Trusted IP Range Added, Changed or Deleted",
+        "description": "Detects a Conditional Access named location being added, changed or deleted, and reports whether the location is marked as trusted, the IP ranges that were added and the countries it covers. Attackers add their own egress range as a trusted location so that location-based Conditional Access, and multi-factor authentication on untrusted networks, stop applying to them. Conditional Access Policy Changed or Deleted (soc_identity_ca_policy_changed) also alerts on named location updates and deletions; this rule adds new locations and the trust and range detail needed to triage them. Check any newly trusted range against the organisation's known office and VPN egress addresses. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AuditLogs\n| where OperationName in~ (\"Add named location\", \"Update named location\", \"Delete named location\")\n| where Result =~ \"success\"\n| mv-expand Target = TargetResources\n| mv-expand Prop = Target.modifiedProperties\n| extend N = parse_json(tostring(Prop.newValue)), O = parse_json(tostring(Prop.oldValue))\n| extend IsTrusted = tobool(N.isTrusted)\n| extend NewRanges = set_difference(\n    todynamic(coalesce(N.ipRanges, dynamic([]))),\n    todynamic(coalesce(O.ipRanges, dynamic([]))))\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend NewRangeList = substring(tostring(NewRanges), 0, 1000), CountryList = tostring(N.countriesAndRegions)\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, Location = coalesce(tostring(N.displayName), tostring(Target.displayName)),\n    IsTrusted, NewRangeList, CountryList, NewRanges, Countries = N.countriesAndRegions, CorrelationId",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.009"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "NamedLocation": "Location",
+          "IsTrusted": "IsTrusted",
+          "NewRanges": "NewRangeList",
+          "Countries": "CountryList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c70210f7-e3a6-5372-91a3-df30a55f2089')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c70210f7-e3a6-5372-91a3-df30a55f2089')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Member User Signed In to a Previously Unseen External Tenant",
+        "description": "Detects member users successfully signing in to another organisation's Microsoft Entra tenant (ResourceTenantId differs from the home tenant) that no user in the organisation has signed in to in the previous 14 days. An insider or an attacker with a user's session can use B2B guest access, cross-tenant synchronisation or Teams in a tenant they control to move data out of the organisation. Microsoft Sentinel caps a scheduled rule's lookback at 14 days, so the baseline is 14 days and the rule runs once a day. Add trusted partner and Microsoft service tenant ids to AllowedTenants. Raise the severity when the user holds a privileged role. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Trusted partner and Microsoft service tenant ids that are expected destinations.\nlet AllowedTenants = dynamic([]);\nlet Known = SigninLogs\n| where TimeGenerated between (ago(14d) .. ago(1d))\n| where ResultType == \"0\" and isnotempty(ResourceTenantId) and ResourceTenantId != AADTenantId\n| distinct ResourceTenantId;\nSigninLogs\n| where TimeGenerated > ago(1d)\n| where ResultType == \"0\"\n| where UserType =~ \"member\"\n| where isnotempty(ResourceTenantId) and ResourceTenantId != AADTenantId\n| where ResourceTenantId !in (Known) and ResourceTenantId !in (AllowedTenants)\n| summarize FirstSeen = min(TimeGenerated), UserCount = dcount(UserPrincipalName), Users = make_set(UserPrincipalName, 20), Apps = make_set(AppDisplayName, 10),\n    IPs = make_set(IPAddress, 10), AccessTypes = make_set(CrossTenantAccessType, 5)\n    by ResourceTenantId\n| extend PrimaryUser = tostring(Users[0]), PrimaryIP = tostring(IPs[0]), UserList = strcat_array(Users, \", \"), AppList = strcat_array(Apps, \", \"), AccessTypeList = strcat_array(AccessTypes, \", \")\n| project TimeGenerated = FirstSeen, ResourceTenantId, PrimaryUser, PrimaryIP, UserCount, UserList, AppList, AccessTypeList",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Exfiltration"
+        ],
+        "techniques": [
+          "T1078",
+          "T1537"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "ResourceTenantId": "ResourceTenantId",
+          "UserCount": "UserCount",
+          "Users": "UserList",
+          "Apps": "AppList",
+          "AccessTypes": "AccessTypeList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "PrimaryUser"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
               }
             ]
           }
@@ -10012,6 +11225,82 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/290a8399-f410-587d-b454-4221c0584ca8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/290a8399-f410-587d-b454-4221c0584ca8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "PIM Role Activation Outside Business Hours or From a New IP Address",
+        "description": "Detects a Privileged Identity Management role activation that happened outside business hours, or came from an IP address the same user has not activated a role from in the previous 14 days. An attacker who takes over an eligible administrator activates the role from their own infrastructure, often at night in the victim's time zone. Business hours default to 07:00 to 19:00 Monday to Friday in Australian Eastern Standard Time (UTC+10). Change TzOffset, BusinessStart and BusinessEnd at the top of the query to suit, for example 8h for Western Australia. Users activating a role for the first time in 14 days always alert. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Local time zone offset from UTC and business hours (24 hour clock).\nlet TzOffset = 10h;\nlet BusinessStart = 7;\nlet BusinessEnd = 19;\nlet Activations = AuditLogs\n| where LoggedByService =~ \"PIM\"\n| where OperationName has \"Add member to role completed (PIM activation)\" or OperationName has \"PIM activation\"\n| where Result =~ \"success\"\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName), ActorId = tostring(InitiatedBy.user.id), ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend Role = tostring(TargetResources[0].displayName);\nlet Known = Activations\n| where TimeGenerated < ago(1h)\n| summarize KnownIPs = make_set(ActorIP, 200) by Actor;\nActivations\n| where TimeGenerated > ago(1h)\n| join kind=leftouter Known on Actor\n| extend LocalHour = hourofday(TimeGenerated + TzOffset), LocalDay = dayofweek(TimeGenerated + TzOffset)\n| extend OffHours = LocalHour < BusinessStart or LocalHour >= BusinessEnd or LocalDay in (0d, 6d)\n| extend NewIP = isnull(KnownIPs) or not(set_has_element(KnownIPs, ActorIP))\n| where OffHours or NewIP\n| project TimeGenerated, Actor, ActorId, ActorIP, Role, OffHours, NewIP, Justification = coalesce(ResultReason, tostring(AdditionalDetails)), CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1078",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004",
+          "T1098.003"
+        ],
+        "customDetails": {
+          "Role": "Role",
+          "OffHours": "OffHours",
+          "NewIP": "NewIP",
+          "Justification": "Justification"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
               }
             ]
           }
@@ -10148,6 +11437,164 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/57c5e3b9-18b3-58d6-89a8-c1902f7bda24')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/57c5e3b9-18b3-58d6-89a8-c1902f7bda24')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "PIM Role Settings Changed",
+        "description": "Detects a change to Privileged Identity Management role settings, the policy that decides whether activating a role needs approval, multi-factor authentication or a justification, how long an activation lasts, and whether permanent assignments are allowed. An attacker with Privileged Role Administrator rights weakens these settings so that a compromised eligible account can activate a role without approval or MFA. The Changes detail lists each property with its old and new value, so removed approval, MFA or justification requirements are easy to spot. Permanent assignments and assignments made outside PIM are covered by Permanent Privileged Role Assignment in PIM (soc_identity_pim_permanent_assignment) and Privileged Entra ID Role Assigned Outside PIM (soc_identity_privileged_role_outside_pim). ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AuditLogs\n| where LoggedByService =~ \"PIM\"\n| where OperationName has_any (\"Update role setting in PIM\", \"Update role management policy\")\n| where Result =~ \"success\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| mv-expand Target = TargetResources\n| mv-expand Prop = Target.modifiedProperties\n| summarize\n    Changes = make_set(strcat(tostring(Prop.displayName), \": \", substring(tostring(Prop.oldValue), 0, 120), \" -> \", substring(tostring(Prop.newValue), 0, 200)), 20),\n    Targets = make_set(tostring(Target.displayName), 5)\n    by TimeGenerated, OperationName, Actor, ActorId, ActorIP, CorrelationId\n| extend ChangeList = substring(strcat_array(Changes, \"; \"), 0, 2000), TargetList = strcat_array(Targets, \", \")\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, TargetList, ChangeList, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1484",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1098.003"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "Roles": "TargetList",
+          "Changes": "ChangeList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9ee8d530-1b55-5a42-a00d-19f30a84c89b')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9ee8d530-1b55-5a42-a00d-19f30a84c89b')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Privileged Account Sign-In Without Phishing-Resistant MFA",
+        "description": "Detects a successful interactive sign-in by a privileged account where none of the authentication steps used a phishing-resistant method (FIDO2 security key, passkey, Windows Hello for Business, platform credential or certificate-based authentication). Administrators should only be able to sign in with phishing-resistant MFA, so a password and push or SMS sign-in means a Conditional Access authentication strength policy is missing, excludes the account, or was satisfied some other way. Privileged accounts are those listed in PrivilegedUsers plus any account whose name starts with adm- or admin. Fill PrivilegedUsers from your administrator list or a watchlist, and change the prefixes to match your naming standard. Sign-ins that reuse an earlier MFA claim (\"Previously satisfied\") also alert, which shows where a session was not established with a phishing-resistant method. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Privileged accounts by user principal name, for example from _GetWatchlist(\"PrivilegedUsers\").\nlet PrivilegedUsers = dynamic([]);\nlet PhishingResistantMethods = dynamic([\"FIDO2 security key\", \"Windows Hello for Business\", \"Passkey\", \"X.509 Certificate\",\n    \"Certificate-based authentication\", \"Passkey (device-bound)\", \"Platform Credential\"]);\nSigninLogs\n| where ResultType == \"0\"\n| where UserPrincipalName in~ (PrivilegedUsers) or UserPrincipalName startswith \"adm-\" or UserPrincipalName startswith \"admin\"\n| mv-expand Step = todynamic(AuthenticationDetails)\n| summarize Methods = make_set(tostring(Step.authenticationMethod), 10)\n    by TimeGenerated, UserPrincipalName, UserId, IPAddress, AppDisplayName, CorrelationId, Country = tostring(LocationDetails.countryOrRegion)\n| where not(Methods has_any (PhishingResistantMethods))\n| extend MethodList = strcat_array(Methods, \", \")\n| project TimeGenerated, UserPrincipalName, UserId, IPAddress, AppDisplayName, Country, MethodList, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "Methods": "MethodList",
+          "Country": "Country",
+          "CorrelationId": "CorrelationId"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/26dfd77a-dab0-5c4b-b4b6-ac76a7119941')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/26dfd77a-dab0-5c4b-b4b6-ac76a7119941')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -10206,6 +11653,472 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/29fcca0c-fe89-5a6e-bbc7-3a7118ea4716')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/29fcca0c-fe89-5a6e-bbc7-3a7118ea4716')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Report-Only Conditional Access Policy Would Have Blocked a Successful Sign-In",
+        "description": "Detects successful sign-ins that a Conditional Access policy in report-only mode would have blocked or interrupted, grouped by user and hour and ordered by the highest sign-in risk. Policies left in report-only mode are a common gap: the control looks configured but is not enforced, so the sign-in went through. Review the policies listed and either enforce them or exclude the scenario on purpose. Expect alerts while a new policy is being piloted, and treat medium or high risk sign-ins as the priority. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "SigninLogs\n| where ResultType == \"0\"\n| mv-expand Policy = ConditionalAccessPolicies\n| where tostring(Policy.result) in (\"reportOnlyFailure\", \"reportOnlyInterrupted\")\n| extend Loc = parse_json(tostring(LocationDetails))\n| summarize\n    WouldHaveBlocked = make_set(tostring(Policy.displayName), 10),\n    Apps = make_set(AppDisplayName, 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(tostring(Loc.countryOrRegion), 5),\n    MaxRisk = max(case(RiskLevelDuringSignIn == \"high\", 3, RiskLevelDuringSignIn == \"medium\", 2, RiskLevelDuringSignIn == \"low\", 1, 0)),\n    UserId = take_any(UserId)\n    by UserPrincipalName, bin(TimeGenerated, 1h)\n| extend PrimaryIP = tostring(IPs[0]), PolicyList = strcat_array(WouldHaveBlocked, \", \"), AppList = strcat_array(Apps, \", \"), CountryList = strcat_array(Countries, \", \")\n| order by MaxRisk desc",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1556",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.009",
+          "T1078.004"
+        ],
+        "customDetails": {
+          "WouldHaveBlocked": "PolicyList",
+          "Apps": "AppList",
+          "Countries": "CountryList",
+          "MaxRisk": "MaxRisk"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/a8754bcf-3d2a-5f55-89d5-fd2a36f23951')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/a8754bcf-3d2a-5f55-89d5-fd2a36f23951')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Credential Reset by an Administrator Followed by Sign-In From a New IP Address",
+        "description": "Detects an administrator resetting a user's password or registering security info for them, followed within four hours by a successful sign-in by that user from an IP address the user has not signed in from in the previous 14 days. This is the pattern of a helpdesk social engineering attack, where the caller convinces the service desk to reset an account and then signs in from their own infrastructure. New starters with no sign-in history alert on their first sign-in; suppress the rule for bulk onboarding if needed. The same reset can alert on more than one hourly run while the four hour window is open. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Resets = AuditLogs\n| where TimeGenerated > ago(5h)\n| where OperationName in~ (\"Reset password (by admin)\", \"Admin registered security info\", \"Reset user password\")\n| where Result =~ \"success\"\n| extend TargetUser = tolower(tostring(TargetResources[0].userPrincipalName)), Actor = tostring(InitiatedBy.user.userPrincipalName)\n| project ResetTime = TimeGenerated, TargetUser, Actor, ResetOperation = OperationName;\nlet KnownIPs = SigninLogs\n| where TimeGenerated between (ago(14d) .. ago(5h))\n| where ResultType == \"0\"\n| summarize KnownIPs = make_set(IPAddress, 500) by TargetUser = tolower(UserPrincipalName);\nSigninLogs\n| where TimeGenerated > ago(5h)\n| where ResultType == \"0\"\n| extend TargetUser = tolower(UserPrincipalName)\n| join kind=inner Resets on TargetUser\n| where TimeGenerated between (ResetTime .. (ResetTime + 4h))\n| join kind=leftouter KnownIPs on TargetUser\n| where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress))\n| summarize FirstSignIn = min(TimeGenerated), IPs = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 10),\n    Countries = make_set(tostring(LocationDetails.countryOrRegion), 5), TargetUserId = take_any(UserId)\n    by TargetUser, ResetTime, Actor, ResetOperation\n| extend PrimaryIP = tostring(IPs[0]), IPList = strcat_array(IPs, \", \"), AppList = strcat_array(Apps, \", \"), CountryList = strcat_array(Countries, \", \")\n| project TimeGenerated = FirstSignIn, TargetUser, TargetUserId, Actor, ResetOperation, ResetTime, PrimaryIP, IPList, CountryList, AppList",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1098",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "Operation": "ResetOperation",
+          "ResetTime": "ResetTime",
+          "IPAddresses": "IPList",
+          "Countries": "CountryList",
+          "Apps": "AppList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "TargetUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "TargetUserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/81569640-d189-5101-b46a-b35dfb92b029')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/81569640-d189-5101-b46a-b35dfb92b029')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "User Risk Dismissed or Confirmed Safe by an Administrator",
+        "description": "Detects an administrator or application dismissing a user's risk, confirming a sign-in or user safe, or confirming a user compromised in Microsoft Entra ID Protection. An attacker who holds an administrator role can clear risk on an account they control so that risk-based Conditional Access stops challenging it, and triage mistakes hide real compromise. Check that each action matches a ticket and that the actor is a member of the security operations team. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AuditLogs\n| where LoggedByService =~ \"Identity Protection\" or Category =~ \"IdentityProtection\"\n| where OperationName has_any (\"Dismiss\", \"confirmSafe\", \"Confirm safe\", \"ConfirmSafe\", \"dismissUserRisk\", \"confirmCompromised\")\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| mv-expand Target = TargetResources\n| extend TargetUser = coalesce(tostring(Target.userPrincipalName), tostring(Target.displayName)), TargetUserId = tostring(Target.id)\n| project TimeGenerated, OperationName, Result, Actor, ActorId, ActorIP, TargetUser, TargetUserId, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1562.001"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "Result": "Result"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "TargetUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "TargetUserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/040ba5d6-b87d-5b67-95de-1b1215b02aed')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/040ba5d6-b87d-5b67-95de-1b1215b02aed')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Risky User Still Signing In Successfully",
+        "description": "Detects a user that Microsoft Entra ID Protection currently rates as medium or high risk (at risk or confirmed compromised) who still completed interactive or non-interactive sign-ins in the past day. A risky user who keeps getting tokens means a risk-based Conditional Access policy is missing, is in report-only mode, or excludes the user. The latest risk state for each user is taken from the past 14 days of AADRiskyUsers, the longest lookback a scheduled rule allows. Remediate the user or fix the policy; an alert repeats each hour while the user stays at risk and keeps signing in. High-Risk User Detected by Entra ID Protection (soc_identity_high_risk_user) alerts on the risk itself. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let RiskyUsers = AADRiskyUsers\n| where TimeGenerated > ago(14d)\n| summarize arg_max(RiskLastUpdatedDateTime, RiskLevel, RiskState, RiskDetail) by UserPrincipalName = tolower(UserPrincipalName)\n| where RiskState in~ (\"atRisk\", \"confirmedCompromised\") and RiskLevel in~ (\"high\", \"medium\");\nunion isfuzzy=true\n    (SigninLogs | where TimeGenerated > ago(1d) | extend Country = tostring(LocationDetails.countryOrRegion), Src = \"Interactive\"),\n    (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(1d) | extend Country = tostring(parse_json(LocationDetails).countryOrRegion), Src = \"NonInteractive\")\n| where ResultType == \"0\"\n| extend UserPrincipalName = tolower(UserPrincipalName)\n| join kind=inner RiskyUsers on UserPrincipalName\n| summarize\n    SignIns = count(),\n    LastSeen = max(TimeGenerated),\n    Sources = make_set(Src, 2),\n    IPs = make_set(IPAddress, 20),\n    Countries = make_set(Country, 10),\n    Apps = make_set(AppDisplayName, 15)\n    by UserPrincipalName, RiskLevel, RiskState, RiskDetail, RiskLastUpdatedDateTime\n| extend PrimaryIP = tostring(IPs[0]), SourceList = strcat_array(Sources, \", \"), CountryList = strcat_array(Countries, \", \"), AppList = strcat_array(Apps, \", \")\n| project TimeGenerated = LastSeen, UserPrincipalName, PrimaryIP, RiskLevel, RiskState, RiskDetail, RiskLastUpdatedDateTime, SignIns, SourceList, CountryList, AppList, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "RiskLevel": "RiskLevel",
+          "RiskState": "RiskState",
+          "RiskDetail": "RiskDetail",
+          "RiskUpdated": "RiskLastUpdatedDateTime",
+          "SignIns": "SignIns",
+          "Sources": "SourceList",
+          "Countries": "CountryList",
+          "Apps": "AppList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/84fbc1df-23cf-5f20-b239-46f67f704500')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/84fbc1df-23cf-5f20-b239-46f67f704500')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Sign-In Session Used From Different Networks and Countries",
+        "description": "Detects one sign-in session (SessionId) that succeeded from two or more networks (autonomous system numbers) in two or more countries within an hour, across interactive and non-interactive sign-ins. Stolen session cookies and refresh tokens are replayed from attacker infrastructure while the victim keeps using the original session, so the same session shows up in two places at once. This rule reads the raw sign-in logs; Session Token Theft or Adversary-in-the-Middle Risk Detected (soc_identity_token_theft_risk) is the Microsoft Entra ID Protection counterpart and needs Entra ID P2. Private addresses are ignored. Mobile users who roam between a home network and a mobile carrier near a border, and split-tunnel VPNs, can trigger it; exclude known corporate egress networks if needed. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "union isfuzzy=true\n    (SigninLogs | extend Country = tostring(LocationDetails.countryOrRegion)),\n    (AADNonInteractiveUserSignInLogs | extend Country = tostring(parse_json(LocationDetails).countryOrRegion))\n| where ResultType == \"0\" and isnotempty(SessionId) and isnotempty(AutonomousSystemNumber)\n// ipv4_is_private() returns null for IPv6 addresses, so keep those rather than dropping them.\n| where not(coalesce(ipv4_is_private(IPAddress), false))\n| summarize\n    AsnCount = dcount(AutonomousSystemNumber),\n    Asns = make_set(AutonomousSystemNumber, 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(Country, 10),\n    UserAgents = make_set(UserAgent, 5),\n    Apps = make_set(AppDisplayName, 10),\n    FirstSeen = min(TimeGenerated),\n    LastSeen = max(TimeGenerated)\n    by UserPrincipalName, SessionId\n| where AsnCount >= 2 and array_length(Countries) >= 2\n| extend PrimaryIP = tostring(IPs[0]), AsnList = strcat_array(Asns, \", \"), CountryList = strcat_array(Countries, \", \"), IPList = strcat_array(IPs, \", \"), AppList = strcat_array(Apps, \", \")\n| project TimeGenerated = LastSeen, UserPrincipalName, SessionId, PrimaryIP, AsnCount, AsnList, CountryList, IPList, AppList, UserAgents, FirstSeen",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1539",
+          "T1550"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1550.004"
+        ],
+        "customDetails": {
+          "SessionId": "SessionId",
+          "NetworkCount": "AsnCount",
+          "Networks": "AsnList",
+          "Countries": "CountryList",
+          "IPAddresses": "IPList",
+          "Apps": "AppList",
+          "FirstSeen": "FirstSeen"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/afd0d41f-1859-54a8-bbd8-497c9f767dfd')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/afd0d41f-1859-54a8-bbd8-497c9f767dfd')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Successful Sign-Ins With No Conditional Access Policy Applied",
+        "description": "Reports, once a day, the applications, resources and user types that had successful interactive sign-ins where no Conditional Access policy applied at all. These are coverage gaps: an attacker with a stolen password can use any of them without being asked for multi-factor authentication or a compliant device. This is a posture rule rather than an incident, so it is rated Low. Fix gaps by extending an all-users, all-resources policy, and exclude applications that are deliberately out of scope (for example a public kiosk application) by adding their application ids to ExcludedAppIds once reviewed. Legacy protocol sign-ins are covered separately by Successful Legacy Authentication Sign-In (soc_identity_legacy_auth_success). ISM controls: ISM-0580, ISM-1405, ISM-1504.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Application ids reviewed and deliberately left outside Conditional Access.\nlet ExcludedAppIds = dynamic([]);\nSigninLogs\n| where ResultType == \"0\"\n| where ConditionalAccessStatus =~ \"notApplied\"\n| where AppId !in (ExcludedAppIds)\n| extend Loc = parse_json(tostring(LocationDetails))\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    SignIns = count(),\n    Users = dcount(UserPrincipalName),\n    SampleUsers = make_set(UserPrincipalName, 10),\n    ClientApps = make_set(ClientAppUsed, 10),\n    Countries = make_set(tostring(Loc.countryOrRegion), 15),\n    Protocols = make_set(AuthenticationProtocol, 5)\n    by AppDisplayName, AppId, ResourceDisplayName, UserType\n| extend SampleUserList = strcat_array(SampleUsers, \", \"), ClientAppList = strcat_array(ClientApps, \", \"), CountryList = strcat_array(Countries, \", \")",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1556",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.009",
+          "T1078.004"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "Resource": "ResourceDisplayName",
+          "UserType": "UserType",
+          "SignIns": "SignIns",
+          "Users": "Users",
+          "SampleUsers": "SampleUserList",
+          "ClientApps": "ClientAppList",
+          "Countries": "CountryList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
               }
             ]
           }
@@ -10342,6 +12255,177 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/5ba54942-e769-5b87-8c21-0a32030729b7')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/5ba54942-e769-5b87-8c21-0a32030729b7')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Directory Synchronisation Account Signed In From a New IP Address or Application",
+        "description": "Detects the Microsoft Entra Connect directory synchronisation account (Sync_* or ADToAADSyncServiceAccount) signing in from an IP address or to an application it has not used successfully in the previous 14 days, across interactive and non-interactive sign-ins. This account should only ever sign in from the Entra Connect server to the synchronisation endpoints, and it has rights to change users and reset passwords, so its credentials are a common target once an attacker reaches the server or its configuration database. Both successes and failures from a new IP address or application are returned. A sync account with no successful sign-ins in the past 14 days alerts on every sign-in. Expect alerts after an Entra Connect server is rebuilt or its public IP address changes. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let SyncAccounts = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where TimeGenerated > ago(1h)\n| where UserPrincipalName startswith \"sync_\" or UserPrincipalName startswith \"adtoaadsyncserviceaccount\"\n    or UserDisplayName has \"On-Premises Directory Synchronization Service Account\";\nlet Known = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where UserPrincipalName startswith \"sync_\" or UserPrincipalName startswith \"adtoaadsyncserviceaccount\"\n| where ResultType == \"0\"\n| summarize KnownIPs = make_set(IPAddress, 50), KnownApps = make_set(AppDisplayName, 20) by UserPrincipalName;\nSyncAccounts\n| join kind=leftouter Known on UserPrincipalName\n| where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress)) or not(set_has_element(KnownApps, AppDisplayName))\n| project TimeGenerated, UserPrincipalName, UserId, ResultType, IPAddress, AppDisplayName, ResourceDisplayName, UserAgent",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "ResultType": "ResultType",
+          "Resource": "ResourceDisplayName",
+          "UserAgent": "UserAgent"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d41be3d0-f7e6-573d-a94c-f678356f4178')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d41be3d0-f7e6-573d-a94c-f678356f4178')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Source Anchor Changed Outside Directory Sync, Hard Match Blocked or Sync Takeover Protection Changed",
+        "description": "Detects the cloud side of a directory synchronisation takeover (SyncJacking), where an attacker with control of on-premises Active Directory or the sync configuration hard-matches an on-premises object they control onto a cloud or privileged account. It alerts on four patterns: an account other than the directory sync identity setting a user's source anchor (onPremisesImmutableId), Microsoft Entra ID blocking a hard match (InvalidHardMatch, where that reason reaches the audit log; sync export errors that only appear in Entra Connect Health are not seen), the sync identity changing a source anchor followed within two hours by a password reset, role assignment or new MFA method on the same user, and the tenant directory synchronisation feature flags changing, for example BlockCloudObjectTakeoverThroughHardMatch or BlockSoftMatch being turned off. Entra Connect and Cloud Sync identities are recognised by name; add others, such as an application-based Entra Connect identity, to SyncIdentities in lower case so their routine writes do not alert. Planned tenant migrations change source anchors in bulk, so suppress the rule for the migration window rather than adding the migration account to SyncIdentities. Directory Synchronisation Account Signed In From a New IP Address or Application (soc_identity_sync_account_unusual_signin) covers the sync account signing in from somewhere other than the Entra Connect server. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Extra directory sync identities (for example an application-based Entra Connect identity), in lower case.\nlet SyncIdentities = dynamic([]);\nlet Audit = materialize(AuditLogs\n| where OperationName in~ (\"Update user\", \"Set DirSync feature\", \"Set DirSyncEnabled flag\")\n    or OperationName has_any (\"Reset user password\", \"Reset password\", \"Change user password\", \"Add member to role\", \"Add eligible member to role\", \"registered security info\")\n    or ResultReason has \"InvalidHardMatch\" or tostring(AdditionalDetails) has \"InvalidHardMatch\"\n| extend Actor = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)))\n| extend IsSyncActor = Actor startswith \"sync_\" or Actor has_any (\"on-premises directory synchronization\", \"directory synchronization\", \"entra connect\", \"azure ad connect\", \"aad connect\", \"cloud sync\", \"adtoaadsyncserviceaccount\") or Actor in (SyncIdentities)\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend TargetUser = tolower(tostring(TargetResources[0].userPrincipalName)), TargetUserId = tostring(TargetResources[0].id)\n| extend Props = tostring(TargetResources[0].modifiedProperties));\nlet AnchorChanges = Audit\n| where OperationName =~ \"Update user\"\n| where Props has_any (\"ImmutableId\", \"SourceAnchor\", \"OnPremisesImmutableId\");\nlet OutsideSync = AnchorChanges\n| where TimeGenerated > ago(1h) and not(IsSyncActor) and Result =~ \"success\"\n| project TimeGenerated, Reason = \"Source anchor set by an account other than the sync identity\", Actor, ActorIP, TargetUser, TargetUserId, OperationName, Evidence = substring(Props, 0, 600);\nlet Blocked = Audit\n| where TimeGenerated > ago(1h)\n| where ResultReason has \"InvalidHardMatch\" or tostring(AdditionalDetails) has \"InvalidHardMatch\"\n| project TimeGenerated, Reason = \"Entra blocked a hard match (InvalidHardMatch)\", Actor, ActorIP, TargetUser, TargetUserId, OperationName, Evidence = substring(strcat(ResultReason, \" \", tostring(AdditionalDetails)), 0, 600);\nlet FeatureFlags = Audit\n| where TimeGenerated > ago(1h) and Result =~ \"success\"\n| where OperationName in~ (\"Set DirSync feature\", \"Set DirSyncEnabled flag\")\n| project TimeGenerated, Reason = \"Tenant directory sync feature or flag changed\", Actor, ActorIP, TargetUser = \"\", TargetUserId = \"\", OperationName, Evidence = substring(strcat(tostring(TargetResources), \" \", tostring(AdditionalDetails)), 0, 600);\nlet FollowOn = Audit\n| where TimeGenerated > ago(1h) and Result =~ \"success\"\n| where OperationName has_any (\"Reset user password\", \"Reset password\", \"Change user password\", \"Add member to role\", \"Add eligible member to role\", \"User registered security info\", \"Admin registered security info\")\n| where isnotempty(TargetUser)\n| project FollowTime = TimeGenerated, TargetUser, FollowOperation = OperationName, FollowActor = Actor, FollowIP = ActorIP;\nlet SyncThenTakeover = AnchorChanges\n| where IsSyncActor and Result =~ \"success\" and isnotempty(TargetUser)\n| project AnchorTime = TimeGenerated, TargetUser, TargetUserId, AnchorActor = Actor, Props\n| join kind=inner FollowOn on TargetUser\n| where FollowTime between (AnchorTime .. (AnchorTime + 2h))\n| summarize TimeGenerated = max(FollowTime), FollowOperations = make_set(FollowOperation, 5), Actor = take_any(FollowActor), ActorIP = take_any(FollowIP), Props = take_any(Props)\n    by TargetUser, TargetUserId, AnchorActor\n| project TimeGenerated, Reason = strcat(\"Sync changed the source anchor, then \", strcat_array(FollowOperations, \", \")), Actor, ActorIP, TargetUser, TargetUserId, OperationName = \"Update user\", Evidence = substring(Props, 0, 600);\nunion OutsideSync, Blocked, FeatureFlags, SyncThenTakeover\n| summarize TimeGenerated = max(TimeGenerated), StartTime = min(TimeGenerated), Reasons = strcat_array(make_set(Reason, 5), \"; \"), Operations = strcat_array(make_set(OperationName, 5), \", \"),\n    Evidence = take_any(Evidence), ActorIP = take_any(ActorIP), TargetUserId = take_any(TargetUserId)\n    by Actor, TargetUser",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "Persistence",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1078",
+          "T1098",
+          "T1556",
+          "T1484"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004",
+          "T1556.007"
+        ],
+        "customDetails": {
+          "Reasons": "Reasons",
+          "Operations": "Operations",
+          "Evidence": "Evidence"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "TargetUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "TargetUserId"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/a8d0ebbe-b14b-5df8-9931-3138cb9792fa')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/a8d0ebbe-b14b-5df8-9931-3138cb9792fa')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -10462,6 +12546,161 @@
               {
                 "identifier": "Address",
                 "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/52e6b148-7fd9-5881-8cf9-27a30833d743')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/52e6b148-7fd9-5881-8cf9-27a30833d743')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Unbound Tokens or Continuous Access Evaluation Failures for a User",
+        "description": "Detects, in non-interactive sign-ins, a user whose tokens were issued without device binding (token protection status unbound) or were re-evaluated by continuous access evaluation, where some of those requests failed or they came from more than one country in the hour. Failed continuous access evaluation checks after an IP address change or account disable, and unbound refresh tokens used from several countries, point to a stolen token being replayed. Token protection must be in use for the unbound status to be meaningful. Session replay across networks is also covered by Sign-In Session Used From Different Networks and Countries (soc_identity_session_multiple_networks), which reads interactive and non-interactive sign-ins by session ID. Expect some alerts from users on mobile networks or VPNs that change country. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AADNonInteractiveUserSignInLogs\n| extend TP = parse_json(TokenProtectionStatusDetails)\n| extend SignInSessionStatus = tostring(TP.signInSessionStatus), SignInSessionStatusCode = tostring(TP.signInSessionStatusCode)\n| where SignInSessionStatus =~ \"unbound\" or SignInEventTypes has \"continuousAccessEvaluation\"\n| extend Loc = parse_json(LocationDetails)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Events = count(),\n    Failures = countif(ResultType != \"0\"),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(tostring(Loc.countryOrRegion), 5),\n    Apps = make_set(AppDisplayName, 10),\n    ResultCodes = make_set(ResultType, 10),\n    StatusCodes = make_set(SignInSessionStatusCode, 5),\n    UserId = take_any(UserId)\n    by UserPrincipalName, SignInSessionStatus\n| where Failures > 0 or array_length(Countries) > 1\n| extend PrimaryIP = tostring(IPs[0]), CountryList = strcat_array(Countries, \", \"), AppList = strcat_array(Apps, \", \"),\n    ResultCodeList = strcat_array(ResultCodes, \", \"), StatusCodeList = strcat_array(StatusCodes, \", \")\n| order by Failures desc",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1528",
+          "T1550"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1550.001"
+        ],
+        "customDetails": {
+          "SessionStatus": "SignInSessionStatus",
+          "Events": "Events",
+          "Failures": "Failures",
+          "Countries": "CountryList",
+          "Apps": "AppList",
+          "ResultCodes": "ResultCodeList",
+          "StatusCodes": "StatusCodeList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4e0c86e3-b797-52c2-919e-e7024e84af85')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4e0c86e3-b797-52c2-919e-e7024e84af85')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Unmanaged Device Signed In to Sensitive Applications",
+        "description": "Detects member users signing in successfully to sensitive applications (Azure portal and management APIs, Microsoft Graph, Exchange Online, SharePoint Online and Teams) from a device that is neither compliant nor managed. If Conditional Access requires a compliant or managed device for these applications, any match means the requirement is missing, excluded or being bypassed; a sign-in with a stolen password or token from an attacker's own machine looks like this. Results are summarised per user with the applications, addresses, countries, operating systems and browsers seen. Tenants that allow personal devices for these applications will see many alerts, so narrow SensitiveApps to the applications where managed devices are required. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Applications where a compliant or managed device is required.\nlet SensitiveApps = dynamic([\"Azure Portal\", \"Microsoft Azure Management\", \"Windows Azure Service Management API\",\n    \"Microsoft Graph\", \"Office 365 Exchange Online\", \"Office 365 SharePoint Online\", \"Microsoft Teams\"]);\nSigninLogs\n| where ResultType == \"0\"\n| where AppDisplayName in~ (SensitiveApps) or ResourceDisplayName in~ (SensitiveApps)\n| extend Dev = parse_json(tostring(DeviceDetail)), Loc = parse_json(tostring(LocationDetails))\n| where tostring(Dev.isCompliant) != \"true\" and tostring(Dev.isManaged) != \"true\"\n| where UserType =~ \"member\"\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    SignIns = count(),\n    Apps = make_set(AppDisplayName, 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(tostring(Loc.countryOrRegion), 5),\n    Os = make_set(tostring(Dev.operatingSystem), 5),\n    Browsers = make_set(tostring(Dev.browser), 5),\n    UserId = take_any(UserId)\n    by UserPrincipalName\n| extend PrimaryIP = tostring(IPs[0]), AppList = strcat_array(Apps, \", \"), CountryList = strcat_array(Countries, \", \"),\n    OsList = strcat_array(Os, \", \"), BrowserList = strcat_array(Browsers, \", \")\n| order by SignIns desc",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "SignIns": "SignIns",
+          "Apps": "AppList",
+          "Countries": "CountryList",
+          "OperatingSystems": "OsList",
+          "Browsers": "BrowserList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
               }
             ]
           }

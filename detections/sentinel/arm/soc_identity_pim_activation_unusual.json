@@ -1,0 +1,90 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/290a8399-f410-587d-b454-4221c0584ca8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/290a8399-f410-587d-b454-4221c0584ca8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "PIM Role Activation Outside Business Hours or From a New IP Address",
+        "description": "Detects a Privileged Identity Management role activation that happened outside business hours, or came from an IP address the same user has not activated a role from in the previous 14 days. An attacker who takes over an eligible administrator activates the role from their own infrastructure, often at night in the victim's time zone. Business hours default to 07:00 to 19:00 Monday to Friday in Australian Eastern Standard Time (UTC+10). Change TzOffset, BusinessStart and BusinessEnd at the top of the query to suit, for example 8h for Western Australia. Users activating a role for the first time in 14 days always alert. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Local time zone offset from UTC and business hours (24 hour clock).\nlet TzOffset = 10h;\nlet BusinessStart = 7;\nlet BusinessEnd = 19;\nlet Activations = AuditLogs\n| where LoggedByService =~ \"PIM\"\n| where OperationName has \"Add member to role completed (PIM activation)\" or OperationName has \"PIM activation\"\n| where Result =~ \"success\"\n| extend Actor = tostring(InitiatedBy.user.userPrincipalName), ActorId = tostring(InitiatedBy.user.id), ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend Role = tostring(TargetResources[0].displayName);\nlet Known = Activations\n| where TimeGenerated < ago(1h)\n| summarize KnownIPs = make_set(ActorIP, 200) by Actor;\nActivations\n| where TimeGenerated > ago(1h)\n| join kind=leftouter Known on Actor\n| extend LocalHour = hourofday(TimeGenerated + TzOffset), LocalDay = dayofweek(TimeGenerated + TzOffset)\n| extend OffHours = LocalHour < BusinessStart or LocalHour >= BusinessEnd or LocalDay in (0d, 6d)\n| extend NewIP = isnull(KnownIPs) or not(set_has_element(KnownIPs, ActorIP))\n| where OffHours or NewIP\n| project TimeGenerated, Actor, ActorId, ActorIP, Role, OffHours, NewIP, Justification = coalesce(ResultReason, tostring(AdditionalDetails)), CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1078",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004",
+          "T1098.003"
+        ],
+        "customDetails": {
+          "Role": "Role",
+          "OffHours": "OffHours",
+          "NewIP": "NewIP",
+          "Justification": "Justification"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+id: afd0d41f-1859-54a8-bbd8-497c9f767dfd
+name: Successful Sign-Ins With No Conditional Access Policy Applied
+description: 'Reports, once a day, the applications, resources and user types that had successful interactive
+  sign-ins where no Conditional Access policy applied at all. These are coverage gaps: an attacker with
+  a stolen password can use any of them without being asked for multi-factor authentication or a compliant
+  device. This is a posture rule rather than an incident, so it is rated Low. Fix gaps by extending an
+  all-users, all-resources policy, and exclude applications that are deliberately out of scope (for example
+  a public kiosk application) by adding their application ids to ExcludedAppIds once reviewed. Legacy
+  protocol sign-ins are covered separately by Successful Legacy Authentication Sign-In (soc_identity_legacy_auth_success).
+  ISM controls: ISM-0580, ISM-1405, ISM-1504.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: P1D
+queryPeriod: P1D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- InitialAccess
+relevantTechniques:
+- T1556.009
+- T1078.004
+query: "// Application ids reviewed and deliberately left outside Conditional Access.\nlet ExcludedAppIds\
+  \ = dynamic([]);\nSigninLogs\n| where ResultType == \"0\"\n| where ConditionalAccessStatus =~ \"notApplied\"\
+  \n| where AppId !in (ExcludedAppIds)\n| extend Loc = parse_json(tostring(LocationDetails))\n| summarize\n\
+  \    TimeGenerated = max(TimeGenerated),\n    SignIns = count(),\n    Users = dcount(UserPrincipalName),\n\
+  \    SampleUsers = make_set(UserPrincipalName, 10),\n    ClientApps = make_set(ClientAppUsed, 10),\n\
+  \    Countries = make_set(tostring(Loc.countryOrRegion), 15),\n    Protocols = make_set(AuthenticationProtocol,\
+  \ 5)\n    by AppDisplayName, AppId, ResourceDisplayName, UserType\n| extend SampleUserList = strcat_array(SampleUsers,\
+  \ \", \"), ClientAppList = strcat_array(ClientApps, \", \"), CountryList = strcat_array(Countries, \"\
+  , \")\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+entityMappings:
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppDisplayName
+customDetails:
+  AppId: AppId
+  Resource: ResourceDisplayName
+  UserType: UserType
+  SignIns: SignIns
+  Users: Users
+  SampleUsers: SampleUserList
+  ClientApps: ClientAppList
+  Countries: CountryList
+eventGroupingSettings:
+  aggregationKind: SingleAlert

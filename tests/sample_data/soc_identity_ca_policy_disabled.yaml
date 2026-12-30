@@ -1,0 +1,71 @@
+rule: detections/rules/soc_identity_ca_policy_disabled.yaml
+table: AuditLogs
+positive_cases:
+  - name: Enforced policy switched to report-only
+    rows:
+      - TimeGenerated: '2026-12-20T11:50:00Z'
+        OperationName: Update conditional access policy
+        Result: success
+        CorrelationId: 11111111-0000-0000-0000-000000000001
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000201
+            ipAddress: 198.51.100.40
+        TargetResources:
+          - displayName: Require MFA for all users
+            modifiedProperties:
+              - displayName: ConditionalAccessPolicy
+                oldValue: '{"id":"22222222-0000-0000-0000-000000000001","displayName":"Require MFA for all users","state":"enabled"}'
+                newValue: '{"id":"22222222-0000-0000-0000-000000000001","displayName":"Require MFA for all users","state":"enabledForReportingButNotEnforced"}'
+  - name: Policy deleted
+    rows:
+      - TimeGenerated: '2026-12-20T11:50:00Z'
+        OperationName: Delete conditional access policy
+        Result: success
+        CorrelationId: 11111111-0000-0000-0000-000000000002
+        InitiatedBy:
+          app:
+            displayName: Policy Automation
+            servicePrincipalId: 00000000-0000-0000-0000-000000000301
+        TargetResources:
+          - displayName: Block legacy authentication
+            modifiedProperties:
+              - displayName: ConditionalAccessPolicy
+                oldValue: '{"id":"22222222-0000-0000-0000-000000000002","displayName":"Block legacy authentication","state":"enabled"}'
+                newValue: ''
+negative_cases:
+  - name: Enabled policy edited and still enabled
+    rows:
+      - TimeGenerated: '2026-12-20T11:50:00Z'
+        OperationName: Update conditional access policy
+        Result: success
+        CorrelationId: 11111111-0000-0000-0000-000000000003
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000201
+            ipAddress: 198.51.100.40
+        TargetResources:
+          - displayName: Require MFA for all users
+            modifiedProperties:
+              - displayName: ConditionalAccessPolicy
+                oldValue: '{"id":"22222222-0000-0000-0000-000000000001","displayName":"Require MFA for all users","state":"enabled"}'
+                newValue: '{"id":"22222222-0000-0000-0000-000000000001","displayName":"Require MFA for all users","state":"enabled"}'
+  - name: Report-only policy switched on
+    rows:
+      - TimeGenerated: '2026-12-20T11:50:00Z'
+        OperationName: Update conditional access policy
+        Result: success
+        CorrelationId: 11111111-0000-0000-0000-000000000004
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000201
+            ipAddress: 198.51.100.40
+        TargetResources:
+          - displayName: Require compliant device
+            modifiedProperties:
+              - displayName: ConditionalAccessPolicy
+                oldValue: '{"id":"22222222-0000-0000-0000-000000000003","displayName":"Require compliant device","state":"enabledForReportingButNotEnforced"}'
+                newValue: '{"id":"22222222-0000-0000-0000-000000000003","displayName":"Require compliant device","state":"enabled"}'

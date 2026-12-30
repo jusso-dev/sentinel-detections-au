@@ -1,0 +1,104 @@
+id: 324df9fd-b258-54a0-ae90-c325550ff274
+name: Admin Portal or Management Tool Sign-In Without Conditional Access Enforcement
+description: >-
+  Detects a successful sign-in to an administration portal or management tool (Azure portal,
+  Azure Resource Manager, Azure CLI, Azure PowerShell, Microsoft Graph PowerShell, Graph Explorer,
+  the Microsoft 365 and security portals, Exchange Online PowerShell or Visual Studio Code) where
+  no Conditional Access policy enforced a grant control, or where only a single factor was used.
+  These tools can change the whole tenant, so Microsoft recommends requiring multi-factor
+  authentication for them. The alert lists any report-only policy that would have failed, which
+  shows the control that is not yet enforced. Add accounts that are deliberately excluded, such
+  as emergency access accounts that are already watched by Break-Glass Account Used
+  (soc_identity_break_glass_signin), to ExcludedAccounts in lower case.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - InitialAccess
+  - DefenseEvasion
+techniques:
+  - T1078.004
+  - T1556.009
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - SigninLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+      - identifier: AadUserId
+        column_name: UserId
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppDisplayName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+custom_details:
+  Resource: ResourceDisplayName
+  AuthRequirement: AuthenticationRequirement
+  CAStatus: ConditionalAccessStatus
+  ReportOnlyFailures: ReportOnlyFailureList
+  DeviceCompliant: DeviceCompliant
+  DeviceTrust: DeviceTrust
+  Country: Country
+  Risk: RiskLevelDuringSignIn
+query: |
+  // Accounts deliberately excluded from these policies, in lower case.
+  let ExcludedAccounts = dynamic([]);
+  let AdminApps = dynamic([
+      "c44b4083-3bb0-49c1-b47d-974e53cbdf3c", // Azure portal
+      "797f4846-ba00-4fd7-ba43-dac1f8f63013", // Azure Resource Manager (resource)
+      "04b07795-8ddb-461a-bbee-02f9e1bf7b46", // Azure CLI
+      "1950a258-227b-4e31-a9cf-717495945fc2", // Azure PowerShell
+      "14d82eec-204b-4c2f-b7e8-296a70dab67e", // Microsoft Graph PowerShell
+      "de8bc8b5-d9f9-48b1-a8ad-b748da725064", // Graph Explorer
+      "0000000c-0000-0000-c000-000000000000", // Microsoft App Access Panel
+      "00000006-0000-0ff1-ce00-000000000000", // Microsoft Office 365 Portal
+      "80ccca67-54bd-44ab-8625-4b79c4dc7775", // Microsoft 365 Security and Compliance Center
+      "fb78d390-0c51-40cd-8e17-fdbfab77341b", // Exchange REST and Exchange Online PowerShell
+      "aebc6443-996d-45c2-90f0-388ff96faa56"  // Visual Studio Code
+  ]);
+  SigninLogs
+  | where ResultType == "0"
+  | where AppId in (AdminApps) or ResourceIdentity in (AdminApps)
+  | where tolower(UserPrincipalName) !in (ExcludedAccounts)
+  | mv-apply Policy = ConditionalAccessPolicies on (
+      summarize
+          Enforced = countif(tostring(Policy.result) == "success" and array_length(Policy.enforcedGrantControls) > 0),
+          ReportOnlyFailures = make_set_if(tostring(Policy.displayName), tostring(Policy.result) == "reportOnlyFailure")
+  )
+  | where Enforced == 0 or AuthenticationRequirement =~ "singleFactorAuthentication"
+  | extend Loc = parse_json(tostring(LocationDetails)), Dev = parse_json(tostring(DeviceDetail))
+  | project TimeGenerated, UserPrincipalName, UserId, AppDisplayName, ResourceDisplayName, IPAddress,
+      Country = tostring(Loc.countryOrRegion), AuthenticationRequirement, ConditionalAccessStatus,
+      ReportOnlyFailureList = strcat_array(ReportOnlyFailures, ", "), DeviceCompliant = tostring(Dev.isCompliant), DeviceTrust = tostring(Dev.trustType),
+      RiskLevelDuringSignIn, UserAgent
+false_positives:
+  - Emergency access accounts and other accounts deliberately excluded from Conditional Access.
+  - Sign-ins satisfied by a session control only, or by a policy that grants access without a grant control.
+  - Tenants that rely on security defaults rather than Conditional Access.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-old-require-mfa-azure-mgmt
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-report-only
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://attack.mitre.org/techniques/T1078/004/

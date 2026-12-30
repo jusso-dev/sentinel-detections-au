@@ -1,0 +1,57 @@
+rule: detections/rules/soc_identity_ca_block_then_success.yaml
+positive_cases:
+  - name: Blocked by Conditional Access then succeeds from another address
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T10:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '53003'
+          IPAddress: 198.51.100.70
+          AppDisplayName: Office 365 Exchange Online
+          UserAgent: python-requests/2.31
+          ConditionalAccessStatus: failure
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T10:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.71
+          AppDisplayName: Microsoft Office
+          UserAgent: Mozilla/5.0 (iPhone)
+          ConditionalAccessStatus: notApplied
+negative_cases:
+  - name: Blocked then succeeds from the same address and client
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T10:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '53000'
+          IPAddress: 203.0.113.10
+          AppDisplayName: Office 365 Exchange Online
+          UserAgent: Mozilla/5.0
+          ConditionalAccessStatus: failure
+        - TimeGenerated: '2026-12-20T10:15:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AppDisplayName: Office 365 Exchange Online
+          UserAgent: Mozilla/5.0
+          ConditionalAccessStatus: success
+      AADNonInteractiveUserSignInLogs: []
+  - name: Success more than an hour after the block
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T09:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '53003'
+          IPAddress: 198.51.100.70
+          AppDisplayName: Office 365 Exchange Online
+          UserAgent: Mozilla/5.0
+          ConditionalAccessStatus: failure
+        - TimeGenerated: '2026-12-20T10:30:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AppDisplayName: Office 365 Exchange Online
+          UserAgent: Mozilla/5.0 (Windows NT 10.0)
+          ConditionalAccessStatus: success
+      AADNonInteractiveUserSignInLogs: []

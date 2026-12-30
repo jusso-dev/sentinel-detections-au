@@ -1,0 +1,76 @@
+id: 29fcca0c-fe89-5a6e-bbc7-3a7118ea4716
+name: Report-Only Conditional Access Policy Would Have Blocked a Successful Sign-In
+description: >-
+  Detects successful sign-ins that a Conditional Access policy in report-only mode would have
+  blocked or interrupted, grouped by user and hour and ordered by the highest sign-in risk.
+  Policies left in report-only mode are a common gap: the control looks configured but is not
+  enforced, so the sign-in went through. Review the policies listed and either enforce them or
+  exclude the scenario on purpose. Expect alerts while a new policy is being piloted, and treat
+  medium or high risk sign-ins as the priority.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - DefenseEvasion
+  - InitialAccess
+techniques:
+  - T1556.009
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - SigninLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+      - identifier: AadUserId
+        column_name: UserId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIP
+custom_details:
+  WouldHaveBlocked: PolicyList
+  Apps: AppList
+  Countries: CountryList
+  MaxRisk: MaxRisk
+query: |
+  SigninLogs
+  | where ResultType == "0"
+  | mv-expand Policy = ConditionalAccessPolicies
+  | where tostring(Policy.result) in ("reportOnlyFailure", "reportOnlyInterrupted")
+  | extend Loc = parse_json(tostring(LocationDetails))
+  | summarize
+      WouldHaveBlocked = make_set(tostring(Policy.displayName), 10),
+      Apps = make_set(AppDisplayName, 10),
+      IPs = make_set(IPAddress, 10),
+      Countries = make_set(tostring(Loc.countryOrRegion), 5),
+      MaxRisk = max(case(RiskLevelDuringSignIn == "high", 3, RiskLevelDuringSignIn == "medium", 2, RiskLevelDuringSignIn == "low", 1, 0)),
+      UserId = take_any(UserId)
+      by UserPrincipalName, bin(TimeGenerated, 1h)
+  | extend PrimaryIP = tostring(IPs[0]), PolicyList = strcat_array(WouldHaveBlocked, ", "), AppList = strcat_array(Apps, ", "), CountryList = strcat_array(Countries, ", ")
+  | order by MaxRisk desc
+false_positives:
+  - New policies piloted in report-only mode before they are enforced.
+  - Report-only policies kept on purpose to measure the effect of a planned change.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-report-only
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://attack.mitre.org/techniques/T1556/009/

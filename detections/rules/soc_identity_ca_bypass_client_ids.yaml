@@ -1,0 +1,98 @@
+id: ea8831e1-c074-5b77-ba98-3e4ce6aa3f98
+name: Device Enrolment Client Used From an Unmanaged Device for Other Resources
+description: >-
+  Detects the Intune Company Portal, the Microsoft Authentication Broker or the device
+  registration clients obtaining tokens, from a device that is not registered or not compliant,
+  for resources other than device enrolment and registration. These clients are exempt from
+  compliant-device requirements so that new devices can enrol, and tools such as TokenSmith,
+  ROADtools and GraphSpy abuse that exemption to get Microsoft Graph tokens from unmanaged hosts
+  or to register rogue devices for a primary refresh token. Interactive and non-interactive
+  sign-ins are both read. Expect some alerts from genuine new device enrolments that touch
+  Microsoft Graph, and compare the resources, user agents and operating systems with normal
+  enrolment activity before escalating.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - DefenseEvasion
+  - CredentialAccess
+  - LateralMovement
+techniques:
+  - T1528
+  - T1550.001
+  - T1556.009
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - SigninLogs
+  - AADNonInteractiveUserSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+      - AADNonInteractiveUserSignInLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppDisplayName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIP
+custom_details:
+  Tokens: Tokens
+  Resources: ResourceList
+  Countries: CountryList
+  UserAgents: UserAgentList
+  OperatingSystems: OsList
+query: |
+  let BypassClients = dynamic([
+      "9ba1a5c7-f17a-4de9-a1f1-6178c8d51223", // Microsoft Intune Company Portal
+      "29d9ed98-a469-4536-ade2-f981bc1d605e", // Microsoft Authentication Broker
+      "b90d5b8f-5503-4153-b545-b31cecfaece2", // AADJ CSP (device enrolment)
+      "dd762716-544d-4aeb-a526-687b73838a22"  // Device Registration Client
+  ]);
+  let EnrollmentResources = dynamic(["Microsoft Intune Enrollment", "Device Registration Service", "Microsoft Intune", "Microsoft Device Directory Service"]);
+  union isfuzzy=true
+      (SigninLogs | extend Dev = parse_json(tostring(DeviceDetail)), Country = tostring(parse_json(tostring(LocationDetails)).countryOrRegion)),
+      (AADNonInteractiveUserSignInLogs | extend Dev = parse_json(DeviceDetail), Country = tostring(parse_json(LocationDetails).countryOrRegion))
+  | where ResultType == "0"
+  | where AppId in (BypassClients)
+  | where ResourceDisplayName !in~ (EnrollmentResources)
+  | where isempty(tostring(Dev.deviceId)) or tostring(Dev.isCompliant) != "true"
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Tokens = count(),
+      Resources = make_set(ResourceDisplayName, 10),
+      IPs = make_set(IPAddress, 10),
+      Countries = make_set(Country, 5),
+      UAs = make_set(UserAgent, 5),
+      Os = make_set(tostring(Dev.operatingSystem), 5)
+      by UserPrincipalName, AppDisplayName
+  | extend PrimaryIP = tostring(IPs[0]), ResourceList = strcat_array(Resources, ", "), CountryList = strcat_array(Countries, ", "),
+      UserAgentList = strcat_array(UAs, " | "), OsList = strcat_array(Os, ", ")
+  | order by Tokens desc
+false_positives:
+  - New Windows, macOS, iOS or Android devices enrolling in Intune, which call Microsoft Graph during set-up.
+  - Users signing in to Microsoft 365 apps on personal devices through the Authentication Broker where unmanaged access is allowed.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/devices/concept-device-registration
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-device-compliance
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
+  - https://attack.mitre.org/techniques/T1528/

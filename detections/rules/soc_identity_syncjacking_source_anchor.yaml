@@ -1,0 +1,122 @@
+id: d41be3d0-f7e6-573d-a94c-f678356f4178
+name: Source Anchor Changed Outside Directory Sync, Hard Match Blocked or Sync Takeover Protection Changed
+description: >-
+  Detects the cloud side of a directory synchronisation takeover (SyncJacking), where an attacker
+  with control of on-premises Active Directory or the sync configuration hard-matches an
+  on-premises object they control onto a cloud or privileged account. It alerts on four
+  patterns: an account other than the directory sync identity setting a user's source anchor
+  (onPremisesImmutableId), Microsoft Entra ID blocking a hard match (InvalidHardMatch, where that
+  reason reaches the audit log; sync export errors that only appear in Entra Connect Health are
+  not seen), the sync identity changing a source anchor followed within two hours by a password
+  reset, role assignment or new MFA method on the same user, and the tenant directory
+  synchronisation feature flags changing, for example BlockCloudObjectTakeoverThroughHardMatch or
+  BlockSoftMatch being turned off. Entra Connect and Cloud Sync identities are recognised by
+  name; add others, such as an application-based Entra Connect identity, to SyncIdentities in
+  lower case so their routine writes do not alert. Planned tenant migrations change source
+  anchors in bulk, so suppress the rule for the migration window rather than adding the migration
+  account to SyncIdentities. Directory Synchronisation Account Signed In From a New IP Address or
+  Application (soc_identity_sync_account_unusual_signin) covers the sync account signing in from
+  somewhere other than the Entra Connect server.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT3H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - PrivilegeEscalation
+  - Persistence
+  - DefenseEvasion
+techniques:
+  - T1078.004
+  - T1098
+  - T1556.007
+  - T1484
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+  - ISM-1228
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: TargetUser
+      - identifier: AadUserId
+        column_name: TargetUserId
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ActorIP
+custom_details:
+  Reasons: Reasons
+  Operations: Operations
+  Evidence: Evidence
+query: |
+  // Extra directory sync identities (for example an application-based Entra Connect identity), in lower case.
+  let SyncIdentities = dynamic([]);
+  let Audit = materialize(AuditLogs
+  | where OperationName in~ ("Update user", "Set DirSync feature", "Set DirSyncEnabled flag")
+      or OperationName has_any ("Reset user password", "Reset password", "Change user password", "Add member to role", "Add eligible member to role", "registered security info")
+      or ResultReason has "InvalidHardMatch" or tostring(AdditionalDetails) has "InvalidHardMatch"
+  | extend Actor = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)))
+  | extend IsSyncActor = Actor startswith "sync_" or Actor has_any ("on-premises directory synchronization", "directory synchronization", "entra connect", "azure ad connect", "aad connect", "cloud sync", "adtoaadsyncserviceaccount") or Actor in (SyncIdentities)
+  | extend ActorIP = tostring(InitiatedBy.user.ipAddress)
+  | extend TargetUser = tolower(tostring(TargetResources[0].userPrincipalName)), TargetUserId = tostring(TargetResources[0].id)
+  | extend Props = tostring(TargetResources[0].modifiedProperties));
+  let AnchorChanges = Audit
+  | where OperationName =~ "Update user"
+  | where Props has_any ("ImmutableId", "SourceAnchor", "OnPremisesImmutableId");
+  let OutsideSync = AnchorChanges
+  | where TimeGenerated > ago(1h) and not(IsSyncActor) and Result =~ "success"
+  | project TimeGenerated, Reason = "Source anchor set by an account other than the sync identity", Actor, ActorIP, TargetUser, TargetUserId, OperationName, Evidence = substring(Props, 0, 600);
+  let Blocked = Audit
+  | where TimeGenerated > ago(1h)
+  | where ResultReason has "InvalidHardMatch" or tostring(AdditionalDetails) has "InvalidHardMatch"
+  | project TimeGenerated, Reason = "Entra blocked a hard match (InvalidHardMatch)", Actor, ActorIP, TargetUser, TargetUserId, OperationName, Evidence = substring(strcat(ResultReason, " ", tostring(AdditionalDetails)), 0, 600);
+  let FeatureFlags = Audit
+  | where TimeGenerated > ago(1h) and Result =~ "success"
+  | where OperationName in~ ("Set DirSync feature", "Set DirSyncEnabled flag")
+  | project TimeGenerated, Reason = "Tenant directory sync feature or flag changed", Actor, ActorIP, TargetUser = "", TargetUserId = "", OperationName, Evidence = substring(strcat(tostring(TargetResources), " ", tostring(AdditionalDetails)), 0, 600);
+  let FollowOn = Audit
+  | where TimeGenerated > ago(1h) and Result =~ "success"
+  | where OperationName has_any ("Reset user password", "Reset password", "Change user password", "Add member to role", "Add eligible member to role", "User registered security info", "Admin registered security info")
+  | where isnotempty(TargetUser)
+  | project FollowTime = TimeGenerated, TargetUser, FollowOperation = OperationName, FollowActor = Actor, FollowIP = ActorIP;
+  let SyncThenTakeover = AnchorChanges
+  | where IsSyncActor and Result =~ "success" and isnotempty(TargetUser)
+  | project AnchorTime = TimeGenerated, TargetUser, TargetUserId, AnchorActor = Actor, Props
+  | join kind=inner FollowOn on TargetUser
+  | where FollowTime between (AnchorTime .. (AnchorTime + 2h))
+  | summarize TimeGenerated = max(FollowTime), FollowOperations = make_set(FollowOperation, 5), Actor = take_any(FollowActor), ActorIP = take_any(FollowIP), Props = take_any(Props)
+      by TargetUser, TargetUserId, AnchorActor
+  | project TimeGenerated, Reason = strcat("Sync changed the source anchor, then ", strcat_array(FollowOperations, ", ")), Actor, ActorIP, TargetUser, TargetUserId, OperationName = "Update user", Evidence = substring(Props, 0, 600);
+  union OutsideSync, Blocked, FeatureFlags, SyncThenTakeover
+  | summarize TimeGenerated = max(TimeGenerated), StartTime = min(TimeGenerated), Reasons = strcat_array(make_set(Reason, 5), "; "), Operations = strcat_array(make_set(OperationName, 5), ", "),
+      Evidence = take_any(Evidence), ActorIP = take_any(ActorIP), TargetUserId = take_any(TargetUserId)
+      by Actor, TargetUser
+false_positives:
+  - Planned tenant migrations and directory consolidation that re-anchor accounts in bulk.
+  - Administrators deliberately changing directory synchronisation features during an approved change.
+  - A sync identity that is not recognised by name; add it to SyncIdentities.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/how-to-connect-syncservice-features
+  - https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/how-to-connect-install-existing-tenant
+  - https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/plan-connect-design-concepts
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://attack.mitre.org/techniques/T1556/007/

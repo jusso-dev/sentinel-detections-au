@@ -1,0 +1,90 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/a1da0e20-ee54-5e45-b215-0d2da26ebc4f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/a1da0e20-ee54-5e45-b215-0d2da26ebc4f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Conditional Access Changed by a New Administrator or From a New IP Address",
+        "description": "Detects a Conditional Access policy or named location being added, changed or deleted by an account that has not changed Conditional Access in the previous 14 days, or from an IP address that account has not used for such changes in that time. In most organisations a small, stable group of administrators manage Conditional Access from known networks, so a change by someone new, or from somewhere new, is worth confirming even when the change itself looks harmless. Attempts that failed are included because they show intent. Conditional Access Policy Changed or Deleted (soc_identity_ca_policy_changed) alerts on every successful change; this rule adds who made it and from where. Expect alerts when a new administrator joins or an administrator works from a new network. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let CaOps = dynamic([\"Add conditional access policy\", \"Update conditional access policy\", \"Delete conditional access policy\",\n    \"Add named location\", \"Update named location\", \"Delete named location\"]);\nlet Baseline = AuditLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where OperationName in~ (CaOps)\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| summarize KnownIPs = make_set(ActorIP, 200) by Actor;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in~ (CaOps)\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| join kind=leftouter Baseline on Actor\n| extend NewActor = isnull(KnownIPs), NewIP = isnull(KnownIPs) or not(set_has_element(KnownIPs, ActorIP))\n| where NewActor or NewIP\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, NewActor, NewIP, Target = tostring(TargetResources[0].displayName), Result, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.009"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "Target": "Target",
+          "NewActor": "NewActor",
+          "NewIP": "NewIP",
+          "Result": "Result"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

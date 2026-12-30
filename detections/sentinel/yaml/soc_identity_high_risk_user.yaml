@@ -1,6 +1,12 @@
 id: ce5116e1-dfca-511c-b521-ae9c57934bd8
-name: High-Risk User Detected by Entra ID Protection
-description: 'Detects any high-level Microsoft Entra ID Protection risk event that has not been resolved.
+name: High-Risk or High-Signal User Risk Detected by Entra ID Protection
+description: 'Detects an unresolved Microsoft Entra ID Protection risk event that is either rated high,
+  or is one of the detection types that most reliably indicate account takeover at any level: token theft
+  and adversary-in-the-middle, attempted primary refresh token access, leaked credentials, threat intelligence,
+  malicious or nation-state addresses, password spray, suspicious inbox rules or forwarding, and administrator-confirmed
+  compromise. Events are grouped by user. Token theft and leaked credential detections also raise Session
+  Token Theft or Adversary-in-the-Middle Risk Detected (soc_identity_token_theft_risk) and Leaked Credentials
+  Reported for a User (soc_identity_leaked_credentials), so group incidents by account to avoid duplicates.
   ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
 severity: High
 status: Available
@@ -12,21 +18,22 @@ triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - InitialAccess
+- CredentialAccess
 relevantTechniques:
 - T1078.004
-query: 'AADUserRiskEvents
-
-  | where RiskLevel =~ "high"
-
-  | where RiskState in~ ("atRisk", "confirmedCompromised")
-
-  | summarize RiskEvents = make_set(RiskEventType, 10), arg_max(TimeGenerated, IpAddress, RiskState) by
-  UserPrincipalName
-
-  | project TimeGenerated, UserPrincipalName, IpAddress, RiskEvents, RiskState
-
-  '
-version: 1.0.0
+- T1557
+- T1539
+query: "let HighSignal = dynamic([\n    \"anomalousToken\", \"tokenIssuerAnomaly\", \"attackerinTheMiddle\"\
+  , \"attemptedPrtAccess\",\n    \"suspiciousBrowser\", \"leakedCredentials\", \"investigationsThreatIntelligence\"\
+  ,\n    \"nationStateIP\", \"maliciousIPAddress\", \"passwordSpray\", \"mcasSuspiciousInboxManipulationRules\"\
+  ,\n    \"suspiciousInboxForwarding\", \"anomalousUserActivity\", \"suspiciousAPITraffic\",\n    \"riskyIPAddress\"\
+  , \"adminConfirmedUserCompromised\", \"suspiciousSendingPatterns\"]);\nAADUserRiskEvents\n| where RiskLevel\
+  \ =~ \"high\" or RiskEventType in~ (HighSignal)\n| where RiskState in~ (\"atRisk\", \"confirmedCompromised\"\
+  )\n| extend Country = tostring(Location.countryOrRegion)\n| summarize RiskEvents = make_set(RiskEventType,\
+  \ 10), arg_max(TimeGenerated, UserId, IpAddress, RiskLevel, RiskState, Country, DetectionTimingType)\
+  \ by UserPrincipalName\n| extend RiskEventList = strcat_array(RiskEvents, \", \")\n| project TimeGenerated,\
+  \ UserPrincipalName, UserId, IpAddress, RiskEventList, RiskLevel, RiskState, Country, DetectionTimingType\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -36,7 +43,15 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: UserPrincipalName
+  - identifier: AadUserId
+    columnName: UserId
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: IpAddress
+customDetails:
+  RiskEvents: RiskEventList
+  RiskLevel: RiskLevel
+  RiskState: RiskState
+  Country: Country
+  DetectionTiming: DetectionTimingType
