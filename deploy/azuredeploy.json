@@ -10141,10 +10141,94 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Broad Microsoft Graph Directory Enumeration",
-        "description": "Detects one user calling Microsoft Graph to list most of the directory object types in an hour, as reconnaissance tools do. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects one user or application calling Microsoft Graph to list most of the directory object types in an hour, as reconnaissance tools such as AzureHound and ROADtools do. Applications need 500 requests, because sync and governance products read the directory all the time. A scripting client such as python-requests needs only four object types. Add approved applications to ExemptApps. Directory Reconnaissance Tool Calling Microsoft Graph covers tools that name themselves in the user agent. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "MicrosoftGraphActivityLogs\n| where isnotempty(UserId) and RequestMethod =~ \"GET\" and ResponseStatusCode == 200\n| extend ObjectType = iff(RequestUri has \"servicePrincipals\", \"servicePrincipals\", iff(RequestUri has \"applications\", \"applications\", iff(RequestUri has \"directoryRoles\" or RequestUri has \"roleManagement\", \"roles\", iff(RequestUri has \"conditionalAccess\", \"conditionalAccess\", iff(RequestUri has \"groups\", \"groups\", iff(RequestUri has \"devices\", \"devices\", iff(RequestUri has \"users\", \"users\", \"\")))))))\n| where isnotempty(ObjectType)\n| summarize ObjectTypes = dcount(ObjectType), Types = make_set(ObjectType, 10), Requests = count(), LastSeen = max(TimeGenerated) by UserId, AppId, IPAddress\n| where ObjectTypes >= 6 and Requests >= 50\n| project TimeGenerated = LastSeen, UserId, AppId, IPAddress, ObjectTypes, Types, Requests",
+        "query": "// Application ids of approved directory readers, such as sync or governance products. Left empty on purpose.\nlet ExemptApps = dynamic([]);\n// HTTP libraries that reconnaissance scripts use. Browsers and Microsoft SDKs are not listed.\nlet ScriptClients = dynamic([\"python-requests\", \"aiohttp\", \"go-http-client\", \"curl\", \"azurehound\", \"roadtools\", \"roadrecon\", \"graphrunner\"]);\nMicrosoftGraphActivityLogs\n| where RequestMethod =~ \"GET\" and ResponseStatusCode == 200\n| where isnotempty(UserId) or isnotempty(ServicePrincipalId)\n| where AppId !in (ExemptApps)\n// A delegated call has a user. An app-only call has only a service principal.\n| extend CallerType = iff(isnotempty(UserId), \"User\", \"Application\")\n| extend ObjectType = iff(RequestUri has \"servicePrincipals\", \"servicePrincipals\", iff(RequestUri has \"applications\", \"applications\", iff(RequestUri has \"directoryRoles\" or RequestUri has \"roleManagement\", \"roles\", iff(RequestUri has \"conditionalAccess\", \"conditionalAccess\", iff(RequestUri has \"groups\", \"groups\", iff(RequestUri has \"devices\", \"devices\", iff(RequestUri has \"users\", \"users\", \"\")))))))\n| where isnotempty(ObjectType)\n| summarize ObjectTypes = dcount(ObjectType), Types = make_set(ObjectType, 10), Requests = count(), LastSeen = max(TimeGenerated), UserAgents = make_set(UserAgent, 5) by CallerType, UserId, ServicePrincipalId, AppId, IPAddress\n| extend UserAgents = strcat_array(UserAgents, \"; \")\n| extend ScriptedClient = UserAgents has_any (ScriptClients)\n| where (CallerType == \"User\" and ObjectTypes >= 6 and Requests >= 50) or (CallerType == \"Application\" and ObjectTypes >= 6 and Requests >= 500) or (ScriptedClient and ObjectTypes >= 4 and Requests >= 50)\n| project TimeGenerated = LastSeen, CallerType, UserId, ServicePrincipalId, AppId, IPAddress, ObjectTypes, Types = strcat_array(Types, \", \"), Requests, ScriptedClient, UserAgents",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery"
+        ],
+        "techniques": [
+          "T1087",
+          "T1069"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1087.004",
+          "T1069.003"
+        ],
+        "customDetails": {
+          "CallerType": "CallerType",
+          "AppId": "AppId",
+          "ObjectTypes": "ObjectTypes",
+          "Types": "Types",
+          "Requests": "Requests",
+          "ScriptedClient": "ScriptedClient",
+          "UserAgents": "UserAgents"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1dcd3eeb-480e-58f8-bd7c-4b7c0ab46cf0')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1dcd3eeb-480e-58f8-bd7c-4b7c0ab46cf0')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Directory Reconnaissance Tool Calling Microsoft Graph",
+        "description": "Detects Microsoft Graph requests whose user agent names a known Entra ID reconnaissance or attack tool, such as AzureHound, ROADtools, GraphRunner, TokenTactics, MicroBurst or Stormspotter, from a user or an application. Service Principal Signed In With an Attack Tool or a New Scripting Client looks for the same tools when an application signs in. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "MicrosoftGraphActivityLogs\n| where UserAgent has_any (\"azurehound\", \"bloodhound\", \"roadtools\", \"roadrecon\", \"aadinternals\", \"graphrunner\", \"teamfiltration\", \"scoutsuite\", \"tokentactics\", \"microburst\", \"stormspotter\")\n| summarize Requests = count(), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by UserId, ServicePrincipalId, AppId, IPAddress, UserAgent\n| project TimeGenerated = LastSeen, UserId, ServicePrincipalId, AppId, IPAddress, UserAgent, Requests, Uris",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -10179,62 +10263,23 @@
         ],
         "entityMappings": [
           {
-            "entityType": "IP",
+            "entityType": "Account",
             "fieldMappings": [
               {
-                "identifier": "Address",
-                "columnName": "IPAddress"
+                "identifier": "AadUserId",
+                "columnName": "UserId"
               }
             ]
-          }
-        ]
-      }
-    },
-    {
-      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1dcd3eeb-480e-58f8-bd7c-4b7c0ab46cf0')]",
-      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1dcd3eeb-480e-58f8-bd7c-4b7c0ab46cf0')]",
-      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
-      "kind": "Scheduled",
-      "apiVersion": "2023-11-01",
-      "properties": {
-        "displayName": "Directory Reconnaissance Tool Calling Microsoft Graph",
-        "description": "Detects Microsoft Graph requests whose user agent names a known Entra ID reconnaissance or attack tool. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
-        "severity": "High",
-        "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "MicrosoftGraphActivityLogs\n| where UserAgent has_any (\"azurehound\", \"bloodhound\", \"roadtools\", \"roadrecon\", \"aadinternals\", \"graphrunner\", \"teamfiltration\", \"scoutsuite\")\n| summarize Requests = count(), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by UserId, ServicePrincipalId, AppId, IPAddress, UserAgent\n| project TimeGenerated = LastSeen, UserId, ServicePrincipalId, AppId, IPAddress, UserAgent, Requests, Uris",
-        "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
-        "triggerOperator": "GreaterThan",
-        "triggerThreshold": 0,
-        "suppressionDuration": "PT5H",
-        "suppressionEnabled": false,
-        "tactics": [
-          "Discovery"
-        ],
-        "techniques": [
-          "T1087",
-          "T1069"
-        ],
-        "incidentConfiguration": {
-          "createIncident": true,
-          "groupingConfiguration": {
-            "enabled": true,
-            "reopenClosedIncident": false,
-            "lookbackDuration": "PT5H",
-            "matchingMethod": "AllEntities",
-            "groupByEntities": [],
-            "groupByAlertDetails": [],
-            "groupByCustomDetails": []
-          }
-        },
-        "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
-        },
-        "subTechniques": [
-          "T1087.004",
-          "T1069.003"
-        ],
-        "entityMappings": [
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
           {
             "entityType": "IP",
             "fieldMappings": [
@@ -14753,6 +14798,182 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e01')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e01')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal With Several Signs of Compromise",
+        "description": "Scores each established service principal on signs of compromise in the sign-ins received in the past day, compared with the previous 13 days: open Workload ID risk (40), a sign-in or bad credential from a threat intelligence address (40), a new country (20), a new credential (20), a new network (15), a new resource (15), three or more bad credentials followed by a sign-in (15), and sign-ins from two or more countries (10). Alerts when the score reaches 30 and at least two different signs are present. Each sign on its own is often benign, but together they point to a stolen credential. Single strong signs already alert through Risky Service Principal or Rising Workload Identity Risk and Service Principal Sign-In From a Known Malicious Address, so this rule needs a second sign. It still runs without Workload ID Premium or a threat intelligence feed, without those signs. Exempt applications with `score` in the WorkloadIdentities watchlist, and raise `MinimumScore` if a client is noisy. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet MinimumScore = 30;\nlet MinimumSignals = 2;\n// Wrong secret, expired secret, bad certificate signature, and an assertion outside its valid time.\nlet CredErrors = dynamic([\"7000215\", \"7000222\", \"700027\", \"700024\"]);\n// Latest state of each indicator. The empty table keeps the rule working without a feed.\nlet Indicators = union isfuzzy=true\n    (datatable(TimeGenerated: datetime, Id: string, ObservableKey: string, ObservableValue: string, IsActive: bool, Revoked: bool, IsDeleted: bool, ValidUntil: datetime)[]),\n    (ThreatIntelIndicators | project TimeGenerated, Id, ObservableKey, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil)\n    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n    | where IsActive == true and Revoked != true and IsDeleted != true\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize by IPAddress = tolower(ObservableValue);\n// Open Workload ID risk, keyed by both the service principal id and the application id. Empty without Workload ID Premium.\nlet OpenRisk = union isfuzzy=true\n    (datatable(TimeGenerated: datetime, Id: string, AppId: string, RiskState: string, RiskLevel: string)[]),\n    (AADRiskyServicePrincipals | project TimeGenerated, Id, AppId, RiskState, RiskLevel)\n    | summarize arg_max(TimeGenerated, AppId, RiskState, RiskLevel) by Id\n    | where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n    | extend Keys = pack_array(tolower(Id), tolower(AppId))\n    | mv-expand Key = Keys to typeof(string)\n    | where isnotempty(Key)\n    | summarize RiskState = take_any(RiskState), RiskLevel = take_any(RiskLevel) by Key;\n// Records received in the past day are recent. Everything older is history.\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" or ResultType in (CredErrors)\n    | extend Recent = ingestion_time() > ago(1d), Success = ResultType == \"0\"\n    | extend Id = tolower(ServicePrincipalId), IPAddress = tolower(IPAddress), Country = coalesce(tostring(todynamic(LocationDetails).countryOrRegion), Location), Asn = tostring(AutonomousSystemNumber), CredentialId = coalesce(ServicePrincipalCredentialKeyId, ServicePrincipalCredentialThumbprint, FederatedCredentialId)\n    | project TimeGenerated, Recent, Success, Id, AppId, ServicePrincipalName, IPAddress, Country, Asn, ResourceDisplayName, CredentialId);\n// Only service principals that signed in before the recent window, so new applications do not alert.\nlet Baseline = SignIns\n    | where not(Recent) and Success\n    | summarize KnownCountries = make_set(Country, 200), KnownAsns = make_set(Asn, 200), KnownResources = make_set(ResourceDisplayName, 200), KnownCredentials = make_set(CredentialId, 200) by Id;\nSignIns\n| where Recent\n| join kind=inner Baseline on Id\n| extend NewCountry = Success and isnotempty(Country) and not(set_has_element(KnownCountries, Country)), NewAsn = Success and isnotempty(Asn) and not(set_has_element(KnownAsns, Asn)), NewResource = Success and isnotempty(ResourceDisplayName) and not(set_has_element(KnownResources, ResourceDisplayName)), NewCredential = Success and isnotempty(CredentialId) and not(set_has_element(KnownCredentials, CredentialId)), IsThreatIntel = isnotempty(IPAddress) and IPAddress in (Indicators)\n| summarize SuccessCount = countif(Success), CredFailureCount = countif(not(Success)), FirstFailure = minif(TimeGenerated, not(Success)), LastSuccess = maxif(TimeGenerated, Success), LastSeen = max(TimeGenerated), ThreatIntelIPs = make_set_if(IPAddress, IsThreatIntel, 10), NewCountries = make_set_if(Country, NewCountry, 10), NewIPs = make_set_if(IPAddress, NewAsn and isnotempty(IPAddress), 10), NewAsns = make_set_if(Asn, NewAsn, 10), NewResources = make_set_if(ResourceDisplayName, NewResource, 10), NewKeyIds = make_set_if(CredentialId, NewCredential, 10), Countries = dcountif(Country, Success and isnotempty(Country)), AnyIP = take_anyif(IPAddress, isnotempty(IPAddress)), AppId = take_any(AppId), AppName = take_any(ServicePrincipalName) by Id\n// Match open risk on the service principal id, or failing that the application id.\n| extend AppKey = tolower(AppId)\n| join kind=leftouter (OpenRisk | project Id = Key, SpRiskState = RiskState, SpRiskLevel = RiskLevel) on Id\n| join kind=leftouter (OpenRisk | project AppKey = Key, AppRiskState = RiskState, AppRiskLevel = RiskLevel) on AppKey\n| extend RiskState = coalesce(SpRiskState, AppRiskState), RiskLevel = coalesce(SpRiskLevel, AppRiskLevel)\n| extend HasOpenRisk = isnotempty(RiskState), HasThreatIntel = array_length(ThreatIntelIPs) > 0, HasNewCountry = array_length(NewCountries) > 0, HasNewCredential = array_length(NewKeyIds) > 0, HasNewAsn = array_length(NewAsns) > 0, HasNewResource = array_length(NewResources) > 0, FailThenSuccess = CredFailureCount >= 3 and SuccessCount >= 1 and LastSuccess > FirstFailure, MultiCountry = Countries >= 2\n| extend RiskScore = iff(HasOpenRisk, 40, 0) + iff(HasThreatIntel, 40, 0) + iff(HasNewCountry, 20, 0) + iff(HasNewCredential, 20, 0) + iff(HasNewAsn, 15, 0) + iff(HasNewResource, 15, 0) + iff(FailThenSuccess, 15, 0) + iff(MultiCountry, 10, 0)\n| extend SignalCount = iff(HasOpenRisk, 1, 0) + iff(HasThreatIntel, 1, 0) + iff(HasNewCountry, 1, 0) + iff(HasNewCredential, 1, 0) + iff(HasNewAsn, 1, 0) + iff(HasNewResource, 1, 0) + iff(FailThenSuccess, 1, 0) + iff(MultiCountry, 1, 0)\n| where RiskScore >= MinimumScore and SignalCount >= MinimumSignals\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"score\"\n| extend Reasons = trim_end(\"; \", strcat(iff(HasOpenRisk, strcat(\"Open Workload ID risk, \", RiskLevel, \"; \"), \"\"), iff(HasThreatIntel, \"Threat intelligence address; \", \"\"), iff(HasNewCountry, \"New country; \", \"\"), iff(HasNewCredential, \"New credential; \", \"\"), iff(HasNewAsn, \"New network; \", \"\"), iff(HasNewResource, \"New resource; \", \"\"), iff(FailThenSuccess, \"Bad credentials, then a sign-in; \", \"\"), iff(MultiCountry, strcat(Countries, \" countries; \"), \"\")))\n| extend IPAddress = coalesce(tostring(ThreatIntelIPs[0]), tostring(NewIPs[0]), AnyIP)\n| extend ThreatIntelIPList = strcat_array(ThreatIntelIPs, \", \"), NewCountryList = strcat_array(NewCountries, \", \"), NewIPList = strcat_array(NewIPs, \", \"), NewResourceList = strcat_array(NewResources, \", \"), NewKeyIdList = strcat_array(NewKeyIds, \", \")\n| project TimeGenerated = LastSeen, AppName, AppId, ServicePrincipalId = Id, IPAddress, RiskScore, SignalCount, Reasons, SuccessCount, CredFailureCount, RiskLevel, ThreatIntelIPList, NewCountryList, NewIPList, NewResourceList, NewKeyIdList, Tier",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "CredentialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078",
+          "T1110"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004",
+          "T1110.001"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "RiskScore": "RiskScore",
+          "Reasons": "Reasons",
+          "SignalCount": "SignalCount",
+          "SuccessCount": "SuccessCount",
+          "CredFailureCount": "CredFailureCount",
+          "RiskLevel": "RiskLevel",
+          "ThreatIntelIPs": "ThreatIntelIPList",
+          "NewCountries": "NewCountryList",
+          "NewIPs": "NewIPList",
+          "NewResources": "NewResourceList",
+          "NewKeyIds": "NewKeyIdList",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/490e5ced-b631-5163-bd61-997719fd0429')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/490e5ced-b631-5163-bd61-997719fd0429')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal Blocked by Conditional Access From a New Address",
+        "description": "Detects the first time in 14 days that Conditional Access for workload identities blocks a service principal from an address. A location or risk policy blocking a token request is either an attacker using a stolen credential from outside the allowed networks, or a pipeline that has moved. Both need a look, but each address alerts only once, so a broken pipeline does not alert every hour. AddressHistory shows whether the address had signed in before. Conditional Access for workload identities needs Microsoft Entra Workload ID Premium and covers single-tenant service principals only. Service Principal Signed In From a New Network or Country covers addresses that are not blocked. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// 53003 means Conditional Access blocked the token request.\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n    | where isnotempty(IPAddress)\n    | extend Blocked = ResultType == \"53003\" or ConditionalAccessStatus =~ \"failure\"\n    | where Blocked or ResultType == \"0\"\n    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n    | project TimeGenerated, IngestedAt, Id, AppId, ServicePrincipalName, IPAddress, Location, ResultType, ResourceDisplayName, ConditionalAccessPolicies, Blocked);\n// Names of the policies that blocked the new attempts.\nlet Policies = SignIns\n    | where Blocked and IngestedAt > ago(1h)\n    | mv-expand Policy = todynamic(ConditionalAccessPolicies)\n    | where tostring(Policy.result) =~ \"failure\"\n    | extend PolicyName = tostring(Policy.displayName)\n    | summarize PolicySet = make_set(PolicyName, 10) by Id, IPAddress;\nSignIns\n| summarize FirstBlocked = minif(IngestedAt, Blocked), LastBlocked = maxif(TimeGenerated, Blocked), Blocks = countif(Blocked), Successes = countif(ResultType == \"0\"), Resources = make_set_if(ResourceDisplayName, Blocked, 20), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Country = take_anyif(Location, Blocked) by Id, IPAddress\n// Alert once for each address: the first block from it in 14 days arrived in the past hour.\n| where FirstBlocked > ago(1h)\n| join kind=leftouter Policies on Id, IPAddress\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"blocked\"\n| extend AddressHistory = iff(Successes > 0, \"Signed in from here in the past 14 days\", \"No successful sign-in from here in the past 14 days\")\n| extend PolicyList = strcat_array(PolicySet, \", \"), ResourceList = strcat_array(Resources, \", \")\n| project TimeGenerated = LastBlocked, AppName, AppId, ServicePrincipalId = Id, IPAddress, Country, Blocks, PolicyList, AddressHistory, ResourceList, Tier",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "Blocks": "Blocks",
+          "Policies": "PolicyList",
+          "AddressHistory": "AddressHistory",
+          "Country": "Country",
+          "Resources": "ResourceList",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/86963498-0118-5452-8609-9cc3f2fa711e')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/86963498-0118-5452-8609-9cc3f2fa711e')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -14763,7 +14984,7 @@
         "description": "Detects a new secret, certificate or federated credential on an application or service principal, when the application, the person or the timing makes it suspicious. Also detects a federated credential that now trusts a different issuer or subject. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Approved automation, such as a secret rotation pipeline, is matched as the actor.\nlet ExemptActors = Apps\n    | where ExemptRules has \"credential\"\n    | project Id;\n// Change window: weekdays, 07:00 to 19:00 in the client's time zone.\nlet TimeZone = \"Australia/Sydney\";\nlet WindowStart = 7;\nlet WindowEnd = 19;\n// Crown jewel or not an owner = 3, federated = 2, others = 1. Routine rotation scores 1.\nlet MinimumScore = 2;\nAuditLogs\n| where ingestion_time() > ago(1h)\n| where Result =~ \"success\"\n// Entra logs a federated credential as a plain \"Update application\" event.\n| where OperationName has \"Certificates and secrets management\" or OperationName in~ (\"Add service principal credentials\", \"Update application\", \"Update service principal\")\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), ActorId = tolower(coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))), ActorIp = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), ActorIsApp = isnotempty(tostring(InitiatedBy.app.displayName))\n| where ActorId !in (ExemptActors)\n| mv-expand Target = TargetResources\n| where tostring(Target.type) in~ (\"Application\", \"ServicePrincipal\")\n| mv-expand Property = Target.modifiedProperties\n| where tostring(Property.displayName) in~ (\"KeyDescription\", \"FederatedIdentityCredentials\")\n| extend IsFederated = tostring(Property.displayName) =~ \"FederatedIdentityCredentials\", OldValue = tostring(Property.oldValue), NewValue = tostring(Property.newValue)\n| mv-expand Credential = todynamic(NewValue)\n| extend CredentialId = iff(IsFederated, coalesce(tostring(Credential.Id), tostring(Credential.id), tostring(Credential.Name), tostring(Credential.name)), extract(\"KeyIdentifier=([^,]+)\", 1, tostring(Credential))), Issuer = coalesce(tostring(Credential.Issuer), tostring(Credential.issuer)), Subject = coalesce(tostring(Credential.Subject), tostring(Credential.subject))\n// Keep credentials that were not there before, and federated ones that now trust someone else.\n| where isnotempty(CredentialId)\n| where OldValue !contains CredentialId or (IsFederated and (OldValue !contains Issuer or OldValue !contains Subject))\n| extend CredentialType = iff(IsFederated, strcat(\"Federated, \", Issuer, \", \", Subject), extract(\"KeyType=([^,]+)\", 1, tostring(Credential)))\n| extend HadCredential = OldValue contains \"KeyIdentifier\" or OldValue contains \"issuer\"\n| extend LocalTime = datetime_utc_to_local(TimeGenerated, TimeZone)\n| extend OutsideWindow = dayofweek(LocalTime) in (0d, 6d) or hourofday(LocalTime) < WindowStart or hourofday(LocalTime) >= WindowEnd\n| extend TargetObjectId = tostring(Target.id), AppName = tostring(Target.displayName)\n| extend Id = tolower(TargetObjectId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"credential\"\n| extend IsCrownJewel = Tier =~ \"CrownJewel\", NotOwner = isnotempty(Owners) and Owners !contains Actor\n| extend Score = iff(IsCrownJewel, 3, 0) + iff(NotOwner, 3, 0) + iff(IsFederated, 2, 0) + iff(OutsideWindow, 1, 0) + iff(HadCredential, 1, 0) + iff(ActorIsApp, 1, 0)\n| where Score >= MinimumScore\n| extend Reasons = trim_end(\"; \", strcat(iff(IsCrownJewel, \"Crown jewel application; \", \"\"), iff(NotOwner, \"Actor is not a listed owner; \", \"\"), iff(IsFederated, \"Federated credential; \", \"\"), iff(OutsideWindow, \"Outside the change window; \", \"\"), iff(HadCredential, \"Application already had a credential; \", \"\"), iff(ActorIsApp, \"Added by an application; \", \"\")))\n| summarize arg_max(TimeGenerated, TargetObjectId, Reasons, Tier, CorrelationId, ActorIp), Score = max(Score), Credentials = make_set(strcat(CredentialType, \", \", CredentialId), 20) by AppName, Actor, ActorId\n| project TimeGenerated, AppName, TargetObjectId, Actor, ActorId, ActorIp, Credentials, Score, Reasons, Tier, CorrelationId",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Approved automation, such as a secret rotation pipeline, is matched as the actor.\nlet ExemptActors = Apps\n    | where ExemptRules has \"credential\"\n    | project Id;\n// Change window: weekdays, 07:00 to 19:00 in the client's time zone.\nlet TimeZone = \"Australia/Sydney\";\nlet WindowStart = 7;\nlet WindowEnd = 19;\n// Crown jewel or not an owner = 3, federated = 2, others = 1. Routine rotation scores 1.\nlet MinimumScore = 2;\nAuditLogs\n| where ingestion_time() > ago(1h)\n| where Result =~ \"success\"\n// Entra logs a federated credential as a plain \"Update application\" event.\n| where OperationName has \"Certificates and secrets management\" or OperationName in~ (\"Add service principal credentials\", \"Update application\", \"Update service principal\")\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), ActorId = tolower(coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))), ActorIp = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), ActorIsApp = isnotempty(tostring(InitiatedBy.app.displayName))\n| where ActorId !in (ExemptActors)\n| mv-expand Target = TargetResources\n| where tostring(Target.type) in~ (\"Application\", \"ServicePrincipal\")\n| mv-expand Property = Target.modifiedProperties\n| where tostring(Property.displayName) in~ (\"KeyDescription\", \"FederatedIdentityCredentials\")\n| extend IsFederated = tostring(Property.displayName) =~ \"FederatedIdentityCredentials\", OldValue = tostring(Property.oldValue), NewValue = tostring(Property.newValue)\n| mv-expand Credential = todynamic(NewValue)\n| extend CredentialId = iff(IsFederated, coalesce(tostring(Credential.Id), tostring(Credential.id), tostring(Credential.Name), tostring(Credential.name)), extract(\"KeyIdentifier=([^,]+)\", 1, tostring(Credential))), Issuer = coalesce(tostring(Credential.Issuer), tostring(Credential.issuer)), Subject = coalesce(tostring(Credential.Subject), tostring(Credential.subject))\n// Keep credentials that were not there before, and federated ones that now trust someone else.\n| where isnotempty(CredentialId)\n| where OldValue !contains CredentialId or (IsFederated and (OldValue !contains Issuer or OldValue !contains Subject))\n| extend CredentialType = iff(IsFederated, strcat(\"Federated, \", Issuer, \", \", Subject), extract(\"KeyType=([^,]+)\", 1, tostring(Credential)))\n| extend HadCredential = OldValue contains \"KeyIdentifier\" or OldValue contains \"issuer\"\n| extend LocalTime = datetime_utc_to_local(TimeGenerated, TimeZone)\n| extend OutsideWindow = dayofweek(LocalTime) in (0d, 6d) or hourofday(LocalTime) < WindowStart or hourofday(LocalTime) >= WindowEnd\n| extend TargetObjectId = tostring(Target.id), AppName = tostring(Target.displayName)\n| extend Id = tolower(TargetObjectId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"credential\"\n| extend IsCrownJewel = Tier =~ \"CrownJewel\", NotOwner = isnotempty(Owners) and Owners !contains Actor\n| extend Score = iff(IsCrownJewel, 3, 0) + iff(NotOwner, 3, 0) + iff(IsFederated, 2, 0) + iff(OutsideWindow, 1, 0) + iff(HadCredential, 1, 0) + iff(ActorIsApp, 1, 0)\n| where Score >= MinimumScore\n| extend Reasons = trim_end(\"; \", strcat(iff(IsCrownJewel, \"Crown jewel application; \", \"\"), iff(NotOwner, \"Actor is not a listed owner; \", \"\"), iff(IsFederated, \"Federated credential; \", \"\"), iff(OutsideWindow, \"Outside the change window; \", \"\"), iff(HadCredential, \"Application already had a credential; \", \"\"), iff(ActorIsApp, \"Added by an application; \", \"\")))\n| summarize arg_max(TimeGenerated, TargetObjectId, Reasons, Tier, CorrelationId, ActorIp), Score = max(Score), Credentials = make_set(strcat(CredentialType, \", \", CredentialId), 20) by AppName, Actor, ActorId\n| project TimeGenerated, AppName, TargetObjectId, Actor, ActorId, ActorIp, Credentials = strcat_array(Credentials, \"; \"), Score, Reasons, Tier, CorrelationId",
         "queryFrequency": "PT1H",
         "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
@@ -14845,6 +15066,93 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e04')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e04')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal Credential Used From a New Network While Still in Use",
+        "description": "Detects one service principal credential (secret, certificate or federated credential) signing in from a network it has never used, in the same hour that it also signs in from one of its usual networks. The application is still running where it always does, so a second copy of the credential is being used somewhere else, which suggests it was stolen. Service Principal Signed In From a New Network or Country (workload_rare_signin_location) looks at new networks for the whole application. This rule looks at each credential and needs both networks at once, so it also alerts on ordinary applications that change network within one country. Exempt an application with the `location` keyword in the WorkloadIdentities watchlist. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// One row for each credential and network. A secret has a key id, a certificate a thumbprint, and a federated credential its own id.\nlet Usage = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" and isnotempty(AutonomousSystemNumber)\n    | extend CredentialId = coalesce(ServicePrincipalCredentialKeyId, ServicePrincipalCredentialThumbprint, FederatedCredentialId), Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n    | where isnotempty(CredentialId)\n    | summarize FirstSeen = min(IngestedAt), LastIngested = max(IngestedAt), LastSignIn = max(TimeGenerated), SignIns = count(), IPAddress = take_any(IPAddress), Country = take_any(Location), Resources = make_set(ResourceDisplayName, 10), ClientCredentialType = take_any(ClientCredentialType), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId) by ServicePrincipalId, CredentialId, Asn);\n// Networks the credential used before this hour, and which of them it still uses now.\nlet Known = Usage\n    | where FirstSeen <= ago(1h)\n    | summarize KnownAsns = make_set(Asn, 50), ActiveKnownAsns = make_set_if(Asn, LastIngested > ago(1h), 20) by ServicePrincipalId, CredentialId;\n// A credential and network pair first seen in this hour alerts once.\nUsage\n| where FirstSeen > ago(1h)\n| join kind=inner Known on ServicePrincipalId, CredentialId\n// Both networks in use at once. A credential that simply moved to a new host stops here.\n| where array_length(ActiveKnownAsns) > 0\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"replay\"\n| extend NewAsn = Asn, KnownAsnList = strcat_array(KnownAsns, \", \"), ActiveKnownAsnList = strcat_array(ActiveKnownAsns, \", \"), ResourceList = strcat_array(Resources, \", \")\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, CredentialId, ClientCredentialType, NewAsn, Country, KnownAsnList, ActiveKnownAsnList, SignIns, ResourceList, Tier",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "CredentialId": "CredentialId",
+          "CredentialType": "ClientCredentialType",
+          "NewAsn": "NewAsn",
+          "Country": "Country",
+          "KnownAsns": "KnownAsnList",
+          "StillUsedFrom": "ActiveKnownAsnList",
+          "SignIns": "SignIns",
+          "Resources": "ResourceList",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/62da41a8-c68a-51fc-9ca4-b2cd5f602107')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/62da41a8-c68a-51fc-9ca4-b2cd5f602107')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -14855,7 +15163,7 @@
         "description": "Detects the first attempt from each address to sign in to a service principal that has been disabled. After containment, this shows who still holds its credentials. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n    // 7000112 means the application is disabled.\n    | where ResultType in (\"0\", \"7000112\") and isnotempty(IPAddress)\n    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n    | summarize FirstAttempt = minif(IngestedAt, ResultType == \"7000112\"), LastAttempt = maxif(TimeGenerated, ResultType == \"7000112\"), AttemptCount = countif(ResultType == \"7000112\"), Successes = countif(ResultType == \"0\"), Resources = make_set(ResourceDisplayName, 20), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Location = take_any(Location) by Id, IPAddress);\nSignIns\n| where FirstAttempt > ago(1h)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"disabled\"\n| extend AddressHistory = iff(Successes > 0, \"Signed in from here before it was disabled\", \"Not seen in the past 14 days\")\n| project TimeGenerated = LastAttempt, AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, AddressHistory, AttemptCount, Resources, Tier",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n    // 7000112 means the application is disabled.\n    | where ResultType in (\"0\", \"7000112\") and isnotempty(IPAddress)\n    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n    | summarize FirstAttempt = minif(IngestedAt, ResultType == \"7000112\"), LastAttempt = maxif(TimeGenerated, ResultType == \"7000112\"), AttemptCount = countif(ResultType == \"7000112\"), Successes = countif(ResultType == \"0\"), Resources = make_set(ResourceDisplayName, 20), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Location = take_any(Location) by Id, IPAddress);\nSignIns\n| where FirstAttempt > ago(1h)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"disabled\"\n| extend AddressHistory = iff(Successes > 0, \"Signed in from here before it was disabled\", \"Not seen in the past 14 days\")\n| project TimeGenerated = LastAttempt, AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, AddressHistory, AttemptCount, Resources = strcat_array(Resources, \", \"), Tier",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -14928,6 +15236,94 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4197df0d-9e4a-5fa3-89d5-616a8cd2087c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4197df0d-9e4a-5fa3-89d5-616a8cd2087c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Dormant or First-Seen Third-Party Service Principal Signed In",
+        "description": "Detects a service principal signing in successfully for the first time in at least 13 days, and the first sign-in of a third-party multi-tenant application. Attackers look for forgotten applications whose credentials nobody watches, and a third-party application is a supply chain route into the tenant. Service principals created in the past 14 days are left out unless they belong to another organisation, because a new application always signs in for the first time. Microsoft Sentinel limits a rule's lookback to 14 days, so this cannot check for 30 days of inactivity; run a hunting query over a longer period if that matters. Monthly and quarterly jobs alert each time they run, so exempt them in the watchlist. Service Principal Signed In From a New Network or Country covers a third-party application that changes network. Does not need Workload ID Premium. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Tenants that own Microsoft's own applications. These are not third parties.\nlet MicrosoftTenants = dynamic([\"f8cdef31-a31e-4b4a-93e4-5f571e91255a\", \"72f988bf-86f1-41af-91ab-2d7cd011db47\"]);\n// Service principals created in the lookback, which always sign in for the first time.\nlet NewPrincipals = AuditLogs\n    | where OperationName =~ \"Add service principal\" and Result =~ \"success\"\n    | mv-expand Target = TargetResources\n    | extend Id = tolower(tostring(Target.id))\n    | where isnotempty(Id)\n    | project Id;\nAADServicePrincipalSignInLogs\n| where ResultType == \"0\"\n| extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n| summarize FirstIngested = min(IngestedAt), FirstSignIn = min(TimeGenerated), LastSignIn = max(TimeGenerated), SignIns = count(), IPs = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), CredentialTypes = make_set(ClientCredentialType, 5), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId), HomeTenant = take_any(AADTenantId), Country = take_any(Location) by Id\n// The first successful sign-in in 14 days arrived in the past day, so each one alerts once.\n| where FirstIngested > ago(1d)\n| extend IsThirdParty = isnotempty(OwnerTenant) and OwnerTenant !~ HomeTenant and OwnerTenant !in~ (MicrosoftTenants), IsNew = Id in (NewPrincipals)\n| where IsThirdParty or not(IsNew)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"dormant\"\n| extend Reason = case(IsThirdParty and IsNew, \"Third-party application first seen\", IsThirdParty, \"Third-party application, no successful sign-in for at least 13 days\", \"No successful sign-in for at least 13 days\")\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, \", \"), ResourceList = strcat_array(Resources, \", \"), CredentialTypeList = strcat_array(CredentialTypes, \", \")\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, Reason, OwnerTenant, SignIns, FirstSignIn, IPList, ResourceList, CredentialTypeList, Country, Tier",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078",
+          "T1199"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "Reason": "Reason",
+          "AppOwnerTenantId": "OwnerTenant",
+          "SignIns": "SignIns",
+          "FirstSignIn": "FirstSignIn",
+          "IPAddresses": "IPList",
+          "Resources": "ResourceList",
+          "CredentialTypes": "CredentialTypeList",
+          "Country": "Country",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1cd5d3cc-58c4-5e28-9c28-63c1027e9ec2')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1cd5d3cc-58c4-5e28-9c28-63c1027e9ec2')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -14938,7 +15334,7 @@
         "description": "Detects a service principal being refused by five or more kinds of Microsoft Graph resource within an hour, none of which refused it in the previous two days. Attackers do this to find out what a stolen application can reach. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet MinimumEndpoints = 5;\nMicrosoftGraphActivityLogs\n| where ResponseStatusCode == 403 and isempty(UserId) and isnotempty(ServicePrincipalId)\n// Keep the resource after the version, such as \"users\" in /v1.0/users/{id}.\n| extend Endpoint = tolower(extract(\"^https?://[^/]+/[^/]+/([^/?(]+)\", 1, RequestUri)), Id = tolower(ServicePrincipalId), IngestedAt = ingestion_time()\n| where isnotempty(Endpoint)\n| summarize FirstDenied = min(IngestedAt), LastDenied = max(TimeGenerated), Denials = count(), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgent = take_any(UserAgent) by Id, Endpoint\n| where FirstDenied > ago(1h)\n| summarize EndpointCount = count(), DeniedEndpoints = make_set(Endpoint, 50), Requests = sum(Denials), LastDenied = max(LastDenied), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgents = make_set(UserAgent, 10) by Id\n| where EndpointCount >= MinimumEndpoints\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"probing\"\n| project TimeGenerated = LastDenied, ServicePrincipalId = Id, AppId, IPAddress, EndpointCount, DeniedEndpoints, Requests, UserAgents, Tier",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet MinimumEndpoints = 5;\nMicrosoftGraphActivityLogs\n| where ResponseStatusCode == 403 and isempty(UserId) and isnotempty(ServicePrincipalId)\n// Keep the resource after the version, such as \"users\" in /v1.0/users/{id}.\n| extend Endpoint = tolower(extract(\"^https?://[^/]+/[^/]+/([^/?(]+)\", 1, RequestUri)), Id = tolower(ServicePrincipalId), IngestedAt = ingestion_time()\n| where isnotempty(Endpoint)\n| summarize FirstDenied = min(IngestedAt), LastDenied = max(TimeGenerated), Denials = count(), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgent = take_any(UserAgent) by Id, Endpoint\n| where FirstDenied > ago(1h)\n| summarize EndpointCount = count(), DeniedEndpoints = make_set(Endpoint, 50), Requests = sum(Denials), LastDenied = max(LastDenied), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgents = make_set(UserAgent, 10) by Id\n| where EndpointCount >= MinimumEndpoints\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"probing\"\n| project TimeGenerated = LastDenied, ServicePrincipalId = Id, AppId, IPAddress, EndpointCount, DeniedEndpoints = strcat_array(DeniedEndpoints, \", \"), Requests, UserAgents = strcat_array(UserAgents, \", \"), Tier",
         "queryFrequency": "PT1H",
         "queryPeriod": "P2D",
         "triggerOperator": "GreaterThan",
@@ -14998,6 +15394,269 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ea832f31-dcf1-5574-bd72-0b2956bba7a2')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ea832f31-dcf1-5574-bd72-0b2956bba7a2')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal Made a New Kind of Privileged Change Through Microsoft Graph",
+        "description": "Detects a service principal, using its own app-only token, making a kind of privileged change through Microsoft Graph that it has not made in the previous seven days: assigning Entra roles, granting application or delegated permissions, adding secrets, certificates or federated credentials, changing Conditional Access, authentication methods, policies or domains. An attacker with a stolen application credential uses these calls to escalate and stay in the tenant. Identity automation that does the same thing every week is learnt and does not alert again. The rules Suspicious Credential Added to an Application or Service Principal and High-Privilege Permission or Entra Role Granted to a Service Principal see the same changes in AuditLogs. This rule adds the Graph request, address and user agent, and covers authentication method, policy and domain changes. Needs Microsoft Graph activity logs, which need Entra ID P1 or P2. Exempt approved automation with `graphwrite` in the WorkloadIdentities watchlist. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Successful writes made by an application with its own token, not on behalf of a user.\nMicrosoftGraphActivityLogs\n| where isnotempty(ServicePrincipalId) and isempty(UserId)\n| where RequestMethod in~ (\"POST\", \"PATCH\", \"PUT\", \"DELETE\")\n| where ResponseStatusCode between (200 .. 299)\n// Drop the query string, then name the kind of change. Path fragments need contains, because has matches whole terms.\n| extend Uri = tolower(tostring(split(RequestUri, \"?\")[0]))\n| extend Action = case(\n    Uri contains \"/rolemanagement/directory/roleassignment\" or Uri contains \"/rolemanagement/directory/roleeligibility\", \"EntraRoleAssignment\",\n    Uri contains \"/approleassignedto\" or Uri contains \"/approleassignments\", \"AppRoleGrant\",\n    Uri contains \"/addpassword\" or Uri contains \"/addkey\" or Uri contains \"/federatedidentitycredentials\", \"CredentialAdd\",\n    Uri contains \"/identity/conditionalaccess\", \"ConditionalAccessChange\",\n    Uri contains \"/users/\" and Uri contains \"/authentication/\", \"UserAuthMethodChange\",\n    Uri contains \"/oauth2permissiongrants\", \"DelegatedGrant\",\n    Uri contains \"/domains\", \"DomainChange\",\n    Uri contains \"/policies/\", \"PolicyChange\",\n    \"\")\n| where isnotempty(Action)\n| extend Id = tolower(ServicePrincipalId), IngestedAt = ingestion_time()\n// Keep a kind of change this application first made in the past hour. Seven days of history teach the rule what automation does.\n| summarize FirstSeen = min(IngestedAt), LastSeen = max(TimeGenerated), Calls = count(), Uris = make_set(Uri, 15), IPs = make_set(IPAddress, 10), UserAgents = make_set(UserAgent, 5), Roles = take_any(Roles), AppId = take_any(AppId) by Id, Action\n| where FirstSeen > ago(1h)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"graphwrite\"\n| extend IPAddress = tostring(IPs[0]), UriList = strcat_array(Uris, \", \"), IPList = strcat_array(IPs, \", \"), UserAgentList = strcat_array(UserAgents, \", \")\n| project TimeGenerated = LastSeen, ServicePrincipalId = Id, AppId, Action, Calls, IPAddress, IPList, UriList, UserAgentList, Roles = tostring(Roles), Tier",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P7D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1098.001",
+          "T1098.003"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "Action": "Action",
+          "Calls": "Calls",
+          "Requests": "UriList",
+          "Addresses": "IPList",
+          "UserAgents": "UserAgentList",
+          "Roles": "Roles",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c3f99772-bd5d-5cc6-93ab-d7f717f912ab')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c3f99772-bd5d-5cc6-93ab-d7f717f912ab')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal Signed In With a New Credential From a New Network or Credential Type",
+        "description": "Detects an established service principal signing in with a secret, certificate or federated credential it has not used in the previous 14 days, when the sign-in also comes from a network it has not used or uses a credential type it has not used, such as a client secret on an application that normally signs in with a certificate. A routine rotation used from the usual network does not alert. This shows a credential being used, so it complements Suspicious Credential Added to an Application or Service Principal (workload_credential_added), which shows it being created. The most recent credential change in the audit log for an application of the same name is added for context. Exempt approved rotation pipelines with the `credential` keyword in the WorkloadIdentities watchlist. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// A secret has a key id, a certificate a thumbprint, and a federated credential its own id.\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\"\n    | extend CredentialId = coalesce(ServicePrincipalCredentialKeyId, ServicePrincipalCredentialThumbprint, FederatedCredentialId), Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n    | project TimeGenerated, IngestedAt, ServicePrincipalId, ServicePrincipalName, AppId, CredentialId, ClientCredentialType, Asn, IPAddress, Location, ResourceDisplayName);\n// What each service principal used before this hour. A week of history is needed, so new applications do not alert.\nlet History = SignIns\n    | where IngestedAt <= ago(1h)\n    | summarize HistoryStart = min(IngestedAt), KnownCredentials = make_set_if(CredentialId, isnotempty(CredentialId), 200), KnownTypes = make_set_if(ClientCredentialType, isnotempty(ClientCredentialType), 10), KnownAsns = make_set_if(Asn, isnotempty(Asn), 100) by ServicePrincipalId\n    | where HistoryStart <= ago(7d);\n// Sign-in logs do not carry the application object id, so match the latest credential change by name. Context only.\nlet CredentialChanges = AuditLogs\n    | where TimeGenerated > ago(2d)\n    | where Result =~ \"success\"\n    | where OperationName has \"Certificates and secrets management\" or OperationName in~ (\"Add service principal credentials\", \"Update application\", \"Update service principal\")\n    | mv-expand Target = TargetResources\n    | where tostring(Target.type) in~ (\"Application\", \"ServicePrincipal\")\n    | mv-expand Property = Target.modifiedProperties\n    | where tostring(Property.displayName) in~ (\"KeyDescription\", \"FederatedIdentityCredentials\")\n    | extend AppName = tostring(Target.displayName), AddedBy = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n    | where isnotempty(AppName)\n    | summarize arg_max(TimeGenerated, AddedBy) by AppName\n    | project AppName, AddedBy, AddedAt = TimeGenerated;\n// A credential first seen in this hour alerts once, so later sign-ins with it do not alert again.\nSignIns\n| where IngestedAt > ago(1h) and isnotempty(CredentialId)\n| join kind=inner History on ServicePrincipalId\n| where not(set_has_element(KnownCredentials, CredentialId))\n| extend NewAsn = isnotempty(Asn) and not(set_has_element(KnownAsns, Asn)), NewType = isnotempty(ClientCredentialType) and not(set_has_element(KnownTypes, ClientCredentialType)), KnownCredentialTypes = strcat_array(KnownTypes, \", \")\n| summarize LastSignIn = max(TimeGenerated), SignIns = count(), NewAsnSignIns = countif(NewAsn), NewTypeSignIns = countif(NewType), NewTypeValue = take_anyif(ClientCredentialType, NewType), AnyType = take_any(ClientCredentialType), NewAsnValue = take_anyif(Asn, NewAsn), AnyAsn = take_any(Asn), NewAsnIp = take_anyif(IPAddress, NewAsn), AnyIp = take_any(IPAddress), NewAsnCountry = take_anyif(Location, NewAsn), AnyCountry = take_any(Location), Resources = make_set(ResourceDisplayName, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId) by ServicePrincipalId, CredentialId, KnownCredentialTypes\n// A routine rotation keeps the credential type and the network, so it stops here.\n| where NewAsnSignIns > 0 or NewTypeSignIns > 0\n| extend ClientCredentialType = coalesce(NewTypeValue, AnyType), Asn = coalesce(NewAsnValue, AnyAsn), IPAddress = coalesce(NewAsnIp, AnyIp), Country = coalesce(NewAsnCountry, AnyCountry), ResourceList = strcat_array(Resources, \", \")\n| extend Reasons = trim_end(\"; \", strcat(iff(NewTypeSignIns > 0, strcat(\"New credential type \", NewTypeValue, \"; \"), \"\"), iff(NewAsnSignIns > 0, strcat(\"New network \", NewAsnValue, \"; \"), \"\")))\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"newcredential\"\n| join kind=leftouter CredentialChanges on AppName\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, CredentialId, ClientCredentialType, KnownCredentialTypes, Asn, Country, Reasons, SignIns, ResourceList, AddedBy, AddedAt, Tier",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1098",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1098.001",
+          "T1078.004"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "CredentialId": "CredentialId",
+          "CredentialType": "ClientCredentialType",
+          "KnownCredentialTypes": "KnownCredentialTypes",
+          "Asn": "Asn",
+          "Country": "Country",
+          "Reasons": "Reasons",
+          "SignIns": "SignIns",
+          "Resources": "ResourceList",
+          "AddedBy": "AddedBy",
+          "AddedAt": "AddedAt",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e13')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e13')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal Used Microsoft Graph From a New Network",
+        "description": "Detects an established service principal signing in from a network it has not used in the previous 14 days and then calling Microsoft Graph from the same address, when at least one call adds credentials, grants roles or permissions, changes policies or domains, reads mail or files, or lists the directory. A new network alone can be a move to a new host. Using it to change access or read data is what an attacker with a stolen credential does next. Service Principal Signed In From a New Network or Country (workload_rare_signin_location) alerts on the new network alone, and Service Principal Activity From a Known Malicious Address (workload_ti_activity) alerts on Graph calls from threat intelligence addresses. Exempt an application with the `location` keyword in the WorkloadIdentities watchlist. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet Access = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" and isnotempty(AutonomousSystemNumber) and isnotempty(IPAddress)\n    | extend Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n    | summarize FirstSeen = min(IngestedAt), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Country = take_any(Location) by ServicePrincipalId, Asn, IPAddress);\n// Networks used before this hour. A week of history is needed, so new applications do not alert.\nlet Established = Access\n    | where FirstSeen <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownAsns = make_set(Asn, 100) by ServicePrincipalId\n    | where HistoryStart <= ago(7d);\n// Addresses on a network the application first used in this hour.\nlet NewNetworks = Access\n    | where FirstSeen > ago(1h)\n    | join kind=inner Established on ServicePrincipalId\n    | where not(set_has_element(KnownAsns, Asn))\n    | project ServicePrincipalId = tolower(ServicePrincipalId), IPAddress = tolower(IPAddress), Asn, Country, AppName, SignInAppId = AppId;\n// App-only Graph calls from those addresses in the same hour.\nMicrosoftGraphActivityLogs\n| where ingestion_time() > ago(1h)\n| where isempty(UserId) and isnotempty(ServicePrincipalId)\n| extend ServicePrincipalId = tolower(ServicePrincipalId), IPAddress = tolower(IPAddress), Path = tostring(split(RequestUri, \"?\")[0])\n| join kind=inner NewNetworks on ServicePrincipalId, IPAddress\n// Order matters: /applications/{id}/addPassword is a credential change, not a directory read.\n| extend Uri = tolower(Path)\n| extend Category = case(\n    Uri has_any (\"addpassword\", \"addkey\", \"federatedidentitycredentials\"), \"CredentialPersistence\",\n    Uri has_any (\"rolemanagement\", \"approleassignedto\", \"approleassignments\", \"oauth2permissiongrants\"), \"PrivilegeEscalation\",\n    Uri has_any (\"conditionalaccess\", \"policies\", \"domains\"), \"PolicyOrTenantChange\",\n    Uri has_any (\"messages\", \"mailfolders\", \"sendmail\", \"mailboxsettings\"), \"MailboxAccess\",\n    Uri has_any (\"drive\", \"drives\", \"sites\", \"items\", \"onenote\"), \"SharePointOneDriveAccess\",\n    Uri has_any (\"users\", \"groups\", \"serviceprincipals\", \"applications\", \"directoryroles\"), \"DirectoryRecon\",\n    \"OtherGraphAPI\")\n| summarize LastCall = max(TimeGenerated), GraphCalls = count(), SuccessCalls = countif(ResponseStatusCode between (200 .. 299)), SensitiveCalls = countif(Category != \"OtherGraphAPI\"), Categories = make_set_if(Category, Category != \"OtherGraphAPI\", 10), Methods = make_set(RequestMethod, 5), SampleUris = make_set(Path, 10), UserAgents = make_set(UserAgent, 5), GraphAppId = take_any(AppId), AppName = take_any(AppName), SignInAppId = take_any(SignInAppId), Country = take_any(Country) by ServicePrincipalId, IPAddress, Asn\n// Calls that only touch other resources, such as the application's own data, stop here.\n| where SensitiveCalls > 0\n| extend Id = ServicePrincipalId, AppId = coalesce(SignInAppId, GraphAppId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"graphlocation\"\n| extend CategoryList = strcat_array(Categories, \", \"), MethodList = strcat_array(Methods, \", \"), SampleUriList = strcat_array(SampleUris, \", \"), UserAgentList = strcat_array(UserAgents, \", \")\n| project TimeGenerated = LastCall, AppName, AppId, ServicePrincipalId, IPAddress, Asn, Country, GraphCalls, SuccessCalls, CategoryList, MethodList, SampleUriList, UserAgentList, Tier",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence",
+          "Discovery",
+          "Collection"
+        ],
+        "techniques": [
+          "T1078",
+          "T1098",
+          "T1087",
+          "T1114"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004",
+          "T1098.001",
+          "T1087.004",
+          "T1114.002"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "Asn": "Asn",
+          "Country": "Country",
+          "GraphCalls": "GraphCalls",
+          "SuccessfulCalls": "SuccessCalls",
+          "Categories": "CategoryList",
+          "Methods": "MethodList",
+          "SampleUris": "SampleUriList",
+          "UserAgents": "UserAgentList",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/0b6c64b4-737d-52f6-a041-810837be46ea')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/0b6c64b4-737d-52f6-a041-810837be46ea')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -15005,10 +15664,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Workload Identity Accessed a Sensitive Resource for the First Time",
-        "description": "Detects an established service principal or managed identity signing in to a sensitive resource, such as Microsoft Graph or Key Vault, that it has not used in the previous 14 days. Crown jewel identities alert on any new resource. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects an established service principal or managed identity signing in to a sensitive resource, such as Microsoft Graph or Key Vault, that it has not used in the previous 14 days. Sensitive resources include Microsoft Defender for Endpoint and Microsoft Purview, which an attacker can use to read security data or classified content. Crown jewel identities alert on any new resource. For a managed identity the alert names the Azure resource it runs on, which is where a stolen token most likely came from. Sign-in failures of managed identities are not used, because Entra issues a managed identity token whatever the identity may access, so a failure points to a broken configuration rather than an attacker. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Microsoft Graph, Azure AD Graph, Key Vault, Azure Resource Manager, Storage, SQL, Exchange Online, SharePoint Online.\nlet SensitiveIds = dynamic([\"00000003-0000-0000-c000-000000000000\", \"00000002-0000-0000-c000-000000000000\", \"cfa8b339-82a2-471a-a3c9-0fc0be7a4093\", \"797f4846-ba00-4fd7-ba43-dac1f8f63013\", \"e406a681-f3d4-42a8-90b6-c2b029497af1\", \"022907d3-0f1b-48f7-badc-1ba6abab6d66\", \"00000002-0000-0ff1-ce00-000000000000\", \"00000003-0000-0ff1-ce00-000000000000\"]);\nlet SensitiveNames = dynamic([\"Microsoft Graph\", \"Windows Azure Active Directory\", \"Azure Key Vault\", \"Azure Resource Manager\", \"Windows Azure Service Management API\", \"Azure Storage\", \"Azure SQL Database\", \"Office 365 Exchange Online\", \"Office 365 SharePoint Online\"]);\nlet SignIns = union isfuzzy=true\n    (AADServicePrincipalSignInLogs | where ResultType == \"0\" | project TimeGenerated, IngestedAt = ingestion_time(), IdentityType = \"Service principal\", ServicePrincipalId, ServicePrincipalName, AppId, ResourceIdentity, ResourceDisplayName, IPAddress),\n    (AADManagedIdentitySignInLogs | where ResultType == \"0\" | project TimeGenerated, IngestedAt = ingestion_time(), IdentityType = \"Managed identity\", ServicePrincipalId, ServicePrincipalName, AppId, ResourceIdentity, ResourceDisplayName, IPAddress);\nlet Access = materialize(SignIns\n    | where isnotempty(ResourceIdentity)\n    | summarize FirstSeen = min(IngestedAt), LastSignIn = max(TimeGenerated), SignInCount = count(), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), NewResource = take_any(ResourceDisplayName), IPAddress = take_anyif(IPAddress, isnotempty(IPAddress)) by ServicePrincipalId, IdentityType, ResourceIdentity);\n// A week of history is needed, so new identities do not alert.\nlet Baseline = Access\n    | where FirstSeen <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownResources = make_set(NewResource, 20) by ServicePrincipalId\n    | where HistoryStart <= ago(7d);\nAccess\n| where FirstSeen > ago(1h)\n| join kind=inner Baseline on ServicePrincipalId\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"resource\"\n| where ResourceIdentity in~ (SensitiveIds) or NewResource in~ (SensitiveNames) or Tier =~ \"CrownJewel\"\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IdentityType, NewResource, ResourceIdentity, KnownResources, SignIns = SignInCount, IPAddress, Tier",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Microsoft Graph, Azure AD Graph, Key Vault, Azure Resource Manager, Storage, SQL, Exchange Online, SharePoint Online, Defender for Endpoint.\nlet SensitiveIds = dynamic([\"00000003-0000-0000-c000-000000000000\", \"00000002-0000-0000-c000-000000000000\", \"cfa8b339-82a2-471a-a3c9-0fc0be7a4093\", \"797f4846-ba00-4fd7-ba43-dac1f8f63013\", \"e406a681-f3d4-42a8-90b6-c2b029497af1\", \"022907d3-0f1b-48f7-badc-1ba6abab6d66\", \"00000002-0000-0ff1-ce00-000000000000\", \"00000003-0000-0ff1-ce00-000000000000\", \"fc780465-2017-40d4-a0c5-307022471b92\"]);\nlet SensitiveNames = dynamic([\"Microsoft Graph\", \"Windows Azure Active Directory\", \"Azure Key Vault\", \"Azure Resource Manager\", \"Windows Azure Service Management API\", \"Azure Storage\", \"Azure SQL Database\", \"Office 365 Exchange Online\", \"Office 365 SharePoint Online\", \"WindowsDefenderATP\", \"Microsoft Defender ATP\", \"Microsoft Purview\", \"Azure Purview\"]);\nlet SignIns = union isfuzzy=true\n    (AADServicePrincipalSignInLogs | where ResultType == \"0\" | project TimeGenerated, IngestedAt = ingestion_time(), IdentityType = \"Service principal\", ServicePrincipalId, ServicePrincipalName, AppId, ResourceIdentity, ResourceDisplayName, IPAddress, MsiResourceId = \"\"),\n    (AADManagedIdentitySignInLogs | where ResultType == \"0\" | project TimeGenerated, IngestedAt = ingestion_time(), IdentityType = \"Managed identity\", ServicePrincipalId, ServicePrincipalName, AppId, ResourceIdentity, ResourceDisplayName, IPAddress, MsiResourceId = tostring(todynamic(ManagedServiceIdentity).resourceId));\nlet Access = materialize(SignIns\n    | where isnotempty(ResourceIdentity)\n    | summarize FirstSeen = min(IngestedAt), LastSignIn = max(TimeGenerated), SignInCount = count(), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), NewResource = take_any(ResourceDisplayName), IPAddress = take_anyif(IPAddress, isnotempty(IPAddress)), MsiResourceId = take_anyif(MsiResourceId, isnotempty(MsiResourceId)) by ServicePrincipalId, IdentityType, ResourceIdentity);\n// A week of history is needed, so new identities do not alert.\nlet Baseline = Access\n    | where FirstSeen <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownResources = make_set(NewResource, 20) by ServicePrincipalId\n    | where HistoryStart <= ago(7d);\nAccess\n| where FirstSeen > ago(1h)\n| join kind=inner Baseline on ServicePrincipalId\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"resource\"\n| where ResourceIdentity in~ (SensitiveIds) or NewResource in~ (SensitiveNames) or Tier =~ \"CrownJewel\"\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IdentityType, NewResource, ResourceIdentity, KnownResources = strcat_array(KnownResources, \", \"), SignIns = SignInCount, IPAddress, MsiResourceId, Tier",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -15050,6 +15709,7 @@
           "NewResource": "NewResource",
           "NewResourceId": "ResourceIdentity",
           "KnownResources": "KnownResources",
+          "MsiResourceId": "MsiResourceId",
           "SignIns": "SignIns",
           "Tier": "Tier"
         },
@@ -15078,6 +15738,15 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "MsiResourceId"
               }
             ]
           }
@@ -15181,10 +15850,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "High-Privilege Permission or Entra Role Granted to a Service Principal",
-        "description": "Detects a service principal being granted an application permission or Microsoft Entra role that can take over the tenant or read mail and files across it. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "description": "Detects a service principal being granted an application permission or Microsoft Entra role that can take over the tenant, write to users and groups across the directory, or read mail and files across it. It covers active and eligible role assignments, and matches Microsoft Graph and Exchange Online permissions by id when the event leaves the name out. Owners added to an application are covered by Suspicious Owner Added to an Application or Service Principal, and admin consent to delegated permissions by the consent rules. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Approved automation, such as a secret rotation pipeline, is matched as the actor.\nlet ExemptActors = Apps\n    | where ExemptRules has \"grant\"\n    | project Id;\n// Each of these can be used to become Global Administrator or to weaken sign-in controls.\nlet TakeoverAccess = dynamic([\"RoleManagement.ReadWrite.Directory\", \"AppRoleAssignment.ReadWrite.All\", \"Application.ReadWrite.All\", \"Directory.ReadWrite.All\", \"PrivilegedAccess.ReadWrite.AzureADGroup\", \"PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup\", \"RoleAssignmentSchedule.ReadWrite.Directory\", \"RoleEligibilitySchedule.ReadWrite.Directory\", \"Policy.ReadWrite.ConditionalAccess\", \"UserAuthenticationMethod.ReadWrite.All\", \"Global Administrator\", \"Privileged Role Administrator\", \"Privileged Authentication Administrator\", \"Application Administrator\", \"Cloud Application Administrator\", \"Hybrid Identity Administrator\", \"Conditional Access Administrator\", \"Security Administrator\", \"User Administrator\", \"Authentication Administrator\", \"Intune Administrator\"]);\nlet DataAccess = dynamic([\"Mail.Read\", \"Mail.ReadWrite\", \"Mail.Send\", \"MailboxSettings.ReadWrite\", \"Files.Read.All\", \"Files.ReadWrite.All\", \"Sites.Read.All\", \"Sites.ReadWrite.All\", \"Sites.FullControl.All\", \"Chat.Read.All\", \"ChannelMessage.Read.All\", \"full_access_as_app\", \"Exchange.ManageAsApp\", \"Exchange Administrator\", \"SharePoint Administrator\", \"Global Reader\"]);\nAuditLogs\n| where ingestion_time() > ago(1h)\n| where Result =~ \"success\"\n| where OperationName in~ (\"Add app role assignment to service principal\", \"Add member to role\", \"Add scoped member to role\")\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), ActorId = tolower(coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))), ActorIp = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), ActorIsApp = isnotempty(tostring(InitiatedBy.app.displayName))\n| where ActorId !in (ExemptActors)\n| extend IsRole = OperationName has \"member to role\", EventId = Id\n| mv-expand Target = TargetResources\n| mv-expand Property = Target.modifiedProperties\n| extend TargetType = tostring(Target.type), Name = tostring(Property.displayName), Value = replace_string(tostring(Property.newValue), \"\\\"\", \"\")\n// Read properties by name, because their order changes between tenants.\n| summarize Permission = take_anyif(Value, Name =~ \"AppRole.Value\"), RoleName = take_anyif(Value, Name =~ \"Role.DisplayName\"), ClientName = take_anyif(Value, Name =~ \"ServicePrincipal.DisplayName\"), ClientId = take_anyif(Value, Name =~ \"ServicePrincipal.ObjectID\"), TargetName = take_anyif(tostring(Target.displayName), TargetType =~ \"ServicePrincipal\"), TargetId = take_anyif(tostring(Target.id), TargetType =~ \"ServicePrincipal\") by EventId, TimeGenerated, IsRole, Actor, ActorId, ActorIp\n// For a role the target is the service principal. For a permission the target is the API.\n| extend GrantedAccess = iff(IsRole, RoleName, Permission), AppName = iff(IsRole, TargetName, ClientName), ServicePrincipalId = iff(IsRole, TargetId, ClientId), ResourceApi = iff(IsRole, \"Microsoft Entra ID\", TargetName), GrantType = iff(IsRole, \"Entra role\", \"Application permission\")\n// Users given a role have no service principal target, so this drops them.\n| where isnotempty(ServicePrincipalId)\n| extend Impact = case(GrantedAccess in~ (TakeoverAccess), \"Tenant takeover\", GrantedAccess in~ (DataAccess), \"Tenant-wide data access\", \"\")\n| where isnotempty(Impact)\n| extend SelfGranted = ActorId =~ ServicePrincipalId, Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"grant\"\n| project TimeGenerated, AppName, ServicePrincipalId, GrantedAccess, GrantType, Impact, SelfGranted, ResourceApi, Actor, ActorId, ActorIp, Tier",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Approved automation, such as a secret rotation pipeline, is matched as the actor.\nlet ExemptActors = Apps\n    | where ExemptRules has \"grant\"\n    | project Id;\n// Each of these can be used to become Global Administrator or to weaken sign-in controls.\nlet TakeoverAccess = dynamic([\"RoleManagement.ReadWrite.Directory\", \"AppRoleAssignment.ReadWrite.All\", \"Application.ReadWrite.All\", \"Directory.ReadWrite.All\", \"PrivilegedAccess.ReadWrite.AzureADGroup\", \"PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup\", \"RoleAssignmentSchedule.ReadWrite.Directory\", \"RoleEligibilitySchedule.ReadWrite.Directory\", \"Policy.ReadWrite.ConditionalAccess\", \"UserAuthenticationMethod.ReadWrite.All\", \"Domain.ReadWrite.All\", \"Global Administrator\", \"Privileged Role Administrator\", \"Privileged Authentication Administrator\", \"Application Administrator\", \"Cloud Application Administrator\", \"Hybrid Identity Administrator\", \"Conditional Access Administrator\", \"Security Administrator\", \"User Administrator\", \"Authentication Administrator\", \"Authentication Policy Administrator\", \"Intune Administrator\", \"Partner Tier2 Support\", \"Directory Synchronization Accounts\"]);\n// These can change any user or group, for example to add the application's owner to a privileged group.\nlet DirectoryWrite = dynamic([\"User.ReadWrite.All\", \"Group.ReadWrite.All\"]);\n// Some events record only the permission id. These are the published ids of the permissions above.\nlet PermissionIds = dynamic({\"9e3f62cf-ca93-4989-b6ce-bf83c28f9fe8\": \"RoleManagement.ReadWrite.Directory\", \"06b708a9-e830-4db3-a914-8e69da51d44f\": \"AppRoleAssignment.ReadWrite.All\", \"1bfefb4e-e0b5-418b-a88f-73c46d2cc8e9\": \"Application.ReadWrite.All\", \"19dbc75e-c2e2-444c-a770-ec69d8559fc7\": \"Directory.ReadWrite.All\", \"741f803b-c850-494e-b5df-cde7c675a1ca\": \"User.ReadWrite.All\", \"62a82d76-70ea-41e2-9197-370581804d09\": \"Group.ReadWrite.All\", \"e2a3a72e-5f79-4c64-b1b1-878b674786c9\": \"Mail.ReadWrite\", \"810c84a8-4a9e-49e6-bf7d-12d183f40d01\": \"Mail.Read\", \"75359482-378d-4052-8f01-80520e7db3cd\": \"Files.ReadWrite.All\", \"9492366f-7969-46a4-8d15-ed1a20078fff\": \"Sites.ReadWrite.All\", \"dc890d15-9560-4a4c-9b7f-a736ec74ec40\": \"full_access_as_app\"});\nlet DataAccess = dynamic([\"Mail.Read\", \"Mail.ReadWrite\", \"Mail.Send\", \"MailboxSettings.ReadWrite\", \"Files.Read.All\", \"Files.ReadWrite.All\", \"Sites.Read.All\", \"Sites.ReadWrite.All\", \"Sites.FullControl.All\", \"Chat.Read.All\", \"ChannelMessage.Read.All\", \"full_access_as_app\", \"Exchange.ManageAsApp\", \"Exchange Administrator\", \"SharePoint Administrator\", \"Global Reader\"]);\nAuditLogs\n| where ingestion_time() > ago(1h)\n| where Result =~ \"success\"\n| where OperationName in~ (\"Add app role assignment to service principal\", \"Add member to role\", \"Add eligible member to role\", \"Add scoped member to role\")\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)), ActorId = tolower(coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))), ActorIp = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), ActorIsApp = isnotempty(tostring(InitiatedBy.app.displayName))\n| where ActorId !in (ExemptActors)\n| extend IsRole = OperationName has \"member to role\", EventId = Id\n| mv-expand Target = TargetResources\n| mv-expand Property = Target.modifiedProperties\n| extend TargetType = tostring(Target.type), Name = tostring(Property.displayName), Value = replace_string(tostring(Property.newValue), \"\\\"\", \"\")\n// Read properties by name, because their order changes between tenants.\n| summarize Permission = take_anyif(Value, Name =~ \"AppRole.Value\"), PermissionId = take_anyif(Value, Name =~ \"AppRole.Id\"), RoleName = take_anyif(Value, Name =~ \"Role.DisplayName\"), ClientName = take_anyif(Value, Name =~ \"ServicePrincipal.DisplayName\"), ClientId = take_anyif(Value, Name =~ \"ServicePrincipal.ObjectID\"), TargetName = take_anyif(tostring(Target.displayName), TargetType =~ \"ServicePrincipal\"), TargetId = take_anyif(tostring(Target.id), TargetType =~ \"ServicePrincipal\") by EventId, TimeGenerated, IsRole, Actor, ActorId, ActorIp\n// For a role the target is the service principal. For a permission the target is the API.\n| extend Permission = coalesce(Permission, tostring(PermissionIds[tolower(PermissionId)]))\n| extend GrantedAccess = iff(IsRole, RoleName, Permission), AppName = iff(IsRole, TargetName, ClientName), ServicePrincipalId = iff(IsRole, TargetId, ClientId), ResourceApi = iff(IsRole, \"Microsoft Entra ID\", TargetName), GrantType = iff(IsRole, \"Entra role\", \"Application permission\")\n// Users given a role have no service principal target, so this drops them.\n| where isnotempty(ServicePrincipalId)\n| extend Impact = case(GrantedAccess in~ (TakeoverAccess), \"Tenant takeover\", GrantedAccess in~ (DirectoryWrite), \"Directory-wide write\", GrantedAccess in~ (DataAccess), \"Tenant-wide data access\", \"\")\n| where isnotempty(Impact)\n| extend SelfGranted = ActorId =~ ServicePrincipalId, Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"grant\"\n| project TimeGenerated, AppName, ServicePrincipalId, GrantedAccess, GrantType, Impact, SelfGranted, ResourceApi, Actor, ActorId, ActorIp, Tier",
         "queryFrequency": "PT1H",
         "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
@@ -15274,10 +15943,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Service Principal Signed In From a New Network or Country",
-        "description": "Detects an established service principal signing in from a network and country it has not used in the previous 14 days. Third-party and crown jewel applications alert on either one, and crown jewels with stable addresses also alert on a new IP address. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects an established service principal signing in from a network and country it has not used in the previous 14 days. Third-party and crown jewel applications alert on either one, and crown jewels with stable addresses also alert on a new IP address. Any application also alerts on a new network when it signed in from two or more countries in the same hour, which suggests a copy of its credential is in use while the real workload keeps running. Service Principal Credential Used From a New Network While Still in Use looks at the same pattern for a single credential. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Tenants that own Microsoft's own applications. These are not third parties.\nlet MicrosoftTenants = dynamic([\"f8cdef31-a31e-4b4a-93e4-5f571e91255a\", \"72f988bf-86f1-41af-91ab-2d7cd011db47\"]);\nlet Access = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" and isnotempty(IPAddress)\n    | extend Country = coalesce(tostring(todynamic(LocationDetails).countryOrRegion), Location), Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n    | where isnotempty(Country) and isnotempty(Asn)\n    | summarize FirstSeen = min(IngestedAt), LastSignIn = max(TimeGenerated), SignIns = count(), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId), HomeTenant = take_any(AADTenantId) by ServicePrincipalId, IPAddress, Asn, Country);\n// A week of history is needed, so new applications do not alert.\nlet Baseline = Access\n    | where FirstSeen <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownIps = make_set(IPAddress, 100), KnownAsns = make_set(Asn, 100), KnownCountries = make_set(Country, 100) by ServicePrincipalId\n    | where HistoryStart <= ago(7d);\nAccess\n| where FirstSeen > ago(1h)\n| join kind=inner Baseline on ServicePrincipalId\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"location\"\n| extend NewCountry = not(set_has_element(KnownCountries, Country)), NewAsn = not(set_has_element(KnownAsns, Asn)), NewIp = not(set_has_element(KnownIps, IPAddress))\n| extend IsCrownJewel = Tier =~ \"CrownJewel\", IsThirdParty = isnotempty(OwnerTenant) and OwnerTenant !~ HomeTenant and OwnerTenant !in~ (MicrosoftTenants)\n// Hosted build agents change address and region inside one network, so ordinary applications need both.\n| where (NewCountry and NewAsn) or ((IsCrownJewel or IsThirdParty) and (NewCountry or NewAsn)) or (IsCrownJewel and NewIp and array_length(KnownIps) <= 10)\n| extend AppType = iff(IsThirdParty, \"Third-party multi-tenant\", \"Own tenant or Microsoft\"), Reasons = trim_end(\"; \", strcat(iff(NewCountry, \"New country; \", \"\"), iff(NewAsn, \"New network; \", \"\"), iff(NewIp, \"New IP address; \", \"\")))\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, Country, Asn, KnownCountries, KnownAsns, Reasons, SignIns, Resources, CredentialKeyIds, AppType, Tier",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Tenants that own Microsoft's own applications. These are not third parties.\nlet MicrosoftTenants = dynamic([\"f8cdef31-a31e-4b4a-93e4-5f571e91255a\", \"72f988bf-86f1-41af-91ab-2d7cd011db47\"]);\nlet Access = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" and isnotempty(IPAddress)\n    | extend Country = coalesce(tostring(todynamic(LocationDetails).countryOrRegion), Location), Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n    | where isnotempty(Country) and isnotempty(Asn)\n    | summarize FirstSeen = min(IngestedAt), LastIngested = max(IngestedAt), LastSignIn = max(TimeGenerated), SignIns = count(), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId), HomeTenant = take_any(AADTenantId) by ServicePrincipalId, IPAddress, Asn, Country);\n// A week of history is needed, so new applications do not alert.\nlet Baseline = Access\n    | where FirstSeen <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownIps = make_set(IPAddress, 100), KnownAsns = make_set(Asn, 100), KnownCountries = make_set(Country, 100) by ServicePrincipalId\n    | where HistoryStart <= ago(7d);\n// Countries each application signed in from in the past hour, known or new.\nlet ActiveCountries = Access\n    | where LastIngested > ago(1h)\n    | summarize CountriesThisHour = dcount(Country) by ServicePrincipalId;\nAccess\n| where FirstSeen > ago(1h)\n| join kind=inner Baseline on ServicePrincipalId\n| join kind=leftouter ActiveCountries on ServicePrincipalId\n| extend CountriesThisHour = coalesce(CountriesThisHour, 1)\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"location\"\n| extend NewCountry = not(set_has_element(KnownCountries, Country)), NewAsn = not(set_has_element(KnownAsns, Asn)), NewIp = not(set_has_element(KnownIps, IPAddress))\n| extend IsCrownJewel = Tier =~ \"CrownJewel\", IsThirdParty = isnotempty(OwnerTenant) and OwnerTenant !~ HomeTenant and OwnerTenant !in~ (MicrosoftTenants)\n// Hosted build agents change address and region inside one network, so ordinary applications need both.\n// A new network while the application is also active in another country suggests parallel use.\n| where (NewCountry and NewAsn) or ((IsCrownJewel or IsThirdParty) and (NewCountry or NewAsn)) or (IsCrownJewel and NewIp and array_length(KnownIps) <= 10) or (NewAsn and CountriesThisHour >= 2)\n| extend AppType = iff(IsThirdParty, \"Third-party multi-tenant\", \"Own tenant or Microsoft\"), Reasons = trim_end(\"; \", strcat(iff(NewCountry, \"New country; \", \"\"), iff(NewAsn, \"New network; \", \"\"), iff(NewIp, \"New IP address; \", \"\"), iff(CountriesThisHour >= 2, \"Two or more countries in the same hour; \", \"\")))\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, Country, Asn, KnownCountries = strcat_array(KnownCountries, \", \"), KnownAsns = strcat_array(KnownAsns, \", \"), Reasons, CountriesThisHour, SignIns, Resources = strcat_array(Resources, \", \"), CredentialKeyIds = strcat_array(CredentialKeyIds, \", \"), AppType, Tier",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -15318,6 +15987,7 @@
           "KnownCountries": "KnownCountries",
           "KnownAsns": "KnownAsns",
           "Reasons": "Reasons",
+          "CountriesThisHour": "CountriesThisHour",
           "Resources": "Resources",
           "CredentialKeyIds": "CredentialKeyIds",
           "AppType": "AppType",
@@ -15362,10 +16032,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Risky Service Principal or Rising Workload Identity Risk",
-        "description": "Detects a new Microsoft Entra ID Protection risk detection for a service principal, such as leaked credentials or anomalous sign-ins, or a rise in its overall risk level. Needs Microsoft Entra Workload ID Premium. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects a new Microsoft Entra ID Protection risk detection for a service principal, such as leaked credentials, a threat intelligence match, suspicious sign-ins or anomalous activity, or a rise in its overall risk level. Low-level detections alert only for the types that matter at any level. The alert lists the credential key ids the detection names, so you can tell which secret or certificate to rotate. Risky Service Principal Still Signing In follows up when the service principal keeps getting tokens after the risk was raised. Needs Microsoft Entra Workload ID Premium. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// These detections matter at any risk level.\nlet AlwaysAlert = dynamic([\"leakedCredentials\", \"adminConfirmedServicePrincipalCompromised\", \"maliciousApplication\", \"investigationsThreatIntelligence\"]);\n// Entra ID Protection writes a detection again when it changes. Skip versions already seen.\nlet SeenDetections = AADServicePrincipalRiskEvents\n    | where ingestion_time() <= ago(1h)\n    | project Id, RiskState, RiskLevel;\nlet NewDetections = AADServicePrincipalRiskEvents\n    | where ingestion_time() > ago(1h)\n    | where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n    | where RiskLevel in~ (\"medium\", \"high\") or RiskEventType in~ (AlwaysAlert)\n    | join kind=leftanti SeenDetections on Id, RiskState, RiskLevel\n    | project TimeGenerated, ServicePrincipalId, AppId, AppName = ServicePrincipalDisplayName, IPAddress = IpAddress, RiskLevel, RiskState, Signal = strcat(\"Detection: \", RiskEventType);\n// Rank the overall risk so that only a rise raises an alert.\nlet RiskHistory = AADRiskyServicePrincipals\n    | extend Rank = case(RiskState =~ \"confirmedCompromised\", 4, RiskState !~ \"atRisk\", 0, RiskLevel =~ \"high\", 3, RiskLevel =~ \"medium\", 2, RiskLevel =~ \"low\", 1, 0);\nlet PreviousRisk = RiskHistory\n    | where ingestion_time() <= ago(1h)\n    | summarize arg_max(TimeGenerated, Rank) by Id\n    | project Id, PreviousRank = Rank;\nlet Escalations = RiskHistory\n    | where ingestion_time() > ago(1h)\n    | summarize arg_max(TimeGenerated, Rank, AppId, DisplayName, RiskLevel, RiskState) by Id\n    | join kind=leftouter PreviousRisk on Id\n    | where Rank >= 2 and (isnull(PreviousRank) or Rank > PreviousRank)\n    | project TimeGenerated, ServicePrincipalId = Id, AppId, AppName = DisplayName, IPAddress = \"\", RiskLevel, RiskState, Signal = strcat(\"Overall risk rose to \", RiskState, \", \", RiskLevel);\nunion isfuzzy=true NewDetections, Escalations\n| summarize arg_max(TimeGenerated, AppId, AppName, RiskLevel, RiskState), Signals = make_set(Signal, 20), IPAddress = take_anyif(IPAddress, isnotempty(IPAddress)) by ServicePrincipalId\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"risk\"\n| project TimeGenerated, AppName, AppId, ServicePrincipalId, IPAddress, RiskLevel, RiskState, Signals, Tier",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// These detections matter at any risk level.\nlet AlwaysAlert = dynamic([\"leakedCredentials\", \"adminConfirmedServicePrincipalCompromised\", \"maliciousApplication\", \"investigationsThreatIntelligence\"]);\n// Entra ID Protection writes a detection again when it changes. Skip versions already seen.\nlet SeenDetections = AADServicePrincipalRiskEvents\n    | where ingestion_time() <= ago(1h)\n    | project Id, RiskState, RiskLevel;\nlet NewDetections = AADServicePrincipalRiskEvents\n    | where ingestion_time() > ago(1h)\n    | where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n    | where RiskLevel in~ (\"medium\", \"high\") or RiskEventType in~ (AlwaysAlert)\n    | join kind=leftanti SeenDetections on Id, RiskState, RiskLevel\n    // KeyIds names the leaked or misused credential, which tells the analyst what to rotate.\n    | project TimeGenerated, ServicePrincipalId, AppId, AppName = ServicePrincipalDisplayName, IPAddress = IpAddress, RiskLevel, RiskState, Signal = strcat(\"Detection: \", RiskEventType), RiskEventType, KeyIdText = strcat_array(KeyIds, \", \"), Country = tostring(Location.countryOrRegion);\n// Rank the overall risk so that only a rise raises an alert.\nlet RiskHistory = AADRiskyServicePrincipals\n    | extend Rank = case(RiskState =~ \"confirmedCompromised\", 4, RiskState !~ \"atRisk\", 0, RiskLevel =~ \"high\", 3, RiskLevel =~ \"medium\", 2, RiskLevel =~ \"low\", 1, 0);\nlet PreviousRisk = RiskHistory\n    | where ingestion_time() <= ago(1h)\n    | summarize arg_max(TimeGenerated, Rank) by Id\n    | project Id, PreviousRank = Rank;\nlet Escalations = RiskHistory\n    | where ingestion_time() > ago(1h)\n    | summarize arg_max(TimeGenerated, Rank, AppId, DisplayName, RiskLevel, RiskState) by Id\n    | join kind=leftouter PreviousRisk on Id\n    | where Rank >= 2 and (isnull(PreviousRank) or Rank > PreviousRank)\n    | project TimeGenerated, ServicePrincipalId = Id, AppId, AppName = DisplayName, IPAddress = \"\", RiskLevel, RiskState, Signal = strcat(\"Overall risk rose to \", RiskState, \", \", RiskLevel);\nunion isfuzzy=true NewDetections, Escalations\n| summarize arg_max(TimeGenerated, AppId, AppName, RiskLevel, RiskState), Signals = make_set(Signal, 20), RiskEventTypes = make_set_if(RiskEventType, isnotempty(RiskEventType), 10), CredentialKeyIds = make_set_if(KeyIdText, isnotempty(KeyIdText), 10), IPAddress = take_anyif(IPAddress, isnotempty(IPAddress)), Country = take_anyif(Country, isnotempty(Country)) by ServicePrincipalId\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"risk\"\n| project TimeGenerated, AppName, AppId, ServicePrincipalId, IPAddress, Country, RiskLevel, RiskState, Signals = strcat_array(Signals, \"; \"), RiskEventTypes = strcat_array(RiskEventTypes, \", \"), CredentialKeyIds = strcat_array(CredentialKeyIds, \", \"), Tier",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -15402,8 +16072,98 @@
           "AppId": "AppId",
           "ServicePrincipalId": "ServicePrincipalId",
           "Signals": "Signals",
+          "RiskEventTypes": "RiskEventTypes",
+          "CredentialKeyIds": "CredentialKeyIds",
+          "Country": "Country",
           "RiskLevel": "RiskLevel",
           "RiskState": "RiskState",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/cba0e9a8-b609-50c8-a422-8060177f4d04')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/cba0e9a8-b609-50c8-a422-8060177f4d04')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Risky Service Principal Still Signing In",
+        "description": "Detects a service principal that Microsoft Entra ID Protection still marks as at risk or compromised and that keeps signing in successfully more than four hours after the risk was raised. A risky identity that still gets tokens usually means its credentials were not rotated and it was not disabled. Runs daily, so an identity that stays risky alerts once a day until the risk is remediated or dismissed. Risky Service Principal or Rising Workload Identity Risk alerts when the risk first appears; this rule follows up on containment. Needs Microsoft Entra Workload ID Premium for the risk tables. Raise GracePeriod if the organisation needs longer to contain. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Time the SOC has to contain the identity before sign-ins count against it.\nlet GracePeriod = 4h;\n// Overall risk of each service principal. Only the latest record counts.\nlet Overall = AADRiskyServicePrincipals\n    | summarize arg_max(TimeGenerated, RiskState, RiskLevel, RiskLastUpdatedDateTime) by Id\n    | extend Id = tolower(Id);\nlet OpenOverall = Overall\n    | where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n    | project Id, RiskRaised = todatetime(coalesce(RiskLastUpdatedDateTime, TimeGenerated)), RiskLevel, RiskState, RiskEventType = \"\";\n// Entra ID Protection writes a detection again when it changes, so keep the latest version.\nlet OpenDetections = AADServicePrincipalRiskEvents\n    | summarize arg_max(TimeGenerated, ServicePrincipalId, RiskState, RiskLevel, RiskEventType, DetectedDateTime) by DetectionId = Id\n    | where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n    | project Id = tolower(ServicePrincipalId), RiskRaised = todatetime(coalesce(DetectedDateTime, TimeGenerated)), RiskLevel, RiskState, RiskEventType;\n// A service principal whose overall risk was remediated or dismissed is closed, whatever its detections say.\nlet Closed = Overall\n    | where RiskState in~ (\"remediated\", \"dismissed\", \"confirmedSafe\")\n    | project Id;\nlet OpenRisk = union isfuzzy=true OpenOverall, OpenDetections\n    | extend Rank = case(RiskState =~ \"confirmedCompromised\", 4, RiskLevel =~ \"high\", 3, RiskLevel =~ \"medium\", 2, RiskLevel =~ \"low\", 1, 0)\n    | summarize arg_max(Rank, RiskLevel, RiskState), RiskRaised = min(RiskRaised), RiskEventTypes = make_set_if(RiskEventType, isnotempty(RiskEventType), 10) by Id\n    | join kind=leftanti Closed on Id;\n// Successful sign-ins that arrived in the past day.\nAADServicePrincipalSignInLogs\n| where ingestion_time() > ago(1d)\n| where ResultType == \"0\"\n| extend Id = tolower(coalesce(ServicePrincipalId, AppId))\n| join kind=inner OpenRisk on Id\n| where TimeGenerated > RiskRaised + GracePeriod\n| summarize LastSignIn = max(TimeGenerated), SignIns = count(), IPs = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), RiskLevel = take_any(RiskLevel), RiskState = take_any(RiskState), RiskRaised = take_any(RiskRaised), RiskEventTypes = take_any(RiskEventTypes) by Id\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"riskongoing\"\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, \", \"), ResourceList = strcat_array(Resources, \", \"), CredentialKeyIdList = strcat_array(CredentialKeyIds, \", \"), RiskEventTypeList = strcat_array(RiskEventTypes, \", \")\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, RiskLevel, RiskState, RiskRaised, RiskEventTypeList, SignIns, IPList, ResourceList, CredentialKeyIdList, Tier",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "RiskLevel": "RiskLevel",
+          "RiskState": "RiskState",
+          "RiskRaised": "RiskRaised",
+          "RiskEventTypes": "RiskEventTypeList",
+          "SignIns": "SignIns",
+          "IPAddresses": "IPList",
+          "Resources": "ResourceList",
+          "CredentialKeyIds": "CredentialKeyIdList",
           "Tier": "Tier"
         },
         "entityMappings": [
@@ -15445,10 +16205,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Service Principal Signed In From a New Address After Repeated Bad Credentials",
-        "description": "Detects five or more bad credentials for an established service principal, followed by a successful sign-in from the same address, when the service principal has not used that address before. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects five or more bad credentials for an established service principal, followed by a successful sign-in from the same address, when the service principal has not used that address before. Bad credentials include error 700024, a client assertion outside its valid time, which a replayed or forged certificate assertion produces. A single failure before a success is normal after a secret rotation, so it takes five. Credential Spray Against Service Principals covers one address trying many applications. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet MinimumFailures = 5;\n// Wrong secret, expired secret, bad certificate signature, and an application this tenant does not have.\nlet BadCredential = dynamic([\"7000215\", \"7000222\", \"700027\", \"700016\"]);\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" or ResultType in (BadCredential)\n    | where isnotempty(IPAddress)\n    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n    | project TimeGenerated, IngestedAt, Id, AppId, ServicePrincipalName, IPAddress, Location, ResultType, ResourceDisplayName, ServicePrincipalCredentialKeyId);\n// An address the application already used is a broken integration, not an attacker.\nlet KnownAddresses = SignIns\n    | where ResultType == \"0\" and IngestedAt <= ago(1d)\n    | summarize by Id, IPAddress;\n// New applications often fail a few times during setup, so look only at ones already in use.\nlet Established = SignIns\n    | where ResultType == \"0\" and IngestedAt <= ago(1d)\n    | summarize by Id;\nSignIns\n| where IngestedAt > ago(1d)\n| join kind=leftsemi Established on Id\n| join kind=leftanti KnownAddresses on Id, IPAddress\n| summarize Failures = countif(ResultType != \"0\"), FirstFailure = minif(TimeGenerated, ResultType != \"0\"), LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), SuccessIngestedAt = minif(IngestedAt, ResultType == \"0\"), ErrorCodes = make_set_if(ResultType, ResultType != \"0\", 10), Resources = make_set_if(ResourceDisplayName, ResultType == \"0\", 20), CredentialKeyIds = make_set_if(ServicePrincipalCredentialKeyId, ResultType == \"0\", 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Location = take_any(Location) by Id, IPAddress\n| where Failures >= MinimumFailures and LastSuccess > FirstFailure and SuccessIngestedAt > ago(1h)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"bruteforce\"\n| project TimeGenerated = LastSuccess, AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, Failures, ErrorCodes, Resources, CredentialKeyIds, Tier",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet MinimumFailures = 5;\n// Wrong secret, expired secret, bad certificate signature, an assertion outside its valid time\n// (a replayed or forged assertion), and an application this tenant does not have.\nlet BadCredential = dynamic([\"7000215\", \"7000222\", \"700027\", \"700024\", \"700016\"]);\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" or ResultType in (BadCredential)\n    | where isnotempty(IPAddress)\n    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n    | project TimeGenerated, IngestedAt, Id, AppId, ServicePrincipalName, IPAddress, Location, ResultType, ResourceDisplayName, ServicePrincipalCredentialKeyId);\n// An address the application already used is a broken integration, not an attacker.\nlet KnownAddresses = SignIns\n    | where ResultType == \"0\" and IngestedAt <= ago(1d)\n    | summarize by Id, IPAddress;\n// New applications often fail a few times during setup, so look only at ones already in use.\nlet Established = SignIns\n    | where ResultType == \"0\" and IngestedAt <= ago(1d)\n    | summarize by Id;\nSignIns\n| where IngestedAt > ago(1d)\n| join kind=leftsemi Established on Id\n| join kind=leftanti KnownAddresses on Id, IPAddress\n| summarize Failures = countif(ResultType != \"0\"), FirstFailure = minif(TimeGenerated, ResultType != \"0\"), LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), SuccessIngestedAt = minif(IngestedAt, ResultType == \"0\"), ErrorCodes = make_set_if(ResultType, ResultType != \"0\", 10), Resources = make_set_if(ResourceDisplayName, ResultType == \"0\", 20), CredentialKeyIds = make_set_if(ServicePrincipalCredentialKeyId, ResultType == \"0\", 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Location = take_any(Location) by Id, IPAddress\n| where Failures >= MinimumFailures and LastSuccess > FirstFailure and SuccessIngestedAt > ago(1h)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"bruteforce\"\n| project TimeGenerated = LastSuccess, AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, Failures, ErrorCodes = strcat_array(ErrorCodes, \", \"), Resources = strcat_array(Resources, \", \"), CredentialKeyIds = strcat_array(CredentialKeyIds, \", \"), Tier",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -15531,10 +16291,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Credential Spray Against Service Principals",
-        "description": "Detects one address trying bad credentials against five or more service principals, or three or more when it also signs in to one. This is what an attacker testing stolen or guessed secrets looks like. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects one address trying bad credentials against five or more service principals, or three or more when it also signs in to one. This is what an attacker testing stolen or guessed secrets looks like. Error 700024, a client assertion outside its valid time, counts as a bad credential because a replayed or forged certificate assertion produces it. Service Principal Signed In From a New Address After Repeated Bad Credentials covers one application targeted many times. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet FailedOnly = 5;\nlet FailedWithSuccess = 3;\n// Wrong secret, expired secret, bad certificate signature, and an application this tenant does not have.\nlet BadCredential = dynamic([\"7000215\", \"7000222\", \"700027\", \"700016\"]);\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" or ResultType in (BadCredential)\n    | where isnotempty(IPAddress)\n    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n    | project TimeGenerated, IngestedAt, Id, AppId, ServicePrincipalName, IPAddress, Location, ResultType, ResourceDisplayName, ServicePrincipalCredentialKeyId);\n// An address the application already used is a broken integration, not an attacker.\nlet KnownAddresses = SignIns\n    | where ResultType == \"0\" and IngestedAt <= ago(1d)\n    | summarize by Id, IPAddress;\nSignIns\n| where IngestedAt > ago(1d)\n| join kind=leftanti KnownAddresses on Id, IPAddress\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"spray\"\n| summarize FirstFailure = minif(IngestedAt, ResultType != \"0\"), FirstSuccess = minif(IngestedAt, ResultType == \"0\"), LastAttempt = max(TimeGenerated), Tries = count(), Codes = take_anyif(ResultType, ResultType != \"0\"), AppName = take_any(coalesce(ServicePrincipalName, Id)), Location = take_any(Location) by Id, IPAddress\n| summarize FailedApps = countif(isnotnull(FirstFailure)), FailedBefore = countif(isnotnull(FirstFailure) and FirstFailure <= ago(1h)), SucceededApps = countif(isnotnull(FirstSuccess)), SucceededBefore = countif(isnotnull(FirstSuccess) and FirstSuccess <= ago(1h)), LastAttempt = max(LastAttempt), AttemptCount = sum(Tries), TargetedApps = make_set(AppName, 50), CompromisedApps = make_set_if(AppName, isnotnull(FirstSuccess), 50), ErrorCodes = make_set_if(Codes, isnotempty(Codes), 10), Location = take_any(Location) by IPAddress\n// Alert when a limit is first crossed, and again if the attacker then gets in.\n| where (FailedApps >= FailedOnly and FailedBefore < FailedOnly) or (FailedApps >= FailedWithSuccess and SucceededApps > 0 and (FailedBefore < FailedWithSuccess or SucceededBefore == 0))\n| project TimeGenerated = LastAttempt, IPAddress, Location, FailedApps, SucceededApps, TargetedApps, CompromisedApps, AttemptCount, ErrorCodes",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet FailedOnly = 5;\nlet FailedWithSuccess = 3;\n// Wrong secret, expired secret, bad certificate signature, an assertion outside its valid time\n// (a replayed or forged assertion), and an application this tenant does not have.\nlet BadCredential = dynamic([\"7000215\", \"7000222\", \"700027\", \"700024\", \"700016\"]);\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" or ResultType in (BadCredential)\n    | where isnotempty(IPAddress)\n    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n    | project TimeGenerated, IngestedAt, Id, AppId, ServicePrincipalName, IPAddress, Location, Asn = tostring(AutonomousSystemNumber), ResultType, ResourceDisplayName, ServicePrincipalCredentialKeyId);\n// An address the application already used is a broken integration, not an attacker.\nlet KnownAddresses = SignIns\n    | where ResultType == \"0\" and IngestedAt <= ago(1d)\n    | summarize by Id, IPAddress;\nSignIns\n| where IngestedAt > ago(1d)\n| join kind=leftanti KnownAddresses on Id, IPAddress\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"spray\"\n| summarize FirstFailure = minif(IngestedAt, ResultType != \"0\"), FirstSuccess = minif(IngestedAt, ResultType == \"0\"), LastAttempt = max(TimeGenerated), Tries = count(), Codes = take_anyif(ResultType, ResultType != \"0\"), AppName = take_any(coalesce(ServicePrincipalName, Id)), Location = take_any(Location), Asn = take_any(Asn) by Id, IPAddress\n| summarize FailedApps = countif(isnotnull(FirstFailure)), FailedBefore = countif(isnotnull(FirstFailure) and FirstFailure <= ago(1h)), SucceededApps = countif(isnotnull(FirstSuccess)), SucceededBefore = countif(isnotnull(FirstSuccess) and FirstSuccess <= ago(1h)), LastAttempt = max(LastAttempt), AttemptCount = sum(Tries), TargetedApps = make_set(AppName, 50), CompromisedApps = make_set_if(AppName, isnotnull(FirstSuccess), 50), ErrorCodes = make_set_if(Codes, isnotempty(Codes), 10), Location = take_any(Location), Asn = take_any(Asn) by IPAddress\n// Alert when a limit is first crossed, and again if the attacker then gets in.\n| where (FailedApps >= FailedOnly and FailedBefore < FailedOnly) or (FailedApps >= FailedWithSuccess and SucceededApps > 0 and (FailedBefore < FailedWithSuccess or SucceededBefore == 0))\n| project TimeGenerated = LastAttempt, IPAddress, Location, Asn, FailedApps, SucceededApps, TargetedApps = strcat_array(TargetedApps, \", \"), CompromisedApps = strcat_array(CompromisedApps, \", \"), AttemptCount, ErrorCodes = strcat_array(ErrorCodes, \", \")",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -15576,9 +16336,183 @@
           "CompromisedApps": "CompromisedApps",
           "Attempts": "AttemptCount",
           "ErrorCodes": "ErrorCodes",
-          "Location": "Location"
+          "Location": "Location",
+          "Asn": "Asn"
         },
         "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e07')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e07')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal Sign-In Volume Far Above Its Baseline",
+        "description": "Detects an hour in which a service principal signed in far more often than it usually does: at least 50 successful sign-ins, more than three times its 95th percentile hour, at least five times its average hour, and a z-score of 4 or more against the previous 14 days. A stolen credential used by a script for mass data collection or directory enumeration often shows up as a burst of token requests. Each run checks the hour that ended at least an hour ago, so records that arrive late are counted and each hour is checked once. A service principal needs at least 12 active hours of history. Service Principal Signed In From a New Network or Country covers a change of location. Does not need Workload ID Premium. Raise MinimumSignIns for busy tenants. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet MinimumSignIns = 50;\n// Check the hour that ended at least an hour ago. Late records have arrived by then, and each run checks a different hour.\nlet CheckedHour = bin(ago(2h), 1h);\nlet Hourly = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\"\n    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), Hour = bin(TimeGenerated, 1h)\n    | summarize HourlyCount = count(), DistinctIPs = dcount(IPAddress), IPs = make_set(IPAddress, 15), Resources = make_set(ResourceDisplayName, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId) by Id, Hour);\n// Usual hours before the checked one. Hours with no sign-in are not counted, as in the source baseline.\nlet Baseline = Hourly\n    | where Hour < CheckedHour\n    | summarize AvgHourly = avg(HourlyCount), StdevHourly = stdev(HourlyCount), P95Hourly = percentile(HourlyCount, 95), ActiveHours = count() by Id\n    | where ActiveHours >= 12;\nHourly\n| where Hour == CheckedHour and HourlyCount >= MinimumSignIns\n| join kind=inner Baseline on Id\n| extend Ratio = round(todouble(HourlyCount) / max_of(AvgHourly, 1.0), 2), ZScore = round((todouble(HourlyCount) - AvgHourly) / max_of(StdevHourly, 1.0), 2)\n| where HourlyCount > P95Hourly * 3 and Ratio >= 5.0 and ZScore >= 4.0\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"volume\"\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, \", \"), ResourceList = strcat_array(Resources, \", \"), AvgHourly = round(AvgHourly, 1), P95Hourly = round(todouble(P95Hourly), 1)\n| project TimeGenerated = Hour, AppName, AppId, ServicePrincipalId = Id, IPAddress, CurrentHourly = HourlyCount, AvgHourly, P95Hourly, Ratio, ZScore, DistinctIPs, IPList, ResourceList, Tier",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "CurrentHourly": "CurrentHourly",
+          "AvgHourly": "AvgHourly",
+          "P95Hourly": "P95Hourly",
+          "Ratio": "Ratio",
+          "ZScore": "ZScore",
+          "DistinctIPs": "DistinctIPs",
+          "IPAddresses": "IPList",
+          "Resources": "ResourceList",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e09')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e09')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal Signed In With an Attack Tool or a New Scripting Client",
+        "description": "Detects a service principal signing in with a user agent that names a known Entra ID attack or reconnaissance tool, such as ROADtools, AzureHound or AADInternals, or an established service principal starting to sign in with a scripting or HTTP client it has not used in the previous 14 days, such as curl, Postman or Python. An application built on one SDK that suddenly signs in from a script suggests someone is using its credential by hand. Only the client name is compared, not the version, because SDK updates change the full user agent all the time. Directory Reconnaissance Tool Calling Microsoft Graph (soc_identity_graph_recon_tool) looks for the same tools in Microsoft Graph requests. Exempt an application with the `useragent` keyword in the WorkloadIdentities watchlist. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Entra ID attack and reconnaissance tools. These alert for any service principal.\nlet AttackTools = \"roadtools|roadrecon|azurehound|graphrunner|aadinternals|tokentactics|token-tactics|microburst|stormspotter\";\n// Scripting and HTTP clients. MSAL for Python sends python-requests, so these alert only when the client is new for the application.\nlet ScriptClients = dynamic([\"python-requests\", \"python-urllib\", \"python\", \"aiohttp\", \"curl\", \"wget\", \"postmanruntime\", \"postman\", \"insomnia\", \"httpie\", \"go-http-client\"]);\n// Compare the client name before the first slash, space or bracket. The full string changes with every SDK update.\nlet Usage = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" and isnotempty(UserAgent)\n    | extend Family = tolower(extract(\"^([^/ ;(]+)\", 1, UserAgent)), IsTool = tolower(UserAgent) matches regex AttackTools, IngestedAt = ingestion_time(), Recent = ingestion_time() > ago(1h)\n    | summarize FirstSeen = min(IngestedAt), ToolFirstSeen = minif(IngestedAt, IsTool), LastSignIn = max(TimeGenerated), SignIns = countif(Recent), ToolUserAgent = take_anyif(UserAgent, IsTool), RecentUserAgent = take_anyif(UserAgent, Recent), IPAddress = take_anyif(IPAddress, Recent), Country = take_anyif(Location, Recent), Resources = make_set_if(ResourceDisplayName, Recent, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId) by ServicePrincipalId, Family);\n// Clients used before this hour. A week of history is needed before a new client counts.\nlet History = Usage\n    | where FirstSeen <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownFamilies = make_set(Family, 50) by ServicePrincipalId;\n// Each service principal and client alerts once, in the hour it first appears.\nUsage\n| join kind=leftouter History on ServicePrincipalId\n| extend IsEstablished = isnotnull(HistoryStart) and HistoryStart <= ago(7d)\n| extend NewTool = isnotnull(ToolFirstSeen) and ToolFirstSeen > ago(1h), NewScriptClient = FirstSeen > ago(1h) and IsEstablished and Family in (ScriptClients)\n| where NewTool or NewScriptClient\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"useragent\"\n| extend UserAgent = coalesce(iff(NewTool, ToolUserAgent, \"\"), RecentUserAgent), Reason = iff(NewTool, \"Attack tool in the user agent\", \"New scripting client for an established application\"), KnownFamilyList = iff(isnull(HistoryStart), \"\", strcat_array(KnownFamilies, \", \")), ResourceList = strcat_array(Resources, \", \")\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, UserAgent, Family, Reason, KnownFamilyList, Country, SignIns, ResourceList, Tier",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "UserAgent": "UserAgent",
+          "Family": "Family",
+          "Reason": "Reason",
+          "KnownFamilies": "KnownFamilyList",
+          "Country": "Country",
+          "SignIns": "SignIns",
+          "Resources": "ResourceList",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
           {
             "entityType": "IP",
             "fieldMappings": [
@@ -15602,7 +16536,7 @@
         "description": "Detects a service principal or managed identity calling Microsoft Graph, Azure Resource Manager or Key Vault from an address in threat intelligence. This also catches a stolen token, which leaves no new sign-in. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Latest state of each indicator. Sentinel writes them again regularly, so 14 days is enough.\nlet Indicators = ThreatIntelIndicators\n    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"network-traffic:src_ref.value\", \"network-traffic:dst_ref.value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id\n    | where IsActive == true and IsDeleted != true and Confidence >= 50\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize Confidence = max(Confidence), IndicatorIds = make_set(Id, 10) by IPAddress = tolower(ObservableValue);\n// Each part keeps applications only. A client that lacks one of these tables still gets the others.\nlet Activity = union isfuzzy=true\n    (MicrosoftGraphActivityLogs | where ingestion_time() > ago(1h) | where isempty(UserId) and isnotempty(ServicePrincipalId) | project TimeGenerated, Service = \"Microsoft Graph\", Id = tolower(ServicePrincipalId), AppId, IPAddress = tolower(IPAddress), Action = strcat(RequestMethod, \" \", tostring(split(RequestUri, \"?\")[0]))),\n    (AzureActivity | where ingestion_time() > ago(1h) | where Caller matches regex \"^[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}$\" | project TimeGenerated, Service = \"Azure Resource Manager\", Id = tolower(Caller), AppId = \"\", IPAddress = tolower(CallerIpAddress), Action = OperationNameValue),\n    (AZKVAuditLogs | where ingestion_time() > ago(1h) | where isempty(tostring(Identity.claim.upn)) and isempty(tostring(Identity.claim[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn\"])) | project TimeGenerated, Service = \"Key Vault\", Id = tolower(coalesce(tostring(Identity.claim.oid), tostring(Identity.claim[\"http://schemas.microsoft.com/identity/claims/objectidentifier\"]), tostring(Identity.claim.appid))), AppId = tostring(Identity.claim.appid), IPAddress = tolower(CallerIpAddress), Action = OperationName);\nActivity\n| where isnotempty(Id) and isnotempty(IPAddress)\n| summarize LastActivity = max(TimeGenerated), Events = count(), Services = make_set(Service, 5), Actions = make_set(Action, 25), AppId = take_anyif(AppId, isnotempty(AppId)) by Id, IPAddress\n| join kind=inner Indicators on IPAddress\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"tiactivity\"\n| project TimeGenerated = LastActivity, ServicePrincipalId = Id, AppId, IPAddress, Services, Actions, Events, Confidence, IndicatorIds, Tier",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Latest state of each indicator. Sentinel writes them again regularly, so 14 days is enough.\nlet Indicators = ThreatIntelIndicators\n    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"network-traffic:src_ref.value\", \"network-traffic:dst_ref.value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, Confidence, ValidUntil) by Id\n    // Skip indicators that were revoked, deleted or turned off.\n    | where IsActive == true and Revoked != true and IsDeleted != true and Confidence >= 50\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize Confidence = max(Confidence), IndicatorIds = make_set(Id, 10) by IPAddress = tolower(ObservableValue);\n// Each part keeps applications only. A client that lacks one of these tables still gets the others.\nlet Activity = union isfuzzy=true\n    (MicrosoftGraphActivityLogs | where ingestion_time() > ago(1h) | where isempty(UserId) and isnotempty(ServicePrincipalId) | project TimeGenerated, Service = \"Microsoft Graph\", Id = tolower(ServicePrincipalId), AppId, IPAddress = tolower(IPAddress), Action = strcat(RequestMethod, \" \", tostring(split(RequestUri, \"?\")[0]))),\n    (AzureActivity | where ingestion_time() > ago(1h) | where Caller matches regex \"^[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}$\" | project TimeGenerated, Service = \"Azure Resource Manager\", Id = tolower(Caller), AppId = \"\", IPAddress = tolower(CallerIpAddress), Action = OperationNameValue),\n    (AZKVAuditLogs | where ingestion_time() > ago(1h) | where isempty(tostring(Identity.claim.upn)) and isempty(tostring(Identity.claim[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn\"])) | project TimeGenerated, Service = \"Key Vault\", Id = tolower(coalesce(tostring(Identity.claim.oid), tostring(Identity.claim[\"http://schemas.microsoft.com/identity/claims/objectidentifier\"]), tostring(Identity.claim.appid))), AppId = tostring(Identity.claim.appid), IPAddress = tolower(CallerIpAddress), Action = OperationName);\nActivity\n| where isnotempty(Id) and isnotempty(IPAddress)\n| summarize LastActivity = max(TimeGenerated), Events = count(), Services = make_set(Service, 5), Actions = make_set(Action, 25), AppId = take_anyif(AppId, isnotempty(AppId)) by Id, IPAddress\n| join kind=inner Indicators on IPAddress\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"tiactivity\"\n| project TimeGenerated = LastActivity, ServicePrincipalId = Id, AppId, IPAddress, Services = strcat_array(Services, \", \"), Actions = strcat_array(Actions, \"; \"), Events, Confidence, IndicatorIds = strcat_array(IndicatorIds, \", \"), Tier",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -15675,10 +16609,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Service Principal Sign-In From a Known Malicious Address",
-        "description": "Detects a service principal signing in, or trying a bad credential, from an address in threat intelligence. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects a service principal signing in, or trying a bad credential, from an address in an active threat intelligence indicator with a confidence of 50 or more. Revoked, deleted and expired indicators are ignored. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Latest state of each indicator. Sentinel writes them again regularly, so 14 days is enough.\nlet Indicators = ThreatIntelIndicators\n    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"network-traffic:src_ref.value\", \"network-traffic:dst_ref.value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id\n    | where IsActive == true and IsDeleted != true and Confidence >= 50\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize Confidence = max(Confidence), IndicatorIds = make_set(Id, 10) by IPAddress = tolower(ObservableValue);\nAADServicePrincipalSignInLogs\n| where ingestion_time() > ago(1h)\n| where ResultType in (\"0\", \"7000215\", \"7000222\", \"700027\", \"700016\") and isnotempty(IPAddress)\n| extend IPAddress = tolower(IPAddress), Id = tolower(coalesce(ServicePrincipalId, AppId))\n| summarize LastSignIn = max(TimeGenerated), Successes = countif(ResultType == \"0\"), BadCredentials = countif(ResultType != \"0\"), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Location = take_any(Location) by Id, IPAddress\n| join kind=inner Indicators on IPAddress\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"tisignin\"\n| extend Outcome = iff(Successes > 0, \"Signed in\", \"Bad credential\")\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, Outcome, Successes, BadCredentials, Resources, CredentialKeyIds, Confidence, IndicatorIds, Tier",
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Latest state of each indicator. Sentinel writes them again regularly, so 14 days is enough.\nlet Indicators = ThreatIntelIndicators\n    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"network-traffic:src_ref.value\", \"network-traffic:dst_ref.value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, Confidence, ValidUntil) by Id\n    // Skip indicators that were revoked, deleted or turned off.\n    | where IsActive == true and Revoked != true and IsDeleted != true and Confidence >= 50\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize Confidence = max(Confidence), IndicatorIds = make_set(Id, 10) by IPAddress = tolower(ObservableValue);\nAADServicePrincipalSignInLogs\n| where ingestion_time() > ago(1h)\n// Success, or a wrong secret, expired secret, bad certificate signature, assertion outside its valid time, or unknown application.\n| where ResultType in (\"0\", \"7000215\", \"7000222\", \"700027\", \"700024\", \"700016\") and isnotempty(IPAddress)\n| extend IPAddress = tolower(IPAddress), Id = tolower(coalesce(ServicePrincipalId, AppId))\n| summarize LastSignIn = max(TimeGenerated), Successes = countif(ResultType == \"0\"), BadCredentials = countif(ResultType != \"0\"), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Location = take_any(Location) by Id, IPAddress\n| join kind=inner Indicators on IPAddress\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"tisignin\"\n| extend Outcome = iff(Successes > 0, \"Signed in\", \"Bad credential\")\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, Outcome, Successes, BadCredentials, Resources = strcat_array(Resources, \", \"), CredentialKeyIds = strcat_array(CredentialKeyIds, \", \"), Confidence, IndicatorIds = strcat_array(IndicatorIds, \", \"), Tier",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",

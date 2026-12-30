@@ -5,7 +5,7 @@ description: >-
   Manager or Key Vault from an address in threat intelligence. This also catches a stolen token,
   which leaves no new sign-in.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -72,8 +72,9 @@ query: |
   // Latest state of each indicator. Sentinel writes them again regularly, so 14 days is enough.
   let Indicators = ThreatIntelIndicators
       | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "network-traffic:src_ref.value", "network-traffic:dst_ref.value")
-      | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id
-      | where IsActive == true and IsDeleted != true and Confidence >= 50
+      | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, Confidence, ValidUntil) by Id
+      // Skip indicators that were revoked, deleted or turned off.
+      | where IsActive == true and Revoked != true and IsDeleted != true and Confidence >= 50
       | where isnull(ValidUntil) or ValidUntil > now()
       | summarize Confidence = max(Confidence), IndicatorIds = make_set(Id, 10) by IPAddress = tolower(ObservableValue);
   // Each part keeps applications only. A client that lacks one of these tables still gets the others.
@@ -87,7 +88,7 @@ query: |
   | join kind=inner Indicators on IPAddress
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "tiactivity"
-  | project TimeGenerated = LastActivity, ServicePrincipalId = Id, AppId, IPAddress, Services, Actions, Events, Confidence, IndicatorIds, Tier
+  | project TimeGenerated = LastActivity, ServicePrincipalId = Id, AppId, IPAddress, Services = strcat_array(Services, ", "), Actions = strcat_array(Actions, "; "), Events, Confidence, IndicatorIds = strcat_array(IndicatorIds, ", "), Tier
 false_positives:
   - Shared hosting or cloud addresses, and stale indicators. Raise the confidence limit if this is noisy.
 references:

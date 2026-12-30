@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Directory Reconnaissance Tool Calling Microsoft Graph",
-        "description": "Detects Microsoft Graph requests whose user agent names a known Entra ID reconnaissance or attack tool. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects Microsoft Graph requests whose user agent names a known Entra ID reconnaissance or attack tool, such as AzureHound, ROADtools, GraphRunner, TokenTactics, MicroBurst or Stormspotter, from a user or an application. Service Principal Signed In With an Attack Tool or a New Scripting Client looks for the same tools when an application signs in. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": true,
-        "query": "MicrosoftGraphActivityLogs\n| where UserAgent has_any (\"azurehound\", \"bloodhound\", \"roadtools\", \"roadrecon\", \"aadinternals\", \"graphrunner\", \"teamfiltration\", \"scoutsuite\")\n| summarize Requests = count(), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by UserId, ServicePrincipalId, AppId, IPAddress, UserAgent\n| project TimeGenerated = LastSeen, UserId, ServicePrincipalId, AppId, IPAddress, UserAgent, Requests, Uris",
+        "query": "MicrosoftGraphActivityLogs\n| where UserAgent has_any (\"azurehound\", \"bloodhound\", \"roadtools\", \"roadrecon\", \"aadinternals\", \"graphrunner\", \"teamfiltration\", \"scoutsuite\", \"tokentactics\", \"microburst\", \"stormspotter\")\n| summarize Requests = count(), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by UserId, ServicePrincipalId, AppId, IPAddress, UserAgent\n| project TimeGenerated = LastSeen, UserId, ServicePrincipalId, AppId, IPAddress, UserAgent, Requests, Uris",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -55,6 +55,24 @@
           "T1069.003"
         ],
         "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
           {
             "entityType": "IP",
             "fieldMappings": [

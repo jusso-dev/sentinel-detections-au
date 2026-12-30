@@ -1,0 +1,99 @@
+id: 97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e07
+name: Service Principal Sign-In Volume Far Above Its Baseline
+description: >-
+  Detects an hour in which a service principal signed in far more often than it usually does: at
+  least 50 successful sign-ins, more than three times its 95th percentile hour, at least five times
+  its average hour, and a z-score of 4 or more against the previous 14 days. A stolen credential
+  used by a script for mass data collection or directory enumeration often shows up as a burst of
+  token requests. Each run checks the hour that ended at least an hour ago, so records that arrive
+  late are counted and each hour is checked once. A service principal needs at least 12 active
+  hours of history. Service Principal Signed In From a New Network or Country covers a change of
+  location. Does not need Workload ID Premium. Raise MinimumSignIns for busy tenants.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - InitialAccess
+  - Persistence
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AADServicePrincipalSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AADServicePrincipalSignInLogs
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppName
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+custom_details:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  CurrentHourly: CurrentHourly
+  AvgHourly: AvgHourly
+  P95Hourly: P95Hourly
+  Ratio: Ratio
+  ZScore: ZScore
+  DistinctIPs: DistinctIPs
+  IPAddresses: IPList
+  Resources: ResourceList
+  Tier: Tier
+query: |
+  // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
+  let Apps = _GetWatchlist("WorkloadIdentities")
+      | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
+      | mv-expand Id = Ids to typeof(string)
+      | extend Id = tolower(Id)
+      | where isnotempty(Id)
+      | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;
+  let MinimumSignIns = 50;
+  // Check the hour that ended at least an hour ago. Late records have arrived by then, and each run checks a different hour.
+  let CheckedHour = bin(ago(2h), 1h);
+  let Hourly = materialize(AADServicePrincipalSignInLogs
+      | where ResultType == "0"
+      | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), Hour = bin(TimeGenerated, 1h)
+      | summarize HourlyCount = count(), DistinctIPs = dcount(IPAddress), IPs = make_set(IPAddress, 15), Resources = make_set(ResourceDisplayName, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId) by Id, Hour);
+  // Usual hours before the checked one. Hours with no sign-in are not counted, as in the source baseline.
+  let Baseline = Hourly
+      | where Hour < CheckedHour
+      | summarize AvgHourly = avg(HourlyCount), StdevHourly = stdev(HourlyCount), P95Hourly = percentile(HourlyCount, 95), ActiveHours = count() by Id
+      | where ActiveHours >= 12;
+  Hourly
+  | where Hour == CheckedHour and HourlyCount >= MinimumSignIns
+  | join kind=inner Baseline on Id
+  | extend Ratio = round(todouble(HourlyCount) / max_of(AvgHourly, 1.0), 2), ZScore = round((todouble(HourlyCount) - AvgHourly) / max_of(StdevHourly, 1.0), 2)
+  | where HourlyCount > P95Hourly * 3 and Ratio >= 5.0 and ZScore >= 4.0
+  | join kind=leftouter Apps on Id
+  | where ExemptRules !has "volume"
+  | extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), ResourceList = strcat_array(Resources, ", "), AvgHourly = round(AvgHourly, 1), P95Hourly = round(todouble(P95Hourly), 1)
+  | project TimeGenerated = Hour, AppName, AppId, ServicePrincipalId = Id, IPAddress, CurrentHourly = HourlyCount, AvgHourly, P95Hourly, Ratio, ZScore, DistinctIPs, IPList, ResourceList, Tier
+false_positives:
+  - A release, data migration or backfill that runs the application much harder than usual.
+  - An application whose token cache broke, so it requests a new token for every call.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
+  - https://learn.microsoft.com/en-us/kusto/query/stdev-aggregation-function
+  - https://learn.microsoft.com/en-us/kusto/query/percentile-aggregation-function
+  - https://attack.mitre.org/techniques/T1078/004/

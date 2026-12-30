@@ -1,0 +1,321 @@
+rule: detections/rules/workload_compromise_score.yaml
+now: '2026-12-16T01:30:00Z'
+positive_cases:
+- name: New country and new network
+  tables:
+    AADServicePrincipalSignInLogs:
+    - &id001
+      TimeGenerated: '2026-12-04T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 203.0.113.10
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+    - &id002
+      TimeGenerated: '2026-12-10T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 203.0.113.10
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.7
+      AutonomousSystemNumber: '64510'
+      Location: RO
+      LocationDetails: '{"countryOrRegion":"RO"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+- name: Threat intelligence address with a new credential
+  tables:
+    AADServicePrincipalSignInLogs:
+    - *id001
+    - *id002
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.20
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k2
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.20
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-06-01T00:00:00Z'
+      Confidence: 80
+- name: Open risk and bad credentials before a sign-in
+  tables:
+    AADServicePrincipalSignInLogs:
+    - *id001
+    - *id002
+    - TimeGenerated: '2026-12-16T00:40:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '7000215'
+      IPAddress: 198.51.100.7
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+    - TimeGenerated: '2026-12-16T00:40:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '7000215'
+      IPAddress: 198.51.100.7
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+    - TimeGenerated: '2026-12-16T00:40:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '7000215'
+      IPAddress: 198.51.100.7
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+    - TimeGenerated: '2026-12-16T00:50:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 203.0.113.10
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+    AADRiskyServicePrincipals:
+    - TimeGenerated: '2026-12-15T10:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      RiskState: atRisk
+      RiskLevel: high
+- name: Open risk matched on the application id, with a new resource
+  tables:
+    AADServicePrincipalSignInLogs:
+    - *id001
+    - *id002
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 203.0.113.10
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Azure Key Vault
+      ServicePrincipalCredentialKeyId: k1
+    AADRiskyServicePrincipals:
+    - TimeGenerated: '2026-12-15T10:00:00Z'
+      Id: 99999999-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      RiskState: atRisk
+      RiskLevel: high
+- name: Sign-in record that arrived late
+  tables:
+    AADServicePrincipalSignInLogs:
+    - *id001
+    - *id002
+    - TimeGenerated: '2026-12-15T00:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.7
+      AutonomousSystemNumber: '64510'
+      Location: RO
+      LocationDetails: '{"countryOrRegion":"RO"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+      _IngestionTime: '2026-12-16T01:00:00Z'
+negative_cases:
+- name: Only a new network
+  tables:
+    AADServicePrincipalSignInLogs:
+    - *id001
+    - *id002
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.7
+      AutonomousSystemNumber: '64510'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+- name: Only a threat intelligence address
+  tables:
+    AADServicePrincipalSignInLogs:
+    - *id001
+    - *id002
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.20
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.20
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-06-01T00:00:00Z'
+      Confidence: 80
+- name: Revoked indicator with a new credential
+  tables:
+    AADServicePrincipalSignInLogs:
+    - *id001
+    - *id002
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.20
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k2
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      Id: indicator-1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.20
+      IsActive: true
+      Revoked: true
+      IsDeleted: false
+      ValidUntil: '2027-06-01T00:00:00Z'
+      Confidence: 80
+- name: Remediated risk with a new resource
+  tables:
+    AADServicePrincipalSignInLogs:
+    - *id001
+    - *id002
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 203.0.113.10
+      AutonomousSystemNumber: '64500'
+      Location: AU
+      LocationDetails: '{"countryOrRegion":"AU"}'
+      ResourceDisplayName: Azure Key Vault
+      ServicePrincipalCredentialKeyId: k1
+    AADRiskyServicePrincipals:
+    - TimeGenerated: '2026-12-15T10:00:00Z'
+      Id: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      RiskState: remediated
+      RiskLevel: high
+- name: New application with no history
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.7
+      AutonomousSystemNumber: '64510'
+      Location: RO
+      LocationDetails: '{"countryOrRegion":"RO"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+- name: Already reported the day before
+  tables:
+    AADServicePrincipalSignInLogs:
+    - *id001
+    - *id002
+    - TimeGenerated: '2026-12-14T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.7
+      AutonomousSystemNumber: '64510'
+      Location: RO
+      LocationDetails: '{"countryOrRegion":"RO"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.7
+      AutonomousSystemNumber: '64510'
+      Location: RO
+      LocationDetails: '{"countryOrRegion":"RO"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+- name: Exempt application
+  tables:
+    AADServicePrincipalSignInLogs:
+    - *id001
+    - *id002
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.7
+      AutonomousSystemNumber: '64510'
+      Location: RO
+      LocationDetails: '{"countryOrRegion":"RO"}'
+      ResourceDisplayName: Contoso API
+      ServicePrincipalCredentialKeyId: k1
+    WorkloadIdentities:
+    - SearchKey: bbbbbbbb-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      AppObjectId: cccccccc-0000-0000-0000-000000000001
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      Tier: Standard
+      Owners: ''
+      ExemptRules: score
