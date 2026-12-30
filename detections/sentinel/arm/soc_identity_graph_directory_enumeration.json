@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Broad Microsoft Graph Directory Enumeration",
-        "description": "Detects one user calling Microsoft Graph to list most of the directory object types in an hour, as reconnaissance tools do. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects one user or application calling Microsoft Graph to list most of the directory object types in an hour, as reconnaissance tools such as AzureHound and ROADtools do. Applications need 500 requests, because sync and governance products read the directory all the time. A scripting client such as python-requests needs only four object types. Add approved applications to ExemptApps. Directory Reconnaissance Tool Calling Microsoft Graph covers tools that name themselves in the user agent. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": false,
-        "query": "MicrosoftGraphActivityLogs\n| where isnotempty(UserId) and RequestMethod =~ \"GET\" and ResponseStatusCode == 200\n| extend ObjectType = iff(RequestUri has \"servicePrincipals\", \"servicePrincipals\", iff(RequestUri has \"applications\", \"applications\", iff(RequestUri has \"directoryRoles\" or RequestUri has \"roleManagement\", \"roles\", iff(RequestUri has \"conditionalAccess\", \"conditionalAccess\", iff(RequestUri has \"groups\", \"groups\", iff(RequestUri has \"devices\", \"devices\", iff(RequestUri has \"users\", \"users\", \"\")))))))\n| where isnotempty(ObjectType)\n| summarize ObjectTypes = dcount(ObjectType), Types = make_set(ObjectType, 10), Requests = count(), LastSeen = max(TimeGenerated) by UserId, AppId, IPAddress\n| where ObjectTypes >= 6 and Requests >= 50\n| project TimeGenerated = LastSeen, UserId, AppId, IPAddress, ObjectTypes, Types, Requests",
+        "query": "// Application ids of approved directory readers, such as sync or governance products. Left empty on purpose.\nlet ExemptApps = dynamic([]);\n// HTTP libraries that reconnaissance scripts use. Browsers and Microsoft SDKs are not listed.\nlet ScriptClients = dynamic([\"python-requests\", \"aiohttp\", \"go-http-client\", \"curl\", \"azurehound\", \"roadtools\", \"roadrecon\", \"graphrunner\"]);\nMicrosoftGraphActivityLogs\n| where RequestMethod =~ \"GET\" and ResponseStatusCode == 200\n| where isnotempty(UserId) or isnotempty(ServicePrincipalId)\n| where AppId !in (ExemptApps)\n// A delegated call has a user. An app-only call has only a service principal.\n| extend CallerType = iff(isnotempty(UserId), \"User\", \"Application\")\n| extend ObjectType = iff(RequestUri has \"servicePrincipals\", \"servicePrincipals\", iff(RequestUri has \"applications\", \"applications\", iff(RequestUri has \"directoryRoles\" or RequestUri has \"roleManagement\", \"roles\", iff(RequestUri has \"conditionalAccess\", \"conditionalAccess\", iff(RequestUri has \"groups\", \"groups\", iff(RequestUri has \"devices\", \"devices\", iff(RequestUri has \"users\", \"users\", \"\")))))))\n| where isnotempty(ObjectType)\n| summarize ObjectTypes = dcount(ObjectType), Types = make_set(ObjectType, 10), Requests = count(), LastSeen = max(TimeGenerated), UserAgents = make_set(UserAgent, 5) by CallerType, UserId, ServicePrincipalId, AppId, IPAddress\n| extend UserAgents = strcat_array(UserAgents, \"; \")\n| extend ScriptedClient = UserAgents has_any (ScriptClients)\n| where (CallerType == \"User\" and ObjectTypes >= 6 and Requests >= 50) or (CallerType == \"Application\" and ObjectTypes >= 6 and Requests >= 500) or (ScriptedClient and ObjectTypes >= 4 and Requests >= 50)\n| project TimeGenerated = LastSeen, CallerType, UserId, ServicePrincipalId, AppId, IPAddress, ObjectTypes, Types = strcat_array(Types, \", \"), Requests, ScriptedClient, UserAgents",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -54,7 +54,34 @@
           "T1087.004",
           "T1069.003"
         ],
+        "customDetails": {
+          "CallerType": "CallerType",
+          "AppId": "AppId",
+          "ObjectTypes": "ObjectTypes",
+          "Types": "Types",
+          "Requests": "Requests",
+          "ScriptedClient": "ScriptedClient",
+          "UserAgents": "UserAgents"
+        },
         "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
           {
             "entityType": "IP",
             "fieldMappings": [

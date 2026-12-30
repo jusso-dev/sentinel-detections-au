@@ -1,0 +1,72 @@
+rule: detections/rules/soc_devops_org_policy_changed.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: Third-party OAuth access enabled
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:10:00Z'
+      OperationName: OrganizationPolicy.PolicyValueUpdated
+      ActorUPN: owner@contoso.example
+      ActorDisplayName: owner
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PolicyName: Policy.DisallowOAuthAuthentication
+        PolicyValue: 'OFF'
+- name: Organisation disconnected from Entra ID
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:15:00Z'
+      OperationName: Organization.UnlinkFromAAD
+      ActorUPN: owner@contoso.example
+      ActorDisplayName: owner
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: Organisation disconnected from directory
+      Data: {}
+negative_cases:
+- name: Project setting changed
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:10:00Z'
+      OperationName: Project.UpdateVisibilityCompleted
+      ActorUPN: owner@contoso.example
+      ActorDisplayName: owner
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data: {}
+- name: Policy change from an earlier run
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T09:00:00Z'
+      OperationName: OrganizationPolicy.PolicyValueUpdated
+      ActorUPN: owner@contoso.example
+      ActorDisplayName: owner
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PolicyName: Policy.AllowPublicProjects
+        PolicyValue: 'ON'

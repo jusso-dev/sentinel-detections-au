@@ -1,0 +1,48 @@
+id: f1b057a3-51ed-54bd-a570-f39675c4f44c
+name: Azure DevOps Branch Protection Bypassed or Removed
+description: 'Detects code pushed past branch policies, or a branch policy being removed. Either lets
+  one account put unreviewed code into a build. Release automation that is allowed to bypass policy can
+  be listed in ApprovedActors. The rule looks at a two-hour window and alerts only when new events arrived
+  in the last hour, so a run of bypasses is grouped without alerting twice. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT3H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- InitialAccess
+relevantTechniques:
+- T1562.001
+- T1195.002
+query: "// Release automation allowed to bypass branch policy, by UPN, display name or client id.\nlet\
+  \ ApprovedActors = dynamic([]);\nAzureDevOpsAuditing\n| where TimeGenerated > ago(2h)\n| where OperationName\
+  \ in (\"Git.RefUpdatePoliciesBypassed\", \"Policy.PolicyConfigRemoved\")\n| extend Actor = coalesce(ActorUPN,\
+  \ ActorDisplayName, ActorClientId), IngestedAt = ingestion_time()\n| where Actor !in~ (ApprovedActors)\n\
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(IngestedAt),\
+  \ Events = count(), Repositories = make_set(tostring(Data.RepoName), 20), Descriptions = make_set(Details,\
+  \ 20)\n    by Actor, IpAddress, OperationName, Organisation = ScopeDisplayName, ProjectName\n| where\
+  \ LastIngested > ago(1h)\n| extend RepositoryList = strcat_array(Repositories, \", \")\n| project TimeGenerated\
+  \ = EndTime, StartTime, Actor, IpAddress, OperationName, Organisation, ProjectName, Events, RepositoryList,\
+  \ Descriptions\n"
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+customDetails:
+  OperationName: OperationName
+  Organisation: Organisation
+  ProjectName: ProjectName
+  Events: Events
+  Repositories: RepositoryList
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "System Recovery Disabled With Bcdedit or Wbadmin",
-        "description": "Detects boot recovery being turned off or backup catalogues being deleted, typically just before encryption. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1511.",
+        "description": "Detects boot recovery being turned off, the Windows Recovery Environment being disabled, or Windows Server Backup catalogues and backups being deleted, typically minutes before encryption. Renamed copies of bcdedit, wbadmin and reagentc are matched by their original file name. Isolate the device first and investigate second. Add backup agents that manage these settings to ApprovedParents. Shadow copy deletion is covered by Volume Shadow Copy Deletion via Native Utilities. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1511.",
         "severity": "High",
         "enabled": true,
-        "query": "DeviceProcessEvents\n| where (FileName =~ \"bcdedit.exe\" and ProcessCommandLine has_any (\"recoveryenabled\", \"ignoreallfailures\", \"safeboot\"))\n    or (FileName =~ \"wbadmin.exe\" and ProcessCommandLine has \"delete\")\n    or (FileName =~ \"reagentc.exe\" and ProcessCommandLine has \"disable\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "let ApprovedParents = dynamic([]);  // backup agents that manage recovery settings\nDeviceProcessEvents\n| extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))\n| where (Tool startswith \"bcdedit\" and ((ProcessCommandLine has \"recoveryenabled\" and ProcessCommandLine has_any (\"no\", \"off\", \"false\", \"0\")) or ProcessCommandLine has_any (\"ignoreallfailures\", \"safeboot\")))\n    or (Tool startswith \"wbadmin\" and ProcessCommandLine has \"delete\")\n    or (Tool startswith \"reagentc\" and ProcessCommandLine has \"disable\")\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

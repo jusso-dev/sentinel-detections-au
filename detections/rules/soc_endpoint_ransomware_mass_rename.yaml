@@ -1,9 +1,12 @@
 id: 3bab569e-3871-5fe3-b2a1-b52fefa1d609
 name: 'Ransomware: Many Files Renamed by One Process'
-description: Detects one process renaming files across many folders to a small number of new extensions
-  in a short time.
+description: >-
+  Detects one process renaming 100 or more files to a new extension, either by appending one or
+  by replacing the original, across 10 or more folders or across five or more original file
+  types. Common temporary and backup extensions such as .tmp and .bak are ignored. Isolate the
+  device immediately. Ransom Note Written to Many Folders covers the note that usually follows.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
@@ -39,15 +42,23 @@ entity_mappings:
 defender_xdr:
   recommended_actions: Isolate the device immediately. Disable the account, protect backups, and
     check file servers it could reach.
+custom_details:
+  Files: Files
+  Folders: Folders
+  OldTypes: OldTypes
+  Process: InitiatingProcessFileName
 query: |
+  let CommonExtensions = dynamic(["tmp", "bak", "old", "log", "part", "crdownload"]);
   DeviceFileEvents
-  | where ActionType == "FileRenamed" and isnotempty(PreviousFileName)
-  | where FileName startswith PreviousFileName and FileName != PreviousFileName
-  | summarize Files = dcount(FileName), Folders = dcount(FolderPath), Samples = make_set(FileName, 10), arg_max(Timestamp, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName, InitiatingProcessId
-  | where Files >= 100 and Folders >= 10
-  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessId, Files, Folders, Samples
+  | where ActionType == "FileRenamed" and isnotempty(PreviousFileName) and FileName != PreviousFileName
+  | extend NewExt = tolower(extract(@"\.([^.]+)$", 1, FileName)), OldExt = tolower(extract(@"\.([^.]+)$", 1, PreviousFileName))
+  | where isnotempty(NewExt) and NewExt !in (CommonExtensions)
+  | where FileName startswith PreviousFileName or NewExt != OldExt
+  | summarize Files = dcount(FileName), Folders = dcount(FolderPath), OldTypes = dcount(OldExt), Samples = make_set(FileName, 10), arg_max(Timestamp, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName, InitiatingProcessId
+  | where Files >= 100 and (Folders >= 10 or OldTypes >= 5)
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessId, Files, Folders, OldTypes, Samples
 false_positives:
-  - Backup and archive software that adds an extension.
+  - Backup, archive and file conversion software that adds or changes extensions in bulk.
 references:
   - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicefileevents-table
   - https://attack.mitre.org/techniques/T1486/

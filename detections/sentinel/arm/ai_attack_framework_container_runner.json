@@ -1,0 +1,92 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/b2c30b5e-5ecc-5485-9f32-6ead09f6f88f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/b2c30b5e-5ecc-5485-9f32-6ead09f6f88f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Offensive AI Pentest Stack Started in a Container",
+        "description": "Detects Docker, Podman, Colima or nerdctl commands that pull or run autonomous AI penetration testing or Kali offensive sandbox images (HexStrike, PentAGI, Shannon, Strix, Cairn, Vulnhuntr, PentestGPT, CyberStrikeAI, kalilinux or kali-rolling), or that start a host-networked or privileged container running nmap, sqlmap, nuclei, Metasploit or ffuf. Containers keep the tools off the host file system. Add approved security testing VMs and DAST runners to ApprovedDevices. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+        "severity": "High",
+        "enabled": false,
+        "query": "// Approved security testing VMs and DAST runners, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nDeviceProcessEvents\n| where FileName in~ (\"docker\", \"docker.exe\", \"podman\", \"podman.exe\", \"colima\", \"nerdctl\")\n| where ProcessCommandLine has_any (\"hexstrike\", \"pentagi\", \"shannon\", \"strix\", \"cairn\", \"kalilinux\", \"kali-rolling\", \"vulnhuntr\", \"pentestgpt\", \"cyberstrike\", \"cyberstrikeai\")\n    or (ProcessCommandLine has_any (\"run\", \"compose\")\n        and ProcessCommandLine has_any (\"--net=host\", \"--network host\", \"--privileged\")\n        and ProcessCommandLine has_any (\"nmap\", \"sqlmap\", \"nuclei\", \"metasploit\", \"ffuf\"))\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution"
+        ],
+        "techniques": [
+          "T1610"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "ContainerRuntime": "FileName",
+          "InitiatingProcess": "InitiatingProcessFileName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

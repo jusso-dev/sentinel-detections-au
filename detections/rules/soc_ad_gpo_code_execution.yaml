@@ -1,0 +1,79 @@
+id: 5aed0559-3767-59e9-95d5-270dd87b5943
+name: Group Policy Changed to Run Code or Edited by a New Account
+description: >-
+  Detects a Group Policy Object gaining a scripts, scheduled tasks or software installation
+  client-side extension, or being edited by an account that has not edited Group Policy in the
+  previous 14 days. Ransomware operators use Group Policy to run their payload on every domain
+  joined computer at once. Needs the Audit Directory Service Changes subcategory on domain
+  controllers.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - PrivilegeEscalation
+  - Execution
+techniques:
+  - T1484
+  - T1484.001
+  - T1053
+  - T1053.005
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+      - identifier: NTDomain
+        column_name: SubjectDomainName
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DomainController
+custom_details:
+  RunsCode: RunsCode
+  NewEditor: NewEditor
+  FirstPolicy: FirstPolicy
+event_grouping: AlertPerResult
+query: |
+  let CodeExtensions = dynamic([
+      "AADCED64-746C-4633-A97C-D61349046527",  // scheduled tasks (computer)
+      "CAB54552-DEEA-4691-817E-ED4A4D1AFC72",  // scheduled tasks (tool extension)
+      "42B5FAAE-6536-11D2-AE5A-0000F87571E3",  // scripts
+      "C6DC5466-785A-11D2-84D0-00C04FB169F7"   // software installation
+  ]);
+  let PolicyEdits = SecurityEvent
+      | where TimeGenerated > ago(14d)
+      | where EventID == 5136 and EventData has "groupPolicyContainer" and EventData has "%%14674"
+      | extend Attribute = extract(@'Name="AttributeLDAPDisplayName">([^<]*)<', 1, EventData), NewValue = extract(@'Name="AttributeValue">([^<]*)<', 1, EventData), PolicyDN = extract(@'Name="ObjectDN">([^<]*)<', 1, EventData);
+  let KnownEditors = PolicyEdits | where TimeGenerated < ago(75m) | distinct SubjectUserName;
+  PolicyEdits
+  | where TimeGenerated > ago(75m)
+  | extend RunsCode = Attribute in~ ("gPCMachineExtensionNames", "gPCUserExtensionNames") and NewValue has_any (CodeExtensions),
+      NewEditor = SubjectUserName !in (KnownEditors)
+  | where RunsCode or NewEditor
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), RunsCode = max(toint(RunsCode)), NewEditor = max(toint(NewEditor)), Policies = make_set(PolicyDN, 20), Attributes = make_set(Attribute, 10)
+      by SubjectUserName, SubjectDomainName, DomainController = Computer
+  | extend FirstPolicy = tostring(Policies[0])
+false_positives:
+  - Planned Group Policy changes that add logon scripts or scheduled tasks, and new Group Policy administrators.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-5136
+  - https://attack.mitre.org/techniques/T1484/001/
+  - https://www.cyber.gov.au/sites/default/files/2026-10/Detecting%20and%20mitigating%20Active%20Directory%20compromises%20(August%202026).pdf

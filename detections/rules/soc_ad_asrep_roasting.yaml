@@ -1,0 +1,64 @@
+id: c2d659ef-8d71-54c4-a2fa-0f1e23afb019
+name: 'AS-REP Roasting: Kerberos Ticket Issued Without Pre-Authentication From a New Source'
+description: >-
+  Detects a Kerberos ticket-granting ticket issued without pre-authentication (event 4768 with
+  pre-authentication type 0) for an account and source address pair not seen in the previous 14
+  days. The reply can be cracked offline to recover the password. Any hit also names an account
+  that should have "Do not require Kerberos preauthentication" cleared. Needs the Audit Kerberos
+  Authentication Service subcategory on domain controllers.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1558
+  - T1558.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: RoastedAccount
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIP
+custom_details:
+  Requests: Requests
+  Rc4Requested: Rc4Requested
+event_grouping: AlertPerResult
+query: |
+  SecurityEvent
+  | where TimeGenerated > ago(14d)
+  | where EventID == 4768
+  | where EventData has 'Name="PreAuthType">0<'
+  | extend RoastedAccount = extract(@'Name="TargetUserName">([^<]*)<', 1, EventData), TicketStatus = extract(@'Name="Status">([^<]*)<', 1, EventData), Encryption = extract(@'Name="TicketEncryptionType">([^<]*)<', 1, EventData),
+      SourceIP = replace_string(extract(@'Name="IpAddress">([^<]*)<', 1, EventData), "::ffff:", "")
+  | where TicketStatus == "0x0" and RoastedAccount !endswith "$"
+  | summarize FirstSeen = min(TimeGenerated), Requests = count(), EncryptionTypes = make_set(Encryption, 5), DomainControllers = make_set(Computer, 10)
+      by RoastedAccount, SourceIP
+  | where FirstSeen > ago(75m)
+  | extend Rc4Requested = tostring(EncryptionTypes) has "0x17"
+false_positives:
+  - Legacy applications or appliances that use an account without pre-authentication from a new address.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4768
+  - https://attack.mitre.org/techniques/T1558/004/
+  - https://www.cyber.gov.au/sites/default/files/2026-10/Detecting%20and%20mitigating%20Active%20Directory%20compromises%20(August%202026).pdf

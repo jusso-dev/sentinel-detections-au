@@ -1,0 +1,87 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/7d396fa2-fff8-5c94-b3a0-d2c16a614102')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/7d396fa2-fff8-5c94-b3a0-d2c16a614102')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "DCSync: Replication RPC Call From an Unapproved Account or Address",
+        "description": "Detects directory replication calls (MS-DRSR DRSGetNCChanges, operation 3) recorded by an audit-only RPC filter on domain controllers as event 5712. This method is quieter than event 4662 and records the source address, as described in ASD's guidance on detecting Active Directory compromises. The rule alerts when a user account replicates the directory, or when an account and source address pair replicates for the first time in 14 days, such as a stolen domain controller or Microsoft Entra Connect account. Needs the RPC Events audit subcategory and an RPC filter rule that permits and audits interface e3514235-4b06-11d1-ab04-00c04fc2dcd2, operation 3, on every domain controller, as set out in ASD's guidance. Never use a blocking rule, which stops replication. Expect every legitimate pair to alert once in the first hour after the filter is turned on. Related rule: DCSync: Directory Replication Rights Used by an Account That Is Not a Domain Controller. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let DrsInterface = \"e3514235-4b06-11d1-ab04-00c04fc2dcd2\";\nlet ApprovedAccounts = dynamic([]);  // approved replication accounts that are not domain controllers\nSecurityEvent\n| where TimeGenerated > ago(14d)\n| where EventID == 5712\n| where InterfaceUuid has DrsInterface or EventData has DrsInterface\n| extend OpNum = extract(@'(?i)Name=\"op_?num\">\\s*(\\d+)', 1, EventData)\n| where isempty(OpNum) or OpNum == \"3\"\n| extend SourceIP = coalesce(RemoteIpAddress, extract(@'Name=\"RemoteIpAddress\">([^<]*)<', 1, EventData), \"unknown (SMB transport)\")\n| summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Calls = countif(TimeGenerated > ago(75m)), DomainControllers = make_set(Computer, 20)\n    by SubjectUserName, SubjectDomainName, SourceIP\n| where LastSeen > ago(75m) and SubjectUserName !in~ (ApprovedAccounts)\n| extend Reason = case(\n    SubjectUserName !endswith \"$\" and SubjectUserName !startswith \"MSOL_\", \"User account replicated the directory\",\n    FirstSeen > ago(75m), \"Account and source address never replicated before\",\n    \"\")\n| where isnotempty(Reason)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1003"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1003.006"
+        ],
+        "customDetails": {
+          "Reason": "Reason",
+          "Calls": "Calls",
+          "FirstSeen": "FirstSeen"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "SubjectUserName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "SubjectDomainName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

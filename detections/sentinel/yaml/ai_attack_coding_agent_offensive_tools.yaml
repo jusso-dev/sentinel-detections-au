@@ -1,0 +1,62 @@
+id: 58fd3050-22b3-5be0-a68a-68671bff4b2d
+name: AI Coding Agent Starting Offensive Security Tools
+description: 'Detects an AI coding assistant (Claude Code, Codex, Cursor, Aider, Cline or OpenCode) starting
+  reconnaissance, exploitation, Active Directory enumeration or red-team tools such as nmap, sqlmap, nuclei,
+  hydra, Metasploit, Impacket, BloodHound, Rubeus, Certipy, NetExec or Sliver. Coding agents act with
+  the developer''s access, so a prompt injection or a malicious instruction can turn one into an attack
+  tool. Add approved AppSec and red-team developer devices to ApprovedDevices. Related hunt: ''AI Threats
+  Local AI Agents With Risky Settings''. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- Discovery
+relevantTechniques:
+- T1059
+- T1046
+- T1087
+query: "// Approved AppSec or red-team developer devices, by DeviceName. Empty by default.\nlet ApprovedDevices\
+  \ = dynamic([]);\nlet CodingAgents = dynamic([\"claude\", \"claude.exe\", \"codex\", \"codex.exe\",\
+  \ \"cursor\", \"cursor.exe\", \"aider\", \"cline\", \"opencode\"]);\nlet OffensiveTools = dynamic([\n\
+  \    \"nmap\", \"nmap.exe\", \"masscan\", \"sqlmap\", \"nuclei\", \"nikto\", \"gobuster\", \"ffuf\"\
+  , \"feroxbuster\", \"hydra\",\n    \"john\", \"hashcat\", \"msfconsole\", \"impacket\", \"bloodhound\"\
+  , \"sharphound\", \"rubeus\", \"certipy\", \"netexec\",\n    \"crackmapexec\", \"chisel\", \"sliver-client\"\
+  , \"wafw00f\",\n    \"arjun\", \"dirsearch\"]);\n// \"john\" is matched on the file name only, because\
+  \ it is a common user name in command-line paths.\nlet OffensiveCmdTerms = set_difference(OffensiveTools,\
+  \ dynamic([\"john\"]));\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (CodingAgents) or\
+  \ InitiatingProcessCommandLine has_any (CodingAgents)\n| where FileName in~ (OffensiveTools) or ProcessCommandLine\
+  \ has_any (OffensiveCmdTerms)\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId,\
+  \ DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName,\
+  \ ProcessCommandLine, ReportId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine
+customDetails:
+  CodingAgent: InitiatingProcessFileName
+  SpawnedBinary: FileName
+  InitiatingCommand: InitiatingProcessCommandLine
+eventGroupingSettings:
+  aggregationKind: SingleAlert

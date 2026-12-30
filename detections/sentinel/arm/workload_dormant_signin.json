@@ -1,0 +1,102 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4197df0d-9e4a-5fa3-89d5-616a8cd2087c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4197df0d-9e4a-5fa3-89d5-616a8cd2087c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Dormant or First-Seen Third-Party Service Principal Signed In",
+        "description": "Detects a service principal signing in successfully for the first time in at least 13 days, and the first sign-in of a third-party multi-tenant application. Attackers look for forgotten applications whose credentials nobody watches, and a third-party application is a supply chain route into the tenant. Service principals created in the past 14 days are left out unless they belong to another organisation, because a new application always signs in for the first time. Microsoft Sentinel limits a rule's lookback to 14 days, so this cannot check for 30 days of inactivity; run a hunting query over a longer period if that matters. Monthly and quarterly jobs alert each time they run, so exempt them in the watchlist. Service Principal Signed In From a New Network or Country covers a third-party application that changes network. Does not need Workload ID Premium. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Tenants that own Microsoft's own applications. These are not third parties.\nlet MicrosoftTenants = dynamic([\"f8cdef31-a31e-4b4a-93e4-5f571e91255a\", \"72f988bf-86f1-41af-91ab-2d7cd011db47\"]);\n// Service principals created in the lookback, which always sign in for the first time.\nlet NewPrincipals = AuditLogs\n    | where OperationName =~ \"Add service principal\" and Result =~ \"success\"\n    | mv-expand Target = TargetResources\n    | extend Id = tolower(tostring(Target.id))\n    | where isnotempty(Id)\n    | project Id;\nAADServicePrincipalSignInLogs\n| where ResultType == \"0\"\n| extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n| summarize FirstIngested = min(IngestedAt), FirstSignIn = min(TimeGenerated), LastSignIn = max(TimeGenerated), SignIns = count(), IPs = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), CredentialTypes = make_set(ClientCredentialType, 5), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId), HomeTenant = take_any(AADTenantId), Country = take_any(Location) by Id\n// The first successful sign-in in 14 days arrived in the past day, so each one alerts once.\n| where FirstIngested > ago(1d)\n| extend IsThirdParty = isnotempty(OwnerTenant) and OwnerTenant !~ HomeTenant and OwnerTenant !in~ (MicrosoftTenants), IsNew = Id in (NewPrincipals)\n| where IsThirdParty or not(IsNew)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"dormant\"\n| extend Reason = case(IsThirdParty and IsNew, \"Third-party application first seen\", IsThirdParty, \"Third-party application, no successful sign-in for at least 13 days\", \"No successful sign-in for at least 13 days\")\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, \", \"), ResourceList = strcat_array(Resources, \", \"), CredentialTypeList = strcat_array(CredentialTypes, \", \")\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, Reason, OwnerTenant, SignIns, FirstSignIn, IPList, ResourceList, CredentialTypeList, Country, Tier",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078",
+          "T1199"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "Reason": "Reason",
+          "AppOwnerTenantId": "OwnerTenant",
+          "SignIns": "SignIns",
+          "FirstSignIn": "FirstSignIn",
+          "IPAddresses": "IPList",
+          "Resources": "ResourceList",
+          "CredentialTypes": "CredentialTypeList",
+          "Country": "Country",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

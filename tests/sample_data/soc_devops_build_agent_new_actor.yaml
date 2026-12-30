@@ -1,0 +1,94 @@
+rule: detections/rules/soc_devops_build_agent_new_actor.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: New account registers a self-hosted agent
+  tables:
+    AzureDevOpsAuditing:
+    - &id001
+      TimeGenerated: '2026-12-10T09:00:00Z'
+      OperationName: Library.AgentAdded
+      ActorUPN: vmss-agent-pool
+      ActorDisplayName: vmss-agent-pool
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        AgentName: vmss000001
+        AgentPoolName: scale-set
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Library.AgentAdded
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        AgentName: laptop-01
+        AgentPoolName: Default
+- name: New account creates an agent pool
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:35:00Z'
+      OperationName: Library.AgentPoolCreated
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        AgentPoolName: rogue-pool
+negative_cases:
+- name: Scale set registers another agent
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Library.AgentAdded
+      ActorUPN: vmss-agent-pool
+      ActorDisplayName: vmss-agent-pool
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        AgentName: vmss000002
+        AgentPoolName: scale-set
+- name: Agent removed
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Library.AgentDeleted
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        AgentName: laptop-01
+        AgentPoolName: Default

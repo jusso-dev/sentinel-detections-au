@@ -1,0 +1,83 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6fb2dac9-5d19-5628-ba91-fec695d1d147')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6fb2dac9-5d19-5628-ba91-fec695d1d147')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Kerberoasting: Burst of Service Tickets for User-Based Service Accounts",
+        "description": "Detects one account requesting service tickets for many user-based service accounts within 10 minutes: three or more with RC4 encryption, or 15 or more with any encryption type, which also catches AES roasting. The tickets can be cracked offline to recover service account passwords. Computer accounts and krbtgt are ignored. Needs the Audit Kerberos Service Ticket Operations subcategory on domain controllers. Add vulnerability scanners to ApprovedSources. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let ApprovedSources = dynamic([]);  // vulnerability scanner addresses\nSecurityEvent\n| where TimeGenerated > ago(75m)\n| where EventID == 4769\n| extend TicketService = extract(@'Name=\"ServiceName\">([^<]*)<', 1, EventData), RequestedBy = extract(@'Name=\"TargetUserName\">([^<]*)<', 1, EventData),\n    Encryption = extract(@'Name=\"TicketEncryptionType\">([^<]*)<', 1, EventData), TicketStatus = extract(@'Name=\"Status\">([^<]*)<', 1, EventData),\n    SourceIP = replace_string(extract(@'Name=\"IpAddress\">([^<]*)<', 1, EventData), \"::ffff:\", \"\")\n| where TicketStatus == \"0x0\" and TicketService !endswith \"$\" and TicketService !~ \"krbtgt\" and RequestedBy !contains \"$@\"\n| where SourceIP !in (ApprovedSources)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Services = dcount(TicketService),\n    Rc4Services = dcountif(TicketService, Encryption in~ (\"0x17\", \"0x18\")), ServiceAccounts = make_set(TicketService, 50)\n    by RequestedBy, SourceIP, bin(TimeGenerated, 10m)\n| where Rc4Services >= 3 or Services >= 15\n| summarize StartTime = min(StartTime), EndTime = max(EndTime), Services = max(Services), Rc4Services = max(Rc4Services), ServiceAccounts = make_set(ServiceAccounts, 50)\n    by RequestedBy, SourceIP\n| extend AccountName = tostring(split(RequestedBy, \"@\")[0])",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT2H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1558"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1558.003"
+        ],
+        "customDetails": {
+          "Services": "Services",
+          "Rc4Services": "Rc4Services",
+          "RequestedBy": "RequestedBy"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

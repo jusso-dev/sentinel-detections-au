@@ -1,0 +1,71 @@
+id: 1545e22a-f190-544d-a042-c2086fc25a84
+name: Scripting Runtime Spawning Shells in a Machine-Speed Feedback Loop
+description: >-
+  Detects one Python, Node or PowerShell 7 process starting 15 or more shells (cmd, PowerShell, bash,
+  sh or zsh) in a two-minute block. Autonomous LLM agents run an observe, decide and act loop that
+  opens a new shell for every step, much faster than a person. Build agents, test runners and
+  developer tooling also do this, so add approved automation devices and runtimes to the allowlists
+  and baseline before raising the severity. Related rule: 'AI Agent Runtime Orchestrating Several
+  Offensive Tools at Machine Speed'.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - Execution
+techniques:
+  - T1059.001
+  - T1059.003
+  - T1059.004
+  - T1059.006
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+custom_details:
+  InitiatingRuntime: InitiatingProcessFileName
+  ShellBurstCount: ShellBurstCount
+  SampleCommands: SampleCommands
+query: |
+  // Approved build agents and automation devices, by DeviceName. Empty by default.
+  let ApprovedDevices = dynamic([]);
+  DeviceProcessEvents
+  | where InitiatingProcessFileName in~ ("python", "python3", "python.exe", "node", "node.exe", "pwsh.exe")
+  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "bash", "sh", "zsh")
+  | where DeviceName !in~ (ApprovedDevices)
+  | summarize ShellBurstCount = count(), SampleCmds = make_set(ProcessCommandLine, 15), LastSeen = max(Timestamp)
+      by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(Timestamp, 2m)
+  | where ShellBurstCount >= 15
+  | project Timestamp = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, ShellBurstCount, SampleCommands = strcat_array(SampleCmds, " | ")
+false_positives:
+  - Build tools, test runners and package managers that start many shells.
+  - Developer AI coding assistants working on approved projects.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1059/

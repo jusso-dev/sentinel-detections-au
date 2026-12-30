@@ -1,0 +1,86 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4ba038b2-820a-5405-9552-d4ee1112a691')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4ba038b2-820a-5405-9552-d4ee1112a691')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Build Agent or Pool Added by a New Account",
+        "description": "Detects a self-hosted agent or agent pool added by an account that has not added one in the previous 14 days. A rogue agent receives pipeline jobs along with their secrets and source code. Scale set agents register constantly under the same identity, so they are learned from the baseline. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let Changes = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName in (\"Library.AgentAdded\", \"Library.AgentPoolCreated\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time();\nlet KnownActors = Changes | where IngestedAt <= ago(1h) | distinct Actor;\nChanges\n| where IngestedAt > ago(1h) and Actor !in (KnownActors)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Agents = make_set(tostring(Data.AgentName), 20), Pools = make_set(tostring(Data.AgentPoolName), 20)\n    by Actor, IpAddress, Organisation = ScopeDisplayName\n| extend AgentList = strcat_array(Agents, \", \"), PoolList = strcat_array(Pools, \", \")\n| project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Events, AgentList, PoolList",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1072",
+          "T1195"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1195.002"
+        ],
+        "customDetails": {
+          "Organisation": "Organisation",
+          "Events": "Events",
+          "Agents": "AgentList",
+          "Pools": "PoolList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

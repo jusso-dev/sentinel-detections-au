@@ -1,0 +1,85 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/2d37df42-cbc8-5465-9e00-470bdf35922b')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/2d37df42-cbc8-5465-9e00-470bdf35922b')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Extension Installed From a New Publisher",
+        "description": "Detects a Marketplace extension installed from a publisher the organisation has not installed, updated or enabled an extension from in the previous 14 days. Extensions can run inside pipelines and can read code, tokens and variables. Microsoft publishers are excluded, and trusted publishers can be added to ApprovedPublishers. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Trusted Marketplace publishers in addition to Microsoft, by publisher name.\nlet ApprovedPublishers = dynamic([]);\nlet Installs = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName in (\"Extension.Installed\", \"Extension.VersionUpdated\", \"Extension.Enabled\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), Publisher = tostring(Data.PublisherName),\n        ExtensionName = tostring(Data.ExtensionName), IngestedAt = ingestion_time();\nlet KnownPublishers = Installs | where IngestedAt <= ago(1h) | distinct Publisher;\nInstalls\n| where IngestedAt > ago(1h) and OperationName == \"Extension.Installed\"\n| where Publisher !in (KnownPublishers) and Publisher !in~ (\"Microsoft\", \"Microsoft DevLabs\", \"ms\") and Publisher !in~ (ApprovedPublishers)\n| project TimeGenerated, Actor, IpAddress, UserAgent, OperationName, Publisher, ExtensionName, Organisation = ScopeDisplayName, Details",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1176",
+          "T1195"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1195.002"
+        ],
+        "customDetails": {
+          "Organisation": "Organisation",
+          "Publisher": "Publisher",
+          "ExtensionName": "ExtensionName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

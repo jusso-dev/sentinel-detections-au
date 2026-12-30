@@ -1,0 +1,85 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/51e15a8b-c27f-5c75-a3e0-5b3676768001')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/51e15a8b-c27f-5c75-a3e0-5b3676768001')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "VMware ESXi Virtual Machines Killed, Snapshots Removed or Host Hardening Disabled",
+        "description": "Detects the ESXi shell commands that ransomware operators run before encrypting datastores: killing or powering off virtual machines from the shell, removing all snapshots, allowing unsigned binaries to run by turning off execInstalledOnly, and changing remote syslog. Needs ESXi hosts to forward syslog, including shell.log and hostd.log, to a Linux collector running the Azure Monitor Agent. ISM controls: ISM-0580, ISM-1405, ISM-1511, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "Syslog\n| where TimeGenerated > ago(25m)\n| where SyslogMessage has_any (\"esxcli\", \"vim-cmd\", \"execInstalledOnly\", \"vmkfstools\", \"esxcfg-advcfg\")\n| extend Finding = case(\n    SyslogMessage matches regex @\"(?i)vm\\s+process\\s+kill\", \"Virtual machine killed\",\n    SyslogMessage matches regex @\"(?i)vmsvc/power\\.(off|shutdown)\", \"Virtual machine powered off from the shell\",\n    SyslogMessage matches regex @\"(?i)vmsvc/snapshot\\.removeall\", \"All snapshots removed\",\n    SyslogMessage has \"execInstalledOnly\" and SyslogMessage matches regex @\"(?i)(false|=\\s*0|\\s0\\b)\", \"Unsigned binaries allowed\",\n    SyslogMessage matches regex @\"(?i)syslog\\s+config\\s+set|system\\s+syslog\\s+.*loghost\", \"Remote logging changed\",\n    \"\")\n| where isnotempty(Finding)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Findings = strcat_array(make_set(Finding, 10), \"; \"), Commands = make_set(SyslogMessage, 25)\n    by EsxiHost = coalesce(HostName, Computer), HostAddress = HostIP",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1489",
+          "T1490",
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.001"
+        ],
+        "customDetails": {
+          "Findings": "Findings",
+          "Events": "Events"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "EsxiHost"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "HostAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

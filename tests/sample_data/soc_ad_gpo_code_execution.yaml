@@ -1,0 +1,43 @@
+rule: detections/rules/soc_ad_gpo_code_execution.yaml
+now: '2026-12-15T03:30:00Z'
+positive_cases:
+  - name: Known editor adds a scheduled task extension
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-08T03:10:00Z'
+          EventID: 5136
+          Computer: DC01.contoso.example
+          SubjectUserName: gpadmin
+          SubjectDomainName: CONTOSO
+          EventData: '<EventData><Data Name="ObjectDN">CN={11111111-2222-3333-4444-555555555555},CN=Policies,CN=System,DC=contoso,DC=example</Data><Data Name="ObjectClass">groupPolicyContainer</Data><Data Name="AttributeLDAPDisplayName">versionNumber</Data><Data Name="AttributeValue">12</Data><Data Name="OperationType">%%14674</Data></EventData>'
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 5136
+          Computer: DC01.contoso.example
+          SubjectUserName: gpadmin
+          SubjectDomainName: CONTOSO
+          EventData: '<EventData><Data Name="ObjectDN">CN={11111111-2222-3333-4444-555555555555},CN=Policies,CN=System,DC=contoso,DC=example</Data><Data Name="ObjectClass">groupPolicyContainer</Data><Data Name="AttributeLDAPDisplayName">gPCMachineExtensionNames</Data><Data Name="AttributeValue">[{00000000-0000-0000-0000-000000000000}{CAB54552-DEEA-4691-817E-ED4A4D1AFC72}][{AADCED64-746C-4633-A97C-D61349046527}{CAB54552-DEEA-4691-817E-ED4A4D1AFC72}]</Data><Data Name="OperationType">%%14674</Data></EventData>'
+  - name: Account edits Group Policy for the first time
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 5136
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          EventData: '<EventData><Data Name="ObjectDN">CN={11111111-2222-3333-4444-555555555555},CN=Policies,CN=System,DC=contoso,DC=example</Data><Data Name="ObjectClass">groupPolicyContainer</Data><Data Name="AttributeLDAPDisplayName">versionNumber</Data><Data Name="AttributeValue">13</Data><Data Name="OperationType">%%14674</Data></EventData>'
+negative_cases:
+  - name: Known editor changes a security setting
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-08T03:10:00Z'
+          EventID: 5136
+          Computer: DC01.contoso.example
+          SubjectUserName: gpadmin
+          SubjectDomainName: CONTOSO
+          EventData: '<EventData><Data Name="ObjectDN">CN={11111111-2222-3333-4444-555555555555},CN=Policies,CN=System,DC=contoso,DC=example</Data><Data Name="ObjectClass">groupPolicyContainer</Data><Data Name="AttributeLDAPDisplayName">versionNumber</Data><Data Name="AttributeValue">12</Data><Data Name="OperationType">%%14674</Data></EventData>'
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 5136
+          Computer: DC01.contoso.example
+          SubjectUserName: gpadmin
+          SubjectDomainName: CONTOSO
+          EventData: '<EventData><Data Name="ObjectDN">CN={11111111-2222-3333-4444-555555555555},CN=Policies,CN=System,DC=contoso,DC=example</Data><Data Name="ObjectClass">groupPolicyContainer</Data><Data Name="AttributeLDAPDisplayName">gPCMachineExtensionNames</Data><Data Name="AttributeValue">[{827D319E-6EAC-11D2-A4EA-00C04F79F83A}{803E14A0-B4FB-11D0-A0D0-00A0C90F574B}]</Data><Data Name="OperationType">%%14674</Data></EventData>'

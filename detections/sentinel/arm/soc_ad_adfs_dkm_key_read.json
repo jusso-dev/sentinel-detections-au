@@ -1,0 +1,79 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/30240bbb-1fd4-59c4-bf03-d1468d476556')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/30240bbb-1fd4-59c4-bf03-d1468d476556')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AD FS Token Signing Key Container Read by a New Account",
+        "description": "Detects an account reading the attribute where AD FS keeps its distributed key manager (DKM) key, the thumbnailPhoto attribute of the contact object under the AD FS container, for the first time in 14 days. With that key an attacker can decrypt the token signing certificate and forge SAML tokens for any user, including in Microsoft 365 (Golden SAML). The AD FS service account is absorbed by the baseline. Only useful if the organisation runs AD FS. Needs the Audit Directory Service Access subcategory and a read auditing entry (SACL) on the AD FS DKM container. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "SecurityEvent\n| where TimeGenerated > ago(14d)\n| where EventID == 4662 and ObjectServer =~ \"DS\"\n| where Properties has \"8d3bca50-1d7e-11d0-a081-00aa006c33ed\"  // thumbnailPhoto, where AD FS keeps the DKM key\n| summarize FirstSeen = min(TimeGenerated), Reads = count(), Objects = make_set(ObjectName, 10), DomainControllers = make_set(Computer, 10)\n    by SubjectUserName, SubjectDomainName\n| where FirstSeen > ago(75m)\n| extend FirstObject = tostring(Objects[0])",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1552",
+          "T1606"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1552.004",
+          "T1606.002"
+        ],
+        "customDetails": {
+          "Reads": "Reads",
+          "FirstObject": "FirstObject"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "SubjectUserName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "SubjectDomainName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

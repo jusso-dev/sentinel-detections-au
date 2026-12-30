@@ -1,0 +1,72 @@
+rule: detections/rules/soc_devops_branch_policy_bypassed.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: Push bypasses branch policy
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:40:00Z'
+      OperationName: Git.RefUpdatePoliciesBypassed
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: Bypassed policies when updating refs/heads/main in payments-api
+      Data:
+        RepoName: payments-api
+- name: Branch policy removed
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:45:00Z'
+      OperationName: Policy.PolicyConfigRemoved
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: Removed Minimum number of reviewers policy
+      Data:
+        RepoName: payments-api
+negative_cases:
+- name: Policy created
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:40:00Z'
+      OperationName: Policy.PolicyConfigCreated
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        RepoName: payments-api
+- name: Bypass already reported in the previous run
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T10:20:00Z'
+      OperationName: Git.RefUpdatePoliciesBypassed
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        RepoName: payments-api

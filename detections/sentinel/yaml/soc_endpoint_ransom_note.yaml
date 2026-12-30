@@ -1,7 +1,8 @@
 id: 3550de98-0422-5072-9e5a-385f8cc6f602
 name: Ransom Note Written to Many Folders
-description: 'Detects a file named like a ransom note being created in several folders. ISM controls:
-  ISM-0580, ISM-1405, ISM-1511.'
+description: 'Detects a text, HTML, HTA or RTF file named like a ransom note (for example readme, restore,
+  decrypt, how to or instructions) being created by one process in 10 or more folders. ISM controls: ISM-0580,
+  ISM-1405, ISM-1511.'
 severity: High
 status: Available
 kind: Scheduled
@@ -19,7 +20,7 @@ query: 'DeviceFileEvents
   | where ActionType == "FileCreated"
 
   | where FileName matches regex "(?i)(readme|recover|restore|decrypt|how[_ -]?to|ransom|unlock|your[_
-  -]?files).*\\.(txt|hta|html)$"
+  -]?files|instruction).*\\.(txt|hta|html?|rtf)$"
 
   | summarize Folders = dcount(FolderPath), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName)
   by DeviceId, DeviceName, FileName, InitiatingProcessFileName
@@ -30,7 +31,7 @@ query: 'DeviceFileEvents
   FileName, InitiatingProcessFileName, Folders
 
   '
-version: 1.0.0
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

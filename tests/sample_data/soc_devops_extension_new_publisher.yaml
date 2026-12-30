@@ -1,0 +1,95 @@
+rule: detections/rules/soc_devops_extension_new_publisher.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: Extension from an unseen publisher
+  tables:
+    AzureDevOpsAuditing:
+    - &id001
+      TimeGenerated: '2026-12-08T09:00:00Z'
+      OperationName: Extension.Installed
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PublisherName: Contoso Tools
+        ExtensionName: Lint
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Extension.Installed
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PublisherName: Fabrikam Labs
+        ExtensionName: Pipeline Helper
+negative_cases:
+- name: Extension from a known publisher
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Extension.Installed
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PublisherName: Contoso Tools
+        ExtensionName: Format
+- name: Microsoft extension
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Extension.Installed
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PublisherName: Microsoft DevLabs
+        ExtensionName: Estimate
+- name: Unseen publisher only updated
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Extension.VersionUpdated
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PublisherName: Fabrikam Labs
+        ExtensionName: Pipeline Helper

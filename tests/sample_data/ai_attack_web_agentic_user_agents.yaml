@@ -1,0 +1,68 @@
+rule: detections/rules/ai_attack_web_agentic_user_agents.yaml
+positive_cases:
+  - name: IIS request with a default HexStrike user agent
+    tables:
+      W3CIISLog:
+        - TimeGenerated: '2026-12-20T03:10:00Z'
+          cIP: 203.0.113.45
+          Computer: web01.contoso.example
+          csUriStem: /login
+          csUserAgent: HexStrike-HTTP-Framework/6.0
+      AGWAccessLogs: []
+      AzureDiagnostics: []
+      CommonSecurityLog: []
+  - name: Front Door request for an agentic canary path
+    tables:
+      W3CIISLog: []
+      AGWAccessLogs: []
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-20T03:11:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 198.51.100.61
+          host_s: www.contoso.example
+          Resource: CONTOSO-AFD
+          requestUri_s: https://www.contoso.example/zzz-nonexistent-8f3a
+          userAgent_s: Mozilla/5.0 (Windows NT 10.0; Win64; x64)
+      CommonSecurityLog: []
+  - name: Application Gateway request with a PentAGI user agent
+    tables:
+      W3CIISLog: []
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-20T03:12:00Z'
+          ClientIp: 198.51.100.62
+          Host: app.contoso.example
+          RequestUri: /api/health
+          OriginalRequestUriWithArgs: /api/health
+          UserAgent: PentAGI/1.2
+      AzureDiagnostics: []
+      CommonSecurityLog: []
+negative_cases:
+  - name: Ordinary browsers and a missing page
+    tables:
+      W3CIISLog:
+        - TimeGenerated: '2026-12-20T03:10:00Z'
+          cIP: 203.0.113.46
+          Computer: web01.contoso.example
+          csUriStem: /does-not-exist
+          csUserAgent: Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-20T03:12:00Z'
+          ClientIp: 198.51.100.62
+          Host: app.contoso.example
+          RequestUri: /api/health
+          OriginalRequestUriWithArgs: /api/health
+          UserAgent: kube-probe/1.30
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-20T03:11:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 198.51.100.61
+          host_s: www.contoso.example
+          Resource: CONTOSO-AFD
+          requestUri_s: https://www.contoso.example/articles/artexhibition-2026
+          userAgent_s: Mozilla/5.0 (Windows NT 10.0; Win64; x64)
+      CommonSecurityLog:
+        - TimeGenerated: '2026-12-20T03:13:00Z'
+          SourceIP: 192.0.2.10
+          DestinationHostName: www.example.com
+          RequestURL: https://www.example.com/index.html
+          RequestClientApplication: Mozilla/5.0

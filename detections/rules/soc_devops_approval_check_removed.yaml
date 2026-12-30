@@ -1,0 +1,66 @@
+id: 694970c5-d65a-5e49-89cb-23319b191816
+name: Azure DevOps Deployment Approval or Check Removed
+description: >-
+  Detects an approval or check being deleted or disabled on an environment, service connection or
+  other protected resource, and shows whether a deployment completed in the same project
+  afterwards. A removed check followed by a deployment means a change reached its target without
+  the review the check was meant to enforce.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - DefenseEvasion
+  - Execution
+techniques:
+  - T1685
+  - T1072
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AzureDevOpsAuditing
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IpAddress
+custom_details:
+  OperationName: OperationName
+  Organisation: Organisation
+  ProjectName: ProjectName
+  CheckType: CheckType
+  ProtectedResource: ProtectedResource
+  DeployedAfterwards: DeployedAfterwards
+query: |
+  let Deployments = AzureDevOpsAuditing
+      | where TimeGenerated > ago(3h)
+      | where OperationName in ("Pipelines.DeploymentJobCompleted", "Release.DeploymentCompleted")
+      | summarize LastDeployment = max(TimeGenerated), Deployments = count() by ProjectId;
+  AzureDevOpsAuditing
+  | where ingestion_time() > ago(1h)
+  | where OperationName in ("CheckConfiguration.Deleted", "CheckConfiguration.Disabled")
+  | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), CheckType = tostring(Data.Type),
+      ProtectedResource = strcat(tostring(Data.ResourceType), " ", tostring(Data.ResourceName))
+  | lookup kind=leftouter Deployments on ProjectId
+  | extend DeployedAfterwards = isnotempty(LastDeployment) and LastDeployment > TimeGenerated
+  | project TimeGenerated, Actor, IpAddress, UserAgent, OperationName, CheckType, ProtectedResource, DeployedAfterwards, LastDeployment, Deployments, Organisation = ScopeDisplayName, ProjectName, Details
+false_positives:
+  - Retiring an environment or replacing one check with another.
+references:
+  - https://learn.microsoft.com/en-us/azure/devops/pipelines/process/approvals
+  - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
+  - https://attack.mitre.org/techniques/T1072/

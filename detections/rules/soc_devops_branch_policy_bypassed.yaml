@@ -1,0 +1,65 @@
+id: f1b057a3-51ed-54bd-a570-f39675c4f44c
+name: Azure DevOps Branch Protection Bypassed or Removed
+description: >-
+  Detects code pushed past branch policies, or a branch policy being removed. Either lets one
+  account put unreviewed code into a build. Release automation that is allowed to bypass policy
+  can be listed in ApprovedActors. The rule looks at a two-hour window and alerts only when new
+  events arrived in the last hour, so a run of bypasses is grouped without alerting twice.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT3H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - DefenseEvasion
+  - InitialAccess
+techniques:
+  - T1685
+  - T1195.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureDevOpsAuditing
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IpAddress
+custom_details:
+  OperationName: OperationName
+  Organisation: Organisation
+  ProjectName: ProjectName
+  Events: Events
+  Repositories: RepositoryList
+query: |
+  // Release automation allowed to bypass branch policy, by UPN, display name or client id.
+  let ApprovedActors = dynamic([]);
+  AzureDevOpsAuditing
+  | where TimeGenerated > ago(2h)
+  | where OperationName in ("Git.RefUpdatePoliciesBypassed", "Policy.PolicyConfigRemoved")
+  | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time()
+  | where Actor !in~ (ApprovedActors)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(IngestedAt), Events = count(), Repositories = make_set(tostring(Data.RepoName), 20), Descriptions = make_set(Details, 20)
+      by Actor, IpAddress, OperationName, Organisation = ScopeDisplayName, ProjectName
+  | where LastIngested > ago(1h)
+  | extend RepositoryList = strcat_array(Repositories, ", ")
+  | project TimeGenerated = EndTime, StartTime, Actor, IpAddress, OperationName, Organisation, ProjectName, Events, RepositoryList, Descriptions
+false_positives:
+  - Emergency hotfixes approved by the change process.
+  - Policy clean-up when a repository is retired.
+references:
+  - https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-policies
+  - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
+  - https://attack.mitre.org/techniques/T1195/002/

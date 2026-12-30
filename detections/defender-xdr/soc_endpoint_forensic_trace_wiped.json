@@ -1,0 +1,48 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "6c1d0081-43db-5e56-a565-ce2a4960a12a",
+  "displayName": "USN Change Journal or PowerShell History Deleted to Hide Activity",
+  "description": "Detects the NTFS change journal being deleted with fsutil usn deletejournal, and the PowerShell command history file (ConsoleHost_history.txt) being deleted. Attackers remove both to hide which files they touched and which commands they ran. Event log clearing is covered by Windows Event Log Cleared or Disabled by Command. ISM controls: ISM-0580, ISM-1405, ISM-1623, ISM-1228.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "let Commands = DeviceProcessEvents\n    | where FileName =~ \"fsutil.exe\" and ProcessCommandLine has \"usn\" and ProcessCommandLine has \"deletejournal\"\n    | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, Evidence = ProcessCommandLine;\nlet History = DeviceFileEvents\n    | where ActionType == \"FileDeleted\" and FileName =~ \"ConsoleHost_history.txt\"\n    | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Evidence = strcat(\"PowerShell history deleted by \", InitiatingProcessCommandLine);\nunion Commands, History\n| summarize arg_max(Timestamp, ReportId), StartTime = min(Timestamp), Actions = count(), Evidence = strcat_array(make_set(Evidence, 25), \" | \")\n    by DeviceId, DeviceName, AccountName\n| extend Evidence = substring(Evidence, 0, 1500)"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "USN Change Journal or PowerShell History Deleted to Hide Activity",
+      "description": "Detects the NTFS change journal being deleted with fsutil usn deletejournal, and the PowerShell command history file (ConsoleHost_history.txt) being deleted. Attackers remove both to hide which files they touched and which commands they ran. Event log clearing is covered by Windows Event Log Cleared or Disabled by Command. ISM controls: ISM-0580, ISM-1405, ISM-1623, ISM-1228.",
+      "severity": "medium",
+      "recommendedActions": "Collect an investigation package now, before more evidence is lost, and review what the account did on the device (ISM controls: ISM-0580, ISM-1405, ISM-1623, ISM-1228).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1070",
+              "subTechniques": [
+                "T1070.003",
+                "T1070.004"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ]
+      }
+    }
+  }
+}

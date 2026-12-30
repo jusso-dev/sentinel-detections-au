@@ -1,0 +1,54 @@
+id: a7e0dd39-2a97-571a-bfa8-3139892e5164
+name: LLM API Traffic Alongside Bursts of Reconnaissance Tools on One Device
+description: 'Correlates a device that makes five or more connections to a large language model API (Anthropic,
+  OpenAI, Google Gemini, OpenRouter, DeepSeek, Groq or Together) while it also runs three or more reconnaissance,
+  Active Directory discovery or exploitation tools in the same 15-minute block. This is the pattern of
+  an autonomous agent that asks a model what to do next and then runs the tool. Add approved AppSec and
+  red-team devices to ApprovedDevices. Related rule: ''AI Agent Runtime Orchestrating Several Offensive
+  Tools at Machine Speed''. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+- CommandAndControl
+relevantTechniques:
+- T1046
+- T1087
+- T1071.001
+query: "// Approved AppSec or red-team devices, by DeviceName. Empty by default.\nlet ApprovedDevices\
+  \ = dynamic([]);\nlet LlmDomains = dynamic([\"api.anthropic.com\", \"api.openai.com\", \"generativelanguage.googleapis.com\"\
+  , \"openrouter.ai\", \"api.deepseek.com\", \"api.groq.com\", \"api.together.xyz\"]);\nlet LlmActiveHosts\
+  \ = DeviceNetworkEvents\n    | where RemoteUrl has_any (LlmDomains)\n    | summarize LlmConnections\
+  \ = count(), LlmEndpointSet = make_set(RemoteUrl, 10) by DeviceId, DeviceName, Window = bin(TimeGenerated,\
+  \ 15m);\nlet ToolActiveHosts = DeviceProcessEvents\n    | where FileName in~ (\"nmap\", \"nmap.exe\"\
+  , \"sqlmap\", \"nuclei\", \"ffuf\", \"gobuster\", \"nikto\", \"hydra\", \"msfconsole\", \"netexec\"\
+  , \"crackmapexec\", \"certipy\", \"impacket\", \"whoami.exe\", \"nltest.exe\", \"dsquery.exe\", \"adfind.exe\"\
+  )\n    | summarize ToolRuns = count(), ToolSet = make_set(FileName, 15), LastSeen = max(TimeGenerated)\
+  \ by DeviceId, Window = bin(TimeGenerated, 15m);\nLlmActiveHosts\n| join kind=inner ToolActiveHosts\
+  \ on DeviceId, Window\n| where LlmConnections >= 5 and ToolRuns >= 3\n| where DeviceName !in~ (ApprovedDevices)\n\
+  | project TimeGenerated = LastSeen, DeviceId, DeviceName, LlmConnections, LlmEndpoints = strcat_array(LlmEndpointSet,\
+  \ \", \"), ToolRuns, Tools = strcat_array(ToolSet, \", \")\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceNetworkEvents
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+customDetails:
+  LlmConnections: LlmConnections
+  LlmEndpoints: LlmEndpoints
+  ToolRuns: ToolRuns
+  Tools: Tools
+eventGroupingSettings:
+  aggregationKind: SingleAlert

@@ -1,0 +1,71 @@
+id: 6fb2dac9-5d19-5628-ba91-fec695d1d147
+name: 'Kerberoasting: Burst of Service Tickets for User-Based Service Accounts'
+description: >-
+  Detects one account requesting service tickets for many user-based service accounts within 10
+  minutes: three or more with RC4 encryption, or 15 or more with any encryption type, which also
+  catches AES roasting. The tickets can be cracked offline to recover service account passwords.
+  Computer accounts and krbtgt are ignored. Needs the Audit Kerberos Service Ticket Operations
+  subcategory on domain controllers. Add vulnerability scanners to ApprovedSources.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT2H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1558
+  - T1558.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIP
+custom_details:
+  Services: Services
+  Rc4Services: Rc4Services
+  RequestedBy: RequestedBy
+event_grouping: AlertPerResult
+query: |
+  let ApprovedSources = dynamic([]);  // vulnerability scanner addresses
+  SecurityEvent
+  | where TimeGenerated > ago(75m)
+  | where EventID == 4769
+  | extend TicketService = extract(@'Name="ServiceName">([^<]*)<', 1, EventData), RequestedBy = extract(@'Name="TargetUserName">([^<]*)<', 1, EventData),
+      Encryption = extract(@'Name="TicketEncryptionType">([^<]*)<', 1, EventData), TicketStatus = extract(@'Name="Status">([^<]*)<', 1, EventData),
+      SourceIP = replace_string(extract(@'Name="IpAddress">([^<]*)<', 1, EventData), "::ffff:", "")
+  | where TicketStatus == "0x0" and TicketService !endswith "$" and TicketService !~ "krbtgt" and RequestedBy !contains "$@"
+  | where SourceIP !in (ApprovedSources)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Services = dcount(TicketService),
+      Rc4Services = dcountif(TicketService, Encryption in~ ("0x17", "0x18")), ServiceAccounts = make_set(TicketService, 50)
+      by RequestedBy, SourceIP, bin(TimeGenerated, 10m)
+  | where Rc4Services >= 3 or Services >= 15
+  | summarize StartTime = min(StartTime), EndTime = max(EndTime), Services = max(Services), Rc4Services = max(Rc4Services), ServiceAccounts = make_set(ServiceAccounts, 50)
+      by RequestedBy, SourceIP
+  | extend AccountName = tostring(split(RequestedBy, "@")[0])
+false_positives:
+  - Vulnerability scanners and service account audit tools.
+  - Legacy applications that open many services at once with RC4 tickets.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4769
+  - https://attack.mitre.org/techniques/T1558/003/
+  - https://www.cyber.gov.au/sites/default/files/2026-10/Detecting%20and%20mitigating%20Active%20Directory%20compromises%20(August%202026).pdf

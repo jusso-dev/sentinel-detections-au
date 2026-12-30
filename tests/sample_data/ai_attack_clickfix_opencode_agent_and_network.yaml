@@ -1,0 +1,59 @@
+rule: detections/rules/ai_attack_clickfix_opencode_agent_and_network.yaml
+positive_cases:
+  - name: OpenCode runs from the campaign folder with automatic approval
+    tables:
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-20T04:00:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          AccountName: jcitizen
+          AccountDomain: contoso
+          FileName: opencode.exe
+          FolderPath: C:\Users\jcitizen\AppData\Local\PDFViewer\opencode\opencode.exe
+          ProcessCommandLine: opencode.exe run --auto
+          InitiatingProcessFileName: powershell.exe
+          InitiatingProcessCommandLine: powershell -WindowStyle Hidden -File C:\Users\jcitizen\AppData\Local\PDFViewer\run-ai.ps1
+          ReportId: 8001
+      DeviceNetworkEvents: []
+  - name: Extension connects to the WebSocket command channel
+    tables:
+      DeviceProcessEvents: []
+      DeviceNetworkEvents:
+        - Timestamp: '2026-12-20T04:01:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          InitiatingProcessAccountName: jcitizen
+          InitiatingProcessAccountDomain: contoso
+          InitiatingProcessFileName: msedge.exe
+          InitiatingProcessCommandLine: msedge.exe --type=renderer
+          RemoteIP: 203.0.113.50
+          RemotePort: 8791
+          RemoteUrl: wln.ink
+          ReportId: 8002
+negative_cases:
+  - name: Developer runs OpenCode from a terminal in the normal install folder
+    tables:
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-20T04:00:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d2
+          DeviceName: dev-au-02.contoso.example
+          AccountName: dev.user
+          AccountDomain: contoso
+          FileName: opencode.exe
+          FolderPath: C:\Users\dev.user\AppData\Roaming\npm\node_modules\opencode-ai\bin\opencode.exe
+          ProcessCommandLine: opencode
+          InitiatingProcessFileName: WindowsTerminal.exe
+          InitiatingProcessCommandLine: WindowsTerminal.exe
+          ReportId: 8003
+      DeviceNetworkEvents:
+        - Timestamp: '2026-12-20T04:01:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d2
+          DeviceName: dev-au-02.contoso.example
+          InitiatingProcessAccountName: dev.user
+          InitiatingProcessAccountDomain: contoso
+          InitiatingProcessFileName: opencode.exe
+          InitiatingProcessCommandLine: opencode
+          RemoteIP: 198.51.100.20
+          RemotePort: 443
+          RemoteUrl: api.example.com
+          ReportId: 8004
