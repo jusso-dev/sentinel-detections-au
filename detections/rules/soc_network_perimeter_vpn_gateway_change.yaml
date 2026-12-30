@@ -1,0 +1,97 @@
+id: 4ee50964-a99d-5b86-a8f8-f87fa87a7619
+name: Azure VPN or ExpressRoute Gateway Configuration Changed
+description: Detects changes to Azure VPN gateways, point-to-site and Virtual WAN VPN gateways, VPN server
+  configurations, local network gateways, gateway connections and ExpressRoute circuit authorisations,
+  and generation of VPN client packages. New point-to-site address pools, trusted root certificates,
+  RADIUS or Entra ID authentication settings, site-to-site connections or circuit authorisations give
+  lasting network access into Azure that does not depend on a user account staying enabled. Each
+  operation is reported once with the start of the request body. If a threat intelligence feed writes to
+  ThreatIntelIndicators, a matching caller address is added to ThreatIntelMatch; the rule fires either
+  way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - Persistence
+techniques:
+  - T1133
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - AzureActivity
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Operation: OperationNameValue
+  SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
+  AzureActivity
+  | where TimeGenerated > ago(1h)
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+  | where OperationNameValue in~ (
+      "Microsoft.Network/virtualNetworkGateways/write",
+      "Microsoft.Network/connections/write",
+      "Microsoft.Network/localNetworkGateways/write",
+      "Microsoft.Network/vpnGateways/write",
+      "Microsoft.Network/p2sVpnGateways/write",
+      "Microsoft.Network/vpnServerConfigurations/write",
+      "Microsoft.Network/expressRouteCircuits/authorizations/write",
+      "Microsoft.Network/virtualNetworkGateways/generatevpnclientpackage/action",
+      "Microsoft.Network/virtualNetworkGateways/generatevpnprofile/action")
+  // The request body is only logged on the Start event of a write, so merge events by CorrelationId.
+  | extend Body = tostring(Properties_d.requestbody)
+  | summarize
+      TimeGenerated = min(TimeGenerated),
+      Statuses = make_set(ActivityStatusValue, 5),
+      RequestBody = take_anyif(substring(Body, 0, 1500), isnotempty(Body))
+      by CorrelationId, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId, OperationNameValue
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, Statuses,
+      RequestBody, CorrelationId, ThreatIntelMatch
+false_positives:
+  - Planned network changes such as new branch offices, certificate renewals and gateway upgrades. Confirm
+    the change against a change record.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-about
+  - https://learn.microsoft.com/en-us/azure/role-based-access-control/permissions/networking
+  - https://attack.mitre.org/techniques/T1133/

@@ -1,0 +1,80 @@
+id: 235f3207-9367-5722-955a-49dfbed17b19
+name: Spike in Azure Firewall Denies for One Internal Host
+description: 'Detects an internal host whose outbound connections Azure Firewall denied 100 or more times
+  in the last hour, when that is at least four standard deviations above its hourly average over the previous
+  week, or the host had no denies in that week. Malware that cannot reach its command and control servers,
+  worms and scanners keep retrying, which shows up as a sudden run of denies from one source. Both network
+  rule and application rule denies are counted, with sample destinations. If a threat intelligence feed
+  writes to ThreatIntelIndicators, sample destinations that match an indicator are added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+- Discovery
+relevantTechniques:
+- T1071
+- T1046
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"domain-name:value\")\n| summarize arg_max(TimeGenerated,\
+  \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked)\
+  \ and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct TiKey = tolower(ObservableValue);\n\
+  let TiValues = toscalar(Indicators | summarize make_set(TiKey));\nlet Denies = union isfuzzy=true\n\
+  \    (AZFWNetworkRule\n    | where TimeGenerated > ago(8d)\n    | where Action =~ \"Deny\"\n    | project\
+  \ TimeGenerated, SourceIp, Dest = strcat(DestinationIp, \":\", tostring(DestinationPort)), DestIpVal\
+  \ = DestinationIp, DestFqdnVal = \"\"),\n    (AZFWApplicationRule\n    | where TimeGenerated > ago(8d)\n\
+  \    | where Action =~ \"Deny\"\n    | extend IsIp = isnotnull(parse_ipv4(Fqdn))\n    | project TimeGenerated,\
+  \ SourceIp, Dest = Fqdn, DestIpVal = iff(IsIp, Fqdn, \"\"), DestFqdnVal = iff(IsIp, \"\", tolower(Fqdn)));\n\
+  let Baseline = Denies\n| where TimeGenerated < ago(1h)\n| summarize HourDenies = count() by SourceIp,\
+  \ Hour = bin(TimeGenerated, 1h)\n| summarize Avg = avg(HourDenies), Std = stdev(HourDenies) by SourceIp;\n\
+  Denies\n| where TimeGenerated >= ago(1h)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n   \
+  \ Denies = count(),\n    DistinctDests = dcount(Dest),\n    Samples = make_set(Dest, 15),\n    SampleDestIps\
+  \ = make_set_if(DestIpVal, isnotempty(DestIpVal), 15),\n    SampleDestFqdns = make_set_if(DestFqdnVal,\
+  \ isnotempty(DestFqdnVal), 15)\n    by SourceIp\n| join kind=leftouter Baseline on SourceIp\n| extend\
+  \ NewSource = isnull(Avg)\n| extend Avg = coalesce(Avg, 0.0), Std = coalesce(Std, 0.0)\n| extend ZScore\
+  \ = round((Denies - Avg) / iff(Std == 0, 1.0, Std), 1)\n| where Denies >= 100 and (ZScore >= 4 or NewSource)\n\
+  | extend TiIps = set_intersect(SampleDestIps, TiValues), TiDomains = set_intersect(SampleDestFqdns,\
+  \ TiValues)\n| extend\n    BaselineAvg = round(Avg, 0),\n    PrimaryDestIP = iff(array_length(TiIps)\
+  \ > 0, tostring(TiIps[0]), tostring(SampleDestIps[0])),\n    PrimaryDomain = iff(array_length(TiDomains)\
+  \ > 0, tostring(TiDomains[0]), tostring(SampleDestFqdns[0])),\n    ThreatIntelMatch = strcat_array(set_union(TiIps,\
+  \ TiDomains), \", \"),\n    SampleList = strcat_array(Samples, \", \")\n| project TimeGenerated, SourceIp,\
+  \ Denies, DistinctDests, BaselineAvg, ZScore, NewSource, PrimaryDestIP, PrimaryDomain, SampleList,\n\
+  \    SampleDestIps, SampleDestFqdns, ThreatIntelMatch\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWNetworkRule
+  - AZFWApplicationRule
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIp
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryDestIP
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: PrimaryDomain
+customDetails:
+  Denies: Denies
+  DistinctDestinations: DistinctDests
+  BaselineAverage: BaselineAvg
+  ZScore: ZScore
+  NewSource: NewSource
+  Samples: SampleList
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

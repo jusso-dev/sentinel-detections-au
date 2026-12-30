@@ -1,0 +1,105 @@
+id: 75d1c301-6e1e-5253-a80f-d04913caa995
+name: Burst of Failed DNS Lookups From One Client (Possible DGA Malware)
+description: Detects one client receiving 200 or more NXDOMAIN (name does not exist) answers in an hour,
+  for at least half of its lookups and across 100 or more different names. Malware that uses a domain
+  generation algorithm tries hundreds of random names until it finds the one its operator registered,
+  which produces this burst of failures. The rule reads DNS server logs normalised to ASimDnsActivityLogs
+  and Azure Firewall DNS proxy logs (AZFWDnsQuery). If a threat intelligence feed writes to
+  ThreatIntelIndicators, sample names that match an indicator are added to ThreatIntelMatch; the rule
+  fires either way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1568.002
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - ASimDnsActivityLogs
+  - AZFWDnsQuery
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: ASimDnsActivityLogs
+    data_types:
+      - ASimDnsActivityLogs
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWDnsQuery
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIP
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: PrimaryDomain
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  Queries: Queries
+  NxDomain: NxDomain
+  NxRatio: NxRatio
+  DistinctNames: DistinctNames
+  LogSources: LogSourceList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("domain-name:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | distinct DomainKey = tolower(ObservableValue);
+  let TiDomains = toscalar(Indicators | summarize make_set(DomainKey));
+  union isfuzzy=true
+      (ASimDnsActivityLogs
+      | where TimeGenerated > ago(1h)
+      | project TimeGenerated, ClientIP = SrcIpAddr, QueryName = DnsQuery, ResponseCode = EventResultDetails,
+          LogSource = "DNS server", ResourceId = _ResourceId),
+      (AZFWDnsQuery
+      | where TimeGenerated > ago(1h)
+      | project TimeGenerated, ClientIP = SourceIp, QueryName, ResponseCode,
+          LogSource = "Azure Firewall DNS proxy", ResourceId = _ResourceId)
+  | extend QueryName = tolower(trim_end(@"\.", QueryName))
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Queries = count(),
+      NxDomain = countif(ResponseCode =~ "NXDOMAIN"),
+      DistinctNames = dcount(QueryName),
+      Samples = make_set_if(QueryName, ResponseCode =~ "NXDOMAIN", 10),
+      LogSources = make_set(LogSource, 2),
+      Firewall = take_anyif(ResourceId, LogSource == "Azure Firewall DNS proxy")
+      by ClientIP
+  | extend NxRatio = round(todouble(NxDomain) / Queries, 2)
+  | where NxDomain >= 200 and NxRatio >= 0.5 and DistinctNames >= 100
+  | extend TiHits = set_intersect(Samples, TiDomains)
+  | extend
+      PrimaryDomain = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Samples[0])),
+      ThreatIntelMatch = strcat_array(TiHits, ", "),
+      LogSourceList = strcat_array(LogSources, ", ")
+  | project TimeGenerated, ClientIP, Queries, NxDomain, NxRatio, DistinctNames, PrimaryDomain, Samples, LogSourceList, Firewall, ThreatIntelMatch
+false_positives:
+  - Misconfigured applications or DNS search suffixes that repeatedly look up names that do not exist.
+  - Security tools that test random names, and browsers probing for captive portals or DNS hijacking.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/asimdnsactivitylogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwdnsquery
+  - https://attack.mitre.org/techniques/T1568/002/

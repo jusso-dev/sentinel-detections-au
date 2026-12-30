@@ -1,0 +1,91 @@
+id: 152176d3-895c-5fe3-a3a3-0487940ed03a
+name: Internal Host Scanning Many Azure Hosts or Ports
+description: Detects one private address in Azure, or connected over VPN or ExpressRoute, reaching 50 or
+  more internal hosts, 100 or more ports, or causing 200 or more denied flows across at least 10 hosts in
+  an hour. This east-west sweep is how attackers and worms map a network after the first foothold. Add
+  approved vulnerability scanners and monitoring servers to ApprovedScanners. Related rule One Device
+  Connecting to Many Hosts Over Administrative Ports detects similar behaviour from Defender for Endpoint
+  data.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Discovery
+techniques:
+  - T1046
+  - T1018
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SrcIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryDestIP
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: SrcHost
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: PrimaryDestHost
+custom_details:
+  DistinctHosts: DistinctDestHosts
+  DistinctPorts: DistinctDestPorts
+  DeniedFlows: DeniedFlows
+  AllowedFlows: AllowedFlows
+  SamplePorts: PortList
+  FlowTypes: FlowTypeList
+event_grouping: AlertPerResult
+query: |
+  // Addresses of approved vulnerability scanners and monitoring servers, for example "10.1.2.3".
+  let ApprovedScanners = dynamic([]);
+  NTANetAnalytics
+  | where TimeGenerated > ago(1h) and SubType == "FlowLog"
+  | where FlowType in ("IntraVNet", "InterVNet", "S2S", "P2S", "UnknownPrivate", "Unknown Private")
+  | where isnotempty(SrcIp) and not(SrcIp in (ApprovedScanners))
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      DistinctDestHosts = dcount(DestIp),
+      DistinctDestPorts = dcount(DestPort),
+      DeniedFlows = sum(DeniedOutFlows + DeniedInFlows),
+      AllowedFlows = sum(AllowedOutFlows + AllowedInFlows),
+      SamplePorts = make_set(tostring(DestPort), 30),
+      SampleHosts = make_set_if(DestIp, isnotempty(DestIp), 30),
+      SampleDestVms = make_set_if(DestVm, isnotempty(DestVm), 15),
+      FlowTypes = make_set(FlowType, 5)
+      by SrcIp, SrcVm, SrcSubnet
+  | where DistinctDestHosts >= 50 or DistinctDestPorts >= 100 or (DeniedFlows >= 200 and DistinctDestHosts >= 10)
+  | extend
+      SrcHost = tostring(split(SrcVm, "/")[1]),
+      PrimaryDestIP = tostring(SampleHosts[0]),
+      PrimaryDestHost = tostring(split(tostring(SampleDestVms[0]), "/")[1]),
+      PortList = strcat_array(SamplePorts, ", "),
+      FlowTypeList = strcat_array(FlowTypes, ", ")
+  | project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, DistinctDestHosts, DistinctDestPorts, DeniedFlows, AllowedFlows,
+      PortList, SampleHosts, PrimaryDestIP, PrimaryDestHost, FlowTypeList
+false_positives:
+  - Vulnerability scanners, network monitoring, backup and asset discovery tools. Add their addresses to
+    ApprovedScanners.
+  - Domain controllers, load balancer health probes and configuration management servers that talk to many
+    hosts.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/ntanetanalytics
+  - https://attack.mitre.org/techniques/T1046/
+  - https://attack.mitre.org/techniques/T1018/

@@ -1,0 +1,95 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/31338ac8-f4dd-5e7e-a002-739ab5e1132d')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/31338ac8-f4dd-5e7e-a002-739ab5e1132d')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Internet Brute Force to an Azure Admin Port Followed by a Long Session",
+        "description": "Detects a public address opening many flows to an RDP, SSH or WinRM port on an Azure workload within an hour, where at least one flow was allowed and carried a large amount of data. Many short connections followed by a long, data-heavy session is the network pattern of a password guessing attack that succeeded. Confirm with Windows logon events (type 10) or sshd logs on the target. The rule needs VNet flow logs with Traffic Analytics. If a threat intelligence feed writes to ThreatIntelIndicators, a matching source address is added to ThreatIntelMatch; the rule fires either way. Related rules SSH Brute Force Followed by a Successful Logon and Device Logon Brute Force Followed by Success detect the same attack from host logs. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\")\n| where FlowDirection == \"I\" and DestPort in (22, 3389, 5985, 5986)\n// Each public address entry is IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn.\n| extend PubList = split(SrcPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend P = split(PubEntry, \"|\")\n| extend RawPubIp = tostring(P[0]), Started = tolong(P[1]), OutBytes = tolong(P[5]), InBytes = tolong(P[6])\n| extend SourcePublicIp = iff(isnotempty(RawPubIp), RawPubIp, SrcIp),\n    FlowStarts = iff(isnotempty(RawPubIp), Started, AllowedInFlows + DeniedInFlows),\n    FlowBytes = iff(isnotempty(RawPubIp), InBytes + OutBytes, BytesSrcToDest + BytesDestToSrc)\n| where isnotempty(SourcePublicIp)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    FlowsStarted = sum(FlowStarts),\n    MaxBytesOneRecord = max(FlowBytes),\n    TotalBytes = sum(FlowBytes),\n    Allowed = countif(FlowStatus == \"A\")\n    by SourcePublicIp, DestIp, DestVm, DestPort, Country\n| where FlowsStarted >= 50 and Allowed > 0 and MaxBytesOneRecord >= 500000\n| extend IpKey = tolower(SourcePublicIp), DestHost = tostring(split(DestVm, \"/\")[1])\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, SourcePublicIp, Country, DestIp, DestHost, DestVm, DestPort, FlowsStarted, Allowed,\n    MaxBytesOneRecord, TotalBytes, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1110",
+          "T1133",
+          "T1021"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "DestPort": "DestPort",
+          "FlowsStarted": "FlowsStarted",
+          "MaxSessionBytes": "MaxBytesOneRecord",
+          "Country": "Country",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourcePublicIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DestIp"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DestHost"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

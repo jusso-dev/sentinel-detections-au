@@ -1,0 +1,111 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/971d5dec-12ef-5aae-8494-6822a9081091')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/971d5dec-12ef-5aae-8494-6822a9081091')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Bastion Session From a New Address, to a New Target or Out of Hours",
+        "description": "Detects an Azure Bastion session where the user connected from a client address they have not used in the previous fourteen days, reached a virtual machine they have not reached before, or connected outside business hours (07:00 to 19:00 local time). Bastion is the approved path into workloads, so stolen administrator accounts are used through it too. Users with no history are reported as new. Set UtcOffset to your time zone (10 hours for AEST, 11 hours during daylight saving) and adjust the business hours to suit. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Hours ahead of UTC for business hours: 10h for AEST, 11h during daylight saving.\nlet UtcOffset = 10h;\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nlet Baseline = MicrosoftAzureBastionAuditLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| extend User = tolower(iff(isnotempty(UserEmail), UserEmail, UserName))\n| summarize KnownIPs = make_set(ClientIpAddress, 200), KnownTargets = make_set(tolower(TargetResourceId), 200) by User;\nMicrosoftAzureBastionAuditLogs\n| where TimeGenerated > ago(1h)\n| extend User = tolower(iff(isnotempty(UserEmail), UserEmail, UserName))\n| join kind=leftouter Baseline on User\n| extend\n    NewIP = isnull(KnownIPs) or not(set_has_element(KnownIPs, ClientIpAddress)),\n    NewTarget = isnull(KnownTargets) or not(set_has_element(KnownTargets, tolower(TargetResourceId))),\n    LocalHour = hourofday(TimeGenerated + UtcOffset)\n| extend OffHours = LocalHour < 7 or LocalHour >= 19\n| where NewIP or NewTarget or OffHours\n| extend IpKey = tolower(ClientIpAddress), AccountName = tostring(split(User, \"@\")[0]), AccountUPNSuffix = tostring(split(User, \"@\")[1])\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, User, AccountName, AccountUPNSuffix, ClientIpAddress, Protocol, TargetResourceId, TargetVMIPAddress,\n    OperationName, NewIP, NewTarget, OffHours, UserAgent, Message, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1133",
+          "T1021",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "Protocol": "Protocol",
+          "NewAddress": "NewIP",
+          "NewTarget": "NewTarget",
+          "OutOfHours": "OffHours",
+          "Operation": "OperationName",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "UPNSuffix",
+                "columnName": "AccountUPNSuffix"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "TargetVMIPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "TargetResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

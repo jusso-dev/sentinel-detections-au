@@ -1,0 +1,55 @@
+rule: detections/rules/soc_network_perimeter_risky_web_category_allowed.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Server reaches a Cloudflare quick tunnel
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.20.1.4
+          Fqdn: blue-river-example.trycloudflare.com
+          Action: Allow
+          WebCategory: Computers + Technology
+          RuleCollection: rc-allow-web
+          Rule: allow-https
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net/providers/Microsoft.Network/azureFirewalls/afw-hub
+  - name: Server reaches a newly registered domain in threat intelligence
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.20.1.5
+          Fqdn: login-update.example.net
+          Action: Allow
+          WebCategory: Newly Registered Domains
+          RuleCollection: rc-allow-web
+          Rule: allow-https
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net/providers/Microsoft.Network/azureFirewalls/afw-hub
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--1
+          ObservableKey: domain-name:value
+          ObservableValue: login-update.example.net
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
+negative_cases:
+  - name: Allowed request to a business site
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.20.1.4
+          Fqdn: www.contoso.example
+          Action: Allow
+          WebCategory: Business
+          RuleCollection: rc-allow-web
+          Rule: allow-https
+  - name: Tunnelling service blocked by the firewall
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.20.1.4
+          Fqdn: abc123.ngrok-free.app
+          Action: Deny
+          WebCategory: Uncategorized
+          RuleCollection: rc-deny-web
+          Rule: deny-risky

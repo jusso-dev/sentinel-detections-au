@@ -1,0 +1,93 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d86fe39d-f1d1-5c9f-8e5e-69e3d0342d84')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d86fe39d-f1d1-5c9f-8e5e-69e3d0342d84')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Large Outbound Data Transfer From an Azure Host to the Internet",
+        "description": "Detects an Azure host sending more than 1 GB to internet addresses in one hour, or more than 100 MB when that is over five times its usual hourly peak (the 95th percentile of the previous seven days). Unusual outbound volume from a server is a common sign of data theft. The rule checks the complete hour that ended an hour ago, so Traffic Analytics has time to process the flow logs and each hour is only checked once. If a threat intelligence feed writes to ThreatIntelIndicators, destinations that match an indicator are added to ThreatIntelMatch; the rule fires either way. Raise the thresholds for hosts that legitimately upload large amounts, such as backup or replication servers. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct IpKey = tolower(ObservableValue);\nlet TiIps = toscalar(Indicators | summarize make_set(IpKey));\nlet TargetHour = bin(ago(2h), 1h);\nlet Hourly = NTANetAnalytics\n| where TimeGenerated > ago(8d) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection == \"O\" and FlowStatus == \"A\"\n// Each public address entry is IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn.\n| extend PubList = split(DestPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend P = split(PubEntry, \"|\")\n| extend RawPubIp = tostring(P[0]), PubOutBytes = tolong(P[5])\n| extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp),\n    OutBytesVal = iff(isnotempty(RawPubIp), PubOutBytes, BytesSrcToDest)\n| summarize\n    OutBytes = sum(OutBytesVal),\n    Dests = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 20),\n    Ports = make_set(tostring(DestPort), 10),\n    Countries = make_set_if(Country, isnotempty(Country), 10)\n    by SrcIp, SrcVm, Hour = bin(FlowStartTime, 1h);\nlet Baseline = Hourly\n| where Hour < TargetHour\n| summarize P95 = percentile(OutBytes, 95) by SrcIp;\nHourly\n| where Hour == TargetHour\n| join kind=leftouter Baseline on SrcIp\n| extend P95 = coalesce(P95, 0.0)\n| where OutBytes > 1073741824 or (OutBytes > 104857600 and OutBytes > 5 * P95)\n| extend TiHits = set_intersect(Dests, TiIps)\n| extend\n    TimeGenerated = Hour,\n    OutMB = round(OutBytes / 1048576.0, 1),\n    BaselineP95MB = round(P95 / 1048576.0, 1),\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryDestIP = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Dests[0])),\n    ThreatIntelMatch = strcat_array(TiHits, \", \"),\n    DestList = strcat_array(Dests, \", \"),\n    PortList = strcat_array(Ports, \", \"),\n    CountryList = strcat_array(Countries, \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, OutMB, BaselineP95MB, PrimaryDestIP, DestList, PortList, CountryList, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Exfiltration"
+        ],
+        "techniques": [
+          "T1048",
+          "T1041"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "OutboundMB": "OutMB",
+          "BaselineP95MB": "BaselineP95MB",
+          "Destinations": "DestList",
+          "Ports": "PortList",
+          "Countries": "CountryList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

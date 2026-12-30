@@ -1,0 +1,86 @@
+rule: detections/rules/soc_network_flow_mgmt_port_exposed.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: RDP allowed from the internet
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: I
+          FlowStatus: A
+          SrcIp: ''
+          DestIp: 10.20.1.4
+          DestVm: rg-app/vm-app01
+          DestNic: rg-app/nic-app01
+          DestSubnet: rg-net/vnet-prod/snet-app
+          SrcPublicIps: 203.0.113.50|4|4|20|18|5000|9000 198.51.100.9|1|1|3|3|200|200
+          DestPort: 3389
+          Country: us
+          AclGroup: 00000000-0000-0000-0000-000000000000/rg-net/nsg-app
+          AclRule: AllowRdpAny
+          AllowedInFlows: 5
+          BytesSrcToDest: 5200
+  - name: SSH allowed from an address in threat intelligence
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: I
+          FlowStatus: A
+          SrcIp: ''
+          DestIp: 10.20.1.5
+          DestVm: rg-app/vm-lnx01
+          DestNic: rg-app/nic-lnx01
+          DestSubnet: rg-net/vnet-prod/snet-app
+          SrcPublicIps: 198.51.100.9|1|1|3|3|200|200
+          DestPort: 22
+          Country: nl
+          AclGroup: 00000000-0000-0000-0000-000000000000/rg-net/nsg-app
+          AclRule: AllowSshAny
+          AllowedInFlows: 1
+          BytesSrcToDest: 200
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.9
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
+negative_cases:
+  - name: RDP from the internet denied by the network security group
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: I
+          FlowStatus: D
+          SrcIp: ''
+          DestIp: 10.20.1.4
+          DestVm: rg-app/vm-app01
+          SrcPublicIps: 203.0.113.50|4|0|4|0|300|0
+          DestPort: 3389
+          AclRule: DenyAllInBound
+          AllowedInFlows: 0
+          DeniedInFlows: 4
+          BytesSrcToDest: 300
+  - name: HTTPS allowed from the internet
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: I
+          FlowStatus: A
+          SrcIp: ''
+          DestIp: 10.20.1.6
+          DestVm: rg-web/vm-web01
+          SrcPublicIps: 203.0.113.60|4|4|20|18|5000|9000
+          DestPort: 443
+          AclRule: AllowHttpsInbound
+          AllowedInFlows: 4
+          BytesSrcToDest: 5000

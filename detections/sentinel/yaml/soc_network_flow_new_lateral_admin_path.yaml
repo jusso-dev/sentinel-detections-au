@@ -1,0 +1,60 @@
+id: 6804d6dc-b498-55b2-ad0f-ed1b451bb766
+name: New East-West Remote Administration Path Between Azure Hosts
+description: 'Detects allowed SSH, RPC, SMB, RDP or WinRM flows between two Azure virtual networks or
+  within one, where the source, destination and port combination was not seen in the previous fourteen
+  days. Attackers who gain one host reuse credentials to move to others over these protocols, so a first-time
+  administrative path is worth a look, especially from application servers that do not normally manage
+  other hosts. Results are grouped per source with the new peers. Expect noise after new deployments;
+  exclude management subnets or jump hosts that legitimately reach many hosts. ISM controls: ISM-0580,
+  ISM-1228, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- LateralMovement
+relevantTechniques:
+- T1021
+- T1570
+query: "let LateralPorts = dynamic([22, 135, 445, 3389, 5985, 5986]);\nlet Baseline = NTANetAnalytics\n\
+  | where TimeGenerated between (ago(14d) .. ago(1h)) and SubType == \"FlowLog\"\n| where FlowType in\
+  \ (\"IntraVNet\", \"InterVNet\") and DestPort in (LateralPorts) and FlowStatus == \"A\"\n| distinct\
+  \ SrcIp, DestIp, DestPort;\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\
+  \n| where FlowType in (\"IntraVNet\", \"InterVNet\") and DestPort in (LateralPorts) and FlowStatus ==\
+  \ \"A\"\n| join kind=leftanti Baseline on SrcIp, DestIp, DestPort\n| summarize\n    TimeGenerated =\
+  \ max(TimeGenerated),\n    NewPeers = dcount(DestIp),\n    DestIps = make_set_if(DestIp, isnotempty(DestIp),\
+  \ 20),\n    DestVms = make_set_if(DestVm, isnotempty(DestVm), 20),\n    Ports = make_set(tostring(DestPort),\
+  \ 10),\n    TotalBytes = sum(BytesSrcToDest + BytesDestToSrc)\n    by SrcIp, SrcVm, SrcSubnet\n| extend\n\
+  \    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryDestIP = tostring(DestIps[0]),\n    PrimaryDestHost\
+  \ = tostring(split(tostring(DestVms[0]), \"/\")[1]),\n    PortList = strcat_array(Ports, \", \"),\n\
+  \    DestList = strcat_array(DestIps, \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet,\
+  \ NewPeers, DestIps, DestVms, PrimaryDestIP, PrimaryDestHost,\n    PortList, DestList, TotalBytes\n"
+version: 1.0.0
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryDestIP
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: SrcHost
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: PrimaryDestHost
+customDetails:
+  NewPeers: NewPeers
+  Ports: PortList
+  Destinations: DestList
+  TotalBytes: TotalBytes
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

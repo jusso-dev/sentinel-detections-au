@@ -1,0 +1,80 @@
+id: 0e52c942-0ce0-5f37-8494-a14f7174da8f
+name: Azure Traffic With Private Addresses Not Mapped to Any Known Network
+description: Detects allowed flows in the last day where Traffic Analytics could not map a private address
+  to any Azure virtual network or connected site (flow types UnknownPrivate and Unknown). Traffic to
+  private ranges that are not part of the documented topology can mean an unapproved VNet peering, a
+  shadow VPN or tunnel, a rogue appliance, or an attacker reaching into a network the organisation does not
+  manage. It can also mean a site is simply missing from Traffic Analytics, so the first results are
+  useful for cleaning up the topology. Results are grouped per source, destination and direction.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Low
+status: experimental
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Discovery
+  - LateralMovement
+techniques:
+  - T1046
+  - T1021
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SrcIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: DestIp
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: SrcHost
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: DestHost
+custom_details:
+  FlowType: FlowTypeList
+  Direction: FlowDirection
+  Flows: Flows
+  Bytes: Bytes
+  Ports: PortList
+  ConnectionType: ConnectionType
+event_grouping: SingleAlert
+query: |
+  NTANetAnalytics
+  | where TimeGenerated > ago(1d) and SubType == "FlowLog"
+  | where FlowType in ("UnknownPrivate", "Unknown Private", "Unknown")
+  | where FlowStatus == "A"
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Flows = sum(AllowedInFlows + AllowedOutFlows),
+      Bytes = sum(BytesSrcToDest + BytesDestToSrc),
+      Ports = make_set(tostring(DestPort), 20),
+      FlowTypes = make_set(FlowType, 3)
+      by SrcIp, DestIp, FlowDirection, SrcVm, DestVm, ConnectionType
+  | extend
+      SrcHost = tostring(split(SrcVm, "/")[1]),
+      DestHost = tostring(split(DestVm, "/")[1]),
+      PortList = strcat_array(Ports, ", "),
+      FlowTypeList = strcat_array(FlowTypes, ", ")
+  | project TimeGenerated, SrcIp, SrcHost, DestIp, DestHost, FlowDirection, ConnectionType, FlowTypeList, Flows, Bytes, PortList
+false_positives:
+  - On-premises or partner ranges reached through VPN or ExpressRoute that are not defined as a local
+    network gateway or site in Traffic Analytics.
+  - Container, Kubernetes pod or overlay network ranges.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/ntanetanalytics
+  - https://attack.mitre.org/techniques/T1046/

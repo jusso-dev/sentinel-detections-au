@@ -16620,10 +16620,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Azure DDoS Protection Mitigation Triggered",
-        "description": "Detects Azure DDoS Protection starting mitigation for a protected public IP address. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects Azure DDoS Protection reporting an attack on a protected public IP address, either through a DDoS mitigation notification (DDoSProtectionNotifications diagnostic logs) or through the public IP metrics IfUnderDDoSAttack, PacketsDroppedDDoS and BytesDroppedDDoS sent to the workspace. The metrics still raise an alert when notification logs are not enabled. Results are grouped per public IP resource, with the signals seen. Check whether the protected service is still available and whether the attack hides other activity. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureDiagnostics\n| where Category == \"DDoSProtectionNotifications\"\n| where type_s =~ \"MitigationStarted\" or Message has_any (\"under DDoS attack\", \"mitigation started\")\n| project TimeGenerated, Resource, ResourceId, SubscriptionId, PublicIp = publicIpAddress_s, NotificationType = type_s, Message",
+        "query": "union isfuzzy=true\n    (AzureDiagnostics\n    | where TimeGenerated > ago(1h)\n    | where Category == \"DDoSProtectionNotifications\"\n    | extend NotificationType = tostring(column_ifexists(\"type_s\", \"\")), NotifiedIp = tostring(column_ifexists(\"publicIpAddress_s\", \"\"))\n    | where NotificationType =~ \"MitigationStarted\" or Message has_any (\"under DDoS attack\", \"mitigation started\")\n    | project TimeGenerated, Source = \"Notification\", ResourceId = _ResourceId, Resource, PublicIp = NotifiedIp,\n        Signal = NotificationType, Message),\n    (AzureMetrics\n    | where TimeGenerated > ago(1h)\n    | where ResourceProvider =~ \"MICROSOFT.NETWORK\"\n    | where MetricName in (\"IfUnderDDoSAttack\", \"PacketsDroppedDDoS\", \"BytesDroppedDDoS\")\n    | summarize TimeGenerated = max(TimeGenerated), MaxValue = max(Maximum), TotalValue = sum(Total) by ResourceId, Resource, MetricName\n    | where (MetricName == \"IfUnderDDoSAttack\" and MaxValue >= 1) or (MetricName in (\"PacketsDroppedDDoS\", \"BytesDroppedDDoS\") and TotalValue > 0)\n    | project TimeGenerated, Source = \"Metric\", ResourceId, Resource, PublicIp = \"\", Signal = MetricName,\n        Message = strcat(MetricName, \" maximum \", tostring(MaxValue), \", total \", tostring(TotalValue)))\n| extend ResourceId = tolower(ResourceId)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Signals = make_set(Signal, 10),\n    Sources = make_set(Source, 2),\n    PublicIp = take_anyif(PublicIp, isnotempty(PublicIp)),\n    Messages = make_set(Message, 5)\n    by ResourceId, Resource\n| extend SignalList = strcat_array(Signals, \", \"), SourceList = strcat_array(Sources, \", \")\n| project TimeGenerated, Resource, ResourceId, PublicIp, SignalList, SourceList, Messages",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -16649,7 +16649,11 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Signals": "SignalList",
+          "Sources": "SourceList"
         },
         "entityMappings": [
           {
@@ -16658,6 +16662,15 @@
               {
                 "identifier": "Address",
                 "columnName": "PublicIp"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }
@@ -16672,12 +16685,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Possible DNS Tunnelling",
-        "description": "Detects a client making many long and unique DNS queries, a sign of data being carried in DNS. ISM controls: ISM-0580, ISM-1405.",
+        "description": "Detects a client sending many unique, long subdomain lookups under one parent domain, or a large number of TXT, NULL, CNAME or MX lookups, which is how data and command and control traffic are carried inside DNS. The rule reads DNS server logs normalised to ASimDnsActivityLogs and Azure Firewall DNS proxy logs (AZFWDnsQuery), so it works with either source. It fires when one client looks up 100 or more unique subdomains of one parent domain with an average subdomain length of 25 characters or more, or 200 or more TXT, NULL, CNAME or MX lookups across 50 or more unique subdomains. Grouping by parent domain keeps content delivery and telemetry services with long host names from adding up across domains. Parent domains under two-letter country code zones such as com.au keep three labels. Reverse lookups and Microsoft domains are ignored. If a threat intelligence feed writes to ThreatIntelIndicators, a matching parent domain is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "ASimDnsActivityLogs\n| where strlen(DnsQuery) >= 60\n| where not(DnsQuery endswith \".in-addr.arpa\" or DnsQuery endswith \".ip6.arpa\" or DnsQuery endswith \".microsoft.com\" or DnsQuery endswith \".windows.net\")\n| summarize Queries = dcount(DnsQuery), Samples = make_set(DnsQuery, 10), LastSeen = max(TimeGenerated) by SrcIpAddr\n| where Queries >= 200\n| project TimeGenerated = LastSeen, ClientIP = SrcIpAddr, Queries, Samples",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"domain-name:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), \", \") by DomainKey = tolower(ObservableValue);\n// Second-level labels used under two-letter country code zones, such as com.au and gov.au.\nlet SecondLevel = dynamic([\"ac\", \"asn\", \"co\", \"com\", \"edu\", \"gov\", \"id\", \"net\", \"org\"]);\nunion isfuzzy=true\n    (ASimDnsActivityLogs\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, ClientIP = SrcIpAddr, QueryName = DnsQuery, QueryType = DnsQueryTypeName,\n        ResponseCode = EventResultDetails, LogSource = \"DNS server\", ResourceId = _ResourceId),\n    (AZFWDnsQuery\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, ClientIP = SourceIp, QueryName, QueryType, ResponseCode,\n        LogSource = \"Azure Firewall DNS proxy\", ResourceId = _ResourceId)\n| extend QueryName = tolower(trim_end(@\"\\.\", QueryName))\n| where not(QueryName endswith \".in-addr.arpa\" or QueryName endswith \".ip6.arpa\" or QueryName endswith \".microsoft.com\" or QueryName endswith \".windows.net\")\n| extend Labels = split(QueryName, \".\")\n| extend LabelCount = array_length(Labels)\n| where LabelCount >= 3\n| extend CountryZone = LabelCount >= 4 and tostring(Labels[LabelCount - 2]) in (SecondLevel) and strlen(tostring(Labels[LabelCount - 1])) == 2\n| extend ParentDomain = strcat_array(array_slice(Labels, iff(CountryZone, LabelCount - 3, LabelCount - 2), LabelCount - 1), \".\")\n| where strlen(QueryName) > strlen(ParentDomain) + 1\n| extend Sub = substring(QueryName, 0, strlen(QueryName) - strlen(ParentDomain) - 1)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Queries = count(),\n    UniqueSubdomains = dcount(Sub),\n    AvgSubLen = round(avg(strlen(Sub)), 1),\n    MaxSubLen = max(strlen(Sub)),\n    TxtOrNull = countif(QueryType in~ (\"TXT\", \"NULL\", \"CNAME\", \"MX\")),\n    NxDomain = countif(ResponseCode =~ \"NXDOMAIN\"),\n    Samples = make_set(QueryName, 5),\n    LogSources = make_set(LogSource, 2),\n    Firewall = take_anyif(ResourceId, LogSource == \"Azure Firewall DNS proxy\")\n    by ClientIP, ParentDomain\n| where (UniqueSubdomains >= 100 and AvgSubLen >= 25) or (TxtOrNull >= 200 and UniqueSubdomains >= 50)\n| extend DomainKey = ParentDomain, LogSourceList = strcat_array(LogSources, \", \")\n| lookup kind=leftouter Indicators on DomainKey\n| project TimeGenerated, ClientIP, ParentDomain, Queries, UniqueSubdomains, AvgSubLen, MaxSubLen, TxtOrNull, NxDomain, Samples,\n    LogSourceList, Firewall, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -16703,11 +16716,20 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1071.004"
         ],
+        "customDetails": {
+          "Queries": "Queries",
+          "UniqueSubdomains": "UniqueSubdomains",
+          "AvgSubdomainLength": "AvgSubLen",
+          "TxtNullCnameMx": "TxtOrNull",
+          "NxDomain": "NxDomain",
+          "LogSources": "LogSourceList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "IP",
@@ -16715,6 +16737,1170 @@
               {
                 "identifier": "Address",
                 "columnName": "ClientIP"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "ParentDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Firewall"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/31338ac8-f4dd-5e7e-a002-739ab5e1132d')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/31338ac8-f4dd-5e7e-a002-739ab5e1132d')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Internet Brute Force to an Azure Admin Port Followed by a Long Session",
+        "description": "Detects a public address opening many flows to an RDP, SSH or WinRM port on an Azure workload within an hour, where at least one flow was allowed and carried a large amount of data. Many short connections followed by a long, data-heavy session is the network pattern of a password guessing attack that succeeded. Confirm with Windows logon events (type 10) or sshd logs on the target. The rule needs VNet flow logs with Traffic Analytics. If a threat intelligence feed writes to ThreatIntelIndicators, a matching source address is added to ThreatIntelMatch; the rule fires either way. Related rules SSH Brute Force Followed by a Successful Logon and Device Logon Brute Force Followed by Success detect the same attack from host logs. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\")\n| where FlowDirection == \"I\" and DestPort in (22, 3389, 5985, 5986)\n// Each public address entry is IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn.\n| extend PubList = split(SrcPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend P = split(PubEntry, \"|\")\n| extend RawPubIp = tostring(P[0]), Started = tolong(P[1]), OutBytes = tolong(P[5]), InBytes = tolong(P[6])\n| extend SourcePublicIp = iff(isnotempty(RawPubIp), RawPubIp, SrcIp),\n    FlowStarts = iff(isnotempty(RawPubIp), Started, AllowedInFlows + DeniedInFlows),\n    FlowBytes = iff(isnotempty(RawPubIp), InBytes + OutBytes, BytesSrcToDest + BytesDestToSrc)\n| where isnotempty(SourcePublicIp)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    FlowsStarted = sum(FlowStarts),\n    MaxBytesOneRecord = max(FlowBytes),\n    TotalBytes = sum(FlowBytes),\n    Allowed = countif(FlowStatus == \"A\")\n    by SourcePublicIp, DestIp, DestVm, DestPort, Country\n| where FlowsStarted >= 50 and Allowed > 0 and MaxBytesOneRecord >= 500000\n| extend IpKey = tolower(SourcePublicIp), DestHost = tostring(split(DestVm, \"/\")[1])\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, SourcePublicIp, Country, DestIp, DestHost, DestVm, DestPort, FlowsStarted, Allowed,\n    MaxBytesOneRecord, TotalBytes, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1110",
+          "T1133",
+          "T1021"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "DestPort": "DestPort",
+          "FlowsStarted": "FlowsStarted",
+          "MaxSessionBytes": "MaxBytesOneRecord",
+          "Country": "Country",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourcePublicIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DestIp"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DestHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/cfc226b8-9a51-50cf-ae5b-f0f02093cb58')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/cfc226b8-9a51-50cf-ae5b-f0f02093cb58')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Regular-Interval Outbound Connections From an Azure Host (Beaconing)",
+        "description": "Detects an Azure host connecting to the same internet address and port at very regular intervals over the last day. The rule takes the start time of each aggregated flow record, measures the gaps between them and reports pairs with at least 12 intervals, an average gap between 30 seconds and two hours, and jitter (standard deviation divided by mean) under 0.2. Malware implants call home on a timer like this. The rule works best with a 10 minute Traffic Analytics processing interval. If a threat intelligence feed writes to ThreatIntelIndicators, a matching destination is added to ThreatIntelMatch; the rule fires either way. Exclude update, monitoring and telemetry services that poll on a schedule. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nNTANetAnalytics\n| where TimeGenerated > ago(1d) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection == \"O\" and FlowStatus == \"A\"\n| extend PubList = split(DestPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend RawPubIp = tostring(split(PubEntry, \"|\")[0])\n| extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)\n| where isnotempty(DestPublicIp)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Starts = make_list(FlowStartTime, 1000),\n    TotalBytes = sum(BytesSrcToDest + BytesDestToSrc)\n    by SrcIp, SrcVm, DestPublicIp, DestPort\n| where array_length(Starts) >= 12\n| mv-apply Start = Starts to typeof(datetime) on (\n    order by Start asc\n    | extend Gap = datetime_diff('second', Start, prev(Start))\n    | where isnotnull(Gap) and Gap > 0\n    | summarize Intervals = count(), MeanGap = avg(Gap), StdGap = stdev(Gap)\n)\n| extend Jitter = round(StdGap / iff(MeanGap == 0, 1.0, MeanGap), 3)\n| where Intervals >= 12 and Jitter < 0.2 and MeanGap between (30 .. 7200)\n| extend IpKey = tolower(DestPublicIp), SrcHost = tostring(split(SrcVm, \"/\")[1]), MeanGapSec = round(MeanGap, 0)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, DestPublicIp, DestPort, Intervals, MeanGapSec, Jitter, TotalBytes, ThreatIntelMatch",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1071"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "DestPort": "DestPort",
+          "Intervals": "Intervals",
+          "MeanGapSeconds": "MeanGapSec",
+          "Jitter": "Jitter",
+          "TotalBytes": "TotalBytes",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DestPublicIp"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9f94f5cb-a82d-5111-a216-265f2c04b51e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9f94f5cb-a82d-5111-a216-265f2c04b51e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Host Querying an Internet DNS Resolver Directly",
+        "description": "Detects an Azure host sending DNS (UDP or TCP 53) or DNS over TLS (853) traffic straight to an internet address instead of Azure DNS, a Private DNS Resolver or the Azure Firewall DNS proxy. Workloads should only use the approved resolvers, so direct queries to outside servers bypass DNS logging and filtering and are a common channel for DNS tunnelling and command and control. Results include denied attempts, which still show a host trying to bypass policy. If a threat intelligence feed writes to ThreatIntelIndicators, resolver addresses that match an indicator are added to ThreatIntelMatch; the rule fires either way. Exclude hosts that are approved DNS forwarders. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize TiIds = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection == \"O\"\n| where DestPort in (53, 853)\n// Each public address entry is IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn.\n| extend PubList = split(DestPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend P = split(PubEntry, \"|\")\n| extend RawPubIp = tostring(P[0]), PubOutBytes = tolong(P[5])\n| extend Resolver = iff(isnotempty(RawPubIp), RawPubIp, DestIp),\n    OutBytes = iff(isnotempty(RawPubIp), PubOutBytes, BytesSrcToDest)\n| extend IpKey = tolower(Resolver)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Flows = sum(AllowedOutFlows + DeniedOutFlows),\n    Allowed = sum(AllowedOutFlows),\n    BytesOut = sum(OutBytes),\n    Resolvers = make_set_if(Resolver, isnotempty(Resolver), 10),\n    TiResolvers = make_set_if(Resolver, isnotempty(TiIds), 5),\n    TiHits = make_set_if(strcat(Resolver, \" (\", TiIds, \")\"), isnotempty(TiIds), 5)\n    by SrcIp, SrcVm, SrcSubnet, DestPort\n| extend\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryResolverIP = iff(array_length(TiResolvers) > 0, tostring(TiResolvers[0]), tostring(Resolvers[0])),\n    ResolverList = strcat_array(Resolvers, \", \"),\n    ThreatIntelMatch = strcat_array(TiHits, \"; \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, DestPort, Flows, Allowed, BytesOut, PrimaryResolverIP,\n    ResolverList, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "Exfiltration"
+        ],
+        "techniques": [
+          "T1071",
+          "T1048"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1071.004"
+        ],
+        "customDetails": {
+          "DestPort": "DestPort",
+          "Flows": "Flows",
+          "AllowedFlows": "Allowed",
+          "BytesOut": "BytesOut",
+          "Resolvers": "ResolverList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryResolverIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/152176d3-895c-5fe3-a3a3-0487940ed03a')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/152176d3-895c-5fe3-a3a3-0487940ed03a')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Internal Host Scanning Many Azure Hosts or Ports",
+        "description": "Detects one private address in Azure, or connected over VPN or ExpressRoute, reaching 50 or more internal hosts, 100 or more ports, or causing 200 or more denied flows across at least 10 hosts in an hour. This east-west sweep is how attackers and worms map a network after the first foothold. Add approved vulnerability scanners and monitoring servers to ApprovedScanners. Related rule One Device Connecting to Many Hosts Over Administrative Ports detects similar behaviour from Defender for Endpoint data. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Addresses of approved vulnerability scanners and monitoring servers, for example \"10.1.2.3\".\nlet ApprovedScanners = dynamic([]);\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType in (\"IntraVNet\", \"InterVNet\", \"S2S\", \"P2S\", \"UnknownPrivate\", \"Unknown Private\")\n| where isnotempty(SrcIp) and not(SrcIp in (ApprovedScanners))\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    DistinctDestHosts = dcount(DestIp),\n    DistinctDestPorts = dcount(DestPort),\n    DeniedFlows = sum(DeniedOutFlows + DeniedInFlows),\n    AllowedFlows = sum(AllowedOutFlows + AllowedInFlows),\n    SamplePorts = make_set(tostring(DestPort), 30),\n    SampleHosts = make_set_if(DestIp, isnotempty(DestIp), 30),\n    SampleDestVms = make_set_if(DestVm, isnotempty(DestVm), 15),\n    FlowTypes = make_set(FlowType, 5)\n    by SrcIp, SrcVm, SrcSubnet\n| where DistinctDestHosts >= 50 or DistinctDestPorts >= 100 or (DeniedFlows >= 200 and DistinctDestHosts >= 10)\n| extend\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryDestIP = tostring(SampleHosts[0]),\n    PrimaryDestHost = tostring(split(tostring(SampleDestVms[0]), \"/\")[1]),\n    PortList = strcat_array(SamplePorts, \", \"),\n    FlowTypeList = strcat_array(FlowTypes, \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, DistinctDestHosts, DistinctDestPorts, DeniedFlows, AllowedFlows,\n    PortList, SampleHosts, PrimaryDestIP, PrimaryDestHost, FlowTypeList",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery"
+        ],
+        "techniques": [
+          "T1046",
+          "T1018"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "DistinctHosts": "DistinctDestHosts",
+          "DistinctPorts": "DistinctDestPorts",
+          "DeniedFlows": "DeniedFlows",
+          "AllowedFlows": "AllowedFlows",
+          "SamplePorts": "PortList",
+          "FlowTypes": "FlowTypeList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "PrimaryDestHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d86fe39d-f1d1-5c9f-8e5e-69e3d0342d84')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d86fe39d-f1d1-5c9f-8e5e-69e3d0342d84')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Large Outbound Data Transfer From an Azure Host to the Internet",
+        "description": "Detects an Azure host sending more than 1 GB to internet addresses in one hour, or more than 100 MB when that is over five times its usual hourly peak (the 95th percentile of the previous seven days). Unusual outbound volume from a server is a common sign of data theft. The rule checks the complete hour that ended an hour ago, so Traffic Analytics has time to process the flow logs and each hour is only checked once. If a threat intelligence feed writes to ThreatIntelIndicators, destinations that match an indicator are added to ThreatIntelMatch; the rule fires either way. Raise the thresholds for hosts that legitimately upload large amounts, such as backup or replication servers. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct IpKey = tolower(ObservableValue);\nlet TiIps = toscalar(Indicators | summarize make_set(IpKey));\nlet TargetHour = bin(ago(2h), 1h);\nlet Hourly = NTANetAnalytics\n| where TimeGenerated > ago(8d) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection == \"O\" and FlowStatus == \"A\"\n// Each public address entry is IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn.\n| extend PubList = split(DestPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend P = split(PubEntry, \"|\")\n| extend RawPubIp = tostring(P[0]), PubOutBytes = tolong(P[5])\n| extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp),\n    OutBytesVal = iff(isnotempty(RawPubIp), PubOutBytes, BytesSrcToDest)\n| summarize\n    OutBytes = sum(OutBytesVal),\n    Dests = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 20),\n    Ports = make_set(tostring(DestPort), 10),\n    Countries = make_set_if(Country, isnotempty(Country), 10)\n    by SrcIp, SrcVm, Hour = bin(FlowStartTime, 1h);\nlet Baseline = Hourly\n| where Hour < TargetHour\n| summarize P95 = percentile(OutBytes, 95) by SrcIp;\nHourly\n| where Hour == TargetHour\n| join kind=leftouter Baseline on SrcIp\n| extend P95 = coalesce(P95, 0.0)\n| where OutBytes > 1073741824 or (OutBytes > 104857600 and OutBytes > 5 * P95)\n| extend TiHits = set_intersect(Dests, TiIps)\n| extend\n    TimeGenerated = Hour,\n    OutMB = round(OutBytes / 1048576.0, 1),\n    BaselineP95MB = round(P95 / 1048576.0, 1),\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryDestIP = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Dests[0])),\n    ThreatIntelMatch = strcat_array(TiHits, \", \"),\n    DestList = strcat_array(Dests, \", \"),\n    PortList = strcat_array(Ports, \", \"),\n    CountryList = strcat_array(Countries, \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, OutMB, BaselineP95MB, PrimaryDestIP, DestList, PortList, CountryList, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Exfiltration"
+        ],
+        "techniques": [
+          "T1048",
+          "T1041"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "OutboundMB": "OutMB",
+          "BaselineP95MB": "BaselineP95MB",
+          "Destinations": "DestList",
+          "Ports": "PortList",
+          "Countries": "CountryList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1fd64f15-ccbd-547b-9dff-018f9bacd9bc')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1fd64f15-ccbd-547b-9dff-018f9bacd9bc')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Flow Log or Traffic Analytics Stopped Sending Data",
+        "description": "Detects a VNet flow log that sent Traffic Analytics records in the last two days but has sent nothing for between three and four hours. A flow log that goes quiet leaves a blind spot for every network rule that depends on it, and attackers disable or delete flow logs to hide their traffic. The rule reports each gap once, in the hour it passes three hours, with the flow log, the resource it watches and the hours of silence. Check whether the flow log, its storage account or Traffic Analytics was changed. Related rule Log Source Silent or Ingestion Dropped Against Its Baseline watches whole tables rather than single flow logs. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "NTANetAnalytics\n| where TimeGenerated > ago(2d) and SubType == \"FlowLog\"\n| extend SubVal = iff(isnotempty(SrcSubscription), SrcSubscription, DestSubscription)\n| summarize LastSeen = max(TimeGenerated), Records = count(), SubscriptionId = take_anyif(SubVal, isnotempty(SubVal))\n    by FlowLogResourceId, TargetResourceId, TargetResourceType\n| where LastSeen between (ago(4h) .. ago(3h))\n// FlowLogResourceId is ResourceGroup/NetworkWatcher/FlowLog, or a full resource ID.\n| extend FlowLogParts = split(FlowLogResourceId, \"/\")\n| extend FlowLogArmId = case(\n    FlowLogResourceId startswith \"/subscriptions/\", FlowLogResourceId,\n    array_length(FlowLogParts) == 4, strcat(\"/subscriptions/\", tostring(FlowLogParts[0]), \"/resourceGroups/\", tostring(FlowLogParts[1]), \"/providers/Microsoft.Network/networkWatchers/\", tostring(FlowLogParts[2]), \"/flowLogs/\", tostring(FlowLogParts[3])),\n    array_length(FlowLogParts) == 3 and isnotempty(SubscriptionId), strcat(\"/subscriptions/\", SubscriptionId, \"/resourceGroups/\", tostring(FlowLogParts[0]), \"/providers/Microsoft.Network/networkWatchers/\", tostring(FlowLogParts[1]), \"/flowLogs/\", tostring(FlowLogParts[2])),\n    \"\")\n| extend HoursSilent = datetime_diff('hour', now(), LastSeen)\n| project TimeGenerated = LastSeen, FlowLogResourceId, FlowLogArmId, TargetResourceId, TargetResourceType, SubscriptionId, Records, HoursSilent",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P2D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.008"
+        ],
+        "customDetails": {
+          "TargetResource": "TargetResourceId",
+          "TargetType": "TargetResourceType",
+          "HoursSilent": "HoursSilent",
+          "SubscriptionId": "SubscriptionId"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "FlowLogArmId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/937e2084-d9d6-5799-8f2f-bdbf5059b411')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/937e2084-d9d6-5799-8f2f-bdbf5059b411')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Network Traffic With an Address Traffic Analytics Flags as Malicious",
+        "description": "Detects virtual network flows that Traffic Analytics classifies as MaliciousFlow, meaning one side of the flow is a public address that Microsoft threat intelligence reports as malicious. Results are grouped by public address with the threat type, the internal addresses and virtual machines involved, and how many flows were allowed. Allowed flows deserve urgent review because traffic reached or left a workload; flows the network security group denied are lower priority and mostly show the control working. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator for the address or its domain is added to ThreatIntelMatch; the rule fires either way. To alert only on allowed traffic, add a filter on AllowedFlows greater than zero. Related rule Device Connected to a Known Malicious Address covers the same risk from Defender for Endpoint data. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"domain-name:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize TiIds = strcat_array(make_set(Id, 3), \", \") by TiKey = tolower(ObservableValue);\nlet Malicious = NTAIpDetails\n| where TimeGenerated > ago(1d) and SubType == \"FlowLog\" and FlowType == \"MaliciousFlow\"\n| summarize arg_max(TimeGenerated, ThreatType, ThreatDescription, DnsDomain, Location) by Ip\n| project PublicIp = Ip, ThreatType, ThreatDescription, DnsDomain, Location;\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType == \"MaliciousFlow\"\n// The public side is the source for inbound flows and the destination for outbound flows.\n| extend PubList = split(iff(FlowDirection == \"I\", SrcPublicIps, DestPublicIps), \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend RawPubIp = tostring(split(PubEntry, \"|\")[0])\n| extend PublicIp = iff(isnotempty(RawPubIp), RawPubIp, iff(FlowDirection == \"I\", SrcIp, DestIp))\n| extend InternalIp = iff(FlowDirection == \"I\", DestIp, SrcIp), Vm = iff(FlowDirection == \"I\", DestVm, SrcVm)\n| where isnotempty(PublicIp)\n| lookup kind=leftouter Malicious on PublicIp\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Flows = sum(AllowedInFlows + AllowedOutFlows + DeniedInFlows + DeniedOutFlows),\n    AllowedFlows = sum(AllowedInFlows + AllowedOutFlows),\n    BytesOut = sum(BytesSrcToDest),\n    BytesIn = sum(BytesDestToSrc),\n    Ports = make_set(tostring(DestPort), 20),\n    Directions = make_set(FlowDirection, 2),\n    NsgRules = make_set(AclRule, 10),\n    InternalIps = make_set_if(InternalIp, isnotempty(InternalIp), 10),\n    Vms = make_set_if(Vm, isnotempty(Vm), 10)\n    by PublicIp, ThreatType, ThreatDescription, DnsDomain, Country = Location\n| extend IpKey = tolower(PublicIp), DomainKey = tolower(DnsDomain)\n| lookup kind=leftouter (Indicators | project IpKey = TiKey, IpTi = TiIds) on IpKey\n| lookup kind=leftouter (Indicators | project DomainKey = TiKey, DomainTi = TiIds) on DomainKey\n| extend ThreatIntelMatch = strcat_array(pack_array(\n    iff(isnotempty(IpTi), strcat(PublicIp, \" (\", IpTi, \")\"), \"\"),\n    iff(isnotempty(DomainTi), strcat(DnsDomain, \" (\", DomainTi, \")\"), \"\")), \" \")\n| extend ThreatIntelMatch = trim(\" \", ThreatIntelMatch)\n| extend\n    PrimaryInternalIP = tostring(InternalIps[0]),\n    PrimaryHost = tostring(split(tostring(Vms[0]), \"/\")[1]),\n    PortList = strcat_array(Ports, \", \"),\n    DirectionList = strcat_array(Directions, \", \"),\n    VmList = strcat_array(Vms, \", \")\n| project TimeGenerated, PublicIp, ThreatType, ThreatDescription, DnsDomain, Country, Flows, AllowedFlows, BytesOut, BytesIn,\n    PortList, DirectionList, NsgRules, PrimaryInternalIP, InternalIps, PrimaryHost, VmList, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1071",
+          "T1133"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "ThreatType": "ThreatType",
+          "AllowedFlows": "AllowedFlows",
+          "Flows": "Flows",
+          "Ports": "PortList",
+          "Directions": "DirectionList",
+          "VirtualMachines": "VmList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PublicIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryInternalIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "PrimaryHost"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "DnsDomain"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/b4a4ee44-d30c-588b-a75f-3195b38912bd')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/b4a4ee44-d30c-588b-a75f-3195b38912bd')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Internet Traffic Allowed to an Azure Management or Database Port",
+        "description": "Detects inbound flows from the internet that a network security group allowed to remote administration, file sharing or database ports on Azure workloads, such as RDP, SSH, WinRM, SMB, SQL Server, Redis, Docker and the Kubernetes kubelet. These ports should only be reachable through Azure Bastion, just-in-time access or private connectivity, so any allowed internet flow points to a network security group gap that attackers scan for constantly. Results are grouped per destination address, port and network security group with sample source addresses and countries. If a threat intelligence feed writes to ThreatIntelIndicators, matching source addresses are added to ThreatIntelMatch; the rule fires either way. Adjust MgmtPorts to suit your environment. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let MgmtPorts = dynamic([22, 23, 135, 139, 445, 1433, 1521, 2375, 2376, 3306, 3389, 5432, 5900, 5985, 5986, 6379, 9200, 10250, 27017]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize TiIds = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\")\n| where FlowDirection == \"I\" and FlowStatus == \"A\"\n| where DestPort in (MgmtPorts)\n| extend PubList = split(SrcPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend RawPubIp = tostring(split(PubEntry, \"|\")[0])\n| extend SourcePublicIp = iff(isnotempty(RawPubIp), RawPubIp, SrcIp)\n| extend IpKey = tolower(SourcePublicIp)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    AllowedFlows = sum(AllowedInFlows),\n    DistinctSources = dcountif(SourcePublicIp, isnotempty(SourcePublicIp)),\n    SampleSources = make_set_if(SourcePublicIp, isnotempty(SourcePublicIp), 25),\n    Countries = make_set_if(Country, isnotempty(Country), 15),\n    NsgRules = make_set(AclRule, 5),\n    BytesIn = sum(BytesSrcToDest),\n    TiSources = make_set_if(SourcePublicIp, isnotempty(TiIds), 5),\n    TiHits = make_set_if(strcat(SourcePublicIp, \" (\", TiIds, \")\"), isnotempty(TiIds), 5)\n    by DestIp, DestVm, DestNic, DestSubnet, DestPort, AclGroup\n| extend\n    ThreatIntelMatch = strcat_array(TiHits, \"; \"),\n    PrimarySourceIP = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(SampleSources[0])),\n    DestHost = tostring(split(DestVm, \"/\")[1]),\n    CountryList = strcat_array(Countries, \", \"),\n    NsgRuleList = strcat_array(NsgRules, \", \")\n| project TimeGenerated, DestIp, DestHost, DestVm, DestNic, DestSubnet, DestPort, AclGroup, NsgRuleList, AllowedFlows,\n    DistinctSources, PrimarySourceIP, SampleSources, CountryList, BytesIn, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1133",
+          "T1021"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "DestPort": "DestPort",
+          "AllowedFlows": "AllowedFlows",
+          "DistinctSources": "DistinctSources",
+          "Countries": "CountryList",
+          "NsgRules": "NsgRuleList",
+          "NsgGroup": "AclGroup",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimarySourceIP"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DestIp"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DestHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/912d2479-8153-5609-969f-b0360d5fd51f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/912d2479-8153-5609-969f-b0360d5fd51f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Host Connecting Out on Cryptocurrency Mining Pool Ports",
+        "description": "Detects allowed outbound internet flows from an Azure host to ports that cryptocurrency mining pools commonly use, such as 3333, 4444, 5555, 7777, 14444 and 45700, with the session duration and pool addresses. Attackers who take over cloud servers or containers often install miners, which burns compute and is often the first visible sign of a wider compromise. Pair results with Defender for Servers mining alerts and CPU metrics. If a threat intelligence feed writes to ThreatIntelIndicators, pool addresses that match an indicator are added to ThreatIntelMatch; the rule fires either way. Related rule Cryptocurrency Miner Running detects miners from endpoint data. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let MiningPorts = dynamic([3333, 3334, 3357, 4444, 5555, 5556, 5588, 6666, 7777, 8888, 9999, 14433, 14444, 20535, 20580, 45560, 45700]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize TiIds = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection == \"O\" and FlowStatus == \"A\"\n| where DestPort in (MiningPorts)\n| extend PubList = split(DestPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend RawPubIp = tostring(split(PubEntry, \"|\")[0])\n| extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)\n| extend IpKey = tolower(DestPublicIp)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Flows = sum(AllowedOutFlows),\n    Bytes = sum(BytesSrcToDest + BytesDestToSrc),\n    Pools = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 10),\n    TiPools = make_set_if(DestPublicIp, isnotempty(TiIds), 5),\n    TiHits = make_set_if(strcat(DestPublicIp, \" (\", TiIds, \")\"), isnotempty(TiIds), 5),\n    FirstSeen = min(FlowStartTime),\n    LastSeen = max(FlowEndTime)\n    by SrcIp, SrcVm, DestPort\n| extend\n    DurationMin = datetime_diff('minute', LastSeen, FirstSeen),\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryPoolIP = iff(array_length(TiPools) > 0, tostring(TiPools[0]), tostring(Pools[0])),\n    PoolList = strcat_array(Pools, \", \"),\n    ThreatIntelMatch = strcat_array(TiHits, \"; \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, DestPort, Flows, Bytes, FirstSeen, LastSeen, DurationMin, PrimaryPoolIP,\n    PoolList, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact"
+        ],
+        "techniques": [
+          "T1496"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1496.001"
+        ],
+        "customDetails": {
+          "DestPort": "DestPort",
+          "Flows": "Flows",
+          "Bytes": "Bytes",
+          "DurationMinutes": "DurationMin",
+          "Pools": "PoolList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryPoolIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6804d6dc-b498-55b2-ad0f-ed1b451bb766')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6804d6dc-b498-55b2-ad0f-ed1b451bb766')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "New East-West Remote Administration Path Between Azure Hosts",
+        "description": "Detects allowed SSH, RPC, SMB, RDP or WinRM flows between two Azure virtual networks or within one, where the source, destination and port combination was not seen in the previous fourteen days. Attackers who gain one host reuse credentials to move to others over these protocols, so a first-time administrative path is worth a look, especially from application servers that do not normally manage other hosts. Results are grouped per source with the new peers. Expect noise after new deployments; exclude management subnets or jump hosts that legitimately reach many hosts. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let LateralPorts = dynamic([22, 135, 445, 3389, 5985, 5986]);\nlet Baseline = NTANetAnalytics\n| where TimeGenerated between (ago(14d) .. ago(1h)) and SubType == \"FlowLog\"\n| where FlowType in (\"IntraVNet\", \"InterVNet\") and DestPort in (LateralPorts) and FlowStatus == \"A\"\n| distinct SrcIp, DestIp, DestPort;\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType in (\"IntraVNet\", \"InterVNet\") and DestPort in (LateralPorts) and FlowStatus == \"A\"\n| join kind=leftanti Baseline on SrcIp, DestIp, DestPort\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    NewPeers = dcount(DestIp),\n    DestIps = make_set_if(DestIp, isnotempty(DestIp), 20),\n    DestVms = make_set_if(DestVm, isnotempty(DestVm), 20),\n    Ports = make_set(tostring(DestPort), 10),\n    TotalBytes = sum(BytesSrcToDest + BytesDestToSrc)\n    by SrcIp, SrcVm, SrcSubnet\n| extend\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryDestIP = tostring(DestIps[0]),\n    PrimaryDestHost = tostring(split(tostring(DestVms[0]), \"/\")[1]),\n    PortList = strcat_array(Ports, \", \"),\n    DestList = strcat_array(DestIps, \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, NewPeers, DestIps, DestVms, PrimaryDestIP, PrimaryDestHost,\n    PortList, DestList, TotalBytes",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1021",
+          "T1570"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "NewPeers": "NewPeers",
+          "Ports": "PortList",
+          "Destinations": "DestList",
+          "TotalBytes": "TotalBytes"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "PrimaryDestHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e4a0f9d9-a9df-5c65-b224-2125b9d90251')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e4a0f9d9-a9df-5c65-b224-2125b9d90251')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Host Reaching the Internet on a Port It Has Not Used Before",
+        "description": "Detects an Azure host making allowed outbound internet connections on a destination port it has not used in the previous fourteen days. Servers usually talk to the internet on a small, stable set of ports, so a new one can be command and control, a reverse shell, a proxy or tunnel, or a mining pool. KnownBad is true when the port is commonly used by mining pools, Tor, IRC, SOCKS proxies or remote access tools. If a threat intelligence feed writes to ThreatIntelIndicators, destinations that match an indicator are added to ThreatIntelMatch; the rule fires either way. Review results with KnownBad or a threat intelligence match first. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let SuspectPorts = dynamic([1080, 3333, 4443, 4444, 5555, 6666, 6667, 6697, 7777, 8333, 8443, 9001, 9030, 9050, 9150, 14433, 14444, 31337, 45700]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize TiIds = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nlet Baseline = NTANetAnalytics\n| where TimeGenerated between (ago(14d) .. ago(1h)) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection == \"O\" and FlowStatus == \"A\"\n| distinct SrcIp, DestPort;\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection == \"O\" and FlowStatus == \"A\"\n| join kind=leftanti Baseline on SrcIp, DestPort\n| extend PubList = split(DestPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend RawPubIp = tostring(split(PubEntry, \"|\")[0])\n| extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)\n| extend IpKey = tolower(DestPublicIp)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Flows = sum(AllowedOutFlows),\n    Bytes = sum(BytesSrcToDest + BytesDestToSrc),\n    Dests = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 15),\n    Countries = make_set_if(Country, isnotempty(Country), 10),\n    TiDests = make_set_if(DestPublicIp, isnotempty(TiIds), 5),\n    TiHits = make_set_if(strcat(DestPublicIp, \" (\", TiIds, \")\"), isnotempty(TiIds), 5)\n    by SrcIp, SrcVm, DestPort, L4Protocol, L7Protocol\n| extend\n    KnownBad = DestPort in (SuspectPorts),\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryDestIP = iff(array_length(TiDests) > 0, tostring(TiDests[0]), tostring(Dests[0])),\n    ThreatIntelMatch = strcat_array(TiHits, \"; \"),\n    DestList = strcat_array(Dests, \", \"),\n    CountryList = strcat_array(Countries, \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, DestPort, L4Protocol, L7Protocol, KnownBad, Flows, Bytes, PrimaryDestIP,\n    DestList, CountryList, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1571",
+          "T1071"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "DestPort": "DestPort",
+          "KnownBad": "KnownBad",
+          "Protocol": "L7Protocol",
+          "Flows": "Flows",
+          "Destinations": "DestList",
+          "Countries": "CountryList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/0aaefbe1-3c86-5eef-a2d2-9439616ab9a6')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/0aaefbe1-3c86-5eef-a2d2-9439616ab9a6')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Spike in Flows Denied by One Network Security Group Rule",
+        "description": "Detects a network security group rule denying 500 or more flows in an hour when that is at least four standard deviations above its hourly average over the previous week. A sudden jump in denies on one rule points to a scan or attack in progress against the protected workloads, malware on an internal host trying to get out, or a recent change that broke legitimate traffic. The rule checks the complete hour that ended an hour ago so Traffic Analytics has time to process the flow logs. Sample source and destination addresses and virtual machines are included. If a threat intelligence feed writes to ThreatIntelIndicators, sample addresses that match an indicator are added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct IpKey = tolower(ObservableValue);\nlet TiIps = toscalar(Indicators | summarize make_set(IpKey));\nlet TargetHour = bin(ago(2h), 1h);\nlet Hourly = NTANetAnalytics\n| where TimeGenerated > ago(8d) and SubType == \"FlowLog\"\n| summarize Denied = sum(DeniedInFlows + DeniedOutFlows) by AclGroup, AclRule, Hour = bin(FlowStartTime, 1h);\nlet Baseline = Hourly\n| where Hour < TargetHour\n| summarize Avg = avg(Denied), Std = stdev(Denied) by AclGroup, AclRule;\nlet SpikeContext = NTANetAnalytics\n| where TimeGenerated > ago(3h) and SubType == \"FlowLog\"\n| where DeniedInFlows + DeniedOutFlows > 0\n| where bin(FlowStartTime, 1h) == TargetHour\n| extend\n    SourceIpVal = iff(isnotempty(SrcIp), SrcIp, tostring(split(tostring(split(SrcPublicIps, \" \")[0]), \"|\")[0])),\n    DestIpVal = iff(isnotempty(DestIp), DestIp, tostring(split(tostring(split(DestPublicIps, \" \")[0]), \"|\")[0])),\n    VmVal = iff(isnotempty(SrcVm), SrcVm, DestVm)\n| summarize\n    SampleSourceIPs = make_set_if(SourceIpVal, isnotempty(SourceIpVal), 20),\n    SampleDestIPs = make_set_if(DestIpVal, isnotempty(DestIpVal), 20),\n    SampleVms = make_set_if(VmVal, isnotempty(VmVal), 10)\n    by AclGroup, AclRule;\nHourly\n| where Hour == TargetHour\n| join kind=inner Baseline on AclGroup, AclRule\n| extend ZScore = round((Denied - Avg) / iff(Std == 0, 1.0, Std), 1)\n| where Denied >= 500 and ZScore >= 4\n| join kind=leftouter SpikeContext on AclGroup, AclRule\n// AclGroup is SubscriptionId/ResourceGroup/NsgName.\n| extend AclParts = split(AclGroup, \"/\")\n| extend NsgArmId = case(\n    AclGroup startswith \"/subscriptions/\", AclGroup,\n    array_length(AclParts) == 3, strcat(\"/subscriptions/\", tostring(AclParts[0]), \"/resourceGroups/\", tostring(AclParts[1]), \"/providers/Microsoft.Network/networkSecurityGroups/\", tostring(AclParts[2])),\n    \"\")\n| extend TiHits = set_union(set_intersect(SampleSourceIPs, TiIps), set_intersect(SampleDestIPs, TiIps))\n| extend\n    TimeGenerated = Hour,\n    BaselineAvg = round(Avg, 0),\n    ThreatIntelMatch = strcat_array(TiHits, \", \"),\n    PrimarySourceIP = iff(array_length(set_intersect(SampleSourceIPs, TiIps)) > 0, tostring(set_intersect(SampleSourceIPs, TiIps)[0]), tostring(SampleSourceIPs[0])),\n    PrimaryDestIP = iff(array_length(set_intersect(SampleDestIPs, TiIps)) > 0, tostring(set_intersect(SampleDestIPs, TiIps)[0]), tostring(SampleDestIPs[0])),\n    PrimaryHost = tostring(split(tostring(SampleVms[0]), \"/\")[1])\n| project TimeGenerated, AclGroup, AclRule, NsgArmId, Denied, BaselineAvg, ZScore, PrimarySourceIP, PrimaryDestIP, PrimaryHost,\n    SampleSourceIPs, SampleDestIPs, SampleVms, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery",
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1046",
+          "T1071"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "NsgGroup": "AclGroup",
+          "NsgRule": "AclRule",
+          "Denied": "Denied",
+          "BaselineAverage": "BaselineAvg",
+          "ZScore": "ZScore",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "NsgArmId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimarySourceIP"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "PrimaryHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/14c35a7e-fda4-577b-bfd6-b8cc1f0f303c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/14c35a7e-fda4-577b-bfd6-b8cc1f0f303c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Host Reaching Storage, SQL or Key Vault Over Public Endpoints",
+        "description": "Detects Azure hosts sending traffic to the public endpoints of Azure Storage, SQL, Key Vault, Cosmos DB, Event Hubs or Service Bus in the last day, rather than through private endpoints. Where the organisation uses Private Link, these flows show a workload bypassing it. Because public endpoints serve every tenant, the same traffic is also how data is copied to an attacker's own storage account, so review the destination addresses and the amount sent. If a threat intelligence feed writes to ThreatIntelIndicators, destinations that match an indicator are added to ThreatIntelMatch; the rule fires either way. Scope the rule to subnets that are meant to use Private Link. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct IpKey = tolower(ObservableValue);\nlet TiIps = toscalar(Indicators | summarize make_set(IpKey));\nNTANetAnalytics\n| where TimeGenerated > ago(1d) and SubType == \"FlowLog\"\n| where FlowType == \"AzurePublic\" and FlowDirection == \"O\" and FlowStatus == \"A\"\n| where DestServiceTags has_any (\"Storage\", \"Sql\", \"AzureKeyVault\", \"AzureCosmosDB\", \"EventHub\", \"ServiceBus\")\n| extend TagFromList = extract(@\"\\|([A-Za-z0-9\\.]+)$\", 1, DestServiceTags)\n| extend ServiceTag = iff(isnotempty(TagFromList), TagFromList, DestServiceTags)\n| extend DestPublicIp = tostring(split(tostring(split(DestPublicIps, \" \")[0]), \"|\")[0])\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Bytes = sum(BytesSrcToDest),\n    Flows = sum(AllowedOutFlows),\n    SampleDestIPs = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 15),\n    Regions = make_set_if(AzureRegion, isnotempty(AzureRegion), 10)\n    by SrcIp, SrcVm, SrcSubnet, ServiceTag, DestPort\n| extend TiHits = set_intersect(SampleDestIPs, TiIps)\n| extend\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryDestIP = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(SampleDestIPs[0])),\n    ThreatIntelMatch = strcat_array(TiHits, \", \"),\n    RegionList = strcat_array(Regions, \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, ServiceTag, DestPort, Bytes, Flows, PrimaryDestIP, SampleDestIPs,\n    RegionList, ThreatIntelMatch",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Exfiltration",
+          "Collection"
+        ],
+        "techniques": [
+          "T1537",
+          "T1530"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "ServiceTag": "ServiceTag",
+          "DestPort": "DestPort",
+          "BytesSent": "Bytes",
+          "Flows": "Flows",
+          "Regions": "RegionList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/0e52c942-0ce0-5f37-8494-a14f7174da8f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/0e52c942-0ce0-5f37-8494-a14f7174da8f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Traffic With Private Addresses Not Mapped to Any Known Network",
+        "description": "Detects allowed flows in the last day where Traffic Analytics could not map a private address to any Azure virtual network or connected site (flow types UnknownPrivate and Unknown). Traffic to private ranges that are not part of the documented topology can mean an unapproved VNet peering, a shadow VPN or tunnel, a rogue appliance, or an attacker reaching into a network the organisation does not manage. It can also mean a site is simply missing from Traffic Analytics, so the first results are useful for cleaning up the topology. Results are grouped per source, destination and direction. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "NTANetAnalytics\n| where TimeGenerated > ago(1d) and SubType == \"FlowLog\"\n| where FlowType in (\"UnknownPrivate\", \"Unknown Private\", \"Unknown\")\n| where FlowStatus == \"A\"\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Flows = sum(AllowedInFlows + AllowedOutFlows),\n    Bytes = sum(BytesSrcToDest + BytesDestToSrc),\n    Ports = make_set(tostring(DestPort), 20),\n    FlowTypes = make_set(FlowType, 3)\n    by SrcIp, DestIp, FlowDirection, SrcVm, DestVm, ConnectionType\n| extend\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    DestHost = tostring(split(DestVm, \"/\")[1]),\n    PortList = strcat_array(Ports, \", \"),\n    FlowTypeList = strcat_array(FlowTypes, \", \")\n| project TimeGenerated, SrcIp, SrcHost, DestIp, DestHost, FlowDirection, ConnectionType, FlowTypeList, Flows, Bytes, PortList",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1046",
+          "T1021"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "FlowType": "FlowTypeList",
+          "Direction": "FlowDirection",
+          "Flows": "Flows",
+          "Bytes": "Bytes",
+          "Ports": "PortList",
+          "ConnectionType": "ConnectionType"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DestIp"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DestHost"
               }
             ]
           }
@@ -16995,6 +18181,501 @@
               {
                 "identifier": "FullName",
                 "columnName": "Computer"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/971d5dec-12ef-5aae-8494-6822a9081091')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/971d5dec-12ef-5aae-8494-6822a9081091')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Bastion Session From a New Address, to a New Target or Out of Hours",
+        "description": "Detects an Azure Bastion session where the user connected from a client address they have not used in the previous fourteen days, reached a virtual machine they have not reached before, or connected outside business hours (07:00 to 19:00 local time). Bastion is the approved path into workloads, so stolen administrator accounts are used through it too. Users with no history are reported as new. Set UtcOffset to your time zone (10 hours for AEST, 11 hours during daylight saving) and adjust the business hours to suit. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Hours ahead of UTC for business hours: 10h for AEST, 11h during daylight saving.\nlet UtcOffset = 10h;\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nlet Baseline = MicrosoftAzureBastionAuditLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| extend User = tolower(iff(isnotempty(UserEmail), UserEmail, UserName))\n| summarize KnownIPs = make_set(ClientIpAddress, 200), KnownTargets = make_set(tolower(TargetResourceId), 200) by User;\nMicrosoftAzureBastionAuditLogs\n| where TimeGenerated > ago(1h)\n| extend User = tolower(iff(isnotempty(UserEmail), UserEmail, UserName))\n| join kind=leftouter Baseline on User\n| extend\n    NewIP = isnull(KnownIPs) or not(set_has_element(KnownIPs, ClientIpAddress)),\n    NewTarget = isnull(KnownTargets) or not(set_has_element(KnownTargets, tolower(TargetResourceId))),\n    LocalHour = hourofday(TimeGenerated + UtcOffset)\n| extend OffHours = LocalHour < 7 or LocalHour >= 19\n| where NewIP or NewTarget or OffHours\n| extend IpKey = tolower(ClientIpAddress), AccountName = tostring(split(User, \"@\")[0]), AccountUPNSuffix = tostring(split(User, \"@\")[1])\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, User, AccountName, AccountUPNSuffix, ClientIpAddress, Protocol, TargetResourceId, TargetVMIPAddress,\n    OperationName, NewIP, NewTarget, OffHours, UserAgent, Message, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1133",
+          "T1021",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "Protocol": "Protocol",
+          "NewAddress": "NewIP",
+          "NewTarget": "NewTarget",
+          "OutOfHours": "OffHours",
+          "Operation": "OperationName",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "UPNSuffix",
+                "columnName": "AccountUPNSuffix"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "TargetVMIPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "TargetResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/75d1c301-6e1e-5253-a80f-d04913caa995')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/75d1c301-6e1e-5253-a80f-d04913caa995')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Burst of Failed DNS Lookups From One Client (Possible DGA Malware)",
+        "description": "Detects one client receiving 200 or more NXDOMAIN (name does not exist) answers in an hour, for at least half of its lookups and across 100 or more different names. Malware that uses a domain generation algorithm tries hundreds of random names until it finds the one its operator registered, which produces this burst of failures. The rule reads DNS server logs normalised to ASimDnsActivityLogs and Azure Firewall DNS proxy logs (AZFWDnsQuery). If a threat intelligence feed writes to ThreatIntelIndicators, sample names that match an indicator are added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"domain-name:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct DomainKey = tolower(ObservableValue);\nlet TiDomains = toscalar(Indicators | summarize make_set(DomainKey));\nunion isfuzzy=true\n    (ASimDnsActivityLogs\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, ClientIP = SrcIpAddr, QueryName = DnsQuery, ResponseCode = EventResultDetails,\n        LogSource = \"DNS server\", ResourceId = _ResourceId),\n    (AZFWDnsQuery\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, ClientIP = SourceIp, QueryName, ResponseCode,\n        LogSource = \"Azure Firewall DNS proxy\", ResourceId = _ResourceId)\n| extend QueryName = tolower(trim_end(@\"\\.\", QueryName))\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Queries = count(),\n    NxDomain = countif(ResponseCode =~ \"NXDOMAIN\"),\n    DistinctNames = dcount(QueryName),\n    Samples = make_set_if(QueryName, ResponseCode =~ \"NXDOMAIN\", 10),\n    LogSources = make_set(LogSource, 2),\n    Firewall = take_anyif(ResourceId, LogSource == \"Azure Firewall DNS proxy\")\n    by ClientIP\n| extend NxRatio = round(todouble(NxDomain) / Queries, 2)\n| where NxDomain >= 200 and NxRatio >= 0.5 and DistinctNames >= 100\n| extend TiHits = set_intersect(Samples, TiDomains)\n| extend\n    PrimaryDomain = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Samples[0])),\n    ThreatIntelMatch = strcat_array(TiHits, \", \"),\n    LogSourceList = strcat_array(LogSources, \", \")\n| project TimeGenerated, ClientIP, Queries, NxDomain, NxRatio, DistinctNames, PrimaryDomain, Samples, LogSourceList, Firewall, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1568"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1568.002"
+        ],
+        "customDetails": {
+          "Queries": "Queries",
+          "NxDomain": "NxDomain",
+          "NxRatio": "NxRatio",
+          "DistinctNames": "DistinctNames",
+          "LogSources": "LogSourceList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "PrimaryDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Firewall"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/235f3207-9367-5722-955a-49dfbed17b19')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/235f3207-9367-5722-955a-49dfbed17b19')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Spike in Azure Firewall Denies for One Internal Host",
+        "description": "Detects an internal host whose outbound connections Azure Firewall denied 100 or more times in the last hour, when that is at least four standard deviations above its hourly average over the previous week, or the host had no denies in that week. Malware that cannot reach its command and control servers, worms and scanners keep retrying, which shows up as a sudden run of denies from one source. Both network rule and application rule denies are counted, with sample destinations. If a threat intelligence feed writes to ThreatIntelIndicators, sample destinations that match an indicator are added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"domain-name:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct TiKey = tolower(ObservableValue);\nlet TiValues = toscalar(Indicators | summarize make_set(TiKey));\nlet Denies = union isfuzzy=true\n    (AZFWNetworkRule\n    | where TimeGenerated > ago(8d)\n    | where Action =~ \"Deny\"\n    | project TimeGenerated, SourceIp, Dest = strcat(DestinationIp, \":\", tostring(DestinationPort)), DestIpVal = DestinationIp, DestFqdnVal = \"\"),\n    (AZFWApplicationRule\n    | where TimeGenerated > ago(8d)\n    | where Action =~ \"Deny\"\n    | extend IsIp = isnotnull(parse_ipv4(Fqdn))\n    | project TimeGenerated, SourceIp, Dest = Fqdn, DestIpVal = iff(IsIp, Fqdn, \"\"), DestFqdnVal = iff(IsIp, \"\", tolower(Fqdn)));\nlet Baseline = Denies\n| where TimeGenerated < ago(1h)\n| summarize HourDenies = count() by SourceIp, Hour = bin(TimeGenerated, 1h)\n| summarize Avg = avg(HourDenies), Std = stdev(HourDenies) by SourceIp;\nDenies\n| where TimeGenerated >= ago(1h)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Denies = count(),\n    DistinctDests = dcount(Dest),\n    Samples = make_set(Dest, 15),\n    SampleDestIps = make_set_if(DestIpVal, isnotempty(DestIpVal), 15),\n    SampleDestFqdns = make_set_if(DestFqdnVal, isnotempty(DestFqdnVal), 15)\n    by SourceIp\n| join kind=leftouter Baseline on SourceIp\n| extend NewSource = isnull(Avg)\n| extend Avg = coalesce(Avg, 0.0), Std = coalesce(Std, 0.0)\n| extend ZScore = round((Denies - Avg) / iff(Std == 0, 1.0, Std), 1)\n| where Denies >= 100 and (ZScore >= 4 or NewSource)\n| extend TiIps = set_intersect(SampleDestIps, TiValues), TiDomains = set_intersect(SampleDestFqdns, TiValues)\n| extend\n    BaselineAvg = round(Avg, 0),\n    PrimaryDestIP = iff(array_length(TiIps) > 0, tostring(TiIps[0]), tostring(SampleDestIps[0])),\n    PrimaryDomain = iff(array_length(TiDomains) > 0, tostring(TiDomains[0]), tostring(SampleDestFqdns[0])),\n    ThreatIntelMatch = strcat_array(set_union(TiIps, TiDomains), \", \"),\n    SampleList = strcat_array(Samples, \", \")\n| project TimeGenerated, SourceIp, Denies, DistinctDests, BaselineAvg, ZScore, NewSource, PrimaryDestIP, PrimaryDomain, SampleList,\n    SampleDestIps, SampleDestFqdns, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "Discovery"
+        ],
+        "techniques": [
+          "T1071",
+          "T1046"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Denies": "Denies",
+          "DistinctDestinations": "DistinctDests",
+          "BaselineAverage": "BaselineAvg",
+          "ZScore": "ZScore",
+          "NewSource": "NewSource",
+          "Samples": "SampleList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "PrimaryDomain"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/7931811d-9fa7-5cdf-bdb7-ea32b791eb1b')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/7931811d-9fa7-5cdf-bdb7-ea32b791eb1b')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Network Change That Opens the Perimeter or Removes a Control",
+        "description": "Detects Azure Resource Manager changes that weaken the network perimeter. It reports network security group rules that allow inbound traffic from the internet or any source, route tables that send the default route straight to the internet and so bypass the firewall, public IP addresses attached to network interfaces, peerings that allow forwarded traffic, flow logs being disabled or deleted, and deletion of firewall policy rule collections, Azure Firewall, Azure Bastion or DDoS protection plans. Attackers with Azure access make these changes to reach workloads directly or to hide their traffic. Each operation is reported once with the reasons and the start of the request body. If a threat intelligence feed writes to ThreatIntelIndicators, a matching caller address is added to ThreatIntelMatch; the rule fires either way. Related rule Azure Network Security Rule or Firewall Changed reports every such change, while this rule only reports the risky ones. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\", \"Success\", \"Succeeded\")\n| where OperationNameValue in~ (\n    \"Microsoft.Network/networkSecurityGroups/securityRules/write\",\n    \"Microsoft.Network/networkSecurityGroups/write\",\n    \"Microsoft.Network/routeTables/routes/write\",\n    \"Microsoft.Network/routeTables/write\",\n    \"Microsoft.Network/firewallPolicies/ruleCollectionGroups/delete\",\n    \"Microsoft.Network/azureFirewalls/delete\",\n    \"Microsoft.Network/networkInterfaces/write\",\n    \"Microsoft.Network/virtualNetworks/virtualNetworkPeerings/write\",\n    \"Microsoft.Network/ddosProtectionPlans/delete\",\n    \"Microsoft.Network/bastionHosts/delete\",\n    \"Microsoft.Network/networkWatchers/flowLogs/delete\",\n    \"Microsoft.Network/networkWatchers/flowLogs/write\")\n// The request body is only logged on the Start event of a write.\n| extend Body = tostring(Properties_d.requestbody), Op = tolower(OperationNameValue)\n| extend Reasons = array_concat(\n    iff((Body matches regex @'\"sourceAddressPrefix\"\\s*:\\s*\"(\\*|Internet|0\\.0\\.0\\.0/0|Any)\"' or Body matches regex @'\"sourceAddressPrefixes\"\\s*:\\s*\\[[^\\]]*\"(\\*|Internet|0\\.0\\.0\\.0/0|Any)\"')\n        and Body matches regex @'\"access\"\\s*:\\s*\"Allow\"' and Body matches regex @'\"direction\"\\s*:\\s*\"Inbound\"',\n        dynamic([\"InboundAllowFromInternet\"]), dynamic([])),\n    iff(Body matches regex @'\"addressPrefix\"\\s*:\\s*\"0\\.0\\.0\\.0/0\"' and Body matches regex @'\"nextHopType\"\\s*:\\s*\"Internet\"',\n        dynamic([\"DefaultRouteToInternet\"]), dynamic([])),\n    iff(Op endswith \"/delete\", dynamic([\"ControlDeleted\"]), dynamic([])),\n    iff(Op has \"flowlogs\" and (Op endswith \"/delete\" or Body matches regex @'\"enabled\"\\s*:\\s*false'), dynamic([\"FlowLogDisabled\"]), dynamic([])),\n    iff(Op has \"virtualnetworkpeerings\" and Body matches regex @'\"allowForwardedTraffic\"\\s*:\\s*true', dynamic([\"PeeringForwarding\"]), dynamic([])),\n    iff(Op has \"networkinterfaces\" and Body matches regex @'\"publicIPAddress\"\\s*:\\s*\\{', dynamic([\"PublicIpAttachedToNic\"]), dynamic([])))\n| extend AdminPort = Body matches regex @'\"destinationPortRange\"\\s*:\\s*\"(\\*|22|23|135|445|1433|3306|3389|5432|5985|5986)\"'\n    or Body matches regex @'\"destinationPortRanges\"\\s*:\\s*\\[[^\\]]*\"(\\*|22|23|135|445|1433|3306|3389|5432|5985|5986)\"'\n| where array_length(Reasons) > 0\n| mv-expand Reason = Reasons to typeof(string)\n| summarize\n    TimeGenerated = min(TimeGenerated),\n    ReasonSet = make_set(Reason, 10),\n    AdminPortOpened = max(toint(AdminPort)),\n    RequestBody = take_anyif(substring(Body, 0, 1500), isnotempty(Body))\n    by CorrelationId, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId, OperationNameValue\n| extend ReasonList = strcat_array(array_concat(ReasonSet, iff(AdminPortOpened == 1, dynamic([\"AdminOrAnyPort\"]), dynamic([]))), \", \")\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, ReasonList,\n    RequestBody, CorrelationId, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.007",
+          "T1562.008"
+        ],
+        "customDetails": {
+          "Operation": "OperationNameValue",
+          "Reasons": "ReasonList",
+          "SubscriptionId": "SubscriptionId",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9682019a-ef85-5fcd-b841-98ee63c5d612')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9682019a-ef85-5fcd-b841-98ee63c5d612')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service",
+        "description": "Detects Azure Firewall application rules allowing an internal host to reach a risky web category, such as anonymisers, newly registered or parked domains, hacking, phishing, dynamic DNS, peer-to-peer or personal storage, or a known tunnelling, paste or file drop service such as ngrok, Cloudflare quick tunnels, Dev Tunnels, pastebin or transfer.sh. Attackers use these services to run command and control through a trusted-looking channel, to reach their tools, and to move stolen data out. Results are grouped per source host with the domains, categories and firewall rules involved. If a threat intelligence feed writes to ThreatIntelIndicators, domains that match an indicator are added to ThreatIntelMatch; the rule fires either way. Web categories need Azure Firewall Premium or Standard with web categories configured. Remove Uncategorized from RiskyCategories if it is too noisy. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let RiskyCategories = dynamic([\"Anonymizers\", \"Cryptocurrency\", \"Dynamic DNS\", \"Hacking\", \"Malicious\", \"Newly Registered Domains\",\n    \"Parked Domains\", \"Peer-to-Peer\", \"Personal Storage\", \"Phishing\", \"Spam URLs\", \"Uncategorized\"]);\nlet TunnelDomains = dynamic([\"anonfiles\", \"bore.pub\", \"ddns.net\", \"devtunnels.ms\", \"duckdns.org\", \"file.io\", \"gofile.io\", \"loca.lt\",\n    \"localtunnel.me\", \"mega.nz\", \"ngrok\", \"no-ip\", \"pagekite\", \"pastebin.com\", \"playit.gg\", \"portmap.io\", \"requestbin\", \"serveo.net\",\n    \"temp.sh\", \"transfer.sh\", \"trycloudflare.com\", \"tunnelmole\", \"webhook.site\"]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"domain-name:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct DomainKey = tolower(ObservableValue);\nlet TiDomains = toscalar(Indicators | summarize make_set(DomainKey));\nAZFWApplicationRule\n| where TimeGenerated > ago(1h)\n| where Action =~ \"Allow\"\n| where WebCategory in~ (RiskyCategories) or Fqdn has_any (TunnelDomains)\n| extend Domain = tolower(Fqdn)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Requests = count(),\n    Fqdns = make_set_if(Domain, isnotempty(Domain) and isnull(parse_ipv4(Domain)), 20),\n    Categories = make_set_if(WebCategory, isnotempty(WebCategory), 10),\n    Rules = make_set(strcat(RuleCollection, \"/\", Rule), 5),\n    Firewall = take_anyif(_ResourceId, isnotempty(_ResourceId)),\n    FirstSeen = min(TimeGenerated)\n    by SourceIp\n| extend TiHits = set_intersect(Fqdns, TiDomains)\n| extend\n    PrimaryDomain = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Fqdns[0])),\n    ThreatIntelMatch = strcat_array(TiHits, \", \"),\n    DomainList = strcat_array(Fqdns, \", \"),\n    CategoryList = strcat_array(Categories, \", \"),\n    RuleList = strcat_array(Rules, \", \")\n| project TimeGenerated, FirstSeen, SourceIp, Requests, PrimaryDomain, DomainList, CategoryList, RuleList, Firewall, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "Exfiltration"
+        ],
+        "techniques": [
+          "T1572",
+          "T1090",
+          "T1567"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Requests": "Requests",
+          "Domains": "DomainList",
+          "Categories": "CategoryList",
+          "FirewallRules": "RuleList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIp"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "PrimaryDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Firewall"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4ee50964-a99d-5b86-a8f8-f87fa87a7619')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4ee50964-a99d-5b86-a8f8-f87fa87a7619')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure VPN or ExpressRoute Gateway Configuration Changed",
+        "description": "Detects changes to Azure VPN gateways, point-to-site and Virtual WAN VPN gateways, VPN server configurations, local network gateways, gateway connections and ExpressRoute circuit authorisations, and generation of VPN client packages. New point-to-site address pools, trusted root certificates, RADIUS or Entra ID authentication settings, site-to-site connections or circuit authorisations give lasting network access into Azure that does not depend on a user account staying enabled. Each operation is reported once with the start of the request body. If a threat intelligence feed writes to ThreatIntelIndicators, a matching caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\", \"Success\", \"Succeeded\")\n| where OperationNameValue in~ (\n    \"Microsoft.Network/virtualNetworkGateways/write\",\n    \"Microsoft.Network/connections/write\",\n    \"Microsoft.Network/localNetworkGateways/write\",\n    \"Microsoft.Network/vpnGateways/write\",\n    \"Microsoft.Network/p2sVpnGateways/write\",\n    \"Microsoft.Network/vpnServerConfigurations/write\",\n    \"Microsoft.Network/expressRouteCircuits/authorizations/write\",\n    \"Microsoft.Network/virtualNetworkGateways/generatevpnclientpackage/action\",\n    \"Microsoft.Network/virtualNetworkGateways/generatevpnprofile/action\")\n// The request body is only logged on the Start event of a write, so merge events by CorrelationId.\n| extend Body = tostring(Properties_d.requestbody)\n| summarize\n    TimeGenerated = min(TimeGenerated),\n    Statuses = make_set(ActivityStatusValue, 5),\n    RequestBody = take_anyif(substring(Body, 0, 1500), isnotempty(Body))\n    by CorrelationId, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId, OperationNameValue\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, Statuses,\n    RequestBody, CorrelationId, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1133"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Operation": "OperationNameValue",
+          "SubscriptionId": "SubscriptionId",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }

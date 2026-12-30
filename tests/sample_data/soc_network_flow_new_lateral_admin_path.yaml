@@ -1,0 +1,55 @@
+rule: detections/rules/soc_network_flow_new_lateral_admin_path.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Application server opens SMB to a database server for the first time
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-11-25T03:40:00Z'
+          SubType: FlowLog
+          FlowType: IntraVNet
+          FlowStatus: A
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          DestIp: 10.20.2.10
+          DestVm: rg-db/vm-db01
+          DestPort: 1433
+          BytesSrcToDest: 1000
+          BytesDestToSrc: 2000
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SubType: FlowLog
+          FlowType: IntraVNet
+          FlowStatus: A
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          SrcSubnet: rg-net/vnet-prod/snet-app
+          DestIp: 10.20.2.10
+          DestVm: rg-db/vm-db01
+          DestPort: 445
+          BytesSrcToDest: 900000
+          BytesDestToSrc: 2000
+negative_cases:
+  - name: Jump host RDP path seen last week
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-11-25T03:40:00Z'
+          SubType: FlowLog
+          FlowType: IntraVNet
+          FlowStatus: A
+          SrcIp: 10.20.9.4
+          SrcVm: rg-mgmt/vm-jump01
+          DestIp: 10.20.2.10
+          DestVm: rg-db/vm-db01
+          DestPort: 3389
+          BytesSrcToDest: 1000
+          BytesDestToSrc: 2000
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SubType: FlowLog
+          FlowType: IntraVNet
+          FlowStatus: A
+          SrcIp: 10.20.9.4
+          SrcVm: rg-mgmt/vm-jump01
+          DestIp: 10.20.2.10
+          DestVm: rg-db/vm-db01
+          DestPort: 3389
+          BytesSrcToDest: 1000
+          BytesDestToSrc: 2000

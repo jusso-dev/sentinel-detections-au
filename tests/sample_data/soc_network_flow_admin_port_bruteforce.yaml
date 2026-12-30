@@ -1,0 +1,53 @@
+rule: detections/rules/soc_network_flow_admin_port_bruteforce.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Many denied attempts then a long allowed RDP session
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: I
+          FlowStatus: A
+          DestIp: 10.20.1.4
+          DestVm: rg-app/vm-app01
+          SrcPublicIps: 203.0.113.50|80|80|900|800|60000|40000
+          DestPort: 3389
+          Country: us
+        - TimeGenerated: '2026-12-01T03:45:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: I
+          FlowStatus: A
+          DestIp: 10.20.1.4
+          DestVm: rg-app/vm-app01
+          SrcPublicIps: 203.0.113.50|1|1|4000|9000|400000|2500000
+          DestPort: 3389
+          Country: us
+negative_cases:
+  - name: Many attempts without a long session
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: I
+          FlowStatus: A
+          DestIp: 10.20.1.4
+          DestVm: rg-app/vm-app01
+          SrcPublicIps: 203.0.113.50|80|80|900|800|60000|40000
+          DestPort: 3389
+          Country: us
+  - name: One long administrator session
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:45:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: I
+          FlowStatus: A
+          DestIp: 10.20.1.4
+          DestVm: rg-app/vm-app01
+          SrcPublicIps: 198.51.100.20|1|1|4000|9000|400000|2500000
+          DestPort: 3389
+          Country: au

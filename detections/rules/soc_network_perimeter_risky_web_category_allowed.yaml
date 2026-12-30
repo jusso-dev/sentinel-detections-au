@@ -1,0 +1,107 @@
+id: 9682019a-ef85-5fcd-b841-98ee63c5d612
+name: Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service
+description: Detects Azure Firewall application rules allowing an internal host to reach a risky web
+  category, such as anonymisers, newly registered or parked domains, hacking, phishing, dynamic DNS,
+  peer-to-peer or personal storage, or a known tunnelling, paste or file drop service such as ngrok,
+  Cloudflare quick tunnels, Dev Tunnels, pastebin or transfer.sh. Attackers use these services to run
+  command and control through a trusted-looking channel, to reach their tools, and to move stolen data
+  out. Results are grouped per source host with the domains, categories and firewall rules involved. If a
+  threat intelligence feed writes to ThreatIntelIndicators, domains that match an indicator are added to
+  ThreatIntelMatch; the rule fires either way. Web categories need Azure Firewall Premium or Standard
+  with web categories configured. Remove Uncategorized from RiskyCategories if it is too noisy.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+  - Exfiltration
+techniques:
+  - T1572
+  - T1090
+  - T1567
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - AZFWApplicationRule
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWApplicationRule
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: PrimaryDomain
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  Requests: Requests
+  Domains: DomainList
+  Categories: CategoryList
+  FirewallRules: RuleList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let RiskyCategories = dynamic(["Anonymizers", "Cryptocurrency", "Dynamic DNS", "Hacking", "Malicious", "Newly Registered Domains",
+      "Parked Domains", "Peer-to-Peer", "Personal Storage", "Phishing", "Spam URLs", "Uncategorized"]);
+  let TunnelDomains = dynamic(["anonfiles", "bore.pub", "ddns.net", "devtunnels.ms", "duckdns.org", "file.io", "gofile.io", "loca.lt",
+      "localtunnel.me", "mega.nz", "ngrok", "no-ip", "pagekite", "pastebin.com", "playit.gg", "portmap.io", "requestbin", "serveo.net",
+      "temp.sh", "transfer.sh", "trycloudflare.com", "tunnelmole", "webhook.site"]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("domain-name:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | distinct DomainKey = tolower(ObservableValue);
+  let TiDomains = toscalar(Indicators | summarize make_set(DomainKey));
+  AZFWApplicationRule
+  | where TimeGenerated > ago(1h)
+  | where Action =~ "Allow"
+  | where WebCategory in~ (RiskyCategories) or Fqdn has_any (TunnelDomains)
+  | extend Domain = tolower(Fqdn)
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Requests = count(),
+      Fqdns = make_set_if(Domain, isnotempty(Domain) and isnull(parse_ipv4(Domain)), 20),
+      Categories = make_set_if(WebCategory, isnotempty(WebCategory), 10),
+      Rules = make_set(strcat(RuleCollection, "/", Rule), 5),
+      Firewall = take_anyif(_ResourceId, isnotempty(_ResourceId)),
+      FirstSeen = min(TimeGenerated)
+      by SourceIp
+  | extend TiHits = set_intersect(Fqdns, TiDomains)
+  | extend
+      PrimaryDomain = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Fqdns[0])),
+      ThreatIntelMatch = strcat_array(TiHits, ", "),
+      DomainList = strcat_array(Fqdns, ", "),
+      CategoryList = strcat_array(Categories, ", "),
+      RuleList = strcat_array(Rules, ", ")
+  | project TimeGenerated, FirstSeen, SourceIp, Requests, PrimaryDomain, DomainList, CategoryList, RuleList, Firewall, ThreatIntelMatch
+false_positives:
+  - Developers using tunnelling services such as Dev Tunnels or ngrok for approved testing.
+  - Business use of personal storage or file sharing sites, and new but legitimate vendor domains that are
+    still uncategorised.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwapplicationrule
+  - https://learn.microsoft.com/en-us/azure/firewall/web-categories
+  - https://attack.mitre.org/techniques/T1572/
+  - https://attack.mitre.org/techniques/T1567/

@@ -1,0 +1,94 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e4a0f9d9-a9df-5c65-b224-2125b9d90251')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e4a0f9d9-a9df-5c65-b224-2125b9d90251')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Host Reaching the Internet on a Port It Has Not Used Before",
+        "description": "Detects an Azure host making allowed outbound internet connections on a destination port it has not used in the previous fourteen days. Servers usually talk to the internet on a small, stable set of ports, so a new one can be command and control, a reverse shell, a proxy or tunnel, or a mining pool. KnownBad is true when the port is commonly used by mining pools, Tor, IRC, SOCKS proxies or remote access tools. If a threat intelligence feed writes to ThreatIntelIndicators, destinations that match an indicator are added to ThreatIntelMatch; the rule fires either way. Review results with KnownBad or a threat intelligence match first. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let SuspectPorts = dynamic([1080, 3333, 4443, 4444, 5555, 6666, 6667, 6697, 7777, 8333, 8443, 9001, 9030, 9050, 9150, 14433, 14444, 31337, 45700]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize TiIds = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nlet Baseline = NTANetAnalytics\n| where TimeGenerated between (ago(14d) .. ago(1h)) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection == \"O\" and FlowStatus == \"A\"\n| distinct SrcIp, DestPort;\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection == \"O\" and FlowStatus == \"A\"\n| join kind=leftanti Baseline on SrcIp, DestPort\n| extend PubList = split(DestPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend RawPubIp = tostring(split(PubEntry, \"|\")[0])\n| extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)\n| extend IpKey = tolower(DestPublicIp)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Flows = sum(AllowedOutFlows),\n    Bytes = sum(BytesSrcToDest + BytesDestToSrc),\n    Dests = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 15),\n    Countries = make_set_if(Country, isnotempty(Country), 10),\n    TiDests = make_set_if(DestPublicIp, isnotempty(TiIds), 5),\n    TiHits = make_set_if(strcat(DestPublicIp, \" (\", TiIds, \")\"), isnotempty(TiIds), 5)\n    by SrcIp, SrcVm, DestPort, L4Protocol, L7Protocol\n| extend\n    KnownBad = DestPort in (SuspectPorts),\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryDestIP = iff(array_length(TiDests) > 0, tostring(TiDests[0]), tostring(Dests[0])),\n    ThreatIntelMatch = strcat_array(TiHits, \"; \"),\n    DestList = strcat_array(Dests, \", \"),\n    CountryList = strcat_array(Countries, \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, DestPort, L4Protocol, L7Protocol, KnownBad, Flows, Bytes, PrimaryDestIP,\n    DestList, CountryList, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1571",
+          "T1071"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "DestPort": "DestPort",
+          "KnownBad": "KnownBad",
+          "Protocol": "L7Protocol",
+          "Flows": "Flows",
+          "Destinations": "DestList",
+          "Countries": "CountryList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
