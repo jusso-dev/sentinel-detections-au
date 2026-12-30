@@ -1,0 +1,116 @@
+rule: detections/rules/soc_azure_aks_privileged_pod.yaml
+table: AKSAudit
+positive_cases:
+  - name: Privileged pod with the host root mounted
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: create
+        ObjectRef:
+          resource: pods
+          namespace: default
+          name: debug
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 201
+        RequestObject:
+          spec:
+            hostPID: true
+            containers:
+              - name: debug
+                image: docker.io/library/alpine:3
+                securityContext:
+                  privileged: true
+            volumes:
+              - name: host
+                hostPath:
+                  path: /
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Deployment mounting the container runtime socket
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: create
+        ObjectRef:
+          resource: deployments
+          namespace: prod
+          name: builder
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 201
+        RequestObject:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: builder
+                    image: registry.contoso.example/builder:1
+                volumes:
+                  - name: sock
+                    hostPath:
+                      path: /run/containerd/containerd.sock
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+negative_cases:
+  - name: Ordinary deployment
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: create
+        ObjectRef:
+          resource: deployments
+          namespace: prod
+          name: web
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 201
+        RequestObject:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: web
+                    image: registry.contoso.example/web:2
+                    securityContext:
+                      privileged: false
+                      allowPrivilegeEscalation: false
+                volumes:
+                  - name: logs
+                    hostPath:
+                      path: /var/log/web
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Privileged pod created by a kube-system controller
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: create
+        ObjectRef:
+          resource: pods
+          namespace: kube-system
+          name: csi-node-1
+        User:
+          username: system:serviceaccount:kube-system:daemon-set-controller
+        SourceIps:
+          - 10.0.0.4
+        ResponseStatus:
+          code: 201
+        RequestObject:
+          spec:
+            containers:
+              - name: csi
+                image: mcr.microsoft.com/oss/csi:1
+                securityContext:
+                  privileged: true
+        UserAgent: kube-controller-manager
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod

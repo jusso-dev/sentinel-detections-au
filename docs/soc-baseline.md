@@ -38,6 +38,8 @@ Some of this data is off by default or needs a licence. Without it the rule impo
 | `soc_azure_key_vault_bulk_read`, `soc_azure_key_vault_secret_deleted`, `soc_azure_storage_anonymous_read`, `soc_azure_storage_mass_deletion`, `soc_azure_aks_*`, `soc_network_waf_*`, `soc_network_azure_firewall_*` | Diagnostic settings on each resource use resource-specific tables, not `AzureDiagnostics` |
 | `soc_azure_storage_keys_listed`, `soc_azure_storage_public_access_enabled`, `soc_azure_waf_or_frontdoor_changed`, `soc_azure_ddos_protection_removed`, `soc_azure_app_service_credentials_accessed`, `soc_azure_sql_firewall_or_audit_changed`, `soc_azure_defender_jit_or_automation_changed` | Azure Activity connector streams subscription activity logs into `AzureActivity` |
 | `soc_network_frontdoor_*`, `soc_network_ddos_attack_detected` | [Azure Front Door](https://learn.microsoft.com/en-us/azure/frontdoor/standard-premium/how-to-logs) and [Azure DDoS Protection](https://learn.microsoft.com/en-us/azure/ddos-protection/diagnostic-logging) diagnostic settings send resource logs to `AzureDiagnostics` |
+| `soc_azure_app_service_kudu_or_webshell` | App Service [diagnostic settings](https://learn.microsoft.com/en-us/azure/app-service/troubleshoot-diagnostic-logs#send-logs-to-azure-monitor) send `AppServiceHTTPLogs` to the workspace |
+| `soc_azure_vm_imds_token_theft` | Linux virtual machines send process events to `Syslog`, or Windows ones send event 4688 with [command line auditing](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/command-line-process-auditing) to `SecurityEvent` |
 | `soc_azure_defender_for_cloud_high_alert` | [Microsoft Defender for Cloud data connector](https://learn.microsoft.com/en-us/azure/sentinel/connect-defender-for-cloud) streams alerts into `SecurityAlert` |
 | `soc_health_rule_failing`, `soc_health_connector_failing`, `soc_health_sentinel_rule_changed` | [Health and audit monitoring](https://learn.microsoft.com/en-us/azure/sentinel/health-audit) is on for the workspace. Only some connectors report health. |
 | `soc_health_large_log_export` | Query auditing is on for the workspace |
@@ -63,6 +65,7 @@ See [deploy/README.md](../deploy/README.md). Every method imports rules disabled
    - `soc_identity_admin_portal_no_ca`, `soc_identity_signin_no_ca_applied`, `soc_identity_guest_granted_privilege`, `soc_identity_privileged_no_phish_resistant_mfa`: their exclusion lists.
    - `soc_endpoint_remote_access_tool`: remove the tools you have approved.
    - `soc_m365_mail_items_accessed_app`: exclude approved applications.
+   - `soc_azure_aks_privileged_pod`: `AllowedNamespaces`; `soc_azure_aks_secret_enumeration`: `AllowedIdentities`; `soc_azure_app_service_kudu_or_webshell`: `CicdRanges`, your deployment pipeline addresses.
    - `soc_m365_oauth_app_read_spike`: `ExcludedApps`, approved backup, archiving and eDiscovery apps.
    - `soc_email_teams_external_then_remote_tool`: `ApprovedSenderDomains`, your real external support providers.
    - `soc_email_bombing`: `SharedMailboxes` that normally receive mail from many senders.

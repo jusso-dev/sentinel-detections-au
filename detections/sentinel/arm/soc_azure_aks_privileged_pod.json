@@ -1,0 +1,94 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/66189fc3-85f4-5bd2-b866-cf90582d2e4d')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/66189fc3-85f4-5bd2-b866-cf90582d2e4d')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Privileged or Host-Access Workload Created in Kubernetes",
+        "description": "Detects a person or non-system identity creating or changing a pod, deployment, daemon set, stateful set, replica set, job or cron job in an AKS cluster with settings that let the container escape to the node. These are privileged mode, host PID, network or IPC namespaces, allowing privilege escalation, powerful Linux capabilities such as SYS_ADMIN, SYS_PTRACE or NET_ADMIN, a mount of the container runtime socket, or a host path mount of /, /etc, /root, /proc or /var/lib/kubelet. From the node an attacker can read every pod's secrets and the kubelet credentials. Add namespaces that are approved to run privileged agents to AllowedNamespaces. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "// Namespaces approved to run privileged workloads, such as monitoring or security agents.\nlet AllowedNamespaces = dynamic([]);\nAKSAudit\n| where Verb in (\"create\", \"update\", \"patch\")\n| where Stage == \"ResponseComplete\" and toint(ResponseStatus.code) between (200 .. 299)\n| extend Resource = tostring(ObjectRef.resource), Namespace = tostring(ObjectRef.namespace), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0])\n| where Resource in (\"pods\", \"deployments\", \"daemonsets\", \"statefulsets\", \"replicasets\", \"jobs\", \"cronjobs\")\n| where UserName !startswith \"system:serviceaccount:kube-system:\" and UserName !startswith \"system:node:\" and UserName !in (\"aksService\", \"masterclient\", \"nodeclient\")\n| where not(Namespace in (AllowedNamespaces))\n| extend Spec = tostring(RequestObject)\n| extend Flags = extract_all(@'\"(privileged|hostPID|hostNetwork|hostIPC|allowPrivilegeEscalation)\"\\s*:\\s*true', Spec)\n| extend Capabilities = extract_all(@'\"(SYS_ADMIN|SYS_PTRACE|SYS_MODULE|NET_ADMIN|DAC_READ_SEARCH|BPF)\"', Spec)\n| extend HostPaths = extract_all(@'\"hostPath\"\\s*:\\s*\\{[^}]*\"path\"\\s*:\\s*\"([^\"]+)\"', Spec)\n| extend RuntimeSocket = Spec contains \"docker.sock\" or Spec contains \"containerd.sock\" or Spec contains \"crio.sock\"\n| extend SensitiveHostPath = strcat(\"|\", strcat_array(HostPaths, \"|\"), \"|\") matches regex @\"\\|/(etc|root|proc|var/lib/kubelet)?/?\\|\"\n| where array_length(Flags) > 0 or array_length(Capabilities) > 0 or RuntimeSocket or SensitiveHostPath\n| extend Images = extract_all(@'\"image\"\\s*:\\s*\"([^\"]+)\"', Spec)\n| extend ObjectName = strcat(Namespace, \"/\", tostring(ObjectRef.name)), FlagList = strcat_array(Flags, \", \"), CapabilityList = strcat_array(Capabilities, \", \"), HostPathList = strcat_array(HostPaths, \", \"), ImageList = strcat_array(Images, \", \")\n| project TimeGenerated, UserName, SourceIP, Cluster = _ResourceId, Verb, Resource, ObjectName, FlagList, CapabilityList, HostPathList, RuntimeSocket, ImageList, UserAgent",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1610",
+          "T1611"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Workload": "ObjectName",
+          "Kind": "Resource",
+          "Flags": "FlagList",
+          "Capabilities": "CapabilityList",
+          "HostPaths": "HostPathList",
+          "Images": "ImageList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIP"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Cluster"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,15 +1,20 @@
 id: 6ddfee9c-7f49-5428-87d4-3060662dc372
 name: Virtual Machine Extension Added
-description: Detects a new or changed virtual machine extension. Extensions run code as system and
-  can reset local passwords.
+description: Detects a new or changed extension on an Azure virtual machine, scale set, classic virtual
+  machine or Azure Arc machine. Extensions run code as SYSTEM or root, so an unexpected extension can
+  be persistence or a way to run tools. There is one alert for each caller and subscription, listing the
+  extension types and publishers and whether the caller has added extensions in the past fourteen days.
+  Script extensions such as the Custom Script Extension are reported by Command Run on a Virtual Machine
+  Through Azure, and VMAccess password or SSH key resets by Virtual Machine Password or SSH Key Reset
+  Through Azure, so they are left out here.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Low
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -36,14 +41,43 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  NewCaller: NewCaller
+  Machines: Machines
+  Extensions: ExtensionList
+  Publishers: PublisherList
+event_grouping: AlertPerResult
 query: |
+  let ExtensionOps = dynamic(["Microsoft.Compute/virtualMachines/extensions/write", "Microsoft.Compute/virtualMachineScaleSets/extensions/write", "Microsoft.HybridCompute/machines/extensions/write", "Microsoft.ClassicCompute/virtualMachines/extensions/write"]);
+  // Reported by Command Run on a Virtual Machine Through Azure and Virtual Machine Password or SSH Key Reset Through Azure.
+  let CoveredElsewhere = dynamic(["customscriptextension", "customscript", "customscriptforlinux", "runcommandwindows", "runcommandlinux", "runcommandhandlerwindows", "runcommandhandlerlinux", "vmaccessagent", "vmaccessforlinux", "enablevmaccess"]);
+  let Known = AzureActivity
+  | where TimeGenerated between (ago(14d) .. ago(1h))
+  | where OperationNameValue in~ (ExtensionOps)
+  | distinct Caller;
   AzureActivity
-  | where OperationNameValue in~ ("Microsoft.Compute/virtualMachines/extensions/write", "Microsoft.HybridCompute/machines/extensions/write")
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | where TimeGenerated > ago(1h)
+  | where OperationNameValue in~ (ExtensionOps)
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+  | extend Body = tostring(Properties_d.requestbody)
+  | extend ExtensionName = tolower(extract(@"(?i)/extensions/([^/]+)$", 1, ResourceId))
+  | extend ExtensionType = tolower(coalesce(extract(@'"type"\s*:\s*"([^"]+)"', 1, Body), ExtensionName)), Publisher = extract(@'"publisher"\s*:\s*"([^"]+)"', 1, Body)
+  | where not(ExtensionType in (CoveredElsewhere)) and not(ExtensionName in (CoveredElsewhere))
+  | extend Machine = tolower(extract(@"(?i)^(.+?/(?:virtualmachines|machines|virtualmachinescalesets)/[^/]+)", 1, ResourceId))
+  | extend Machine = iff(isempty(Machine), tolower(ResourceId), Machine)
+  | summarize TimeGenerated = max(TimeGenerated), Ops = dcount(CorrelationId), Machines = dcount(Machine), Targets = make_set(Machine, 25), Extensions = make_set(ExtensionType, 10), Publishers = make_set_if(Publisher, isnotempty(Publisher), 10), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
+  | extend NewCaller = not(Caller in (Known))
+  | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Targets[0]), ExtensionList = strcat_array(Extensions, ", "), PublisherList = strcat_array(Publishers, ", ")
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, NewCaller, Machines, Ops, ExtensionList, PublisherList, Targets, IPs
 false_positives:
-  - Monitoring, backup and security agents deployed by policy.
+  - Monitoring, backup and security agents deployed by Azure Policy, Defender for Cloud or Azure Arc.
+    Exclude the deploying identities once you know them.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/virtual-machines/extensions/overview
   - https://attack.mitre.org/techniques/T1651/
   - https://attack.mitre.org/techniques/T1098/

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/68551977-a4a2-5def-b1fb-b81ab240d2f9')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/68551977-a4a2-5def-b1fb-b81ab240d2f9')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Serial Console, Boot Diagnostics or Image Capture Used on a Virtual Machine",
+        "description": "Detects Azure Serial Console connections, retrieval of boot diagnostics data such as the screenshot and serial log, and redeploy, reimage, generalise or capture of an Azure virtual machine. Serial Console gives an interactive login that bypasses network controls, boot diagnostics can expose secrets written to the console, and capture or generalise can copy a machine image out of its normal controls. These are uncommon, so each use is reported for review at low severity. Just-in-time VM access requests are reported by Defender for Cloud JIT Access, Connector or Automation Changed. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Low",
+        "enabled": false,
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.SerialConsole/serialPorts/connect/action\", \"Microsoft.Compute/virtualMachines/retrieveBootDiagnosticsData/action\", \"Microsoft.Compute/virtualMachines/redeploy/action\", \"Microsoft.Compute/virtualMachines/reimage/action\", \"Microsoft.Compute/virtualMachines/generalize/action\", \"Microsoft.Compute/virtualMachines/capture/action\")\n| summarize TimeGenerated = min(TimeGenerated), Statuses = make_set(ActivityStatusValue, 5) by Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, CorrelationId\n| extend Machine = extract(@\"(?i)^(.+?/virtualmachines/[^/]+)\", 1, ResourceId)\n| extend Machine = iff(isempty(Machine), ResourceId, Machine), StatusList = strcat_array(Statuses, \", \")\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, StatusList, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1651",
+          "T1021"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1021.008"
+        ],
+        "customDetails": {
+          "Operation": "OperationNameValue",
+          "Statuses": "StatusList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Machine"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

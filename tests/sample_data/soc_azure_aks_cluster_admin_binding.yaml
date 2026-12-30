@@ -4,33 +4,135 @@ positive_cases:
   - name: Cluster administrator bound
     rows:
       - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
         Verb: create
         ObjectRef:
           resource: clusterrolebindings
+          name: backdoor
         User:
-          username: jcitizen@example.com.au
+          username: jcitizen@contoso.example
         SourceIps:
           - 203.0.113.70
         ResponseStatus:
-          code: 101
+          code: 201
         RequestObject:
           roleRef:
             name: cluster-admin
+          subjects:
+            - kind: ServiceAccount
+              name: helper
+              namespace: default
         UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Anonymous user bound to a role
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: create
+        ObjectRef:
+          resource: rolebindings
+          namespace: prod
+          name: open
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 201
+        RequestObject:
+          roleRef:
+            name: view
+          subjects:
+            - kind: User
+              name: system:anonymous
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Wildcard cluster role created
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: create
+        ObjectRef:
+          resource: clusterroles
+          name: all-access
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 201
+        RequestObject:
+          rules:
+            - apiGroups:
+                - '*'
+              resources:
+                - '*'
+              verbs:
+                - '*'
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
 negative_cases:
   - name: View role bound
     rows:
       - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
         Verb: create
         ObjectRef:
           resource: clusterrolebindings
+          name: readers
         User:
-          username: jcitizen@example.com.au
+          username: jcitizen@contoso.example
         SourceIps:
           - 203.0.113.70
         ResponseStatus:
-          code: 101
+          code: 201
         RequestObject:
           roleRef:
             name: view
+          subjects:
+            - kind: Group
+              name: 00000000-0000-0000-0000-0000000000aa
         UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Namespace admin role bound in one namespace
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: create
+        ObjectRef:
+          resource: rolebindings
+          namespace: team-a
+          name: team-a-admins
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 201
+        RequestObject:
+          roleRef:
+            name: admin
+          subjects:
+            - kind: Group
+              name: 00000000-0000-0000-0000-0000000000bb
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Cluster administrator binding refused
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: create
+        ObjectRef:
+          resource: clusterrolebindings
+          name: backdoor
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 403
+        RequestObject:
+          roleRef:
+            name: cluster-admin
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod

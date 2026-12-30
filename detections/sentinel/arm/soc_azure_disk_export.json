@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Virtual Machine Disk or Snapshot Exported",
-        "description": "Detects a download link being created for a managed disk or snapshot, which can copy a whole server out of the tenant. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects a download link (a SAS URL) being created for a managed disk, snapshot or disk restore point. The link lets anyone download a full copy of the disk from anywhere, which is how attackers take NTDS.dit from a domain controller disk or secrets from an application server without touching the running machine. There is one alert for each caller and subscription, listing the exported disks, the requested link lifetime, and any snapshots or gallery image versions the same caller created in the hour, because creating a snapshot first is a common way to export a disk that is in use. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": false,
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Compute/disks/beginGetAccess/action\", \"Microsoft.Compute/snapshots/beginGetAccess/action\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "let ExportOps = dynamic([\"Microsoft.Compute/disks/beginGetAccess/action\", \"Microsoft.Compute/snapshots/beginGetAccess/action\", \"Microsoft.Compute/restorePointCollections/restorePoints/diskRestorePoints/beginGetAccess/action\"]);\nlet StagingOps = dynamic([\"Microsoft.Compute/snapshots/write\", \"Microsoft.Compute/galleries/images/versions/write\"]);\nAzureActivity\n| where OperationNameValue in~ (ExportOps) or OperationNameValue in~ (StagingOps)\n| where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\", \"Success\", \"Succeeded\")\n| extend IsExport = OperationNameValue in~ (ExportOps)\n| extend LinkSeconds = toint(extract(@'\"durationInSeconds\"\\s*:\\s*(\\d+)', 1, tostring(Properties_d.requestbody)))\n| summarize TimeGenerated = max(TimeGenerated), Exports = dcountif(ResourceId, IsExport), Staging = dcountif(ResourceId, not(IsExport)), MaxLinkSeconds = max(LinkSeconds), Operations = make_set(OperationNameValue, 6), Exported = make_set_if(ResourceId, IsExport, 20), Staged = make_set_if(ResourceId, not(IsExport), 20), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId\n| where Exports > 0\n| extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Exported[0]), OperationList = strcat_array(Operations, \", \")\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, Exports, Staging, MaxLinkSeconds, OperationList, Exported, Staged, IPs",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -49,11 +49,17 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1578.001"
         ],
+        "customDetails": {
+          "DisksExported": "Exports",
+          "SnapshotsCreated": "Staging",
+          "MaxLinkSeconds": "MaxLinkSeconds",
+          "Operations": "OperationList"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -70,6 +76,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }

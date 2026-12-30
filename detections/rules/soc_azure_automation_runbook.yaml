@@ -1,9 +1,13 @@
 id: 66364160-4c8e-5fdf-a18f-3051e2afd4e8
-name: Automation Runbook or Webhook Created
-description: Detects a new or changed Automation runbook or webhook, which can run code later without
-  a user account.
+name: Automation Runbook, Webhook or Logic App Workflow Changed
+description: Detects new or changed Azure Automation runbooks, drafts, webhooks, jobs, schedules, stored
+  credentials and hybrid runbook worker groups, and new or changed Logic App workflows, Logic App
+  trigger callback URLs being read, and Function App functions being written. These run code later
+  with a managed identity or Run As account and no user, so attackers use them for persistence, and a
+  hybrid worker group or callback URL gives a way back in from outside. There is one alert for each
+  caller, subscription and hour, listing the operations and resources.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: experimental
 targets:
@@ -18,6 +22,7 @@ tactics:
 techniques:
   - T1546
   - T1651
+  - T1053
 ism_controls:
   - ISM-0580
   - ISM-1405
@@ -36,14 +41,27 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Operations: OperationList
+  Resources: ResourceCount
+event_grouping: AlertPerResult
 query: |
   AzureActivity
-  | where OperationNameValue in~ ("Microsoft.Automation/automationAccounts/webhooks/write", "Microsoft.Automation/automationAccounts/runbooks/publish/action", "Microsoft.Automation/automationAccounts/runbooks/write")
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | where OperationNameValue in~ ("Microsoft.Automation/automationAccounts/runbooks/write", "Microsoft.Automation/automationAccounts/runbooks/draft/write", "Microsoft.Automation/automationAccounts/runbooks/publish/action", "Microsoft.Automation/automationAccounts/webhooks/write", "Microsoft.Automation/automationAccounts/jobs/write", "Microsoft.Automation/automationAccounts/hybridRunbookWorkerGroups/write", "Microsoft.Automation/automationAccounts/credentials/write", "Microsoft.Automation/automationAccounts/schedules/write", "Microsoft.Logic/workflows/write", "Microsoft.Logic/workflows/triggers/listCallbackUrl/action", "Microsoft.Web/sites/functions/write")
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+  | summarize TimeGenerated = max(TimeGenerated), Ops = dcount(CorrelationId), Operations = make_set(OperationNameValue, 10), Resources = make_set(ResourceId, 20), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
+  | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Resources[0]), OperationList = strcat_array(Operations, ", "), ResourceCount = array_length(Resources)
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, Ops, OperationList, ResourceCount, Resources, IPs
 false_positives:
-  - Platform teams that maintain runbooks.
+  - Platform teams that maintain runbooks, and pipelines that deploy Logic Apps and Function Apps.
+    Exclude deployment service principals once confirmed.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/automation/automation-webhooks
+  - https://learn.microsoft.com/en-us/azure/automation/automation-hybrid-runbook-worker
   - https://attack.mitre.org/techniques/T1546/
   - https://attack.mitre.org/techniques/T1651/

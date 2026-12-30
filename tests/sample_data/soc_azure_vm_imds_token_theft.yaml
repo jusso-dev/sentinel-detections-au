@@ -1,0 +1,35 @@
+rule: detections/rules/soc_azure_vm_imds_token_theft.yaml
+positive_cases:
+  - name: Token requested with curl on Linux
+    tables:
+      Syslog:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          Computer: vm-web01
+          Facility: authpriv
+          ProcessName: audispd
+          SyslogMessage: 'type=EXECVE argc=4 a0="curl" a1="-H" a2="Metadata:true" a3="http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/"'
+  - name: Token requested with PowerShell on Windows
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          Computer: vm-app01.contoso.example
+          EventID: 4688
+          NewProcessName: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+          CommandLine: powershell -c "Invoke-WebRequest -Uri 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://vault.azure.net' -Headers @{Metadata='true'}"
+negative_cases:
+  - name: Instance metadata read without a token request
+    tables:
+      Syslog:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          Computer: vm-web01
+          Facility: authpriv
+          ProcessName: audispd
+          SyslogMessage: 'type=EXECVE argc=3 a0="curl" a1="-H" a2="Metadata:true http://169.254.169.254/metadata/instance?api-version=2021-02-01"'
+  - name: Unrelated process creation
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          Computer: vm-app01.contoso.example
+          EventID: 4688
+          NewProcessName: C:\Windows\System32\curl.exe
+          CommandLine: curl https://www.example.com/oauth2/token

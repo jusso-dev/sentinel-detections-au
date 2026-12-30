@@ -1,0 +1,94 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ccfe224c-9cef-5579-bfaf-d951f36034b8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ccfe224c-9cef-5579-bfaf-d951f36034b8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Managed Identity Newly Attached to an Azure Compute Resource",
+        "description": "Detects a user-assigned managed identity, or a system-assigned identity, being attached to a virtual machine, scale set, App Service or Function App, container app, container group, Logic App or Automation account when that identity was not attached to that resource in the past fourteen days. An attacker who controls a compute resource can attach a privileged identity to it and then ask the instance metadata service for tokens, gaining the identity's Azure roles without ever holding its credentials. RoleAssignmentsSameHour counts role assignments the same caller made in the hour, which together with the attachment points to a planned privilege pivot. Resources created for the first time with an identity also alert, so expect some alerts from deployment pipelines. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let AttachOps = dynamic([\"Microsoft.Compute/virtualMachines/write\", \"Microsoft.Compute/virtualMachineScaleSets/write\", \"Microsoft.Web/sites/write\", \"Microsoft.Web/sites/slots/write\", \"Microsoft.App/containerApps/write\", \"Microsoft.Logic/workflows/write\", \"Microsoft.Automation/automationAccounts/write\", \"Microsoft.ContainerInstance/containerGroups/write\"]);\nlet Attachments = AzureActivity\n| where OperationNameValue in~ (AttachOps)\n| where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\")\n| extend Body = tostring(Properties_d.requestbody)\n| where Body has \"userAssignedIdentities\" or Body has \"SystemAssigned\"\n| extend Ids = array_concat(extract_all(@'(/subscriptions/[^\"]+/userassignedidentities/[^\"]+)', tolower(Body)), iff(Body has \"SystemAssigned\", dynamic([\"systemassigned\"]), dynamic([])))\n| mv-expand Identity = Ids to typeof(string)\n| extend Target = tolower(ResourceId);\nlet Known = Attachments\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| distinct Target, Identity\n| extend Seen = true;\nlet RoleAssign = AzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue =~ \"Microsoft.Authorization/roleAssignments/write\"\n| where ActivityStatusValue in~ (\"Start\", \"Started\", \"Success\", \"Succeeded\")\n| summarize RoleAssignments = dcount(CorrelationId) by Caller;\nAttachments\n| where TimeGenerated > ago(1h)\n| join kind=leftouter Known on Target, Identity\n| where isnull(Seen)\n| summarize TimeGenerated = max(TimeGenerated), Identities = make_set(Identity, 10), Operations = make_set(OperationNameValue, 5), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId, Target\n| join kind=leftouter RoleAssign on Caller\n| extend RoleAssignmentsSameHour = coalesce(RoleAssignments, 0), CallerIpAddress = tostring(IPs[0]), IdentityList = strcat_array(Identities, \", \"), OperationList = strcat_array(Operations, \", \")\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Target, IdentityList, OperationList, RoleAssignmentsSameHour, Identities, IPs\n| order by RoleAssignmentsSameHour desc",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1098",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "Identities": "IdentityList",
+          "Operations": "OperationList",
+          "RoleAssignments": "RoleAssignmentsSameHour"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Target"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
