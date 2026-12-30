@@ -2,32 +2,42 @@ rule: detections/rules/soc_identity_pim_activation_unusual.yaml
 table: AuditLogs
 now: '2026-12-15T22:00:00Z'
 positive_cases:
-  - name: Activation at 07:30 AEST from a new IP address
-    rows:
-      - TimeGenerated: '2026-12-10T00:30:00Z'
-        LoggedByService: PIM
-        OperationName: Add member to role completed (PIM activation)
-        Result: success
-        InitiatedBy:
-          user:
-            userPrincipalName: admin@contoso.example
-            id: 00000000-0000-0000-0000-000000000401
-            ipAddress: 203.0.113.40
-        TargetResources:
-          - displayName: Global Administrator
-      - TimeGenerated: '2026-12-15T21:30:00Z'
-        LoggedByService: PIM
-        OperationName: Add member to role completed (PIM activation)
-        Result: success
-        ResultReason: Investigating ticket
-        CorrelationId: 00000000-0000-0000-0000-000000000402
-        InitiatedBy:
-          user:
-            userPrincipalName: admin@contoso.example
-            id: 00000000-0000-0000-0000-000000000401
-            ipAddress: 198.51.100.66
-        TargetResources:
-          - displayName: Global Administrator
+  - name: Activation at 07:30 AEST from a new IP address (address matches threat intelligence)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-10T00:30:00Z'
+          LoggedByService: PIM
+          OperationName: Add member to role completed (PIM activation)
+          Result: success
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@contoso.example
+              id: 00000000-0000-0000-0000-000000000401
+              ipAddress: 203.0.113.40
+          TargetResources:
+            - displayName: Global Administrator
+        - TimeGenerated: '2026-12-15T21:30:00Z'
+          LoggedByService: PIM
+          OperationName: Add member to role completed (PIM activation)
+          Result: success
+          ResultReason: Investigating ticket
+          CorrelationId: 00000000-0000-0000-0000-000000000402
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@contoso.example
+              id: 00000000-0000-0000-0000-000000000401
+              ipAddress: 198.51.100.66
+          TargetResources:
+            - displayName: Global Administrator
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-14T22:00:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.66
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Activation at 07:30 AEST on a weekday from a known IP address
     rows:

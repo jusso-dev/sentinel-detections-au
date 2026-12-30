@@ -7,7 +7,7 @@ description: >-
   fleet. Confirm the change with the administrator, review the script content and its assignments,
   and pause the assignment if it is not expected.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -44,10 +44,11 @@ query: |
   | where OperationName matches regex @"(?i)(DeviceManagementScript|DeviceHealthScript|DeviceShellScript|DeviceCustomAttributeShellScript|MobileApp|Win32LobApp)"
   | where OperationName matches regex @"(?i)\b(create|patch|assign|update)"
   | extend Details = todynamic(Properties)
-  | extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity), Target = tostring(Details.TargetDisplayNames);
-  let KnownActors = Changes | where TimeGenerated < ago(75m) | distinct Actor;
+  | extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity), Target = tostring(Details.TargetDisplayNames), Ingested = ingestion_time();
+  // Alert once: changes ingested in an earlier run are history by the next run.
+  let KnownActors = Changes | where Ingested <= ago(1h) | distinct Actor;
   Changes
-  | where TimeGenerated > ago(75m) and Actor !in (KnownActors)
+  | where TimeGenerated > ago(75m) and Ingested > ago(1h) and Actor !in (KnownActors)
   | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Changes = count(), Operations = make_set(OperationName, 10), Targets = make_set(Target, 20)
       by Actor
 false_positives:

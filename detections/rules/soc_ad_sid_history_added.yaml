@@ -8,7 +8,7 @@ description: >-
   migration. Needs the Audit User Account Management and Computer Account Management
   subcategories on domain controllers.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -57,6 +57,8 @@ event_grouping: AlertPerResult
 query: |
   SecurityEvent
   | where TimeGenerated > ago(75m)
+  // Alert once: only events ingested since the last hourly run.
+  | where ingestion_time() > ago(1h)
   | where EventID in (4765, 4766)
       or (EventID in (4738, 4742) and SidHistory contains "S-1-")
   | extend PrivilegedSid = SidHistory matches regex @"-(500|512|516|518|519|520)\b"

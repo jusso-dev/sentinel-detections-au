@@ -3,7 +3,7 @@ name: System Utility Connecting to the Internet
 description: Detects built-in Windows utilities that rarely need the internet connecting to a public
   address.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -19,6 +19,11 @@ tactics:
 techniques:
   - T1105
   - T1218
+  - T1218.003
+  - T1218.004
+  - T1218.005
+  - T1218.009
+  - T1218.010
 ism_controls:
   - ISM-0580
   - ISM-1405
@@ -37,6 +42,8 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -45,6 +52,10 @@ entity_mappings:
     field_mappings:
       - identifier: Url
         column_name: RemoteUrl
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
 defender_xdr:
   recommended_actions: Isolate the device, collect an investigation package, and review what the
     account did before and after this event.
@@ -53,7 +64,7 @@ query: |
   | where ActionType == "ConnectionSuccess" and RemoteIPType == "Public"
   | where InitiatingProcessFileName in~ ("regsvr32.exe", "mshta.exe", "certutil.exe", "wscript.exe", "cscript.exe", "installutil.exe", "msbuild.exe", "regasm.exe", "regsvcs.exe", "wmic.exe", "cmstp.exe", "notepad.exe", "dllhost.exe", "finger.exe")
   | where not(RemoteUrl endswith ".microsoft.com" or RemoteUrl endswith ".windowsupdate.com" or RemoteUrl endswith ".digicert.com")
-  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort
 false_positives:
   - Build servers that download packages.
 references:

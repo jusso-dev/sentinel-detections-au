@@ -10,7 +10,7 @@ description: Detects Azure Front Door or Azure Application Gateway returning a 2
   primary address; the rule fires either way. Front Door logs are read from AzureDiagnostics with
   column_ifexists for undocumented columns, and Application Gateway logs from AGWAccessLogs.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -69,8 +69,9 @@ query: |
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
-  let Results = materialize(union isfuzzy=true
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
+  union isfuzzy=true
     (AzureDiagnostics
     | where TimeGenerated > ago(1h)
     | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
@@ -80,17 +81,10 @@ query: |
     | project TimeGenerated, Source = "AppGateway", ClientIp, Hostname = tolower(Host), Uri = RequestUri, Status = toint(HttpStatus), Bytes = tolong(SentBytes), UserAgent, Resource = _ResourceId)
   | where Uri matches regex SensitivePattern
   | where Status between (200 .. 299) and Bytes > 200
-  | summarize Requests = count(), Clients = make_set_if(ClientIp, isnotempty(ClientIp), 15), MaxBytes = max(Bytes), UserAgents = make_set(UserAgent, 5), Resource = take_any(Resource), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Source, Hostname, Uri
-  | serialize RowId = row_number());
-  let TiHits = Results
-  | mv-expand IpKey = Clients to typeof(string)
-  | extend IpKey = tolower(IpKey)
-  | join kind=inner Indicators on IpKey
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-  Results
-  | lookup kind=leftouter TiHits on RowId
-  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(Clients[0])), FullUrl = iff(Uri startswith "http", Uri, strcat("https://", Hostname, Uri))
+  | extend IpKey = tolower(ClientIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize Requests = count(), TiClients = make_set_if(ClientIp, isnotempty(TiIds), 10), TiMatches = make_set_if(strcat(ClientIp, " (", TiIds, ")"), isnotempty(TiIds), 10), Clients = make_set_if(ClientIp, isnotempty(ClientIp), 15), MaxBytes = max(Bytes), UserAgents = make_set(UserAgent, 5), Resource = take_any(Resource), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Source, Hostname, Uri
+  | extend PrimaryIp = iff(array_length(TiClients) > 0, tostring(TiClients[0]), tostring(Clients[0])), ThreatIntelMatch = strcat_array(TiMatches, "; "), FullUrl = iff(Uri startswith "http", Uri, strcat("https://", Hostname, Uri))
   | project TimeGenerated = LastSeen, FirstSeen, Source, Hostname, Uri, FullUrl, Resource, Requests, MaxBytes, PrimaryIp, Clients, UserAgents, ThreatIntelMatch
 false_positives:
   - API description documents such as swagger.json or openapi.json that are published on purpose.

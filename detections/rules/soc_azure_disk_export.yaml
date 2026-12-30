@@ -6,15 +6,16 @@ description: Detects a download link (a SAS URL) being created for a managed dis
   touching the running machine. There is one alert for each caller and subscription, listing the
   exported disks, the requested link lifetime, and any snapshots or gallery image versions the same
   caller created in the hour, because creating a snapshot first is a common way to export a disk that
-  is in use.
+  is in use. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the
+  caller address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -29,6 +30,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -37,7 +39,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -51,19 +55,35 @@ custom_details:
   SnapshotsCreated: Staging
   MaxLinkSeconds: MaxLinkSeconds
   Operations: OperationList
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   let ExportOps = dynamic(["Microsoft.Compute/disks/beginGetAccess/action", "Microsoft.Compute/snapshots/beginGetAccess/action", "Microsoft.Compute/restorePointCollections/restorePoints/diskRestorePoints/beginGetAccess/action"]);
   let StagingOps = dynamic(["Microsoft.Compute/snapshots/write", "Microsoft.Compute/galleries/images/versions/write"]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1h)
   | where OperationNameValue in~ (ExportOps) or OperationNameValue in~ (StagingOps)
   | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
   | extend IsExport = OperationNameValue in~ (ExportOps)
   | extend LinkSeconds = toint(extract(@'"durationInSeconds"\s*:\s*(\d+)', 1, tostring(Properties_d.requestbody)))
-  | summarize TimeGenerated = max(TimeGenerated), Exports = dcountif(ResourceId, IsExport), Staging = dcountif(ResourceId, not(IsExport)), MaxLinkSeconds = max(LinkSeconds), Operations = make_set(OperationNameValue, 6), Exported = make_set_if(ResourceId, IsExport, 20), Staged = make_set_if(ResourceId, not(IsExport), 20), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize TimeGenerated = max(TimeGenerated), Exports = dcountif(ResourceId, IsExport), Staging = dcountif(ResourceId, not(IsExport)), MaxLinkSeconds = max(LinkSeconds), Operations = make_set(OperationNameValue, 6), Exported = make_set_if(ResourceId, IsExport, 20), Staged = make_set_if(ResourceId, not(IsExport), 20), IPs = make_set(CallerIpAddress, 5), TIMatches = make_set_if(strcat(CallerIpAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10) by Caller, SubscriptionId
   | where Exports > 0
-  | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Exported[0]), OperationList = strcat_array(Operations, ", ")
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, Exports, Staging, MaxLinkSeconds, OperationList, Exported, Staged, IPs
+  | extend CallerIpAddress = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), ResourceId = tostring(Exported[0]), OperationList = strcat_array(Operations, ", ")
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceId, Exports, Staging, MaxLinkSeconds, OperationList, Exported, Staged, IPs, ThreatIntelMatch
 false_positives:
   - Backup, disaster recovery and migration tools such as Azure Migrate or third-party backup products
     that export disks. Exclude their service principals once confirmed.
@@ -74,3 +94,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/virtual-machines/disks-enable-private-links-for-import-export-portal
   - https://attack.mitre.org/techniques/T1537/
   - https://attack.mitre.org/techniques/T1578/001/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

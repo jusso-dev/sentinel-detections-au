@@ -23,11 +23,13 @@ query: "let Changes = IntuneAuditLogs\n| where TimeGenerated > ago(14d)\n| where
   \ regex @\"(?i)(DeviceManagementScript|DeviceHealthScript|DeviceShellScript|DeviceCustomAttributeShellScript|MobileApp|Win32LobApp)\"\
   \n| where OperationName matches regex @\"(?i)\\b(create|patch|assign|update)\"\n| extend Details = todynamic(Properties)\n\
   | extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity),\
-  \ Target = tostring(Details.TargetDisplayNames);\nlet KnownActors = Changes | where TimeGenerated <\
-  \ ago(75m) | distinct Actor;\nChanges\n| where TimeGenerated > ago(75m) and Actor !in (KnownActors)\n\
-  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Changes = count(), Operations\
-  \ = make_set(OperationName, 10), Targets = make_set(Target, 20)\n    by Actor\n"
-version: 1.0.0
+  \ Target = tostring(Details.TargetDisplayNames), Ingested = ingestion_time();\n// Alert once: changes\
+  \ ingested in an earlier run are history by the next run.\nlet KnownActors = Changes | where Ingested\
+  \ <= ago(1h) | distinct Actor;\nChanges\n| where TimeGenerated > ago(75m) and Ingested > ago(1h) and\
+  \ Actor !in (KnownActors)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated),\
+  \ Changes = count(), Operations = make_set(OperationName, 10), Targets = make_set(Target, 20)\n    by\
+  \ Actor\n"
+version: 1.0.1
 entityMappings:
 - entityType: Account
   fieldMappings:

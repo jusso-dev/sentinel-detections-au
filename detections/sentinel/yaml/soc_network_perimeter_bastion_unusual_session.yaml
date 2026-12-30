@@ -25,9 +25,9 @@ relevantTechniques:
 query: "// Hours ahead of UTC for business hours: 10h for AEST, 11h during daylight saving.\nlet UtcOffset\
   \ = 10h;\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
   \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
-  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n\
-  | where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id,\
-  \ 3), \", \") by IpKey = tolower(ObservableValue);\nlet Baseline = MicrosoftAzureBastionAuditLogs\n\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch\
+  \ = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nlet Baseline = MicrosoftAzureBastionAuditLogs\n\
   | where TimeGenerated between (ago(14d) .. ago(1h))\n| extend User = tolower(iff(isnotempty(UserEmail),\
   \ UserEmail, UserName))\n| summarize KnownIPs = make_set(ClientIpAddress, 200), KnownTargets = make_set(tolower(TargetResourceId),\
   \ 200) by User;\nMicrosoftAzureBastionAuditLogs\n| where TimeGenerated > ago(1h)\n| extend User = tolower(iff(isnotempty(UserEmail),\
@@ -39,7 +39,7 @@ query: "// Hours ahead of UTC for business hours: 10h for AEST, 11h during dayli
   | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, User, AccountName, AccountUPNSuffix,\
   \ ClientIpAddress, Protocol, TargetResourceId, TargetVMIPAddress,\n    OperationName, NewIP, NewTarget,\
   \ OffHours, UserAgent, Message, ThreatIntelMatch\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: ThreatIntelligence
   dataTypes:

@@ -21,7 +21,7 @@
         "description": "Detects built-in Windows utilities that rarely need the internet connecting to a public address. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": false,
-        "query": "DeviceNetworkEvents\n| where ActionType == \"ConnectionSuccess\" and RemoteIPType == \"Public\"\n| where InitiatingProcessFileName in~ (\"regsvr32.exe\", \"mshta.exe\", \"certutil.exe\", \"wscript.exe\", \"cscript.exe\", \"installutil.exe\", \"msbuild.exe\", \"regasm.exe\", \"regsvcs.exe\", \"wmic.exe\", \"cmstp.exe\", \"notepad.exe\", \"dllhost.exe\", \"finger.exe\")\n| where not(RemoteUrl endswith \".microsoft.com\" or RemoteUrl endswith \".windowsupdate.com\" or RemoteUrl endswith \".digicert.com\")\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort",
+        "query": "DeviceNetworkEvents\n| where ActionType == \"ConnectionSuccess\" and RemoteIPType == \"Public\"\n| where InitiatingProcessFileName in~ (\"regsvr32.exe\", \"mshta.exe\", \"certutil.exe\", \"wscript.exe\", \"cscript.exe\", \"installutil.exe\", \"msbuild.exe\", \"regasm.exe\", \"regsvcs.exe\", \"wmic.exe\", \"cmstp.exe\", \"notepad.exe\", \"dllhost.exe\", \"finger.exe\")\n| where not(RemoteUrl endswith \".microsoft.com\" or RemoteUrl endswith \".windowsupdate.com\" or RemoteUrl endswith \".digicert.com\")\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl, RemotePort",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -51,6 +51,13 @@
         "eventGroupingSettings": {
           "aggregationKind": "SingleAlert"
         },
+        "subTechniques": [
+          "T1218.003",
+          "T1218.004",
+          "T1218.005",
+          "T1218.009",
+          "T1218.010"
+        ],
         "entityMappings": [
           {
             "entityType": "Host",
@@ -67,6 +74,10 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
               }
             ]
           },
@@ -85,6 +96,15 @@
               {
                 "identifier": "Url",
                 "columnName": "RemoteUrl"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "InitiatingProcessCommandLine"
               }
             ]
           }

@@ -6,13 +6,15 @@ description: 'Detects one address deleting fifty or more distinct blobs, contain
   of data destruction or of ransomware that encrypts storage data in place. Blob Storage and Azure Files
   logs are both read, and the Files branch is skipped if StorageFileLogs does not exist. The caller address
   is normalised so different source ports are counted together. Raise the thresholds for accounts that
-  hold build artefacts or backups that are rewritten in bulk. ISM controls: ISM-0580, ISM-1405, ISM-1511.'
+  hold build artefacts or backups that are rewritten in bulk. If a threat intelligence feed writes to
+  ThreatIntelIndicators, an indicator matching the client address is added to ThreatIntelMatch; the rule
+  fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1511.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -20,14 +22,20 @@ tactics:
 relevantTechniques:
 - T1485
 - T1486
-query: "union isfuzzy=true\n    (StorageBlobLogs | extend Service = \"Blob\"),\n    (StorageFileLogs |\
-  \ extend Service = \"File\")\n| where OperationName in (\"DeleteBlob\", \"DeleteContainer\", \"DeleteFile\"\
-  , \"DeleteDirectory\", \"DeleteShare\", \"PutBlob\", \"PutBlockList\", \"Create\", \"Write\", \"SetBlobTier\"\
-  , \"SetBlobExpiry\", \"SetImmutabilityPolicy\", \"DeleteImmutabilityPolicy\")\n| where StatusText =~\
-  \ \"Success\" or StatusCode in (\"200\", \"201\", \"202\", \"204\")\n| extend NormalizedIp = case(CallerIpAddress\
-  \ startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches\
-  \ regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\
-  \\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress)\n| extend Principal = coalesce(RequesterUpn, RequesterObjectId,\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nunion isfuzzy=true\n    (StorageBlobLogs | extend Service\
+  \ = \"Blob\"),\n    (StorageFileLogs | extend Service = \"File\")\n| where TimeGenerated > ago(1h)\n\
+  | where OperationName in (\"DeleteBlob\", \"DeleteContainer\", \"DeleteFile\", \"DeleteDirectory\",\
+  \ \"DeleteShare\", \"PutBlob\", \"PutBlockList\", \"Create\", \"Write\", \"SetBlobTier\", \"SetBlobExpiry\"\
+  , \"SetImmutabilityPolicy\", \"DeleteImmutabilityPolicy\")\n| where StatusText =~ \"Success\" or StatusCode\
+  \ in (\"200\", \"201\", \"202\", \"204\")\n| extend NormalizedIp = case(CallerIpAddress startswith \"\
+  [\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\
+  \\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\",\
+  \ 1, CallerIpAddress), CallerIpAddress)\n| extend Principal = coalesce(RequesterUpn, RequesterObjectId,\
   \ RequesterAppId, AuthenticationType)\n| extend Kind = case(OperationName startswith \"Delete\" and\
   \ OperationName != \"DeleteImmutabilityPolicy\", \"Delete\", OperationName in (\"PutBlob\", \"PutBlockList\"\
   , \"Create\", \"Write\"), \"Overwrite\", \"TierOrPolicy\")\n| summarize DeletedItems = dcountif(Uri,\
@@ -36,9 +44,10 @@ query: "union isfuzzy=true\n    (StorageBlobLogs | extend Service = \"Blob\"),\n
   \ 5), Principals = make_set(Principal, 5), SampleUris = make_set(Uri, 25), StorageResourceId = take_any(_ResourceId),\
   \ LastSeen = max(TimeGenerated) by StorageAccount = AccountName, Service, CallerIpAddress = NormalizedIp\n\
   | where DeletedItems >= 50 or Overwrites >= 500 or TierOrPolicy >= 50\n| extend PrincipalList = strcat_array(Principals,\
-  \ \", \")\n| project TimeGenerated = LastSeen, StorageAccount, StorageResourceId, Service, CallerIpAddress,\
-  \ PrincipalList, AuthTypes, UserAgents, DeletedItems, Overwrites, TierOrPolicy, SampleUris\n"
-version: 1.1.0
+  \ \", \")\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n\
+  | project TimeGenerated = LastSeen, StorageAccount, StorageResourceId, Service, CallerIpAddress, PrincipalList,\
+  \ AuthTypes, UserAgents, DeletedItems, Overwrites, TierOrPolicy, SampleUris, ThreatIntelMatch\n"
+version: 1.1.1
 entityMappings:
 - entityType: IP
   fieldMappings:
@@ -55,5 +64,6 @@ customDetails:
   Overwrites: Overwrites
   TierOrPolicy: TierOrPolicy
   Principals: PrincipalList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

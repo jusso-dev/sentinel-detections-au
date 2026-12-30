@@ -6,14 +6,16 @@ description: >-
   organisation. Deleted repositories and projects can usually be restored for a limited time, so
   act quickly. The rule alerts only when new deletions arrived in the last hour, so a continuing
   run of deletions is not reported twice for the same events.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added
+  to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT3H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: AlertPerResult
@@ -28,6 +30,7 @@ ism_controls:
   - ISM-1511
 tables:
   - AzureDevOpsAuditing
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -42,7 +45,17 @@ custom_details:
   Deletions: Deletions
   PermanentDeletions: PermanentDeletions
   Operations: OperationList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureDevOpsAuditing
   | where TimeGenerated > ago(2h)
   | where OperationName in ("Git.RepositoryDeleted", "Git.RepositoryDestroyed", "Project.SoftDeleteCompleted", "Project.HardDeleteCompleted", "Pipelines.PipelineDeleted", "Release.ReleasePipelineDeleted", "Library.ServiceConnectionDeleted", "Organization.Update.Delete")
@@ -52,7 +65,9 @@ query: |
       by Actor, IpAddress, Organisation = ScopeDisplayName
   | where (Deletions >= 3 or PermanentDeletions >= 1) and LastIngested > ago(1h)
   | extend OperationList = strcat_array(Operations, ", ")
-  | project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Deletions, PermanentDeletions, OperationList, Descriptions
+  | extend IpKey = tolower(IpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Deletions, PermanentDeletions, OperationList, Descriptions, ThreatIntelMatch
 false_positives:
   - Planned clean-up of retired projects or repositories.
 references:
@@ -60,3 +75,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
   - https://attack.mitre.org/techniques/T1485/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

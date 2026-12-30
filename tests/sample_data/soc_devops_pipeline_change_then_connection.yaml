@@ -19,7 +19,8 @@ positive_cases:
       Details: ''
       Data:
         PipelineName: payments-ci
-    - TimeGenerated: '2026-12-20T10:50:00Z'
+    - &id002
+      TimeGenerated: '2026-12-20T10:50:00Z'
       OperationName: Pipelines.PipelineModified
       ActorUPN: dev.user@contoso.example
       ActorDisplayName: dev.user
@@ -33,7 +34,7 @@ positive_cases:
       Details: ''
       Data:
         PipelineName: payments-cd
-    - &id002
+    - &id003
       TimeGenerated: '2026-12-20T11:20:00Z'
       OperationName: Library.ServiceConnectionExecuted
       ActorUPN: Project Collection Build Service
@@ -49,6 +50,21 @@ positive_cases:
       Data:
         ConnectionName: azure-prod
         ConnectionType: azurerm
+- name: Same activity from an address that matches threat intelligence
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - *id002
+    - *id003
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-19T00:00:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.10
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-02-19T00:00:00Z'
 negative_cases:
 - name: Known editor changes a pipeline
   tables:
@@ -68,7 +84,7 @@ negative_cases:
       Details: ''
       Data:
         PipelineName: payments-cd
-    - *id002
+    - *id003
 - name: New editor but the connection runs in another project
   tables:
     AzureDevOpsAuditing:
@@ -119,4 +135,4 @@ negative_cases:
       Details: ''
       Data:
         PipelineName: payments-cd
-    - *id002
+    - *id003

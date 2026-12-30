@@ -8,7 +8,7 @@ description: >-
   Shell alert on single events; this rule alerts on the spread. Add software deployment and
   monitoring accounts to ApprovedAccounts.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -49,6 +49,10 @@ entity_mappings:
     field_mappings:
       - identifier: FullName
         column_name: DeviceName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: SampleCommand
 custom_details:
   Devices: Devices
   Methods: Methods
@@ -73,8 +77,8 @@ query: |
       Methods = strcat_array(make_set(Method, 5), "; "), Commands = make_set(ProcessCommandLine, 20)
       by AccountName, AccountDomain
   | where Devices >= 5
-  | extend SampleDevices = strcat_array(array_slice(DeviceNames, 0, 9), ", ")
-  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, AccountDomain, StartTime, Devices, Methods, SampleDevices, Commands
+  | extend SampleDevices = strcat_array(array_slice(DeviceNames, 0, 9), ", "), SampleCommand = tostring(Commands[0])
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, AccountDomain, StartTime, Devices, Methods, SampleDevices, SampleCommand, Commands
 false_positives:
   - Software deployment, monitoring and vulnerability management accounts that run commands on many devices.
 references:

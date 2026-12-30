@@ -9,7 +9,7 @@ description: Detects an Azure Firewall policy rule collection group change follo
   ThreatIntelMatch and used as the primary source when it is one; the rule fires either way. See also
   Azure Firewall Policy Security Features Weakened.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -73,7 +73,8 @@ query: |
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue)
+  | project ObsKey, TiIds = strcat_array(IndicatorIds, ",");
   let Changes = AzureActivity
   | where TimeGenerated > ago(2h)
   | where OperationNameValue =~ "Microsoft.Network/firewallPolicies/ruleCollectionGroups/write"
@@ -86,7 +87,7 @@ query: |
       (AZFWNetworkRule | where TimeGenerated between (ago(8d) .. ago(2h)) | distinct Rule),
       (AZFWApplicationRule | where TimeGenerated between (ago(8d) .. ago(2h)) | distinct Rule),
       (AZFWNatRule | where TimeGenerated between (ago(8d) .. ago(2h)) | distinct Rule);
-  let Results = materialize(union isfuzzy=true
+  union isfuzzy=true
       (AZFWNetworkRule | where TimeGenerated > ago(2h) | project TimeGenerated, Rule, RuleCollectionGroup, SourceIp, Dest = strcat(DestinationIp, ":", tostring(DestinationPort)), DestObs = DestinationIp, Action, Kind = "Network"),
       (AZFWApplicationRule | where TimeGenerated > ago(2h) | project TimeGenerated, Rule, RuleCollectionGroup, SourceIp, Dest = Fqdn, DestObs = Fqdn, Action, Kind = "Application"),
       (AZFWNatRule | where TimeGenerated > ago(2h) | project TimeGenerated, Rule, RuleCollectionGroup, SourceIp, Dest = strcat(TranslatedIp, ":", tostring(TranslatedPort)), DestObs = TranslatedIp, Action = "DNAT", Kind = "NAT")
@@ -94,20 +95,16 @@ query: |
   | join kind=leftanti Before on Rule
   | join kind=inner Changes on $left.Rule == $right.RuleName
   | where TimeGenerated between (ChangeTime .. (ChangeTime + 1h))
-  | summarize Hits = count(), FirstUse = min(TimeGenerated), LastUse = max(TimeGenerated), Sources = make_set(SourceIp, 15), Destinations = make_set(Dest, 15), DestObservables = make_set_if(DestObs, isnotempty(DestObs), 15), Actions = make_set(Action, 3) by Rule, Kind, RuleCollectionGroup, ChangeTime, Caller, CallerIpAddress, Resource
+  | extend SrcKey = tolower(SourceIp), DstKey = tolower(DestObs)
+  | lookup kind=leftouter (Indicators | project SrcKey = ObsKey, SrcTi = TiIds) on SrcKey
+  | lookup kind=leftouter (Indicators | project DstKey = ObsKey, DstTi = TiIds) on DstKey
+  | summarize Hits = count(), FirstUse = min(TimeGenerated), LastUse = max(TimeGenerated), Sources = make_set(SourceIp, 15), Destinations = make_set(Dest, 15), Actions = make_set(Action, 3), TiSources = make_set_if(SourceIp, isnotempty(SrcTi), 10), TiSourceMatches = make_set_if(strcat(SourceIp, " (", SrcTi, ")"), isnotempty(SrcTi), 10), TiDestMatches = make_set_if(strcat(DestObs, " (", DstTi, ")"), isnotempty(DstTi), 10) by Rule, Kind, RuleCollectionGroup, ChangeTime, Caller, CallerIpAddress, Resource
   | where FirstUse > ago(1h)
-  | serialize RowId = row_number());
-  let TiHits = Results
-  | extend Observables = array_concat(pack_array(CallerIpAddress), Sources, DestObservables)
-  | mv-expand ObsKey = Observables to typeof(string)
-  | extend ObsKey = tolower(ObsKey)
-  | join kind=inner Indicators on ObsKey
-  | summarize TiObservables = make_set(ObsKey, 10), Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-  | project RowId, TiObservables, ThreatIntelMatch = strcat_array(Matches, "; ");
-  Results
-  | lookup kind=leftouter TiHits on RowId
-  | extend TiSources = set_intersect(Sources, TiObservables)
-  | extend PrimarySourceIp = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(Sources[0]))
+  // The caller address is a group key, so it is matched once per result.
+  | extend CallerKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter (Indicators | project CallerKey = ObsKey, CallerTi = TiIds) on CallerKey
+  | extend CallerMatch = iff(isnotempty(CallerTi), pack_array(strcat(CallerIpAddress, " (", CallerTi, ")")), dynamic([]))
+  | extend PrimarySourceIp = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(Sources[0])), ThreatIntelMatch = strcat_array(array_concat(CallerMatch, TiSourceMatches, TiDestMatches), "; ")
   | project TimeGenerated = LastUse, ChangeTime, FirstUse, Caller, CallerIpAddress, Resource, RuleCollectionGroup, Rule, Kind, Hits, Actions, PrimarySourceIp, Sources, Destinations, ThreatIntelMatch
 false_positives:
   - Planned firewall changes for new applications; confirm the change ticket and that the caller and the

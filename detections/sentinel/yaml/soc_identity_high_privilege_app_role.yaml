@@ -1,13 +1,19 @@
 id: d4d7d4d4-29a9-519d-a1b2-89d522f15509
 name: High-Privilege Application Permission Granted
 description: 'Detects an application permission that can take over the tenant or read all mail and files
-  being granted to a service principal. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
+  being granted to a service principal. High-Privilege Permission or Entra Role Granted to a Service Principal
+  (workload_privileged_grant) covers the same grants with more context. Enable one or the other, not both.
+  High-Risk OAuth Permission Consent Granted in Microsoft Entra ID (identity_ai_high_risk_oauth_consent)
+  also alerts on app role assignments that carry Mail.Read, Files.Read.All, Directory.ReadWrite.All or
+  RoleManagement.ReadWrite.Directory, so the same grant can alert in both. If a threat intelligence feed
+  writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either
+  way. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -15,24 +21,50 @@ tactics:
 - PrivilegeEscalation
 relevantTechniques:
 - T1098.003
-query: 'AuditLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AuditLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationName in~ ("Add app role assignment to service principal")
 
   | where Result =~ "success"
 
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
-  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id),
+  InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress),
+  Target = tostring(TargetResources[0].displayName)
 
   | where tostring(TargetResources) has_any ("RoleManagement.ReadWrite.Directory", "AppRoleAssignment.ReadWrite.All",
   "Application.ReadWrite.All", "Directory.ReadWrite.All", "PrivilegedAccess.ReadWrite.AzureADGroup", "Policy.ReadWrite.ConditionalAccess",
   "UserAuthenticationMethod.ReadWrite.All", "Mail.ReadWrite", "Mail.Read", "Mail.Send", "Files.ReadWrite.All",
   "Files.Read.All", "Sites.FullControl.All", "full_access_as_app", "Exchange.ManageAsApp")
 
-  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+  | extend IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress,
+  Target, TargetResources, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -42,7 +74,11 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: InitiatingUser
+  - identifier: AadUserId
+    columnName: InitiatingUserId
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

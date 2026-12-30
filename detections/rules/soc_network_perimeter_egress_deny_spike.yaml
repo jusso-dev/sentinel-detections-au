@@ -1,14 +1,14 @@
 id: 235f3207-9367-5722-955a-49dfbed17b19
 name: Spike in Azure Firewall Denies for One Internal Host
-description: Detects an internal host whose outbound connections Azure Firewall denied 100 or more times in
-  the last hour, when that is at least four standard deviations above its hourly average over the
+description: Detects an internal host whose outbound connections Azure Firewall denied 100 or more times
+  in the last hour, when that is at least four standard deviations above its hourly average over the
   previous week, or the host had no denies in that week. Malware that cannot reach its command and
   control servers, worms and scanners keep retrying, which shows up as a sudden run of denies from one
   source. Both network rule and application rule denies are counted, with sample destinations. If a
-  threat intelligence feed writes to ThreatIntelIndicators, sample destinations that match an indicator
-  are added to ThreatIntelMatch; the rule fires either way.
+  threat intelligence feed writes to ThreatIntelIndicators, any denied destination that matches an
+  indicator is added to ThreatIntelMatch and used as the primary destination; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Low
 status: experimental
 targets:
@@ -66,10 +66,10 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | distinct TiKey = tolower(ObservableValue);
-  let TiValues = toscalar(Indicators | summarize make_set(TiKey));
+  | summarize IndicatorIds = make_set(Id, 5) by TiKey = tolower(ObservableValue)
+  | project TiKey, TiIds = strcat_array(IndicatorIds, ",");
   let Denies = union isfuzzy=true
       (AZFWNetworkRule
       | where TimeGenerated > ago(8d)
@@ -86,25 +86,31 @@ query: |
   | summarize Avg = avg(HourDenies), Std = stdev(HourDenies) by SourceIp;
   Denies
   | where TimeGenerated >= ago(1h)
+  | extend IpKey = tolower(DestIpVal), DomainKey = DestFqdnVal
+  | lookup kind=leftouter (Indicators | project IpKey = TiKey, IpTiIds = TiIds) on IpKey
+  | lookup kind=leftouter (Indicators | project DomainKey = TiKey, DomainTiIds = TiIds) on DomainKey
   | summarize
       TimeGenerated = max(TimeGenerated),
       Denies = count(),
       DistinctDests = dcount(Dest),
       Samples = make_set(Dest, 15),
       SampleDestIps = make_set_if(DestIpVal, isnotempty(DestIpVal), 15),
-      SampleDestFqdns = make_set_if(DestFqdnVal, isnotempty(DestFqdnVal), 15)
+      SampleDestFqdns = make_set_if(DestFqdnVal, isnotempty(DestFqdnVal), 15),
+      TiIps = make_set_if(DestIpVal, isnotempty(IpTiIds), 10),
+      TiDomains = make_set_if(DestFqdnVal, isnotempty(DomainTiIds), 10),
+      TiIpMatches = make_set_if(strcat(DestIpVal, " (", IpTiIds, ")"), isnotempty(IpTiIds), 10),
+      TiDomainMatches = make_set_if(strcat(DestFqdnVal, " (", DomainTiIds, ")"), isnotempty(DomainTiIds), 10)
       by SourceIp
   | join kind=leftouter Baseline on SourceIp
   | extend NewSource = isnull(Avg)
   | extend Avg = coalesce(Avg, 0.0), Std = coalesce(Std, 0.0)
   | extend ZScore = round((Denies - Avg) / iff(Std == 0, 1.0, Std), 1)
   | where Denies >= 100 and (ZScore >= 4 or NewSource)
-  | extend TiIps = set_intersect(SampleDestIps, TiValues), TiDomains = set_intersect(SampleDestFqdns, TiValues)
   | extend
       BaselineAvg = round(Avg, 0),
       PrimaryDestIP = iff(array_length(TiIps) > 0, tostring(TiIps[0]), tostring(SampleDestIps[0])),
       PrimaryDomain = iff(array_length(TiDomains) > 0, tostring(TiDomains[0]), tostring(SampleDestFqdns[0])),
-      ThreatIntelMatch = strcat_array(set_union(TiIps, TiDomains), ", "),
+      ThreatIntelMatch = strcat_array(array_concat(TiIpMatches, TiDomainMatches), "; "),
       SampleList = strcat_array(Samples, ", ")
   | project TimeGenerated, SourceIp, Denies, DistinctDests, BaselineAvg, ZScore, NewSource, PrimaryDestIP, PrimaryDomain, SampleList,
       SampleDestIps, SampleDestFqdns, ThreatIntelMatch

@@ -7,13 +7,14 @@ description: 'Detects one identity running a burst of Azure Resource Manager lis
   list and secret listing actions and bursts of failures across many resource providers. It alerts on
   fifteen or more distinct operations, five or more subscriptions, or fifty or more failures across five
   or more resource providers. Exclude cloud security posture and inventory tools by adding them to ApprovedCallers.
-  ISM controls: ISM-0580, ISM-1405.'
+  If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -22,17 +23,28 @@ relevantTechniques:
 - T1580
 - T1526
 query: "// Add cloud security posture, inventory and backup tools that enumerate the estate.\nlet ApprovedCallers\
-  \ = dynamic([]);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue contains\
-  \ \"/list\" or OperationNameValue endswith \"/read\" or OperationNameValue has_any (\"listKeys\", \"\
-  listSecrets\", \"listCredential\", \"listCredentials\")\n    or ActivityStatusValue in~ (\"Failed\"\
-  , \"Failure\")\n| where isnotempty(Caller) and Caller !in~ (ApprovedCallers)\n| summarize Ops = count(),\
-  \ DistinctOps = dcount(OperationNameValue), Failures = countif(ActivityStatusValue in~ (\"Failed\",\
-  \ \"Failure\")), Subscriptions = dcount(SubscriptionId), ResourceTypes = dcount(ResourceProviderValue),\
-  \ SampleOps = make_set(OperationNameValue, 20), IPs = make_set(CallerIpAddress, 5)\n    by Caller, Window\
-  \ = bin(TimeGenerated, 15m)\n| where DistinctOps >= 15 or Subscriptions >= 5 or (Failures >= 50 and\
-  \ ResourceTypes >= 5)\n| extend PrimaryIP = tostring(IPs[0])\n| project TimeGenerated = Window, Caller,\
-  \ PrimaryIP, Ops, DistinctOps, Failures, Subscriptions, ResourceTypes, SampleOps, IPs\n"
-version: 1.0.0
+  \ = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where\
+  \ ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue\
+  \ contains \"/list\" or OperationNameValue endswith \"/read\" or OperationNameValue has_any (\"listKeys\"\
+  , \"listSecrets\", \"listCredential\", \"listCredentials\")\n    or ActivityStatusValue in~ (\"Failed\"\
+  , \"Failure\")\n| where isnotempty(Caller) and Caller !in~ (ApprovedCallers)\n| extend IpKey = tolower(CallerIpAddress)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| summarize Ops = count(), DistinctOps = dcount(OperationNameValue),\
+  \ Failures = countif(ActivityStatusValue in~ (\"Failed\", \"Failure\")), Subscriptions = dcount(SubscriptionId),\
+  \ ResourceTypes = dcount(ResourceProviderValue), SampleOps = make_set(OperationNameValue, 20), IPs =\
+  \ make_set(CallerIpAddress, 5), TIMatches = make_set_if(strcat(CallerIpAddress, \" (\", ThreatIntelMatch,\
+  \ \")\"), isnotempty(ThreatIntelMatch), 10)\n    by Caller, Window = bin(TimeGenerated, 15m)\n| where\
+  \ DistinctOps >= 15 or Subscriptions >= 5 or (Failures >= 50 and ResourceTypes >= 5)\n| extend PrimaryIP\
+  \ = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, \", \")\n// Caller is an object ID\
+  \ for service principals and managed identities, and a UPN for users.\n| extend CallerObjectId = iff(Caller\
+  \ matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\", Caller, \"\")\n| extend CallerUpn\
+  \ = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated = Window, Caller, CallerUpn,\
+  \ CallerObjectId, PrimaryIP, Ops, DistinctOps, Failures, Subscriptions, ResourceTypes, SampleOps, IPs,\
+  \ ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -41,7 +53,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address
@@ -51,5 +65,6 @@ customDetails:
   Failures: Failures
   Subscriptions: Subscriptions
   ResourceTypes: ResourceTypes
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

@@ -12,14 +12,16 @@ description: >-
   change rarely, so every change alerts. Conditional Access changes are covered by Conditional
   Access Policy Changed or Deleted (soc_identity_ca_policy_changed), and domain federation by
   Domain Federation or Authentication Settings Changed (soc_identity_domain_federation_changed).
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: AlertPerResult
@@ -38,6 +40,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -58,7 +61,17 @@ custom_details:
   RiskReason: RiskReason
   PartnerTenantId: PartnerTenantId
   ChangeSummary: ChangeSummary
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // True when the new value contains a setting that the old value did not.
   let TurnedOn = (NewText: string, OldText: string, Setting: string) { NewText contains Setting and not(OldText contains Setting) };
   let TrustOperations = dynamic([
@@ -71,6 +84,7 @@ query: |
       "Update a multi tenant org identity sync policy template", "Reset a multi tenant org identity sync policy template",
       "Update a multi tenant org partner configuration template", "Reset a multi tenant org partner configuration template"]);
   AuditLogs
+  | where TimeGenerated > ago(1h)
   | where OperationName in~ (TrustOperations)
   | where Result =~ "success"
   | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName), tostring(InitiatedBy.app.servicePrincipalId))
@@ -89,7 +103,9 @@ query: |
       iff(OperationName has "MultiTenantOrg" or OperationName has "multi tenant org", dynamic(["Multitenant organisation changed"]), dynamic([])))
   | extend RiskReason = iff(array_length(RiskReasons) == 0, "Trust setting changed", strcat_array(RiskReasons, "; "))
   | extend ChangeSummary = substring(Props, 0, 1500)
-  | project TimeGenerated, OperationName, RiskReason, PartnerTenantId, Actor, ActorId, ActorIP, ChangeSummary, CorrelationId
+  | extend IpKey = tolower(ActorIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationName, RiskReason, PartnerTenantId, Actor, ActorId, ActorIP, ChangeSummary, CorrelationId, ThreatIntelMatch
 false_positives:
   - Approved business-to-business collaboration projects and planned multitenant organisation setup.
   - Mergers, acquisitions and tenant migrations that add synchronisation partners in bulk.
@@ -100,3 +116,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1484/002/
   - https://attack.mitre.org/techniques/T1199/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

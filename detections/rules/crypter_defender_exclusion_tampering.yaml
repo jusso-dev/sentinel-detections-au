@@ -4,7 +4,7 @@ description: >-
   Detects PowerShell Add-MpPreference commands or registry modifications adding exclusions to
   Microsoft Defender Antivirus, commonly performed by crypted malware loaders to evade scans.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
@@ -19,6 +19,7 @@ tactics:
 techniques:
   - T1027
   - T1112
+  - T1685
 ism_controls:
   - ISM-0580
   - ISM-0843
@@ -35,16 +36,32 @@ required_data_connectors:
 entity_mappings:
   - entity_type: Host
     field_mappings:
-      - identifier: HostName
+      - identifier: FullName
         column_name: DeviceName
   - entity_type: Account
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   period: 1H
   category: DefenseEvasion
@@ -60,7 +77,8 @@ query: |
   | where FileName in~ ("powershell.exe", "pwsh.exe", "cmd.exe", "reg.exe")
   | where ProcessCommandLine has_any ("Add-MpPreference", "Set-MpPreference", "Windows Defender\\Exclusions")
   | where ProcessCommandLine has_any ("ExclusionPath", "ExclusionProcess", "ExclusionExtension", "DisableRealtimeMonitoring", "Exclusions\\Paths")
-  | project Timestamp, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - Authorised endpoint security administrators testing local exclusions outside Intune policy.
 references:

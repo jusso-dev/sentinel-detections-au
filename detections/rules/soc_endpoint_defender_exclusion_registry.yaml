@@ -3,7 +3,7 @@ name: Microsoft Defender Antivirus Exclusion Added Through the Registry
 description: Detects registry changes that add path, process, extension or address exclusions to
   Microsoft Defender Antivirus.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
@@ -37,10 +37,16 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
   - entity_type: RegistryKey
     field_mappings:
       - identifier: Key
         column_name: RegistryKey
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
 defender_xdr:
   recommended_actions: Verify whether the exclusion was deployed through Intune or Group Policy,
     remove unauthorised exclusions, and scan the excluded path or process.
@@ -49,7 +55,7 @@ query: |
   | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
   | where RegistryKey contains "\\Microsoft\\Windows Defender\\Exclusions\\"
   | where isnotempty(RegistryValueName)
-  | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+  | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
 false_positives:
   - Approved exclusions pushed by Intune or Group Policy during initial rollout.
 references:

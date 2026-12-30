@@ -10,14 +10,16 @@ description: >-
   shows the control that is not yet enforced. Add accounts that are deliberately excluded, such
   as emergency access accounts that are already watched by Break-Glass Account Used
   (soc_identity_break_glass_signin), to ExcludedAccounts in lower case.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: SingleAlert
@@ -34,6 +36,7 @@ ism_controls:
   - ISM-1228
 tables:
   - SigninLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -62,7 +65,17 @@ custom_details:
   DeviceTrust: DeviceTrust
   Country: Country
   Risk: RiskLevelDuringSignIn
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Accounts deliberately excluded from these policies, in lower case.
   let ExcludedAccounts = dynamic([]);
   let AdminApps = dynamic([
@@ -79,6 +92,7 @@ query: |
       "aebc6443-996d-45c2-90f0-388ff96faa56"  // Visual Studio Code
   ]);
   SigninLogs
+  | where TimeGenerated > ago(1h)
   | where ResultType == "0"
   | where AppId in (AdminApps) or ResourceIdentity in (AdminApps)
   | where tolower(UserPrincipalName) !in (ExcludedAccounts)
@@ -88,11 +102,12 @@ query: |
           ReportOnlyFailures = make_set_if(tostring(Policy.displayName), tostring(Policy.result) == "reportOnlyFailure")
   )
   | where Enforced == 0 or AuthenticationRequirement =~ "singleFactorAuthentication"
-  | extend Loc = parse_json(tostring(LocationDetails)), Dev = parse_json(tostring(DeviceDetail))
+  | extend Loc = parse_json(tostring(LocationDetails)), Dev = parse_json(tostring(DeviceDetail)), IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
   | project TimeGenerated, UserPrincipalName, UserId, AppDisplayName, ResourceDisplayName, IPAddress,
       Country = tostring(Loc.countryOrRegion), AuthenticationRequirement, ConditionalAccessStatus,
       ReportOnlyFailureList = strcat_array(ReportOnlyFailures, ", "), DeviceCompliant = tostring(Dev.isCompliant), DeviceTrust = tostring(Dev.trustType),
-      RiskLevelDuringSignIn, UserAgent
+      RiskLevelDuringSignIn, UserAgent, ThreatIntelMatch
 false_positives:
   - Emergency access accounts and other accounts deliberately excluded from Conditional Access.
   - Sign-ins satisfied by a session control only, or by a policy that grants access without a grant control.
@@ -102,3 +117,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-report-only
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

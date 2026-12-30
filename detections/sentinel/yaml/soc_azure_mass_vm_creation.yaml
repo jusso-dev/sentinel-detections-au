@@ -5,14 +5,15 @@ description: 'Detects signs of compute hijacking, such as cryptocurrency mining 
   Learning compute, container groups or container apps in an hour, requests a GPU or HPC size (NC, ND,
   NV, NG, HB or HC series) it has not used in the past eight days, requests a compute quota increase,
   or creates three or more resources in a region it has not used in the past eight days. There is one
-  alert for each caller and subscription, listing the sizes, regions and resources. ISM controls: ISM-0580,
-  ISM-1405, ISM-1228.'
+  alert for each caller and subscription, listing the sizes, regions and resources. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P8D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -28,6 +29,24 @@ query: 'let ComputeOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Mi
   let QuotaOps = dynamic(["Microsoft.Capacity/resourceProviders/locations/serviceLimits/write", "Microsoft.Quota/quotas/write"]);
 
   let GpuSizes = @"standard_(nc|nd|nv|ng|hb|hc)";
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
 
   let Baseline = AzureActivity
 
@@ -58,10 +77,15 @@ query: 'let ComputeOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Mi
   | extend VmSize = tolower(extract(@''"vmSize"\s*:\s*"([^"]+)"'', 1, Body)), Region = tolower(extract(@''"location"\s*:\s*"([^"]+)"'',
   1, Body))
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize TimeGenerated = max(TimeGenerated), Created = dcountif(ResourceId, not(IsQuota)), QuotaOpCount
   = countif(IsQuota), Sizes = make_set_if(VmSize, isnotempty(VmSize), 15), Regions = make_set_if(Region,
   isnotempty(Region), 15), Operations = make_set(OperationNameValue, 10), Resources = make_set_if(ResourceId,
-  not(IsQuota), 50), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
+  not(IsQuota), 50), IPs = make_set(CallerIpAddress, 5), TIMatches = make_set_if(strcat(CallerIpAddress,
+  " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10) by Caller, SubscriptionId
 
   | join kind=leftouter Baseline on Caller
 
@@ -74,16 +98,24 @@ query: 'let ComputeOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Mi
   | where Created >= 10 or NewGpuSize or QuotaChange or (Created >= 3 and isnotnull(BaselineResources)
   and array_length(NewRegions) > 0)
 
-  | extend CallerIpAddress = tostring(IPs[0]), SizeList = strcat_array(Sizes, ", "), NewRegionList = strcat_array(NewRegions,
-  ", ")
+  | extend CallerIpAddress = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), SizeList
+  = strcat_array(Sizes, ", "), NewRegionList = strcat_array(NewRegions, ", ")
 
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Created, NewGpuSize, QuotaChange,
-  SizeList, NewRegionList, BaselineResources, Regions, Operations, Resources, IPs
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+  Caller, "")
+
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, Created,
+  NewGpuSize, QuotaChange, SizeList, NewRegionList, BaselineResources, Regions, Operations, Resources,
+  IPs, ThreatIntelMatch
 
   | order by NewGpuSize desc, Created desc
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -92,7 +124,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address
@@ -103,5 +137,6 @@ customDetails:
   QuotaChange: QuotaChange
   Sizes: SizeList
   NewRegions: NewRegionList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

@@ -27,29 +27,29 @@ relevantTechniques:
 query: "// Authorised external scanner addresses. Empty by default.\nlet ApprovedScanners = dynamic([]);\n\
   let Indicators = ThreatIntelIndicators\n    | where TimeGenerated > ago(14d)\n    | where ObservableKey\
   \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n    | summarize arg_max(TimeGenerated, ObservableValue,\
-  \ IsActive, Revoked, IsDeleted, ValidUntil, Confidence) by Id\n    | where IsActive and not(Revoked)\
-  \ and not(IsDeleted)\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize ThreatIntelConfidence\
-  \ = max(Confidence) by IndicatorIP = tolower(ObservableValue);\nunion isfuzzy=true\n    (W3CIISLog\n\
-  \    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, LogSource = \"IIS\", ClientIP = cIP,\
-  \ TargetResource = Computer,\n        RequestUri = strcat(csUriStem, \"?\", csUriQuery), StatusOrAction\
-  \ = tostring(scStatus), UserAgent = csUserAgent),\n    (AGWAccessLogs\n    | where TimeGenerated > ago(1h)\n\
-  \    | project TimeGenerated, LogSource = \"Application Gateway\", ClientIP = ClientIp, TargetResource\
-  \ = Host,\n        RequestUri = coalesce(OriginalRequestUriWithArgs, strcat(RequestUri, \"?\", RequestQuery)),\
-  \ StatusOrAction = tostring(HttpStatus), UserAgent),\n    (AGWFirewallLogs\n    | where TimeGenerated\
-  \ > ago(1h)\n    | project TimeGenerated, LogSource = \"Application Gateway WAF\", ClientIP = ClientIp,\
-  \ TargetResource = Hostname,\n        RequestUri, StatusOrAction = Action, UserAgent = \"\"),\n    (AzureDiagnostics\n\
-  \    | where TimeGenerated > ago(1h)\n    | where Category in~ (\"ApplicationGatewayAccessLog\", \"\
-  ApplicationGatewayFirewallLog\", \"FrontDoorAccessLog\", \"FrontdoorAccessLog\",\n        \"FrontDoorWebApplicationFirewallLog\"\
-  , \"FrontdoorWebApplicationFirewallLog\")\n    | project TimeGenerated, LogSource = Category, ClientIP\
-  \ = coalesce(clientIP_s, clientIp_s), TargetResource = coalesce(host_s, Resource),\n        RequestUri\
-  \ = coalesce(requestUri_s, tostring(column_ifexists(\"originalRequestUriWithArgs_s\", \"\"))),\n   \
-  \     StatusOrAction = coalesce(httpStatusCode_s, tostring(toint(httpStatus_d)), action_s), UserAgent\
-  \ = tostring(column_ifexists(\"userAgent_s\", \"\")))\n| where RequestUri matches regex @\"(?i)__vite-(browser-external|optional-peer-dep)(:|%3a)|getBuiltinModule\"\
-  \n| where ClientIP !in (ApprovedScanners)\n| extend IndicatorIP = tolower(ClientIP)\n| lookup kind=leftouter\
-  \ Indicators on IndicatorIP\n| extend ThreatIntelMatch = isnotnull(ThreatIntelConfidence)\n| project\
-  \ TimeGenerated, LogSource, TargetResource, ClientIP, RequestUri, StatusOrAction, UserAgent, ThreatIntelMatch,\
-  \ ThreatIntelConfidence\n"
-version: 1.0.0
+  \ IsActive, Revoked, IsDeleted, ValidUntil, Confidence) by Id\n    | where IsActive == true and Revoked\
+  \ != true and IsDeleted != true\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize\
+  \ ThreatIntelConfidence = max(Confidence) by IndicatorIP = tolower(ObservableValue);\nunion isfuzzy=true\n\
+  \    (W3CIISLog\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, LogSource = \"IIS\"\
+  , ClientIP = cIP, TargetResource = Computer,\n        RequestUri = strcat(csUriStem, \"?\", csUriQuery),\
+  \ StatusOrAction = tostring(scStatus), UserAgent = csUserAgent),\n    (AGWAccessLogs\n    | where TimeGenerated\
+  \ > ago(1h)\n    | project TimeGenerated, LogSource = \"Application Gateway\", ClientIP = ClientIp,\
+  \ TargetResource = Host,\n        RequestUri = coalesce(OriginalRequestUriWithArgs, strcat(RequestUri,\
+  \ \"?\", RequestQuery)), StatusOrAction = tostring(HttpStatus), UserAgent),\n    (AGWFirewallLogs\n\
+  \    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, LogSource = \"Application Gateway\
+  \ WAF\", ClientIP = ClientIp, TargetResource = Hostname,\n        RequestUri, StatusOrAction = Action,\
+  \ UserAgent = \"\"),\n    (AzureDiagnostics\n    | where TimeGenerated > ago(1h)\n    | where Category\
+  \ in~ (\"ApplicationGatewayAccessLog\", \"ApplicationGatewayFirewallLog\", \"FrontDoorAccessLog\", \"\
+  FrontdoorAccessLog\",\n        \"FrontDoorWebApplicationFirewallLog\", \"FrontdoorWebApplicationFirewallLog\"\
+  )\n    | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetResource\
+  \ = coalesce(host_s, Resource),\n        RequestUri = coalesce(requestUri_s, tostring(column_ifexists(\"\
+  originalRequestUriWithArgs_s\", \"\"))),\n        StatusOrAction = coalesce(httpStatusCode_s, tostring(toint(httpStatus_d)),\
+  \ action_s), UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\")))\n| where RequestUri matches\
+  \ regex @\"(?i)__vite-(browser-external|optional-peer-dep)(:|%3a)|getBuiltinModule\"\n| where ClientIP\
+  \ !in (ApprovedScanners)\n| extend IndicatorIP = tolower(ClientIP)\n| lookup kind=leftouter Indicators\
+  \ on IndicatorIP\n| extend ThreatIntelMatch = isnotnull(ThreatIntelConfidence)\n| project TimeGenerated,\
+  \ LogSource, TargetResource, ClientIP, RequestUri, StatusOrAction, UserAgent, ThreatIntelMatch, ThreatIntelConfidence\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

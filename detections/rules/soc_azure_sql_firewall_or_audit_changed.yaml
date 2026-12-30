@@ -1,15 +1,17 @@
 id: 70505570-8533-5cc4-b722-a25ba53b7641
 name: Azure SQL Firewall Opened or Security Auditing Changed
 description: Detects changes to Azure SQL Server firewall rules, auditing policies, Defender for
-  SQL alert policies or server administrators.
+  SQL alert policies or server administrators. If a threat intelligence feed writes to
+  ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the
+  rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -23,6 +25,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -31,16 +34,39 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1h)
   | where OperationNameValue in~ ("Microsoft.Sql/servers/firewallRules/write", "Microsoft.Sql/servers/auditingSettings/write", "Microsoft.Sql/servers/databases/auditingSettings/write", "Microsoft.Sql/servers/securityAlertPolicies/write", "Microsoft.Sql/servers/administrators/write")
   | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
 false_positives:
   - Infrastructure deployment pipelines and approved temporary developer firewall rules.
 references:
@@ -48,3 +74,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-sql/database/firewall-configure
   - https://attack.mitre.org/techniques/T1686/001/
   - https://attack.mitre.org/techniques/T1685/002/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -20,7 +20,8 @@ relevantTechniques:
 - T1489
 - T1490
 - T1562.001
-query: "Syslog\n| where TimeGenerated > ago(25m)\n| where SyslogMessage has_any (\"esxcli\", \"vim-cmd\"\
+query: "Syslog\n| where TimeGenerated > ago(25m)\n// Alert once: only events ingested since the last 15-minute\
+  \ run.\n| where ingestion_time() > ago(15m)\n| where SyslogMessage has_any (\"esxcli\", \"vim-cmd\"\
   , \"execInstalledOnly\", \"vmkfstools\", \"esxcfg-advcfg\")\n| extend Finding = case(\n    SyslogMessage\
   \ matches regex @\"(?i)vm\\s+process\\s+kill\", \"Virtual machine killed\",\n    SyslogMessage matches\
   \ regex @\"(?i)vmsvc/power\\.(off|shutdown)\", \"Virtual machine powered off from the shell\",\n   \
@@ -31,7 +32,7 @@ query: "Syslog\n| where TimeGenerated > ago(25m)\n| where SyslogMessage has_any 
   \ = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Findings = strcat_array(make_set(Finding,\
   \ 10), \"; \"), Commands = make_set(SyslogMessage, 25)\n    by EsxiHost = coalesce(HostName, Computer),\
   \ HostAddress = HostIP\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: SyslogAma
   dataTypes:

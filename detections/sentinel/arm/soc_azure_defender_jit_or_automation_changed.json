@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Defender for Cloud JIT Access, Connector or Automation Changed",
-        "description": "Detects initiation or modification of Defender for Cloud Just-In-Time virtual machine access policies, deletion of security automations or connectors, or changes to security settings. ISM controls: ISM-0580, ISM-1405.",
+        "description": "Detects initiation or modification of Defender for Cloud Just-In-Time virtual machine access policies, deletion of security automations or connectors, or changes to security settings. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": false,
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Security/locations/jitNetworkAccessPolicies/initiate/action\", \"Microsoft.Security/locations/jitNetworkAccessPolicies/write\", \"Microsoft.Security/locations/jitNetworkAccessPolicies/delete\", \"Microsoft.Security/automations/delete\", \"Microsoft.Security/securityConnectors/delete\", \"Microsoft.Security/settings/write\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue in~ (\"Microsoft.Security/locations/jitNetworkAccessPolicies/initiate/action\", \"Microsoft.Security/locations/jitNetworkAccessPolicies/write\", \"Microsoft.Security/locations/jitNetworkAccessPolicies/delete\", \"Microsoft.Security/automations/delete\", \"Microsoft.Security/securityConnectors/delete\", \"Microsoft.Security/settings/write\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n// Caller is an object ID for service principals and managed identities, and a UPN for users.\n| extend CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\", Caller, \"\")\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -54,13 +54,20 @@
         "subTechniques": [
           "T1562.001"
         ],
+        "customDetails": {
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
             "fieldMappings": [
               {
                 "identifier": "FullName",
-                "columnName": "Caller"
+                "columnName": "CallerUpn"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "CallerObjectId"
               }
             ]
           },
@@ -70,6 +77,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }

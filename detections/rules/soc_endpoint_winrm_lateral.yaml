@@ -2,7 +2,7 @@ id: 4d111e24-8930-5862-be35-983244ebc682
 name: Remote PowerShell or WinRM Started a Shell
 description: Detects a shell or discovery command started through Windows Remote Management.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -37,21 +37,34 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   recommended_actions: Confirm the source device and account are approved for remote administration.
 query: |
   DeviceProcessEvents
   | where InitiatingProcessFileName in~ ("wsmprovhost.exe", "winrshost.exe")
   | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "whoami.exe", "net.exe", "nltest.exe", "reg.exe", "rundll32.exe", "certutil.exe")
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - Automation platforms that manage servers over WinRM.
 references:

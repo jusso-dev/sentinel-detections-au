@@ -8,8 +8,9 @@ description: 'Detects Run Command, or a script extension such as the Custom Scri
   script that was logged. NewCaller is true when the caller has not used Run Command or extensions in
   the past fourteen days, and these alerts deserve the most attention, as do callers touching many machines
   at once. Other extensions are reported by Virtual Machine Extension Added, and VMAccess password or
-  SSH key resets by Virtual Machine Password or SSH Key Reset Through Azure. ISM controls: ISM-0580, ISM-1405,
-  ISM-1228.'
+  SSH key resets by Virtual Machine Password or SSH Key Reset Through Azure. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -31,6 +32,24 @@ query: 'let RunOps = dynamic(["Microsoft.Compute/virtualMachines/runCommand/acti
 
   let ScriptExtensions = dynamic(["customscriptextension", "customscript", "customscriptforlinux", "runcommandwindows",
   "runcommandlinux", "runcommandhandlerwindows", "runcommandhandlerlinux"]);
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
 
   let Known = AzureActivity
 
@@ -64,24 +83,36 @@ query: 'let RunOps = dynamic(["Microsoft.Compute/virtualMachines/runCommand/acti
 
   | extend Machine = iff(isempty(Machine), tolower(ResourceId), Machine)
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize TimeGenerated = max(TimeGenerated), Ops = dcount(CorrelationId), Machines = dcount(Machine),
   Targets = make_set(Machine, 25), Operations = make_set(OperationNameValue, 6), Commands = make_set_if(CommandId,
   isnotempty(CommandId), 10), Scripts = make_set_if(Script, isnotempty(Script), 5), IPs = make_set(CallerIpAddress,
-  5) by Caller, SubscriptionId
+  5), TIMatches = make_set_if(strcat(CallerIpAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch),
+  10) by Caller, SubscriptionId
 
   | extend NewCaller = not(Caller in (Known))
 
-  | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Targets[0]), OperationList = strcat_array(Operations,
-  ", "), CommandList = strcat_array(Commands, ", "), ScriptList = substring(strcat_array(Scripts, " |
-  "), 0, 1000)
+  | extend CallerIpAddress = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), ResourceId
+  = tostring(Targets[0]), OperationList = strcat_array(Operations, ", "), CommandList = strcat_array(Commands,
+  ", "), ScriptList = substring(strcat_array(Scripts, " | "), 0, 1000)
 
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, NewCaller, Machines, Ops,
-  OperationList, CommandList, ScriptList, Targets, IPs
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+  Caller, "")
+
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceId,
+  NewCaller, Machines, Ops, OperationList, CommandList, ScriptList, Targets, IPs, ThreatIntelMatch
 
   | order by NewCaller desc, Machines desc
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -90,7 +121,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address
@@ -105,5 +138,6 @@ customDetails:
   Operations: OperationList
   Commands: CommandList
   Scripts: ScriptList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

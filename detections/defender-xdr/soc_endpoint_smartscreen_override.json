@@ -5,7 +5,7 @@
   "description": "Detects a user choosing to continue after Microsoft Defender SmartScreen warned about a file or site. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
   "status": "disabled",
   "queryCondition": {
-    "queryText": "DeviceEvents\n| where ActionType == \"SmartScreenUserOverride\"\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId"
+    "queryText": "DeviceEvents\n| where ActionType == \"SmartScreenUserOverride\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, HashAlgorithm, AdditionalFields, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -38,7 +38,8 @@
         ],
         "accounts": [
           {
-            "nameColumn": "AccountName"
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
           }
         ],
         "files": [

@@ -8,13 +8,15 @@ description: 'Detects, in non-interactive sign-ins, a user whose tokens were iss
   status to be meaningful. Session replay across networks is also covered by Sign-In Session Used From
   Different Networks and Countries (soc_identity_session_multiple_networks), which reads interactive and
   non-interactive sign-ins by session ID. Expect some alerts from users on mobile networks or VPNs that
-  change country. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+  change country. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1504,
+  ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -23,18 +25,26 @@ tactics:
 relevantTechniques:
 - T1528
 - T1550.001
-query: "AADNonInteractiveUserSignInLogs\n| extend TP = parse_json(TokenProtectionStatusDetails)\n| extend\
-  \ SignInSessionStatus = tostring(TP.signInSessionStatus), SignInSessionStatusCode = tostring(TP.signInSessionStatusCode)\n\
-  | where SignInSessionStatus =~ \"unbound\" or SignInEventTypes has \"continuousAccessEvaluation\"\n\
-  | extend Loc = parse_json(LocationDetails)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n \
-  \   Events = count(),\n    Failures = countif(ResultType != \"0\"),\n    IPs = make_set(IPAddress, 10),\n\
-  \    Countries = make_set(tostring(Loc.countryOrRegion), 5),\n    Apps = make_set(AppDisplayName, 10),\n\
-  \    ResultCodes = make_set(ResultType, 10),\n    StatusCodes = make_set(SignInSessionStatusCode, 5),\n\
-  \    UserId = take_any(UserId)\n    by UserPrincipalName, SignInSessionStatus\n| where Failures > 0\
-  \ or array_length(Countries) > 1\n| extend PrimaryIP = tostring(IPs[0]), CountryList = strcat_array(Countries,\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAADNonInteractiveUserSignInLogs\n| where TimeGenerated >\
+  \ ago(1h)\n| extend TP = parse_json(TokenProtectionStatusDetails)\n| extend SignInSessionStatus = tostring(TP.signInSessionStatus),\
+  \ SignInSessionStatusCode = tostring(TP.signInSessionStatusCode)\n| where SignInSessionStatus =~ \"\
+  unbound\" or SignInEventTypes has \"continuousAccessEvaluation\"\n| extend Loc = parse_json(LocationDetails)\n\
+  | extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n    TimeGenerated\
+  \ = max(TimeGenerated),\n    Events = count(),\n    Failures = countif(ResultType != \"0\"),\n    IPs\
+  \ = make_set(IPAddress, 10),\n    Countries = make_set(tostring(Loc.countryOrRegion), 5),\n    Apps\
+  \ = make_set(AppDisplayName, 10),\n    ResultCodes = make_set(ResultType, 10),\n    StatusCodes = make_set(SignInSessionStatusCode,\
+  \ 5),\n    UserId = take_any(UserId),\n    TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch,\
+  \ \")\"), isnotempty(ThreatIntelMatch), 5)\n    by UserPrincipalName, SignInSessionStatus\n| where Failures\
+  \ > 0 or array_length(Countries) > 1\n| extend PrimaryIP = tostring(IPs[0]), CountryList = strcat_array(Countries,\
   \ \", \"), AppList = strcat_array(Apps, \", \"),\n    ResultCodeList = strcat_array(ResultCodes, \"\
-  , \"), StatusCodeList = strcat_array(StatusCodes, \", \")\n| order by Failures desc\n"
-version: 1.0.0
+  , \"), StatusCodeList = strcat_array(StatusCodes, \", \"), ThreatIntelMatch = strcat_array(TIMatches,\
+  \ \", \")\n| project-away TIMatches\n| order by Failures desc\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -58,5 +68,6 @@ customDetails:
   Apps: AppList
   ResultCodes: ResultCodeList
   StatusCodes: StatusCodeList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

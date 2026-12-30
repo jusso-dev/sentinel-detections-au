@@ -19,6 +19,31 @@ positive_cases:
           SrcIpAddr: 192.0.2.15
           DnsQuery: 'qx{i}zkvbn.malicious.example'
           EventResultDetails: NXDOMAIN
+  - name: NXDOMAIN storm where a resolved threat intelligence domain is outside the sampled names
+    tables:
+      AZFWDnsQuery:
+        - _repeat: 250
+          TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.20.1.4
+          QueryName: 'qx{i}zkvbn.malicious.example.'
+          QueryType: A
+          ResponseCode: NXDOMAIN
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net/providers/Microsoft.Network/azureFirewalls/afw-hub
+        - TimeGenerated: '2026-12-01T03:35:00Z'
+          SourceIp: 10.20.1.4
+          QueryName: 'c2.malicious.example.'
+          QueryType: A
+          ResponseCode: NOERROR
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net/providers/Microsoft.Network/azureFirewalls/afw-hub
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--nx1
+          ObservableKey: domain-name:value
+          ObservableValue: c2.malicious.example
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
 negative_cases:
   - name: Busy host with mostly successful lookups
     tables:

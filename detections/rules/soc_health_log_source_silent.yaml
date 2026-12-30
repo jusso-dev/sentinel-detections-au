@@ -10,9 +10,10 @@ description: Detects any table that normally receives data going quiet, measured
   26 silent hours. A fall of 30% or more in the number of machines sending Heartbeat, against the same
   hour yesterday and a week ago, catches an Azure Monitor Agent or data collection rule problem that
   affects many servers at once. The Server Monitoring Agent Stopped Reporting rule covers single
-  machines. Add tables that are expected to be bursty or event driven to IgnoredTables.
+  machines. Each silence or drop alerts once, in the hour it is first seen, rather than every hour it
+  lasts. Add tables that are expected to be bursty or event driven to IgnoredTables.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
@@ -60,6 +61,9 @@ query: |
   | summarize RecentMB = sumif(Quantity, TimeGenerated >= WindowStart and TimeGenerated < WindowEnd),
       YesterdayMB = sumif(Quantity, TimeGenerated >= WindowStart - 1d and TimeGenerated < WindowEnd - 1d),
       LastWeekMB = sumif(Quantity, TimeGenerated >= WindowStart - 7d and TimeGenerated < WindowEnd - 7d),
+      PrevRecentMB = sumif(Quantity, TimeGenerated >= WindowStart - 1h and TimeGenerated < WindowEnd - 1h),
+      PrevYesterdayMB = sumif(Quantity, TimeGenerated >= WindowStart - 1h - 1d and TimeGenerated < WindowEnd - 1h - 1d),
+      PrevLastWeekMB = sumif(Quantity, TimeGenerated >= WindowStart - 1h - 7d and TimeGenerated < WindowEnd - 1h - 7d),
       BaselineMB = sumif(Quantity, TimeGenerated >= WindowStart - 7d and TimeGenerated < WindowStart),
       ActiveHours = dcountif(bin(TimeGenerated, 1h), TimeGenerated >= WindowStart - 7d and TimeGenerated < WindowStart),
       ActiveDays = dcountif(bin(TimeGenerated, 1d), TimeGenerated >= ago(7d) and TimeGenerated < ago(1d)),
@@ -68,10 +72,14 @@ query: |
       ComparablePerHour = round(min_of(YesterdayMB, LastWeekMB) / 3.0, 3), HoursSilent = round((now() - LastRecord) / 1h, 1)
   | extend DropPct = iff(ComparablePerHour > 0, round(100.0 * (ComparablePerHour - RecentPerHour) / ComparablePerHour, 1), 0.0)
   | extend Continuous = ActiveHours >= 0.95 * BaselineHours
+  // Each run moves the window on by an hour, so alert only in the run where the condition first appears:
+  // the last record falls just before the window, or the window one hour earlier had not yet dropped.
+  | extend PrevComparablePerHour = min_of(PrevYesterdayMB, PrevLastWeekMB) / 3.0
+  | extend PrevDropped = PrevComparablePerHour >= 0.5 and PrevRecentMB / 3.0 <= 0.2 * PrevComparablePerHour
   | extend Signal = case(
-      Continuous and RecentMB == 0 and HoursSilent >= 4, "Silent",
-      Continuous and ComparablePerHour >= 0.5 and DropPct >= 80, "Dropped",
-      not(Continuous) and ActiveDays >= 6 and HoursSilent >= 26, "Daily feed missing",
+      Continuous and RecentMB == 0 and HoursSilent >= 4 and LastRecord >= WindowStart - 1h, "Silent",
+      Continuous and ComparablePerHour >= 0.5 and DropPct >= 80 and not(PrevDropped), "Dropped",
+      not(Continuous) and ActiveDays >= 6 and HoursSilent >= 26 and LastRecord >= WindowEnd - 26h and LastRecord < WindowEnd - 25h, "Daily feed missing",
       "")
   | where isnotempty(Signal)
   | project DataType, Signal, LastRecord, HoursSilent, BaselinePerHour = iff(Signal == "Dropped", ComparablePerHour, BaselinePerHour), RecentPerHour, Unit = "MB per hour", DropPct;

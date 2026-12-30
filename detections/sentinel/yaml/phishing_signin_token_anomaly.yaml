@@ -2,14 +2,15 @@ id: 6d4e0e1b-8b6a-4f3d-9c2a-1a0b3c4d5e17
 name: High-Risk Cloud Sign-In Without Phishing-Resistant MFA
 description: 'Detects successful Microsoft Entra ID sign-ins flagged at medium or high risk where single-factor
   authentication succeeded or legacy authentication protocols were used, consistent with credential phishing
-  or stolen session replay. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228. Advisories: acsc-2026-09-08-russian-state-phishing-zimbra,
-  acsc-2026-11-17-vulnerabilities-patch-protect-prevent.'
+  or stolen session replay. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  indicator for the sign-in address is added to ThreatIntelMatch; the rule fires either way. ISM controls:
+  ISM-0580, ISM-1405, ISM-1504, ISM-1228. Advisories: acsc-2026-09-08-russian-state-phishing-zimbra, acsc-2026-11-17-vulnerabilities-patch-protect-prevent.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -18,11 +19,18 @@ tactics:
 relevantTechniques:
 - T1078.004
 - T1528
-query: "SigninLogs\n| where ResultType == \"0\"\n| where RiskLevelDuringSignIn in~ (\"medium\", \"high\"\
-  )\n| where AuthenticationRequirement =~ \"singleFactorAuthentication\"\n    or ClientAppUsed in~ (\"\
-  IMAP4\", \"POP3\", \"SMTP\", \"Exchange ActiveSync\", \"Other clients\")\n| project TimeGenerated, UserPrincipalName,\
-  \ IPAddress, AppDisplayName, ClientAppUsed, RiskLevelDuringSignIn, AuthenticationRequirement\n"
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nSigninLogs\n| where TimeGenerated > ago(1h)\n| where ResultType\
+  \ == \"0\"\n| where RiskLevelDuringSignIn in~ (\"medium\", \"high\")\n| where AuthenticationRequirement\
+  \ =~ \"singleFactorAuthentication\"\n    or ClientAppUsed in~ (\"IMAP4\", \"POP3\", \"SMTP\", \"Exchange\
+  \ ActiveSync\", \"Other clients\")\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators\
+  \ on IpKey\n| project TimeGenerated, UserPrincipalName, UserId, IPAddress, AppDisplayName, ClientAppUsed,\
+  \ RiskLevelDuringSignIn, AuthenticationRequirement, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -32,7 +40,15 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: UserPrincipalName
+  - identifier: AadUserId
+    columnName: UserId
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppDisplayName
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

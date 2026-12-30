@@ -2,14 +2,16 @@ id: 3a5811be-5773-599d-b54d-12208a50df85
 name: Repeated MFA Prompts Denied or Ignored
 description: Detects a user who fails or ignores several multi-factor authentication prompts in an
   hour. The password is already known to whoever is signing in.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -23,6 +25,7 @@ ism_controls:
   - ISM-1683
 tables:
   - SigninLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -36,14 +39,31 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: IPAddress
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   SigninLogs
+  | where TimeGenerated > ago(1h)
   | where ResultType == "500121"
-  | summarize Prompts = count(), IPAddresses = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 10), arg_max(TimeGenerated, IPAddress) by UserPrincipalName
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize Prompts = count(), IPAddresses = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 10),
+      TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), arg_max(TimeGenerated, IPAddress) by UserPrincipalName
   | where Prompts >= 5
-  | project TimeGenerated, UserPrincipalName, IPAddress, Prompts, IPAddresses, Apps
+  | extend ThreatIntelMatch = strcat_array(TIMatches, ", ")
+  | project TimeGenerated, UserPrincipalName, IPAddress, Prompts, IPAddresses, Apps, ThreatIntelMatch
 false_positives:
   - Users with a new phone or no network coverage.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://attack.mitre.org/techniques/T1621/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -26,9 +26,10 @@ query: "let ApprovedParents = dynamic([]);  // backup agents that manage shadow 
   \ (\"shadowcopy\", \"delete\"))\n    or (Tool startswith \"diskshadow\" and ProcessCommandLine has_all\
   \ (\"delete\", \"shadows\"))\n    or (Tool in (\"powershell.exe\", \"pwsh.dll\", \"pwsh.exe\") and ProcessCommandLine\
   \ has \"Win32_ShadowCopy\" and ProcessCommandLine has_any (\"Delete\", \"Remove-WmiObject\", \"Remove-CimInstance\"\
-  ))\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| project TimeGenerated, DeviceId, DeviceName,\
-  \ AccountName, AccountDomain, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId\n"
-version: 1.1.0
+  ))\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| extend HashAlgorithm = iff(isnotempty(SHA256),\
+  \ \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid,\
+  \ InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -36,13 +37,29 @@ requiredDataConnectors:
 entityMappings:
 - entityType: Host
   fieldMappings:
-  - identifier: HostName
+  - identifier: FullName
     columnName: DeviceName
 - entityType: Account
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+  - identifier: Sid
+    columnName: AccountSid
 - entityType: Process
   fieldMappings:
   - identifier: CommandLine
     columnName: ProcessCommandLine
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
+- entityType: FileHash
+  fieldMappings:
+  - identifier: Algorithm
+    columnName: HashAlgorithm
+  - identifier: Value
+    columnName: SHA256

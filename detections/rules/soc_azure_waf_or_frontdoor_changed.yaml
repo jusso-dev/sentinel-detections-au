@@ -1,15 +1,22 @@
 id: 52e1ed32-f3db-550e-8d0e-ab1065765bae
 name: Azure WAF Policy or Front Door Configuration Changed or Deleted
 description: Detects changes to or deletion of Azure Front Door profiles, security policies, routes,
-  origins, Application Gateways or Web Application Firewall policies.
+  origins, Application Gateways or Web Application Firewall policies. Changes that a more specific rule
+  reports are left out. Deletions of Front Door profiles, Front Door WAF policies, security policies,
+  routes, origins and Application Gateways, and writes whose request body weakens the configuration,
+  are reported by Application Gateway or WAF Policy Configuration Weakened and Azure Front Door or Front
+  Door WAF Configuration Weakened. Deletions of Application Gateway WAF policies are still reported
+  here. If a threat intelligence feed
+  writes to ThreatIntelIndicators, an indicator matching the caller address is added to
+  ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -22,6 +29,7 @@ ism_controls:
   - ISM-2185
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -30,19 +38,79 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
+  let EdgeOps = dynamic(["Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write", "Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/delete", "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/write", "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/delete", "Microsoft.Cdn/profiles/securityPolicies/write", "Microsoft.Cdn/profiles/securityPolicies/delete", "Microsoft.Cdn/profiles/afdEndpoints/routes/write", "Microsoft.Cdn/profiles/afdEndpoints/routes/delete", "Microsoft.Cdn/profiles/originGroups/origins/write", "Microsoft.Cdn/profiles/originGroups/origins/delete", "Microsoft.Cdn/profiles/write", "Microsoft.Cdn/profiles/delete", "Microsoft.Network/frontDoors/write", "Microsoft.Network/frontDoors/delete", "Microsoft.Network/applicationGateways/write", "Microsoft.Network/applicationGateways/delete"]);
+  // Deletions reported by Application Gateway or WAF Policy Configuration Weakened and Azure Front Door or Front Door WAF Configuration Weakened.
+  let CoveredElsewhere = dynamic(["microsoft.network/frontdoorwebapplicationfirewallpolicies/delete", "microsoft.cdn/profiles/securitypolicies/delete", "microsoft.cdn/profiles/afdendpoints/routes/delete", "microsoft.cdn/profiles/origingroups/origins/delete", "microsoft.cdn/profiles/delete", "microsoft.network/frontdoors/delete", "microsoft.network/applicationgateways/delete"]);
+  // The request body is only logged on the Start record of a write, so read it from there.
+  let Bodies = AzureActivity
+  | where TimeGenerated > ago(2h)
+  | where OperationNameValue in~ (EdgeOps)
+  | extend Body = tostring(Properties_d.requestbody)
+  | where isnotempty(Body)
+  | summarize Body = take_any(Body) by CorrelationId;
   AzureActivity
-  | where OperationNameValue in~ ("Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write", "Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/delete", "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/write", "Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/delete", "Microsoft.Cdn/profiles/securityPolicies/write", "Microsoft.Cdn/profiles/securityPolicies/delete", "Microsoft.Cdn/profiles/afdEndpoints/routes/write", "Microsoft.Cdn/profiles/afdEndpoints/routes/delete", "Microsoft.Cdn/profiles/originGroups/origins/write", "Microsoft.Cdn/profiles/originGroups/origins/delete", "Microsoft.Cdn/profiles/write", "Microsoft.Cdn/profiles/delete", "Microsoft.Network/frontDoors/write", "Microsoft.Network/frontDoors/delete", "Microsoft.Network/applicationGateways/write", "Microsoft.Network/applicationGateways/delete")
+  | where TimeGenerated > ago(1h)
+  | where OperationNameValue in~ (EdgeOps)
   | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | extend Op = tolower(OperationNameValue)
+  | where not(Op in (CoveredElsewhere))
+  | lookup kind=leftouter Bodies on CorrelationId
+  | extend AppGwOp = Op in ("microsoft.network/applicationgateways/write", "microsoft.network/applicationgatewaywebapplicationfirewallpolicies/write")
+  | extend BackendIps = array_length(extract_all(@'"ipAddress"\s*:\s*"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})"', Body)), PrivateBackendIps = array_length(extract_all(@'"ipAddress"\s*:\s*"((?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3})"', Body))
+  // Writes that weaken an Application Gateway or its WAF policy are reported by Application Gateway or WAF Policy Configuration Weakened.
+  | extend AppGwWeakened = AppGwOp and (
+      (Op == "microsoft.network/applicationgateways/write" and Body !has "firewallPolicy" and Body has '"tier":"WAF_v2"')
+      or Body matches regex @'"policySettings"\s*:\s*\{[^}]*"mode"\s*:\s*"Detection"' or Body matches regex @'"policySettings"\s*:\s*\{[^}]*"state"\s*:\s*"Disabled"'
+      or Body matches regex @'"(exclusions|ruleGroupOverrides)"\s*:\s*\[\s*\{'
+      or Body has_any ('"minProtocolVersion":"TLSv1_0"', '"minProtocolVersion":"TLSv1_1"', '"policyName":"AppGwSslPolicy20150501"', '"policyName":"AppGwSslPolicy20170401"')
+      or (Body matches regex @'"protocol"\s*:\s*"Http"' and Body has "httpListeners")
+      or Body has '"requestBodyCheck":false'
+      or Body matches regex @'"fileUploadLimitInMb"\s*:\s*([5-9]\d{2}|[1-9]\d{3,})'
+      or Body has_any ('"ruleSetVersion":"2.2.9"', '"ruleSetVersion":"3.0"')
+      or (Body has "rewriteRuleSets" and Body has_any ("Strict-Transport-Security", "Content-Security-Policy", "X-Frame-Options", '"headerName":"Location"'))
+      or (Body has "backendAddressPools" and BackendIps > PrivateBackendIps))
+  // Writes that weaken Front Door or its WAF policy are reported by Azure Front Door or Front Door WAF Configuration Weakened.
+  | extend FrontDoorWeakened = not(AppGwOp) and (
+      Body matches regex @'"enabledState"\s*:\s*"Disabled"' or Body matches regex @'"mode"\s*:\s*"Detection"'
+      or Body matches regex @'"(exclusions|ruleGroupOverrides)"\s*:\s*\[\s*\{' or Body matches regex @'"action"\s*:\s*"Allow"'
+      or (Op contains "/origins/" and Body matches regex @'"hostName"\s*:' and not(Body matches regex @'(?i)\.(azurewebsites\.net|blob\.core\.windows\.net|cloudapp\.azure\.com|azurecontainerapps\.io|azurestaticapps\.net|trafficmanager\.net|web\.core\.windows\.net)|privateLink'))
+      or (Op contains "/origins/" and Body matches regex @'"enforceCertificateNameCheck"\s*:\s*false')
+      or (Op contains "/routes/" and Body matches regex @'"httpsRedirect"\s*:\s*"Disabled"')
+      or (Op contains "/routes/" and Body matches regex @'"queryStringCachingBehavior"\s*:\s*"IgnoreQueryString"'))
+  | where not(AppGwWeakened or FrontDoorWeakened)
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
 false_positives:
   - Infrastructure deployment pipelines updating WAF policies or Front Door routes.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/afds-overview
   - https://attack.mitre.org/techniques/T1686/001/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -21,7 +21,7 @@
         "description": "Detects the NTFS change journal being deleted with fsutil usn deletejournal, and the PowerShell command history file (ConsoleHost_history.txt) being deleted. Attackers remove both to hide which files they touched and which commands they ran. Event log clearing is covered by Windows Event Log Cleared or Disabled by Command. ISM controls: ISM-0580, ISM-1405, ISM-1623, ISM-1228.",
         "severity": "Medium",
         "enabled": false,
-        "query": "let Commands = DeviceProcessEvents\n    | where FileName =~ \"fsutil.exe\" and ProcessCommandLine has \"usn\" and ProcessCommandLine has \"deletejournal\"\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, Evidence = ProcessCommandLine;\nlet History = DeviceFileEvents\n    | where ActionType == \"FileDeleted\" and FileName =~ \"ConsoleHost_history.txt\"\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Evidence = strcat(\"PowerShell history deleted by \", InitiatingProcessCommandLine);\nunion Commands, History\n| summarize arg_max(TimeGenerated, ReportId), StartTime = min(TimeGenerated), Actions = count(), Evidence = strcat_array(make_set(Evidence, 25), \" | \")\n    by DeviceId, DeviceName, AccountName\n| extend Evidence = substring(Evidence, 0, 1500)",
+        "query": "let Commands = DeviceProcessEvents\n    | where FileName =~ \"fsutil.exe\" and ProcessCommandLine has \"usn\" and ProcessCommandLine has \"deletejournal\"\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, Evidence = ProcessCommandLine, CommandLine = ProcessCommandLine;\nlet History = DeviceFileEvents\n    | where ActionType == \"FileDeleted\" and FileName =~ \"ConsoleHost_history.txt\"\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Evidence = strcat(\"PowerShell history deleted by \", InitiatingProcessCommandLine), CommandLine = InitiatingProcessCommandLine;\nunion Commands, History\n| summarize arg_max(TimeGenerated, ReportId, CommandLine), StartTime = min(TimeGenerated), Actions = count(), Evidence = strcat_array(make_set(Evidence, 25), \" | \")\n    by DeviceId, DeviceName, AccountName\n| extend Evidence = substring(Evidence, 0, 1500)",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -73,6 +73,15 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "CommandLine"
               }
             ]
           }

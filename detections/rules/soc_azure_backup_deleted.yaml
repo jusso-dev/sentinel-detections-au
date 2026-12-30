@@ -5,15 +5,16 @@ description: Detects a Recovery Services or Backup vault, protected item, protec
   delete or encrypt data so it cannot be recovered. Removing a backup policy stops every item that uses
   it from being backed up. The Azure Backup Security Settings Weakened or Policy Changed rule covers soft
   delete, immutability and multi-user authorisation, and Mass Deletion of Azure Resources covers wider
-  destruction.
+  destruction. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching
+  the caller address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -26,6 +27,7 @@ ism_controls:
   - ISM-1511
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -34,7 +36,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -46,15 +50,32 @@ entity_mappings:
 custom_details:
   Operation: OperationNameValue
   SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1h)
   | where OperationNameValue in~ ("Microsoft.RecoveryServices/vaults/delete", "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete", "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/delete", "Microsoft.RecoveryServices/vaults/backupPolicies/delete", "Microsoft.DataProtection/backupVaults/delete", "Microsoft.DataProtection/backupVaults/backupInstances/delete", "Microsoft.DataProtection/backupVaults/backupPolicies/delete")
   | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
 false_positives:
   - Decommissioning workloads and their backups.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://learn.microsoft.com/en-us/azure/backup/backup-azure-delete-vault
   - https://attack.mitre.org/techniques/T1490/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

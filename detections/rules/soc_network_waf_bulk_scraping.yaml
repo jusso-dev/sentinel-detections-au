@@ -1,6 +1,6 @@
 id: 04c8afa8-3631-5be3-bff9-24741ca54548
 name: Bulk Data Extraction or Scraping Through Front Door or Application Gateway
-description: Detects one client pulling far more data or distinct objects from a host in the last hour
+description: Detects one client pulling far more data or distinct objects from a host in the last completed hour
   than any normal client, through Azure Front Door or an Azure Application Gateway. It fires when the
   client received more than 1 GiB in successful responses and over three times the host's 99th
   percentile for a client hour across the previous seven days, or requested 2,000 or more distinct
@@ -8,9 +8,10 @@ description: Detects one client pulling far more data or distinct objects from a
   records through an API and bulk theft of documents behind a web application. If a threat
   intelligence feed writes to ThreatIntelIndicators, a matching client indicator is added to
   ThreatIntelMatch; the rule fires either way. Front Door logs are read from AzureDiagnostics with
-  column_ifexists for undocumented columns, and Application Gateway logs from AGWAccessLogs.
+  column_ifexists for undocumented columns, and Application Gateway logs from AGWAccessLogs. Each
+  run checks the previous full clock hour, so every hour is checked once and in full.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -63,6 +64,7 @@ query: |
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
   | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  let TargetHour = bin(ago(1h), 1h);
   let Hourly = materialize(union isfuzzy=true
     (AzureDiagnostics
     | where TimeGenerated > ago(8d)
@@ -76,10 +78,10 @@ query: |
   | where isnotempty(ClientIp)
   | summarize Bytes = sum(Bytes), Objects = dcount(Uri), Resource = take_any(Resource) by ClientIp, Hostname, Hour = bin(TimeGenerated, 1h));
   let HostBaseline = Hourly
-  | where Hour < ago(1h)
+  | where Hour < TargetHour
   | summarize P99Bytes = percentile(Bytes, 99), P99Objects = percentile(Objects, 99) by Hostname;
   Hourly
-  | where Hour >= ago(1h)
+  | where Hour == TargetHour
   | join kind=inner HostBaseline on Hostname
   | where (Bytes > 1073741824 and Bytes > 3 * P99Bytes) or (Objects >= 2000 and Objects > 3 * P99Objects)
   | extend IpKey = tolower(ClientIp)

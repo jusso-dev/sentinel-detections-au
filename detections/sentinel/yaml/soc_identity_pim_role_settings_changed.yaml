@@ -7,14 +7,15 @@ description: 'Detects a change to Privileged Identity Management role settings, 
   or MFA. The Changes detail lists each property with its old and new value, so removed approval, MFA
   or justification requirements are easy to spot. Permanent assignments and assignments made outside PIM
   are covered by Permanent Privileged Role Assignment in PIM (soc_identity_pim_permanent_assignment) and
-  Privileged Entra ID Role Assigned Outside PIM (soc_identity_privileged_role_outside_pim). ISM controls:
-  ISM-0580, ISM-1405, ISM-1650, ISM-1228.'
+  Privileged Entra ID Role Assigned Outside PIM (soc_identity_privileged_role_outside_pim). If a threat
+  intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -23,17 +24,24 @@ tactics:
 relevantTechniques:
 - T1484
 - T1098.003
-query: "AuditLogs\n| where LoggedByService =~ \"PIM\"\n| where OperationName has_any (\"Update role setting\
-  \ in PIM\", \"Update role management policy\")\n| where Result =~ \"success\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName),\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where LoggedByService\
+  \ =~ \"PIM\"\n| where OperationName has_any (\"Update role setting in PIM\", \"Update role management\
+  \ policy\")\n| where Result =~ \"success\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName),\
   \ tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id),\
   \ tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n\
   | mv-expand Target = TargetResources\n| mv-expand Prop = Target.modifiedProperties\n| summarize\n  \
   \  Changes = make_set(strcat(tostring(Prop.displayName), \": \", substring(tostring(Prop.oldValue),\
   \ 0, 120), \" -> \", substring(tostring(Prop.newValue), 0, 200)), 20),\n    Targets = make_set(tostring(Target.displayName),\
   \ 5)\n    by TimeGenerated, OperationName, Actor, ActorId, ActorIP, CorrelationId\n| extend ChangeList\
-  \ = substring(strcat_array(Changes, \"; \"), 0, 2000), TargetList = strcat_array(Targets, \", \")\n\
-  | project TimeGenerated, OperationName, Actor, ActorId, ActorIP, TargetList, ChangeList, CorrelationId\n"
-version: 1.0.0
+  \ = substring(strcat_array(Changes, \"; \"), 0, 2000), TargetList = strcat_array(Targets, \", \"), IpKey\
+  \ = tolower(ActorIP)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, OperationName,\
+  \ Actor, ActorId, ActorIP, TargetList, ChangeList, CorrelationId, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -53,5 +61,6 @@ customDetails:
   Operation: OperationName
   Roles: TargetList
   Changes: ChangeList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

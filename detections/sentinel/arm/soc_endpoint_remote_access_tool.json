@@ -21,7 +21,7 @@
         "description": "Detects common remote access tools that attackers install for hands-on access. Remove the tools you have approved from the list. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
         "severity": "Medium",
         "enabled": false,
-        "query": "DeviceProcessEvents\n| where FileName in~ (\"anydesk.exe\", \"atera_agent.exe\", \"ateraagent.exe\", \"splashtopstreamer.exe\", \"srservice.exe\", \"screenconnect.clientservice.exe\", \"screenconnect.windowsclient.exe\", \"rustdesk.exe\", \"ngrok.exe\", \"meshagent.exe\", \"supremo.exe\", \"rutserv.exe\", \"remoteutilities.exe\", \"tacticalrmm.exe\", \"netsupport.exe\", \"client32.exe\", \"dwagent.exe\", \"ultraviewer_desktop.exe\", \"action1_agent.exe\", \"simplehelpcustomer.exe\", \"level-windows-amd64.exe\")\n| summarize Executions = count(), Commands = make_set(ProcessCommandLine, 5), arg_max(TimeGenerated, ReportId, AccountName, AccountSid) by DeviceId, DeviceName, FileName\n| extend InitiatingProcessFileName = \"\", ProcessCommandLine = tostring(Commands[0])\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where FileName in~ (\"anydesk.exe\", \"atera_agent.exe\", \"ateraagent.exe\", \"splashtopstreamer.exe\", \"srservice.exe\", \"screenconnect.clientservice.exe\", \"screenconnect.windowsclient.exe\", \"rustdesk.exe\", \"ngrok.exe\", \"meshagent.exe\", \"supremo.exe\", \"rutserv.exe\", \"remoteutilities.exe\", \"tacticalrmm.exe\", \"netsupport.exe\", \"client32.exe\", \"dwagent.exe\", \"ultraviewer_desktop.exe\", \"action1_agent.exe\", \"simplehelpcustomer.exe\", \"level-windows-amd64.exe\")\n| summarize Executions = count(), Commands = make_set(ProcessCommandLine, 5), arg_max(TimeGenerated, ReportId, AccountName, AccountDomain, AccountSid, FolderPath, SHA256) by DeviceId, DeviceName, FileName\n| extend InitiatingProcessFileName = \"\", ProcessCommandLine = tostring(Commands[0]), HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -49,6 +49,9 @@
         "eventGroupingSettings": {
           "aggregationKind": "SingleAlert"
         },
+        "subTechniques": [
+          "T1219.002"
+        ],
         "entityMappings": [
           {
             "entityType": "Host",
@@ -65,6 +68,14 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              },
+              {
+                "identifier": "Sid",
+                "columnName": "AccountSid"
               }
             ]
           },
@@ -74,6 +85,10 @@
               {
                 "identifier": "Name",
                 "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
               }
             ]
           },
@@ -83,6 +98,19 @@
               {
                 "identifier": "CommandLine",
                 "columnName": "ProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
               }
             ]
           }

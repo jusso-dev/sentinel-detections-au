@@ -2,16 +2,19 @@ id: 14108e5e-a279-548f-8332-204954c30d46
 name: Suspicious Owner Added to an Application or Service Principal
 description: >-
   Detects a new owner on an application or service principal when the owner added themselves, is
-  a guest or another application, or the application is a crown jewel. An owner can add a
-  credential and sign in as the application.
+  a guest or another application, the application is a crown jewel, or the change falls outside
+  the change window, weekdays 07:00 to 19:00 in the time zone set in TimeZone (Australia/Sydney by
+  default). An owner can add a credential and sign in as the application.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: AlertPerResult
@@ -26,6 +29,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -35,8 +39,12 @@ entity_mappings:
     field_mappings:
       - identifier: FullName
         column_name: Actor
+      - identifier: AadUserId
+        column_name: ActorId
   - entity_type: Account
     field_mappings:
+      - identifier: FullName
+        column_name: NewOwner
       - identifier: AadUserId
         column_name: OwnerId
   - entity_type: CloudApplication
@@ -55,7 +63,17 @@ custom_details:
   Reasons: Reasons
   Tier: Tier
   Actor: Actor
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -67,16 +85,18 @@ query: |
   let ExemptActors = Apps
       | where ExemptRules has "owner"
       | project Id;
-  // Change window: weekdays, 07:00 to 19:00 in the client's time zone.
-  let TimeZone = "Australia/Sydney";
+  // Change window: weekdays, 07:00 to 19:00 local time.
+  let TimeZone = "Australia/Sydney"; // set to your organisation's time zone
   let WindowStart = 7;
   let WindowEnd = 19;
   // Whoever registers an application becomes its owner, which is normal.
   let NewApps = AuditLogs
+      | where TimeGenerated > ago(1d)
       | where OperationName in~ ("Add application", "Add service principal") and Result =~ "success"
       | mv-expand Target = TargetResources
       | project AppObjectId = tolower(tostring(Target.id));
   AuditLogs
+  | where TimeGenerated > ago(1d)
   | where ingestion_time() > ago(1h)
   | where Result =~ "success"
   | where OperationName in~ ("Add owner to application", "Add owner to service principal")
@@ -98,7 +118,9 @@ query: |
   | extend IsCrownJewel = Tier =~ "CrownJewel", IsGuest = NewOwner contains "#EXT#", OwnerIsApp = OwnerType =~ "ServicePrincipal"
   | where SelfAdded or IsCrownJewel or IsGuest or OwnerIsApp or OutsideWindow
   | extend Reasons = trim_end("; ", strcat(iff(SelfAdded, "Actor added themselves; ", ""), iff(IsCrownJewel, "Crown jewel application; ", ""), iff(IsGuest, "New owner is a guest; ", ""), iff(OwnerIsApp, "New owner is an application; ", ""), iff(OutsideWindow, "Outside the change window; ", "")))
-  | project TimeGenerated, OperationName, AppName, TargetObjectId, NewOwner, OwnerId, OwnerType, Actor, ActorId, ActorIp, Reasons, Tier
+  | extend IpKey = tolower(ActorIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationName, AppName, TargetObjectId, NewOwner, OwnerId, OwnerType, Actor, ActorId, ActorIp, Reasons, Tier, ThreatIntelMatch
 false_positives:
   - Handover of an application between teams outside the change window.
   - Provisioning tools that set owners through a service principal.
@@ -107,3 +129,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/overview-assign-app-owners
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1098/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

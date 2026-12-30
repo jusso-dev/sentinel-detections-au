@@ -2,7 +2,7 @@ id: d287e66c-b2a8-54dd-92f4-20646478bb15
 name: Regsvr32 Loading a Remote or Scriptlet File
 description: Detects regsvr32.exe loading a scriptlet or a remote file, known as Squiblydoo.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
@@ -35,14 +35,26 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   recommended_actions: Isolate the device, collect an investigation package, and review what the
     account did before and after this event.
@@ -50,7 +62,8 @@ query: |
   DeviceProcessEvents
   | where FileName =~ "regsvr32.exe"
   | where ProcessCommandLine has_any ("scrobj.dll", "http:", "https:") or ProcessCommandLine has ".sct"
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - None expected on managed devices.
 references:

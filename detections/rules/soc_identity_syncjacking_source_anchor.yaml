@@ -17,14 +17,16 @@ description: >-
   account to SyncIdentities. Directory Synchronisation Account Signed In From a New IP Address or
   Application (soc_identity_sync_account_unusual_signin) covers the sync account signing in from
   somewhere other than the Entra Connect server.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT3H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: AlertPerResult
@@ -44,6 +46,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -67,10 +70,21 @@ custom_details:
   Reasons: Reasons
   Operations: Operations
   Evidence: Evidence
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Extra directory sync identities (for example an application-based Entra Connect identity), in lower case.
   let SyncIdentities = dynamic([]);
   let Audit = materialize(AuditLogs
+  | where TimeGenerated > ago(3h)
   | where OperationName in~ ("Update user", "Set DirSync feature", "Set DirSyncEnabled flag")
       or OperationName has_any ("Reset user password", "Reset password", "Change user password", "Add member to role", "Add eligible member to role", "registered security info")
       or ResultReason has "InvalidHardMatch" or tostring(AdditionalDetails) has "InvalidHardMatch"
@@ -103,13 +117,21 @@ query: |
   | project AnchorTime = TimeGenerated, TargetUser, TargetUserId, AnchorActor = Actor, Props
   | join kind=inner FollowOn on TargetUser
   | where FollowTime between (AnchorTime .. (AnchorTime + 2h))
-  | summarize TimeGenerated = max(FollowTime), FollowOperations = make_set(FollowOperation, 5), Actor = take_any(FollowActor), ActorIP = take_any(FollowIP), Props = take_any(Props)
+  | summarize TimeGenerated = max(FollowTime), FollowOperations = make_set(FollowOperation, 5), Actor = take_any(FollowActor), ActorIP = take_any(FollowIP), FollowIPs = make_set(FollowIP, 10), Props = take_any(Props)
       by TargetUser, TargetUserId, AnchorActor
-  | project TimeGenerated, Reason = strcat("Sync changed the source anchor, then ", strcat_array(FollowOperations, ", ")), Actor, ActorIP, TargetUser, TargetUserId, OperationName = "Update user", Evidence = substring(Props, 0, 600);
+  | project TimeGenerated, Reason = strcat("Sync changed the source anchor, then ", strcat_array(FollowOperations, ", ")), Actor, ActorIP, FollowIPs, TargetUser, TargetUserId, OperationName = "Update user", Evidence = substring(Props, 0, 600);
   union OutsideSync, Blocked, FeatureFlags, SyncThenTakeover
+  // Check every follow-on address, not only the one shown in ActorIP.
+  | extend CheckIPs = iff(array_length(FollowIPs) > 0, FollowIPs, pack_array(ActorIP))
+  | mv-expand CheckIP = CheckIPs to typeof(string)
+  | extend IpKey = tolower(CheckIP)
+  | lookup kind=leftouter Indicators on IpKey
   | summarize TimeGenerated = max(TimeGenerated), StartTime = min(TimeGenerated), Reasons = strcat_array(make_set(Reason, 5), "; "), Operations = strcat_array(make_set(OperationName, 5), ", "),
-      Evidence = take_any(Evidence), ActorIP = take_any(ActorIP), TargetUserId = take_any(TargetUserId)
+      Evidence = take_any(Evidence), ActorIP = take_any(ActorIP), TargetUserId = take_any(TargetUserId),
+      TIMatches = make_set_if(strcat(CheckIP, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10)
       by Actor, TargetUser
+  | extend ThreatIntelMatch = strcat_array(TIMatches, ", ")
+  | project TimeGenerated, StartTime, Actor, ActorIP, TargetUser, TargetUserId, Reasons, Operations, Evidence, ThreatIntelMatch
 false_positives:
   - Planned tenant migrations and directory consolidation that re-anchor accounts in bulk.
   - Administrators deliberately changing directory synchronisation features during an approved change.
@@ -120,3 +142,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/plan-connect-design-concepts
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1556/007/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -21,7 +21,7 @@
         "description": "Detects boot recovery being turned off, the Windows Recovery Environment being disabled, or Windows Server Backup catalogues and backups being deleted, typically minutes before encryption. Renamed copies of bcdedit, wbadmin and reagentc are matched by their original file name. Isolate the device first and investigate second. Add backup agents that manage these settings to ApprovedParents. Shadow copy deletion is covered by Volume Shadow Copy Deletion via Native Utilities. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1511.",
         "severity": "High",
         "enabled": true,
-        "query": "let ApprovedParents = dynamic([]);  // backup agents that manage recovery settings\nDeviceProcessEvents\n| extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))\n| where (Tool startswith \"bcdedit\" and ((ProcessCommandLine has \"recoveryenabled\" and ProcessCommandLine has_any (\"no\", \"off\", \"false\", \"0\")) or ProcessCommandLine has_any (\"ignoreallfailures\", \"safeboot\")))\n    or (Tool startswith \"wbadmin\" and ProcessCommandLine has \"delete\")\n    or (Tool startswith \"reagentc\" and ProcessCommandLine has \"disable\")\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "let ApprovedParents = dynamic([]);  // backup agents that manage recovery settings\nDeviceProcessEvents\n| extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))\n| where (Tool startswith \"bcdedit\" and ((ProcessCommandLine has \"recoveryenabled\" and ProcessCommandLine has_any (\"no\", \"off\", \"false\", \"0\")) or ProcessCommandLine has_any (\"ignoreallfailures\", \"safeboot\")))\n    or (Tool startswith \"wbadmin\" and ProcessCommandLine has \"delete\")\n    or (Tool startswith \"reagentc\" and ProcessCommandLine has \"disable\")\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -65,6 +65,14 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              },
+              {
+                "identifier": "Sid",
+                "columnName": "AccountSid"
               }
             ]
           },
@@ -74,6 +82,10 @@
               {
                 "identifier": "Name",
                 "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
               }
             ]
           },
@@ -83,6 +95,19 @@
               {
                 "identifier": "CommandLine",
                 "columnName": "ProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
               }
             ]
           }

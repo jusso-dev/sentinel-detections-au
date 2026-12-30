@@ -9,7 +9,7 @@ description: Detects Application Gateway web application firewall custom rules w
   a matching client is added to ThreatIntelMatch and used as the primary address; the rule fires either
   way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Low
 status: experimental
 targets:
@@ -59,21 +59,15 @@ query: |
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
-  let Results = materialize(AGWFirewallLogs
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
+  AGWFirewallLogs
   | where TimeGenerated > ago(1d)
   | where Action =~ "Allowed"
-  | summarize Requests = count(), Clients = dcount(ClientIp), SampleClients = make_set_if(ClientIp, isnotempty(ClientIp), 20), SampleUris = make_set(RequestUri, 10), Hosts = make_set_if(Hostname, isnotempty(Hostname) and isnull(parse_ipv4(Hostname)), 10), Gateway = take_anyif(_ResourceId, isnotempty(_ResourceId)), LastSeen = max(TimeGenerated) by RuleId, Message, PolicyId, PolicyScope, PolicyScopeName
-  | serialize RowId = row_number());
-  let TiHits = Results
-  | mv-expand IpKey = SampleClients to typeof(string)
-  | extend IpKey = tolower(IpKey)
-  | join kind=inner Indicators on IpKey
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-  Results
-  | lookup kind=leftouter TiHits on RowId
-  | extend PrimaryClientIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0])), PrimaryHost = tostring(Hosts[0])
+  | extend IpKey = tolower(ClientIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize Requests = count(), Clients = dcount(ClientIp), TiClients = make_set_if(ClientIp, isnotempty(TiIds), 10), TiMatches = make_set_if(strcat(ClientIp, " (", TiIds, ")"), isnotempty(TiIds), 10), SampleClients = make_set_if(ClientIp, isnotempty(ClientIp), 20), SampleUris = make_set(RequestUri, 10), Hosts = make_set_if(Hostname, isnotempty(Hostname) and isnull(parse_ipv4(Hostname)), 10), Gateway = take_anyif(_ResourceId, isnotempty(_ResourceId)), LastSeen = max(TimeGenerated) by RuleId, Message, PolicyId, PolicyScope, PolicyScopeName
+  | extend PrimaryClientIp = iff(array_length(TiClients) > 0, tostring(TiClients[0]), tostring(SampleClients[0])), ThreatIntelMatch = strcat_array(TiMatches, "; "), PrimaryHost = tostring(Hosts[0])
   | project TimeGenerated = LastSeen, Gateway, PolicyId, PolicyScope, PolicyScopeName, RuleId, Message, Requests, Clients, PrimaryClientIp, PrimaryHost, SampleClients, Hosts, SampleUris, ThreatIntelMatch
 false_positives:
   - Allow rules created on purpose for health probes, monitoring services or partner integrations. Once

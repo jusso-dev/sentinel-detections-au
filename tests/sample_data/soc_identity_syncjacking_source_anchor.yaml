@@ -2,25 +2,35 @@ rule: detections/rules/soc_identity_syncjacking_source_anchor.yaml
 table: AuditLogs
 now: '2026-12-20T12:00:00Z'
 positive_cases:
-  - name: Administrator sets the source anchor of a cloud administrator
-    rows:
-      - TimeGenerated: '2026-12-20T11:30:00Z'
-        OperationName: Update user
-        Result: success
-        ResultReason: ''
-        InitiatedBy:
-          user:
-            userPrincipalName: helpdesk@contoso.example
-            ipAddress: 198.51.100.90
-        TargetResources:
-          - displayName: Cloud Admin
-            userPrincipalName: cloudadmin@contoso.example
-            id: 00000000-0000-0000-0000-000000000401
-            type: User
-            modifiedProperties:
-              - displayName: SourceAnchor
-                oldValue: '[]'
-                newValue: '["AAAAAAAAAAAAAAAAAAAAAA=="]'
+  - name: Administrator sets the source anchor of a cloud administrator (address matches threat intelligence)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-20T11:30:00Z'
+          OperationName: Update user
+          Result: success
+          ResultReason: ''
+          InitiatedBy:
+            user:
+              userPrincipalName: helpdesk@contoso.example
+              ipAddress: 198.51.100.90
+          TargetResources:
+            - displayName: Cloud Admin
+              userPrincipalName: cloudadmin@contoso.example
+              id: 00000000-0000-0000-0000-000000000401
+              type: User
+              modifiedProperties:
+                - displayName: SourceAnchor
+                  oldValue: '[]'
+                  newValue: '["AAAAAAAAAAAAAAAAAAAAAA=="]'
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T12:00:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.90
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
   - name: Sync identity changes the anchor, then the password is reset
     rows:
       - TimeGenerated: '2026-12-20T10:00:00Z'

@@ -1,14 +1,16 @@
 id: 88894682-ebac-51a9-a00a-78a08b426909
 name: SSH Brute Force Followed by a Successful Logon
-description: Detects many failed SSH logons to a Linux host from one address, followed by a success.
+description: Detects many failed SSH logons to a Linux host from one address in the last hour, followed
+  by a success. If a threat intelligence feed writes to ThreatIntelIndicators, a matching source address
+  is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -24,6 +26,7 @@ ism_controls:
   - ISM-1228
 tables:
   - Syslog
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: SyslogAma
     data_types:
@@ -37,15 +40,29 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: SourceIP
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   Syslog
+  | where TimeGenerated > ago(1h)
   | where Facility in ("auth", "authpriv") and ProcessName startswith "sshd"
   | where SyslogMessage has_any ("Failed password", "Invalid user", "Accepted password", "Accepted publickey")
   | extend SourceIP = extract("from ([0-9a-fA-F.:]+)", 1, SyslogMessage)
   | where isnotempty(SourceIP)
   | summarize Failures = countif(SyslogMessage has_any ("Failed password", "Invalid user")), LastSuccess = maxif(TimeGenerated, SyslogMessage startswith "Accepted"), FirstFailure = minif(TimeGenerated, SyslogMessage has_any ("Failed password", "Invalid user")) by Computer, SourceIP
   | where Failures >= 20 and LastSuccess > FirstFailure
-  | project TimeGenerated = LastSuccess, Computer, SourceIP, Failures, FirstFailure
+  | extend IpKey = tolower(SourceIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastSuccess, Computer, SourceIP, Failures, FirstFailure, ThreatIntelMatch
 false_positives:
   - Monitoring tools with an old password.
 references:

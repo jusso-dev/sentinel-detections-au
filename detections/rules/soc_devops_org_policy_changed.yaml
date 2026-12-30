@@ -7,14 +7,16 @@ description: >-
   disconnected from Microsoft Entra ID. These rarely change, so each one should match a change
   record. Audit logging changes are also covered by 'Azure DevOps Audit Stream Disabled, Deleted
   or Changed'.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added
+  to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT3H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: AlertPerResult
@@ -30,6 +32,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AzureDevOpsAuditing
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -45,14 +48,26 @@ custom_details:
   ProjectName: ProjectName
   Setting: Setting
   NewSetting: NewSetting
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureDevOpsAuditing
   | where ingestion_time() > ago(1h)
   | where OperationName in ("OrganizationPolicy.PolicyValueUpdated", "OrganizationPolicy.EnforcePolicyRemoved", "Pipelines.OrganizationSettings", "Organization.UnlinkFromAAD", "Organization.Update.Owner", "Organization.Update.ForceUpdateOwner")
   | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),
       Setting = coalesce(tostring(Data.PolicyName), tostring(Data.EnforcePolicyName), tostring(Data.SettingName)),
       NewSetting = coalesce(tostring(Data.PolicyValue), tostring(Data.NewValue))
-  | project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, Setting, NewSetting
+  | extend IpKey = tolower(IpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, Setting, NewSetting, ThreatIntelMatch
 false_positives:
   - Planned changes by organisation owners or Project Collection Administrators.
 references:
@@ -60,3 +75,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
   - https://attack.mitre.org/techniques/T1556/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -5,8 +5,9 @@ description: 'Detects an established service principal signing in from a network
   jewels with stable addresses also alert on a new IP address. Any application also alerts on a new network
   when it signed in from two or more countries in the same hour, which suggests a copy of its credential
   is in use while the real workload keeps running. Service Principal Credential Used From a New Network
-  While Still in Use looks at the same pattern for a single credential. ISM controls: ISM-0580, ISM-1405,
-  ISM-1228.'
+  While Still in Use looks at the same pattern for a single credential. If a threat intelligence feed
+  writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either
+  way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -21,17 +22,23 @@ tactics:
 - PrivilegeEscalation
 relevantTechniques:
 - T1078.004
-query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
-  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
-  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
-  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
-  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
-  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
-  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Tenants\
-  \ that own Microsoft's own applications. These are not third parties.\nlet MicrosoftTenants = dynamic([\"\
-  f8cdef31-a31e-4b4a-93e4-5f571e91255a\", \"72f988bf-86f1-41af-91ab-2d7cd011db47\"]);\nlet Access = materialize(AADServicePrincipalSignInLogs\n\
-  \    | where ResultType == \"0\" and isnotempty(IPAddress)\n    | extend Country = coalesce(tostring(todynamic(LocationDetails).countryOrRegion),\
-  \ Location), Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n    | where isnotempty(Country)\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Optional watchlist, one row for each application. Without\
+  \ it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project\
+  \ Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\"\
+  , \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"\
+  Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"\
+  ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n \
+  \   | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules\
+  \ = take_any(ExemptRules) by Id;\n// Tenants that own Microsoft's own applications. These are not third\
+  \ parties.\nlet MicrosoftTenants = dynamic([\"f8cdef31-a31e-4b4a-93e4-5f571e91255a\", \"72f988bf-86f1-41af-91ab-2d7cd011db47\"\
+  ]);\nlet Access = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" and isnotempty(IPAddress)\n\
+  \    | extend Country = coalesce(tostring(todynamic(LocationDetails).countryOrRegion), Location), Asn\
+  \ = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n    | where isnotempty(Country)\
   \ and isnotempty(Asn)\n    | summarize FirstSeen = min(IngestedAt), LastIngested = max(IngestedAt),\
   \ LastSignIn = max(TimeGenerated), SignIns = count(), Resources = make_set(ResourceDisplayName, 20),\
   \ CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName),\
@@ -55,11 +62,12 @@ query: "// Optional watchlist, one row for each application. Without it nothing 
   \ = iff(IsThirdParty, \"Third-party multi-tenant\", \"Own tenant or Microsoft\"), Reasons = trim_end(\"\
   ; \", strcat(iff(NewCountry, \"New country; \", \"\"), iff(NewAsn, \"New network; \", \"\"), iff(NewIp,\
   \ \"New IP address; \", \"\"), iff(CountriesThisHour >= 2, \"Two or more countries in the same hour;\
-  \ \", \"\")))\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress,\
-  \ Country, Asn, KnownCountries = strcat_array(KnownCountries, \", \"), KnownAsns = strcat_array(KnownAsns,\
-  \ \", \"), Reasons, CountriesThisHour, SignIns, Resources = strcat_array(Resources, \", \"), CredentialKeyIds\
-  \ = strcat_array(CredentialKeyIds, \", \"), AppType, Tier\n"
-version: 1.1.0
+  \ \", \"\")))\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project\
+  \ TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, Country, Asn, KnownCountries\
+  \ = strcat_array(KnownCountries, \", \"), KnownAsns = strcat_array(KnownAsns, \", \"), Reasons, CountriesThisHour,\
+  \ SignIns, Resources = strcat_array(Resources, \", \"), CredentialKeyIds = strcat_array(CredentialKeyIds,\
+  \ \", \"), AppType, Tier, ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -90,5 +98,6 @@ customDetails:
   CredentialKeyIds: CredentialKeyIds
   AppType: AppType
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

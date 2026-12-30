@@ -11,14 +11,16 @@ description: >-
   Authentication Disabled or Removed for a User (soc_identity_mfa_disabled_for_user) covers MFA
   removal. Raise the severity when the target holds a privileged role, and consider excluding
   service desk staff for low-privilege targets if the volume is high.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: SingleAlert
@@ -36,6 +38,7 @@ ism_controls:
   - ISM-1683
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -61,8 +64,19 @@ custom_details:
   Operation: OperationName
   IsTap: IsTap
   ResultReason: ResultReason
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AuditLogs
+  | where TimeGenerated > ago(1h)
   | where OperationName in~ ("Admin registered security info", "Admin updated security info", "Admin deleted security info",
       "Reset password (by admin)", "Admin started password reset", "Update StsRefreshTokenValidFrom Timestamp")
       or (OperationName =~ "User registered security info" and tostring(TargetResources) has "TemporaryAccessPass")
@@ -73,7 +87,9 @@ query: |
   | extend TargetUser = tostring(TargetResources[0].userPrincipalName), TargetUserId = tostring(TargetResources[0].id)
   | extend IsTap = tostring(TargetResources) has "TemporaryAccessPass" or ResultReason has "Temporary Access Pass"
   | where Actor !~ TargetUser
-  | project TimeGenerated, OperationName, Actor, ActorId, ActorIP, TargetUser, TargetUserId, IsTap, ResultReason, CorrelationId
+  | extend IpKey = tolower(ActorIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationName, Actor, ActorId, ActorIP, TargetUser, TargetUserId, IsTap, ResultReason, CorrelationId, ThreatIntelMatch
   | order by IsTap desc, TimeGenerated desc
 false_positives:
   - Service desk staff resetting passwords or issuing Temporary Access Passes for onboarding and lost devices.
@@ -82,3 +98,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-temporary-access-pass
   - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities
   - https://attack.mitre.org/techniques/T1098/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

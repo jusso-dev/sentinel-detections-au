@@ -10,14 +10,16 @@ description: >-
   Protection counterpart and needs Entra ID P2. Private addresses are ignored. Mobile users who
   roam between a home network and a mobile carrier near a border, and split-tunnel VPNs, can
   trigger it; exclude known corporate egress networks if needed.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: SingleAlert
@@ -35,6 +37,7 @@ ism_controls:
 tables:
   - SigninLogs
   - AADNonInteractiveUserSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -57,13 +60,26 @@ custom_details:
   IPAddresses: IPList
   Apps: AppList
   FirstSeen: FirstSeen
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   union isfuzzy=true
       (SigninLogs | extend Country = tostring(LocationDetails.countryOrRegion)),
       (AADNonInteractiveUserSignInLogs | extend Country = tostring(parse_json(LocationDetails).countryOrRegion))
+  | where TimeGenerated > ago(1h)
   | where ResultType == "0" and isnotempty(SessionId) and isnotempty(AutonomousSystemNumber)
   // ipv4_is_private() returns null for IPv6 addresses, so keep those rather than dropping them.
   | where not(coalesce(ipv4_is_private(IPAddress), false))
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
   | summarize
       AsnCount = dcount(AutonomousSystemNumber),
       Asns = make_set(AutonomousSystemNumber, 10),
@@ -72,11 +88,12 @@ query: |
       UserAgents = make_set(UserAgent, 5),
       Apps = make_set(AppDisplayName, 10),
       FirstSeen = min(TimeGenerated),
-      LastSeen = max(TimeGenerated)
+      LastSeen = max(TimeGenerated),
+      TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5)
       by UserPrincipalName, SessionId
   | where AsnCount >= 2 and array_length(Countries) >= 2
-  | extend PrimaryIP = tostring(IPs[0]), AsnList = strcat_array(Asns, ", "), CountryList = strcat_array(Countries, ", "), IPList = strcat_array(IPs, ", "), AppList = strcat_array(Apps, ", ")
-  | project TimeGenerated = LastSeen, UserPrincipalName, SessionId, PrimaryIP, AsnCount, AsnList, CountryList, IPList, AppList, UserAgents, FirstSeen
+  | extend PrimaryIP = tostring(IPs[0]), AsnList = strcat_array(Asns, ", "), CountryList = strcat_array(Countries, ", "), IPList = strcat_array(IPs, ", "), AppList = strcat_array(Apps, ", "), ThreatIntelMatch = strcat_array(TIMatches, ", ")
+  | project TimeGenerated = LastSeen, UserPrincipalName, SessionId, PrimaryIP, AsnCount, AsnList, CountryList, IPList, AppList, UserAgents, FirstSeen, ThreatIntelMatch
 false_positives:
   - Users on a VPN that switches exit countries, or devices roaming between home broadband and a mobile network abroad.
   - Microsoft or partner services that refresh tokens on the user's behalf from their own cloud networks.
@@ -85,3 +102,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
   - https://attack.mitre.org/techniques/T1539/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

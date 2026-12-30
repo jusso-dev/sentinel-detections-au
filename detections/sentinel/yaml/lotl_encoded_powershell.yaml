@@ -25,11 +25,13 @@ query: 'DeviceProcessEvents
 
   | where not(InitiatingProcessFileName in~ ("ccmexec.exe", "intunemanagementextension.exe"))
 
-  | project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine,
-  ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName,
+  FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 
   '
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -37,13 +39,29 @@ requiredDataConnectors:
 entityMappings:
 - entityType: Host
   fieldMappings:
-  - identifier: HostName
+  - identifier: FullName
     columnName: DeviceName
 - entityType: Account
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+  - identifier: Sid
+    columnName: AccountSid
 - entityType: Process
   fieldMappings:
   - identifier: CommandLine
     columnName: ProcessCommandLine
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
+- entityType: FileHash
+  fieldMappings:
+  - identifier: Algorithm
+    columnName: HashAlgorithm
+  - identifier: Value
+    columnName: SHA256

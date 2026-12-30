@@ -8,7 +8,7 @@ description: >-
   message alone; this rule fires when the user has acted on it. Call the user and isolate the
   device. Add your real external support providers to ApprovedSenderDomains.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -47,6 +47,10 @@ entity_mappings:
         column_name: AccountUpn
       - identifier: AadUserId
         column_name: AccountObjectId
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: SenderEmailAddress
 custom_details:
   RemoteTool: RemoteTool
   SenderAddress: SenderEmailAddress
@@ -75,7 +79,8 @@ query: |
   | where isnotempty(RecipientId) and RecipientId != SenderObjectId
   | project MessageTime = Timestamp, RecipientId, SenderEmailAddress, SenderDisplayName, SenderDomain, ThreadId;
   DeviceProcessEvents
-  | where Timestamp > ago(75m)
+  // Alert once: the tool start must fall in the last hourly run (Defender XDR has no ingestion_time()).
+  | where Timestamp > ago(1h)
   | where FileName in~ (RemoteTools) and isnotempty(AccountObjectId)
   | project ToolTime = Timestamp, ReportId, DeviceId, DeviceName, AccountName, AccountUpn, RecipientId = AccountObjectId, RemoteTool = FileName
   | join kind=inner Contacts on RecipientId

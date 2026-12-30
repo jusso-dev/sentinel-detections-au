@@ -25,13 +25,14 @@ query: "let ReplicationRights = dynamic([\n    \"1131f6ad-9c07-11d1-f79f-00c04fc
   let ApprovedAccounts = dynamic([]);  // approved replication service accounts\nlet DomainControllers\
   \ = SecurityEvent\n    | where TimeGenerated > ago(1d)\n    | where EventID == 4768\n    | distinct\
   \ DcName = toupper(tostring(split(Computer, \".\")[0]));\nSecurityEvent\n| where TimeGenerated > ago(75m)\n\
+  // Alert once: only events ingested since the last hourly run.\n| where ingestion_time() > ago(1h)\n\
   | where EventID == 4662 and ObjectServer =~ \"DS\"\n| where Properties has_any (ReplicationRights)\n\
   | where SubjectUserName !startswith \"MSOL_\" and SubjectUserName !in~ (ApprovedAccounts)\n| extend\
   \ SourceHost = toupper(trim_end(@\"\\$\", SubjectUserName))\n| where not(SubjectUserName endswith \"\
   $\" and SourceHost in (DomainControllers))\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated),\
   \ Operations = count(), LogonIds = make_set(SubjectLogonId, 10)\n    by SubjectUserName, SubjectDomainName,\
   \ SubjectUserSid, DomainController = Computer\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

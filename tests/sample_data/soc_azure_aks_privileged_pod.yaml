@@ -1,5 +1,6 @@
 rule: detections/rules/soc_azure_aks_privileged_pod.yaml
 table: AKSAudit
+now: '2026-12-01T03:10:00Z'
 positive_cases:
   - name: Privileged pod with the host root mounted
     rows:
@@ -58,6 +59,45 @@ positive_cases:
                       path: /run/containerd/containerd.sock
         UserAgent: kubectl
         _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Privileged pod with the host root mounted, from an address in threat intelligence
+    tables:
+      AKSAudit:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: create
+        ObjectRef:
+          resource: pods
+          namespace: default
+          name: debug
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+        - 203.0.113.70
+        ResponseStatus:
+          code: 201
+        RequestObject:
+          spec:
+            hostPID: true
+            containers:
+            - name: debug
+              image: docker.io/library/alpine:3
+              securityContext:
+                privileged: true
+            volumes:
+            - name: host
+              hostPath:
+                path: /
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+      ThreatIntelIndicators:
+      - TimeGenerated: '2026-11-30T03:10:00Z'
+        Id: indicator--1
+        ObservableKey: ipv4-addr:value
+        ObservableValue: 203.0.113.70
+        IsActive: true
+        Revoked: false
+        IsDeleted: false
+        ValidUntil: '2027-01-30T03:10:00Z'
 negative_cases:
   - name: Ordinary deployment
     rows:

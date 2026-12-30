@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Successful Legacy Authentication Sign-In",
-        "description": "Detects a successful sign-in over a legacy protocol, in interactive or non-interactive sign-in logs. Legacy protocols cannot perform multi-factor authentication, and a Conditional Access policy that blocks legacy authentication should stop all of them, so any success means the block is missing or the account is excluded. Results are grouped by user, client and application for the hour. Exclude approved service accounts, such as multifunction printers that send with SMTP AUTH, by user name once they are documented. ISM controls: ISM-0580, ISM-1405, ISM-1504.",
+        "description": "Detects a successful sign-in over a legacy protocol, in interactive or non-interactive sign-in logs. Legacy protocols cannot perform multi-factor authentication, and a Conditional Access policy that blocks legacy authentication should stop all of them, so any success means the block is missing or the account is excluded. Results are grouped by user, client and application for the hour. Exclude approved service accounts, such as multifunction printers that send with SMTP AUTH, by user name once they are documented. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1504.",
         "severity": "Medium",
         "enabled": false,
-        "query": "let LegacyClients = dynamic([\n    \"Exchange ActiveSync\", \"IMAP4\", \"POP3\", \"Authenticated SMTP\", \"Exchange Web Services\",\n    \"MAPI Over HTTP\", \"Offline Address Book\", \"Outlook Anywhere (RPC over HTTP)\",\n    \"Exchange Online PowerShell\", \"Other clients\", \"Autodiscover\", \"Reporting Web Services\",\n    \"Universal Outlook\"]);\nunion isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where ResultType == \"0\"\n| where ClientAppUsed in~ (LegacyClients)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    SignIns = count(),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(Location, 5),\n    UAs = make_set(UserAgent, 5),\n    CAStatus = make_set(ConditionalAccessStatus, 3)\n    by UserPrincipalName, ClientAppUsed, AppDisplayName\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, \", \"), CountryList = strcat_array(Countries, \", \"), CAStatusList = strcat_array(CAStatus, \", \")\n| project TimeGenerated, UserPrincipalName, IPAddress, ClientAppUsed, AppDisplayName, SignIns, IPList, CountryList, CAStatusList, UAs",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nlet LegacyClients = dynamic([\n    \"Exchange ActiveSync\", \"IMAP4\", \"POP3\", \"Authenticated SMTP\", \"Exchange Web Services\",\n    \"MAPI Over HTTP\", \"Offline Address Book\", \"Outlook Anywhere (RPC over HTTP)\",\n    \"Exchange Online PowerShell\", \"Other clients\", \"Autodiscover\", \"Reporting Web Services\",\n    \"Universal Outlook\"]);\nunion isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where TimeGenerated > ago(1h)\n| where ResultType == \"0\"\n| where ClientAppUsed in~ (LegacyClients)\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    SignIns = count(),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(Location, 5),\n    UAs = make_set(UserAgent, 5),\n    CAStatus = make_set(ConditionalAccessStatus, 3),\n    TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 5)\n    by UserPrincipalName, ClientAppUsed, AppDisplayName\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, \", \"), CountryList = strcat_array(Countries, \", \"), CAStatusList = strcat_array(CAStatus, \", \"), ThreatIntelMatch = strcat_array(TIMatches, \", \")\n| project TimeGenerated, UserPrincipalName, IPAddress, ClientAppUsed, AppDisplayName, SignIns, IPList, CountryList, CAStatusList, UAs, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -59,7 +59,8 @@
           "SignIns": "SignIns",
           "IPAddresses": "IPList",
           "Countries": "CountryList",
-          "CAStatus": "CAStatusList"
+          "CAStatus": "CAStatusList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {

@@ -1,31 +1,42 @@
 rule: detections/rules/soc_identity_bruteforce_success.yaml
 table: SigninLogs
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Twelve failures then a success
-    rows:
-      - _repeat: 12
-        TimeGenerated: '2026-12-01T03:00:00Z'
-        UserPrincipalName: jcitizen@example.com.au
-        IPAddress: 203.0.113.10
-        Location: AU
-        AppDisplayName: Office 365 Exchange Online
-        ResultType: '50126'
-        ClientAppUsed: Browser
-        UserType: Member
-        AuthenticationProtocol: none
-        UserAgent: Mozilla/5.0
-        RiskEventTypes: '[]'
-      - TimeGenerated: '2026-12-01T03:20:00Z'
-        UserPrincipalName: jcitizen@example.com.au
-        IPAddress: 203.0.113.10
-        Location: AU
-        AppDisplayName: Office 365 Exchange Online
-        ResultType: '0'
-        ClientAppUsed: Browser
-        UserType: Member
-        AuthenticationProtocol: none
-        UserAgent: Mozilla/5.0
-        RiskEventTypes: '[]'
+  - name: Twelve failures then a success (address matches threat intelligence)
+    tables:
+      SigninLogs:
+        - _repeat: 12
+          TimeGenerated: '2026-12-01T03:00:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          IPAddress: 203.0.113.10
+          Location: AU
+          AppDisplayName: Office 365 Exchange Online
+          ResultType: '50126'
+          ClientAppUsed: Browser
+          UserType: Member
+          AuthenticationProtocol: none
+          UserAgent: Mozilla/5.0
+          RiskEventTypes: '[]'
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          IPAddress: 203.0.113.10
+          Location: AU
+          AppDisplayName: Office 365 Exchange Online
+          ResultType: '0'
+          ClientAppUsed: Browser
+          UserType: Member
+          AuthenticationProtocol: none
+          UserAgent: Mozilla/5.0
+          RiskEventTypes: '[]'
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.10
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Two typing mistakes then a success
     rows:

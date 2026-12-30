@@ -1,4 +1,5 @@
 rule: detections/rules/ai_attack_web_api_recon_harvesting.yaml
+now: '2026-12-20T03:50:00Z'
 positive_cases:
   - name: One address sweeps source maps, OpenAPI, .env and actuator on IIS
     tables:
@@ -33,6 +34,48 @@ positive_cases:
           csUserAgent: Mozilla/5.0
       AGWAccessLogs: []
       AzureDiagnostics: []
+  - name: Source map and OpenAPI sweep from a threat intelligence address
+    tables:
+      W3CIISLog:
+        - TimeGenerated: '2026-12-20T03:01:00Z'
+          cIP: 203.0.113.45
+          Computer: web01.contoso.example
+          csUriStem: /static/js/main.4f1c.js.map
+          csUriQuery: '-'
+          scStatus: '200'
+          csUserAgent: Mozilla/5.0
+        - TimeGenerated: '2026-12-20T03:01:05Z'
+          cIP: 203.0.113.45
+          Computer: web01.contoso.example
+          csUriStem: /v3/api-docs
+          csUriQuery: '-'
+          scStatus: '404'
+          csUserAgent: Mozilla/5.0
+        - TimeGenerated: '2026-12-20T03:01:09Z'
+          cIP: 203.0.113.45
+          Computer: web01.contoso.example
+          csUriStem: /.env
+          csUriQuery: '-'
+          scStatus: '404'
+          csUserAgent: Mozilla/5.0
+        - TimeGenerated: '2026-12-20T03:01:12Z'
+          cIP: 203.0.113.45
+          Computer: web01.contoso.example
+          csUriStem: /actuator/env
+          csUriQuery: '-'
+          scStatus: '404'
+          csUserAgent: Mozilla/5.0
+      AGWAccessLogs: []
+      AzureDiagnostics: []
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-15T00:00:00Z'
+          Id: indicator--00000000-0000-0000-0000-000000000045
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.45
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
   - name: Front Door sweep including GraphQL introspection
     tables:
       W3CIISLog: []

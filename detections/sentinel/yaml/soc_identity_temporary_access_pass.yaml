@@ -1,13 +1,15 @@
 id: a8d0ebbe-b14b-5df8-9931-3138cb9792fa
 name: Temporary Access Pass Created for a User
 description: 'Detects an administrator or application creating a Temporary Access Pass, which signs in
-  as the user and satisfies multi-factor authentication. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.'
+  as the user and satisfies multi-factor authentication. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1504, ISM-1650.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -15,19 +17,45 @@ tactics:
 - CredentialAccess
 relevantTechniques:
 - T1556.006
-query: 'AuditLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AuditLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationName in~ ("Admin registered security info", "User registered security info")
 
   | where ResultReason has "temporary access pass"
 
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
-  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id),
+  InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress),
+  Target = tostring(TargetResources[0].displayName)
 
-  | project TimeGenerated, OperationName, ResultReason, InitiatingUser, InitiatingApp, IPAddress, Target
+  | extend IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated, OperationName, ResultReason, InitiatingUser, InitiatingUserId, InitiatingApp,
+  IPAddress, Target, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -37,7 +65,11 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: InitiatingUser
+  - identifier: AadUserId
+    columnName: InitiatingUserId
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

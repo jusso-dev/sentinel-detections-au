@@ -5,13 +5,15 @@ description: 'Detects new or changed Azure Automation runbooks, drafts, webhooks
   callback URLs being read, and Function App functions being written. These run code later with a managed
   identity or Run As account and no user, so attackers use them for persistence, and a hybrid worker group
   or callback URL gives a way back in from outside. There is one alert for each caller, subscription and
-  hour, listing the operations and resources. ISM controls: ISM-0580, ISM-1405.'
+  hour, listing the operations and resources. If a threat intelligence feed writes to ThreatIntelIndicators,
+  an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM
+  controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -21,7 +23,27 @@ relevantTechniques:
 - T1546
 - T1651
 - T1053
-query: 'AzureActivity
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AzureActivity
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationNameValue in~ ("Microsoft.Automation/automationAccounts/runbooks/write", "Microsoft.Automation/automationAccounts/runbooks/draft/write",
   "Microsoft.Automation/automationAccounts/runbooks/publish/action", "Microsoft.Automation/automationAccounts/webhooks/write",
@@ -31,17 +53,29 @@ query: 'AzureActivity
 
   | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize TimeGenerated = max(TimeGenerated), Ops = dcount(CorrelationId), Operations = make_set(OperationNameValue,
-  10), Resources = make_set(ResourceId, 20), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
+  10), Resources = make_set(ResourceId, 20), IPs = make_set(CallerIpAddress, 5), TIMatches = make_set_if(strcat(CallerIpAddress,
+  " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10) by Caller, SubscriptionId
 
-  | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Resources[0]), OperationList = strcat_array(Operations,
-  ", "), ResourceCount = array_length(Resources)
+  | extend CallerIpAddress = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), ResourceId
+  = tostring(Resources[0]), OperationList = strcat_array(Operations, ", "), ResourceCount = array_length(Resources)
 
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, Ops, OperationList, ResourceCount,
-  Resources, IPs
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+  Caller, "")
+
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceId,
+  Ops, OperationList, ResourceCount, Resources, IPs, ThreatIntelMatch
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -50,7 +84,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address
@@ -62,5 +98,6 @@ entityMappings:
 customDetails:
   Operations: OperationList
   Resources: ResourceCount
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

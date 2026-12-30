@@ -1,26 +1,37 @@
 rule: detections/rules/soc_identity_unbound_token_or_cae.yaml
 table: AADNonInteractiveUserSignInLogs
+now: '2026-12-20T03:45:00Z'
 positive_cases:
-  - name: Unbound token used from two countries
-    rows:
-      - TimeGenerated: '2026-12-20T03:00:00Z'
-        UserPrincipalName: jcitizen@contoso.example
-        UserId: 00000000-0000-0000-0000-000000000101
-        AppDisplayName: Microsoft Office
-        IPAddress: 203.0.113.10
-        ResultType: '0'
-        SignInEventTypes: '["nonInteractiveUser"]'
-        TokenProtectionStatusDetails: '{"signInSessionStatus":"unbound","signInSessionStatusCode":1002}'
-        LocationDetails: '{"countryOrRegion":"AU"}'
-      - TimeGenerated: '2026-12-20T03:20:00Z'
-        UserPrincipalName: jcitizen@contoso.example
-        UserId: 00000000-0000-0000-0000-000000000101
-        AppDisplayName: Microsoft Office
-        IPAddress: 198.51.100.100
-        ResultType: '0'
-        SignInEventTypes: '["nonInteractiveUser"]'
-        TokenProtectionStatusDetails: '{"signInSessionStatus":"unbound","signInSessionStatusCode":1002}'
-        LocationDetails: '{"countryOrRegion":"RU"}'
+  - name: Unbound token used from two countries (address matches threat intelligence)
+    tables:
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T03:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000101
+          AppDisplayName: Microsoft Office
+          IPAddress: 203.0.113.10
+          ResultType: '0'
+          SignInEventTypes: '["nonInteractiveUser"]'
+          TokenProtectionStatusDetails: '{"signInSessionStatus":"unbound","signInSessionStatusCode":1002}'
+          LocationDetails: '{"countryOrRegion":"AU"}'
+        - TimeGenerated: '2026-12-20T03:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000101
+          AppDisplayName: Microsoft Office
+          IPAddress: 198.51.100.100
+          ResultType: '0'
+          SignInEventTypes: '["nonInteractiveUser"]'
+          TokenProtectionStatusDetails: '{"signInSessionStatus":"unbound","signInSessionStatusCode":1002}'
+          LocationDetails: '{"countryOrRegion":"RU"}'
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T03:45:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.10
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
   - name: Continuous access evaluation check fails
     rows:
       - TimeGenerated: '2026-12-20T03:00:00Z'

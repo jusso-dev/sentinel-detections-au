@@ -3,7 +3,7 @@ name: Credential Theft From LSASS Blocked or Audited by Attack Surface Reduction
 description: Detects the attack surface reduction rule for LSASS credential theft blocking or auditing
   a process.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -36,10 +36,24 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
 defender_xdr:
   recommended_actions: Identify the process. If it is not known software, isolate the device and
     reset exposed credentials.
@@ -47,7 +61,8 @@ query: |
   DeviceEvents
   | where ActionType in ("AsrLsassCredentialTheftBlocked", "AsrLsassCredentialTheftAudited")
   | where not(InitiatingProcessFolderPath contains "\\Program Files" and InitiatingProcessFileName has_any ("update", "setup"))
-  | project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, HashAlgorithm, AdditionalFields, ReportId
 false_positives:
   - Software updaters that open LSASS without needing to.
 references:

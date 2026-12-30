@@ -1,8 +1,9 @@
 id: 62da41a8-c68a-51fc-9ca4-b2cd5f602107
 name: Sign-In Attempt to a Disabled Service Principal
 description: 'Detects the first attempt from each address to sign in to a service principal that has been
-  disabled. After containment, this shows who still holds its credentials. ISM controls: ISM-0580, ISM-1405,
-  ISM-1650.'
+  disabled. After containment, this shows who still holds its credentials. If a threat intelligence feed
+  writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either
+  way. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -16,25 +17,31 @@ tactics:
 - Persistence
 relevantTechniques:
 - T1078.004
-query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
-  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
-  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
-  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
-  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
-  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
-  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet SignIns\
-  \ = materialize(AADServicePrincipalSignInLogs\n    // 7000112 means the application is disabled.\n \
-  \   | where ResultType in (\"0\", \"7000112\") and isnotempty(IPAddress)\n    | extend Id = tolower(coalesce(ServicePrincipalId,\
-  \ AppId)), IngestedAt = ingestion_time()\n    | summarize FirstAttempt = minif(IngestedAt, ResultType\
-  \ == \"7000112\"), LastAttempt = maxif(TimeGenerated, ResultType == \"7000112\"), AttemptCount = countif(ResultType\
-  \ == \"7000112\"), Successes = countif(ResultType == \"0\"), Resources = make_set(ResourceDisplayName,\
-  \ 20), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Location = take_any(Location)\
-  \ by Id, IPAddress);\nSignIns\n| where FirstAttempt > ago(1h)\n| join kind=leftouter Apps on Id\n| where\
-  \ ExemptRules !has \"disabled\"\n| extend AddressHistory = iff(Successes > 0, \"Signed in from here\
-  \ before it was disabled\", \"Not seen in the past 14 days\")\n| project TimeGenerated = LastAttempt,\
-  \ AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, AddressHistory, AttemptCount, Resources\
-  \ = strcat_array(Resources, \", \"), Tier\n"
-version: 1.0.1
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Optional watchlist, one row for each application. Without\
+  \ it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project\
+  \ Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\"\
+  , \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"\
+  Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"\
+  ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n \
+  \   | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules\
+  \ = take_any(ExemptRules) by Id;\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n    // 7000112\
+  \ means the application is disabled.\n    | where ResultType in (\"0\", \"7000112\") and isnotempty(IPAddress)\n\
+  \    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n   \
+  \ | summarize FirstAttempt = minif(IngestedAt, ResultType == \"7000112\"), LastAttempt = maxif(TimeGenerated,\
+  \ ResultType == \"7000112\"), AttemptCount = countif(ResultType == \"7000112\"), Successes = countif(ResultType\
+  \ == \"0\"), Resources = make_set(ResourceDisplayName, 20), AppName = take_any(ServicePrincipalName),\
+  \ AppId = take_any(AppId), Location = take_any(Location) by Id, IPAddress);\nSignIns\n| where FirstAttempt\
+  \ > ago(1h)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"disabled\"\n| extend AddressHistory\
+  \ = iff(Successes > 0, \"Signed in from here before it was disabled\", \"Not seen in the past 14 days\"\
+  )\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated\
+  \ = LastAttempt, AppName, AppId, ServicePrincipalId = Id, IPAddress, Location, AddressHistory, AttemptCount,\
+  \ Resources = strcat_array(Resources, \", \"), Tier, ThreatIntelMatch\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -60,5 +67,6 @@ customDetails:
   Resources: Resources
   Location: Location
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

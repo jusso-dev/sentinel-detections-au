@@ -21,7 +21,7 @@
         "description": "Detects schtasks.exe creating scheduled tasks that invoke scripting interpreters or binaries located in user-writable temporary directories for persistence. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
         "severity": "Medium",
         "enabled": true,
-        "query": "DeviceProcessEvents\n| where FileName =~ \"schtasks.exe\"\n| where ProcessCommandLine has_any (\"/create\", \"-create\")\n| where ProcessCommandLine has_any (\"powershell\", \"pwsh\", \"wscript\", \"cscript\", \"mshta\", \"cmd.exe\", \"\\\\temp\\\\\", \"\\\\public\\\\\", \"\\\\appdata\\\\\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where FileName =~ \"schtasks.exe\"\n| where ProcessCommandLine has_any (\"/create\", \"-create\")\n| where ProcessCommandLine has_any (\"powershell\", \"pwsh\", \"wscript\", \"cscript\", \"mshta\", \"cmd.exe\", \"\\\\temp\\\\\", \"\\\\public\\\\\", \"\\\\appdata\\\\\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -58,7 +58,7 @@
             "entityType": "Host",
             "fieldMappings": [
               {
-                "identifier": "HostName",
+                "identifier": "FullName",
                 "columnName": "DeviceName"
               }
             ]
@@ -69,6 +69,14 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              },
+              {
+                "identifier": "Sid",
+                "columnName": "AccountSid"
               }
             ]
           },
@@ -78,6 +86,32 @@
               {
                 "identifier": "CommandLine",
                 "columnName": "ProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
               }
             ]
           }

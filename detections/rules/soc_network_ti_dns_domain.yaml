@@ -2,7 +2,7 @@ id: 195022aa-936d-51e4-bbb1-5d6f989e307a
 name: DNS Lookup of a Known Malicious Domain
 description: Detects a DNS query for a domain in your threat intelligence.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -41,8 +41,8 @@ query: |
   let Indicators = ThreatIntelIndicators
   | where TimeGenerated >= ago(14d)
   | where ObservableKey =~ "domain-name:value"
-  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id
-  | where IsActive == true and IsDeleted != true and Confidence >= 50
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, Confidence, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true and Confidence >= 50
   | where isnull(ValidUntil) or ValidUntil > now()
   | project Domain = tolower(ObservableValue);
   ASimDnsActivityLogs

@@ -3,7 +3,7 @@ name: PsExec or Similar Remote Service Execution
 description: Detects processes started by PsExec, PAExec, Impacket or similar tools on the target
   device.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -38,14 +38,26 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   recommended_actions: Find the source device and account, isolate both devices, and look for the
     same service name elsewhere.
@@ -54,7 +66,8 @@ query: |
   | where InitiatingProcessFileName in~ ("psexesvc.exe", "paexec.exe", "csexecsvc.exe", "remcomsvc.exe")
       or (InitiatingProcessFileName =~ "wmiprvse.exe" and ProcessCommandLine has_all ("cmd.exe", "127.0.0.1", "ADMIN$"))
       or (InitiatingProcessFileName =~ "services.exe" and ProcessCommandLine has_all ("cmd.exe", "127.0.0.1"))
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - Administrators who still use PsExec.
 references:

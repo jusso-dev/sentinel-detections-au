@@ -1,23 +1,34 @@
 rule: detections/rules/soc_identity_unmanaged_device_sensitive_app.yaml
 table: SigninLogs
+now: '2026-12-20T03:30:00Z'
 positive_cases:
-  - name: Member reaches Exchange Online from an unmanaged device
-    rows:
-      - TimeGenerated: '2026-12-20T03:00:00Z'
-        UserPrincipalName: jcitizen@contoso.example
-        UserId: 00000000-0000-0000-0000-000000000101
-        UserType: Member
-        AppDisplayName: Office 365 Exchange Online
-        ResourceDisplayName: Office 365 Exchange Online
-        IPAddress: 198.51.100.90
-        ResultType: '0'
-        DeviceDetail:
-          isCompliant: false
-          isManaged: false
-          operatingSystem: Windows10
-          browser: Chrome 120.0
-        LocationDetails:
-          countryOrRegion: US
+  - name: Member reaches Exchange Online from an unmanaged device (address matches threat intelligence)
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T03:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000101
+          UserType: Member
+          AppDisplayName: Office 365 Exchange Online
+          ResourceDisplayName: Office 365 Exchange Online
+          IPAddress: 198.51.100.90
+          ResultType: '0'
+          DeviceDetail:
+            isCompliant: false
+            isManaged: false
+            operatingSystem: Windows10
+            browser: Chrome 120.0
+          LocationDetails:
+            countryOrRegion: US
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.90
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Member reaches Exchange Online from a compliant device
     rows:

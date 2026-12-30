@@ -10,7 +10,7 @@ description: Detects successful requests to an Azure App Service or Function App
   build agents to CicdRanges. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
   indicator is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -75,7 +75,8 @@ query: |
   | where (ScmSite and CsUriStem matches regex @"(?i)^/(api/(zipdeploy|publish|vfs/|command|settings|deployments|functions/admin)|debugconsole|webssh|msdeploy\.axd)")
       or CsUriStem matches regex @"(?i)^/admin/(host/keys|host/systemkeys|functions)"
       or (CsMethod == "POST" and CsUriStem matches regex @"(?i)\.(aspx|ashx|asmx|jsp|jspx|php|cfm)$" and CsUriStem matches regex @"(?i)(shell|cmd|upload|exec|eval|c99|r57|wso|china|antsword|godzilla|behinder)")
-  | where not(ipv4_is_in_any_range(CIp, CicdRanges))
+  // ipv4_is_in_any_range returns null for IPv6 addresses, so they are kept.
+  | where not(coalesce(ipv4_is_in_any_range(CIp, CicdRanges), false))
   | summarize TimeGenerated = max(TimeGenerated), Requests = count(), Successes = countif(ScStatus between (200 .. 299)), Paths = make_set(CsUriStem, 15), Methods = make_set(CsMethod, 5), UserAgents = make_set(UserAgent, 5) by CIp, CsHost, App = _ResourceId
   | where Successes > 0
   | extend IpKey = tolower(CIp)

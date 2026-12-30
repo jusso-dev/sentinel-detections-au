@@ -8,7 +8,7 @@ description: Detects allowed outbound internet flows from an Azure host to ports
   pool addresses that match an indicator are added to ThreatIntelMatch; the rule fires either way.
   Related rule Cryptocurrency Miner Running detects miners from endpoint data.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -59,7 +59,7 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
   | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
   NTANetAnalytics
@@ -67,15 +67,16 @@ query: |
   | where FlowType in ("ExternalPublic", "MaliciousFlow") and FlowDirection == "O" and FlowStatus == "A"
   | where DestPort in (MiningPorts)
   | extend PubList = split(DestPublicIps, " ")
-  | mv-expand PubEntry = PubList to typeof(string)
+  // Record-level flow and byte counts are summed once per record (PubIdx 0), not once per public address.
+  | mv-expand with_itemindex = PubIdx PubEntry = PubList to typeof(string)
   | extend RawPubIp = tostring(split(PubEntry, "|")[0])
   | extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)
   | extend IpKey = tolower(DestPublicIp)
   | lookup kind=leftouter Indicators on IpKey
   | summarize
       TimeGenerated = max(TimeGenerated),
-      Flows = sum(AllowedOutFlows),
-      Bytes = sum(BytesSrcToDest + BytesDestToSrc),
+      Flows = sumif(AllowedOutFlows, PubIdx == 0),
+      Bytes = sumif(BytesSrcToDest + BytesDestToSrc, PubIdx == 0),
       Pools = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 10),
       TiPools = make_set_if(DestPublicIp, isnotempty(TiIds), 5),
       TiHits = make_set_if(strcat(DestPublicIp, " (", TiIds, ")"), isnotempty(TiIds), 5),

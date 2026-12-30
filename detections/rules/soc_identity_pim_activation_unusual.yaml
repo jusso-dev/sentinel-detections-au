@@ -8,8 +8,10 @@ description: >-
   19:00 Monday to Friday in Australian Eastern Standard Time (UTC+10). Change TzOffset,
   BusinessStart and BusinessEnd at the top of the query to suit, for example 8h for Western
   Australia. Users activating a role for the first time in 14 days always alert.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -31,6 +33,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -51,7 +54,17 @@ custom_details:
   OffHours: OffHours
   NewIP: NewIP
   Justification: Justification
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Local time zone offset from UTC and business hours (24 hour clock).
   let TzOffset = 10h;
   let BusinessStart = 7;
@@ -72,7 +85,9 @@ query: |
   | extend OffHours = LocalHour < BusinessStart or LocalHour >= BusinessEnd or LocalDay in (0d, 6d)
   | extend NewIP = isnull(KnownIPs) or not(set_has_element(KnownIPs, ActorIP))
   | where OffHours or NewIP
-  | project TimeGenerated, Actor, ActorId, ActorIP, Role, OffHours, NewIP, Justification = coalesce(ResultReason, tostring(AdditionalDetails)), CorrelationId
+  | extend IpKey = tolower(ActorIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Actor, ActorId, ActorIP, Role, OffHours, NewIP, Justification = coalesce(ResultReason, tostring(AdditionalDetails)), CorrelationId, ThreatIntelMatch
 false_positives:
   - On-call administrators responding to incidents after hours.
   - Administrators working from home, travelling or on a new mobile network.
@@ -80,3 +95,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-activate-role
   - https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-use-audit-log
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

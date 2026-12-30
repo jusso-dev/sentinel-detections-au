@@ -34,7 +34,9 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
 
   let KnownHosts = AGWAccessLogs
 
@@ -48,7 +50,7 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | project Host;
 
-  let Results = materialize(AGWAccessLogs
+  AGWAccessLogs
 
   | where TimeGenerated > ago(1h)
 
@@ -61,40 +63,26 @@ query: 'let Indicators = ThreatIntelIndicators
   | extend IpLiteral = Host matches regex @"^\d{1,3}(\.\d{1,3}){3}(:\d+)?$" or isnotnull(parse_ipv4(HostNoPort))
   or isnotempty(parse_ipv6(Host))
 
-  | summarize Requests = count(), Clients = dcount(ClientIp), SampleClients = make_set_if(ClientIp, isnotempty(ClientIp),
-  15), Uris = make_set(RequestUri, 10), Statuses = make_set(HttpStatus, 10), Backends = make_set_if(ServerRouted,
-  isnotempty(ServerRouted), 5), LastSeen = max(TimeGenerated) by Host, HostNoPort, IpLiteral, Gateway
-  = _ResourceId
+  | extend IpKey = tolower(ClientIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | summarize Requests = count(), Clients = dcount(ClientIp), TiClients = make_set_if(ClientIp, isnotempty(TiIds),
+  10), TiMatches = make_set_if(strcat(ClientIp, " (", TiIds, ")"), isnotempty(TiIds), 10), SampleClients
+  = make_set_if(ClientIp, isnotempty(ClientIp), 15), Uris = make_set(RequestUri, 10), Statuses = make_set(HttpStatus,
+  10), Backends = make_set_if(ServerRouted, isnotempty(ServerRouted), 5), LastSeen = max(TimeGenerated)
+  by Host, HostNoPort, IpLiteral, Gateway = _ResourceId
 
   | extend ReachedBackend = array_length(Backends) > 0
 
-  | serialize RowId = row_number());
-
-  let TiHits = Results
-
-  | mv-expand IpKey = SampleClients to typeof(string)
-
-  | extend IpKey = tolower(IpKey)
-
-  | join kind=inner Indicators on IpKey
-
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
-  ",")), 5) by RowId
-
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimaryClientIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0])),
-  HostName = iff(IpLiteral, "", HostNoPort)
+  | extend PrimaryClientIp = iff(array_length(TiClients) > 0, tostring(TiClients[0]), tostring(SampleClients[0])),
+  ThreatIntelMatch = strcat_array(TiMatches, "; "), HostName = iff(IpLiteral, "", HostNoPort)
 
   | project TimeGenerated = LastSeen, Gateway, Host, HostName, IpLiteral, ReachedBackend, Requests, Clients,
   PrimaryClientIp, SampleClients, Statuses, Backends, Uris, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

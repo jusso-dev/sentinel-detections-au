@@ -5,15 +5,17 @@ description: Detects the VMAccess extension being used on an Azure virtual machi
   replace an SSH key. An attacker with Virtual Machine Contributor rights can use it to create their own
   login on a machine, including a domain controller, without knowing any existing credential. Each
   reset is reported once, with the extension type and the settings named in the request. Expect this
-  to be rare outside of help desk recovery of a locked out machine.
+  to be rare outside of help desk recovery of a locked out machine. If a threat intelligence feed
+  writes to ThreatIntelIndicators, an indicator matching the caller address is added to
+  ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -29,6 +31,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -37,7 +40,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -50,9 +55,20 @@ custom_details:
   Operation: OperationNameValue
   Extension: ExtensionType
   Settings: SettingList
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1h)
   | where OperationNameValue in~ ("Microsoft.Compute/virtualMachines/extensions/write", "Microsoft.Compute/virtualMachineScaleSets/extensions/write")
   | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
   | extend Body = tostring(Properties_d.requestbody)
@@ -63,7 +79,12 @@ query: |
   | summarize TimeGenerated = min(TimeGenerated), Statuses = make_set(ActivityStatusValue, 5), BodyType = take_anyif(ExtensionType, isnotempty(Body)), SettingList = take_anyif(SettingText, isnotempty(SettingText)) by Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, CorrelationId
   | extend ExtensionType = coalesce(BodyType, extract(@"(?i)/extensions/([^/]+)$", 1, ResourceId))
   | extend Machine = extract(@"(?i)^(.+?/(?:virtualmachines|virtualmachinescalesets)/[^/]+)", 1, ResourceId)
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, ExtensionType, SettingList, Statuses, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, ExtensionType, SettingList, Statuses, CorrelationId, ThreatIntelMatch
 false_positives:
   - Help desk or administrators recovering access to a machine through Reset password in the Azure
     portal. Confirm the change with the person who made it.
@@ -72,3 +93,4 @@ references:
   - https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-machines/windows/reset-local-password-without-agent
   - https://learn.microsoft.com/en-us/azure/virtual-machines/extensions/vmaccess-linux
   - https://attack.mitre.org/techniques/T1098/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

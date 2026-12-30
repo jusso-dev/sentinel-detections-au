@@ -21,9 +21,9 @@ query: "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"Reg
   , \"DisableOnAccessProtection\", \"DisableScanOnRealtimeEnable\", \"DisableIOAVProtection\") and RegistryValueData\
   \ in (\"1\", \"0x1\", \"0x00000001\"))\n    or (RegistryValueName =~ \"TamperProtection\" and RegistryValueData\
   \ in (\"0\", \"4\", \"0x0\", \"0x4\"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName =\
-  \ InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType,\
-  \ RegistryKey, RegistryValueName, RegistryValueData, ReportId\n"
-version: 1.0.0
+  \ InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName,\
+  \ InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -37,7 +37,13 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
 - entityType: RegistryKey
   fieldMappings:
   - identifier: Key
     columnName: RegistryKey
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: InitiatingProcessCommandLine

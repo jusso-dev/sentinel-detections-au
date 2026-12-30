@@ -4,7 +4,9 @@ description: 'Detects a bulk transfer or scripting client, such as AzCopy, Azure
   curl, Wget, Python or Go HTTP libraries, Cyberduck, s3fs or BlobFuse, being used against a storage account
   where that tool has not been seen in the past fourteen days. Attackers who obtain a key, SAS or token
   often use these tools to copy data out quickly. Tools that your own applications use are learnt from
-  the fourteen day history, so only new tool and account pairs alert. ISM controls: ISM-0580, ISM-1405.'
+  the fourteen day history, so only new tool and account pairs alert. If a threat intelligence feed writes
+  to ThreatIntelIndicators, an indicator matching the client address is added to ThreatIntelMatch; the
+  rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -20,6 +22,24 @@ relevantTechniques:
 - T1567
 - T1530
 query: 'let ToolPattern = @"(?i)(AzCopy|Storage Explorer|rclone|python-requests|azsdk-python|curl|Wget|Go-http-client|cyberduck|s3fs|blobfuse|aiohttp)";
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
 
   let Known = StorageBlobLogs
 
@@ -45,18 +65,24 @@ query: 'let ToolPattern = @"(?i)(AzCopy|Storage Explorer|rclone|python-requests|
   CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):",
   1, CallerIpAddress), CallerIpAddress)
 
+  | extend IpKey = tolower(ClientIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize TimeGenerated = max(TimeGenerated), Requests = count(), BytesOut = sum(ResponseBodySize),
-  Ops = make_set(OperationName, 10), IPs = make_set(ClientIp, 10), Principals = make_set(coalesce(RequesterUpn,
+  Ops = make_set(OperationName, 10), IPs = make_set(ClientIp, 10), TIMatches = make_set_if(strcat(ClientIp,
+  " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), Principals = make_set(coalesce(RequesterUpn,
   RequesterObjectId, RequesterAppId, AuthenticationType), 10), UserAgents = make_set(UserAgentHeader,
   5), StorageResourceId = take_any(_ResourceId) by AccountName, Tool
 
-  | extend PrimaryIP = tostring(IPs[0]), PrincipalList = strcat_array(Principals, ", ")
+  | extend PrimaryIP = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), PrincipalList
+  = strcat_array(Principals, ", ")
 
   | project TimeGenerated, AccountName, StorageResourceId, Tool, PrimaryIP, PrincipalList, Requests, BytesOut,
-  Ops, IPs, UserAgents
+  Ops, IPs, UserAgents, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 entityMappings:
 - entityType: IP
   fieldMappings:
@@ -72,5 +98,6 @@ customDetails:
   Requests: Requests
   BytesOut: BytesOut
   Principals: PrincipalList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

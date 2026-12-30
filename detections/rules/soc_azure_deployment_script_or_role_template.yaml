@@ -6,15 +6,17 @@ description: Detects an Azure Resource Manager deployment, deployment stack, tem
   deployment rights can use infrastructure as code to run commands or escalate without the usual
   run command or role assignment calls. The request body is only in the Start record, so the rule fires
   when the deployment is submitted, whether or not it later succeeds. HasIdentity marks deployments that
-  also use a user assigned managed identity. Add infrastructure pipelines to ApprovedCallers.
+  also use a user assigned managed identity. Add infrastructure pipelines to ApprovedCallers. If a
+  threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address
+  is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -28,6 +30,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -36,7 +39,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -50,10 +55,20 @@ custom_details:
   HasScript: HasScript
   HasRoleAssign: HasRoleAssign
   HasIdentity: HasIdentity
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   // Add infrastructure pipelines that deploy scripts or role assignments as part of normal work.
   let ApprovedCallers = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
   | where TimeGenerated > ago(1h)
   | where ActivityStatusValue in~ ("Start", "Started", "Accepted")
@@ -65,10 +80,16 @@ query: |
       HasRoleAssign = Body contains "Microsoft.Authorization/roleAssignments",
       HasIdentity = Body has "userAssignedIdentities"
   | where HasScript or HasRoleAssign
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, HasScript, HasRoleAssign, HasIdentity, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, HasScript, HasRoleAssign, HasIdentity, CorrelationId, ThreatIntelMatch
 false_positives:
   - Infrastructure as code pipelines and landing zone deployments that include deployment scripts or role assignments.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/deployment-script-template
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://attack.mitre.org/techniques/T1651/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

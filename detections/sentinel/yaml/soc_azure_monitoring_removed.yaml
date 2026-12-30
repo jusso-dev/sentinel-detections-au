@@ -10,13 +10,15 @@ description: 'Detects Azure changes that quietly stop logs or alerts. It alerts 
   Diagnostic Settings Deleted or Logging Turned Off covers diagnostic settings, Azure Resource Lock or
   Policy Assignment Removed or Not Enforced covers policy and locks, Defender for Cloud Plan, Protection
   or Alerting Weakened covers Defender for Cloud, and Microsoft Sentinel Rule, Connector or Automation
-  Deleted or Disabled covers Microsoft Sentinel content. ISM controls: ISM-0580, ISM-1405.'
+  Deleted or Disabled covers Microsoft Sentinel content. If a threat intelligence feed writes to ThreatIntelIndicators,
+  an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM
+  controls: ISM-0580, ISM-1405.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -28,19 +30,25 @@ query: "// Add identities that manage monitoring, such as an infrastructure pipe
   \ = dynamic([]);\n// Retention below this many days alerts.\nlet MinRetentionDays = 90;\nlet AgentExtensions\
   \ = dynamic([\"MDE.Windows\", \"MDE.Linux\", \"AzureMonitorWindowsAgent\", \"AzureMonitorLinuxAgent\"\
   , \"MicrosoftMonitoringAgent\", \"OmsAgentForLinux\", \"AzureSecurityWindowsAgent\", \"AzureSecurityLinuxAgent\"\
-  , \"Sense\"]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.Insights/activityLogAlerts/delete\"\
-  , \"Microsoft.Insights/scheduledQueryRules/delete\", \"Microsoft.Insights/actionGroups/delete\", \"\
-  Microsoft.Insights/dataCollectionRules/delete\", \"Microsoft.Insights/dataCollectionRuleAssociations/delete\"\
-  , \"Microsoft.OperationalInsights/workspaces/dataExports/delete\", \"Microsoft.OperationalInsights/workspaces/tables/write\"\
-  , \"Microsoft.Compute/virtualMachines/extensions/delete\", \"Microsoft.Compute/virtualMachineScaleSets/extensions/delete\"\
-  , \"Microsoft.HybridCompute/machines/extensions/delete\")\n| extend Details = todynamic(Properties)\n\
-  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody),\
-  \ tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"\
-  ), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome\
-  \ only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded),\
-  \ CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue),\
-  \ Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)),\
-  \ SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RawBody = take_anyif(RawBody,\
+  , \"Sense\"]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1d)\n| where OperationNameValue\
+  \ in~ (\"Microsoft.Insights/activityLogAlerts/delete\", \"Microsoft.Insights/scheduledQueryRules/delete\"\
+  , \"Microsoft.Insights/actionGroups/delete\", \"Microsoft.Insights/dataCollectionRules/delete\", \"\
+  Microsoft.Insights/dataCollectionRuleAssociations/delete\", \"Microsoft.OperationalInsights/workspaces/dataExports/delete\"\
+  , \"Microsoft.OperationalInsights/workspaces/tables/write\", \"Microsoft.Compute/virtualMachines/extensions/delete\"\
+  , \"Microsoft.Compute/virtualMachineScaleSets/extensions/delete\", \"Microsoft.HybridCompute/machines/extensions/delete\"\
+  )\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody),\
+  \ tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))\n|\
+  \ extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n\
+  // The request body is often only in the Start record, and the outcome only in a later one, so read\
+  \ them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt =\
+  \ minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller,\
+  \ isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId\
+  \ = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RawBody = take_anyif(RawBody,\
   \ isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour\
   \ the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n\
   | extend Operation = tolower(OperationNameValue), Props = todynamic(RawBody).properties\n| extend TablePlan\
@@ -52,9 +60,13 @@ query: "// Add identities that manage monitoring, such as an infrastructure pipe
   \    Operation endswith \"tables/write\" and isnotnull(RetentionDays) and RetentionDays < MinRetentionDays,\
   \ \"Table retention reduced\",\n    Operation endswith \"tables/write\", \"\",\n    Operation has \"\
   dataCollectionRule\", \"Data collection removed\",\n    Operation has \"dataExports\", \"Workspace data\
-  \ export deleted\",\n    \"Alerting removed\")\n| where isnotempty(Change)\n| project TimeGenerated,\
-  \ Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId\n"
-version: 1.0.0
+  \ export deleted\",\n    \"Alerting removed\")\n| where isnotempty(Change)\n| extend IpKey = tolower(CallerIpAddress)\n\
+  | lookup kind=leftouter Indicators on IpKey\n// Caller is an object ID for service principals and managed\
+  \ identities, and a UPN for users.\n| extend CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\"\
+  , Caller, \"\")\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated,\
+  \ Change, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup,\
+  \ ResourceId, CorrelationId, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -63,7 +75,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address
@@ -75,5 +89,6 @@ entityMappings:
 customDetails:
   Change: Change
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

@@ -21,7 +21,7 @@
         "description": "Detects attempts to dump Local Security Authority Subsystem Service (LSASS) process memory using comsvcs.dll MiniDump, including calls by ordinal such as #24 and from renamed rundll32 copies, or Sysinternals ProcDump against lsass, matched by original file name so renamed copies are caught. Related rules: Active Directory Database or LSASS Memory Dump Written to Disk, and Credential Theft From LSASS Blocked or Audited by Attack Surface Reduction. ISM controls: ISM-0580, ISM-1405, ISM-1228. Advisories: acsc-2026-10-09-chinese-state-linked-automated-tools.",
         "severity": "High",
         "enabled": true,
-        "query": "DeviceProcessEvents\n| extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))\n| where (ProcessCommandLine has \"comsvcs\" and ProcessCommandLine matches regex @\"(?i)minidump|#\\s*[+-]?\\d+\")\n    or (Tool startswith \"procdump\" and ProcessCommandLine has \"lsass\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))\n| where (ProcessCommandLine has \"comsvcs\" and ProcessCommandLine matches regex @\"(?i)minidump|#\\s*[+-]?\\d+\")\n    or (Tool startswith \"procdump\" and ProcessCommandLine has \"lsass\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -57,7 +57,7 @@
             "entityType": "Host",
             "fieldMappings": [
               {
-                "identifier": "HostName",
+                "identifier": "FullName",
                 "columnName": "DeviceName"
               }
             ]
@@ -68,6 +68,14 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              },
+              {
+                "identifier": "Sid",
+                "columnName": "AccountSid"
               }
             ]
           },
@@ -77,6 +85,32 @@
               {
                 "identifier": "CommandLine",
                 "columnName": "ProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
               }
             ]
           }

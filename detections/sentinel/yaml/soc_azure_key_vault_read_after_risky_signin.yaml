@@ -4,14 +4,15 @@ description: 'Detects a user reading or listing Key Vault secrets, keys or certi
   after a successful sign-in that Microsoft Entra ID Protection rated medium or high risk. Reading secrets
   straight after a risky sign-in is a common step once an attacker has taken over an administrator or
   developer account. Sign-in risk needs Microsoft Entra ID P2, and Key Vault diagnostic settings must
-  send AuditEvent logs to the resource-specific AZKVAuditLogs table. ISM controls: ISM-0580, ISM-1405,
-  ISM-1228.'
+  send AuditEvent logs to the resource-specific AZKVAuditLogs table. If a threat intelligence feed writes
+  to ThreatIntelIndicators, an indicator matching the Key Vault caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT2H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -20,7 +21,25 @@ tactics:
 relevantTechniques:
 - T1555.006
 - T1078.004
-query: 'let Risky = SigninLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  let Risky = SigninLogs
 
   | where TimeGenerated > ago(2h)
 
@@ -46,17 +65,23 @@ query: 'let Risky = SigninLogs
 
   | where TimeGenerated between (RiskySignIn .. (RiskySignIn + 1h))
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize TimeGenerated = max(TimeGenerated), RiskySignIn = min(RiskySignIn), RiskLevel = max(RiskLevel),
   RiskIPs = make_set(RiskIP, 10), Reads = count(), Secrets = dcount(tostring(split(RequestUri, "?")[0])),
-  Vaults = make_set(_ResourceId, 10), IPs = make_set(CallerIpAddress, 10) by Upn
+  Vaults = make_set(_ResourceId, 10), IPs = make_set(CallerIpAddress, 10), TIMatches = make_set_if(strcat(CallerIpAddress,
+  " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10) by Upn
 
-  | extend PrimaryIP = tostring(IPs[0]), RiskIPList = strcat_array(RiskIPs, ", ")
+  | extend PrimaryIP = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), VaultResourceId
+  = tostring(Vaults[0]), RiskIPList = strcat_array(RiskIPs, ", ")
 
-  | project TimeGenerated, Upn, RiskySignIn, RiskLevel, RiskIPList, PrimaryIP, Reads, Secrets, Vaults,
-  IPs
+  | project TimeGenerated, Upn, RiskySignIn, RiskLevel, RiskIPList, PrimaryIP, VaultResourceId, Reads,
+  Secrets, Vaults, IPs, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -70,11 +95,16 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: PrimaryIP
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: VaultResourceId
 customDetails:
   RiskySignIn: RiskySignIn
   RiskLevel: RiskLevel
   Reads: Reads
   Secrets: Secrets
   SignInIPs: RiskIPList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

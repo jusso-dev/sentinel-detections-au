@@ -10,7 +10,7 @@ description: Detects virtual network flows that Traffic Analytics classifies as 
   traffic, add a filter on AllowedFlows greater than zero. Related rule Device Connected to a Known
   Malicious Address covers the same risk from Defender for Endpoint data.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -68,7 +68,7 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
   | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by TiKey = tolower(ObservableValue);
   let Malicious = NTAIpDetails

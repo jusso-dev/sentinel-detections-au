@@ -3,7 +3,7 @@ name: User Ran a File After a SmartScreen Warning
 description: Detects a user choosing to continue after Microsoft Defender SmartScreen warned about
   a file or site.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -36,16 +36,31 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
 defender_xdr:
   recommended_actions: Check the reputation of the file and what it did after it started.
 query: |
   DeviceEvents
   | where ActionType == "SmartScreenUserOverride"
-  | project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, HashAlgorithm, AdditionalFields, ReportId
 false_positives:
   - Unsigned in-house software.
 references:

@@ -6,15 +6,17 @@ description: Detects changes that let someone push or pull images outside normal
   repository scoped token or scope map is written, when an image is imported, and when a webhook is
   written. A planted image in a trusted registry runs wherever that image is deployed. Changes by the
   identities in ApprovedCallers, such as a platform pipeline, are ignored. Credential listing is covered
-  by the Service Keys or Connection Strings Listed by a New Caller rule.
+  by the Service Keys or Connection Strings Listed by a New Caller rule. If a threat intelligence feed
+  writes to ThreatIntelIndicators, an indicator matching the caller address is added to
+  ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -35,7 +38,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -47,11 +52,22 @@ entity_mappings:
 custom_details:
   Change: Change
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   // Add platform pipelines that manage registries and import base images.
   let ApprovedCallers = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue in~ ("Microsoft.ContainerRegistry/registries/write", "Microsoft.ContainerRegistry/registries/regenerateCredential/action", "Microsoft.ContainerRegistry/registries/tokens/write", "Microsoft.ContainerRegistry/registries/scopeMaps/write", "Microsoft.ContainerRegistry/registries/importImage/action", "Microsoft.ContainerRegistry/registries/webhooks/write")
   | extend Details = todynamic(Properties)
   | extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
@@ -73,7 +89,12 @@ query: |
       Operation has "importImage", "Image imported",
       "Webhook written")
   | where isnotempty(Change)
-  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, Change, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
 false_positives:
   - Platform teams importing base images and creating tokens for build agents.
 references:
@@ -81,3 +102,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/container-registry/container-registry-repository-scoped-permissions
   - https://learn.microsoft.com/en-us/azure/container-registry/container-registry-import-images
   - https://attack.mitre.org/techniques/T1525/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

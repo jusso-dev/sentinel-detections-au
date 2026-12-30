@@ -11,7 +11,7 @@ description: Detects a fifteen minute window in the last hour where an Azure Fro
   primary address; the rule fires either way. Front Door logs reach the workspace only through
   AzureDiagnostics, so undocumented columns are read with column_ifexists.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -65,7 +65,8 @@ query: |
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
   let Access = materialize(AzureDiagnostics
   | where TimeGenerated > ago(8d)
   | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
@@ -79,27 +80,19 @@ query: |
   | summarize AvgErrors = avg(Errors), StdErrors = stdev(Errors), BaseLatency = percentile(P95Latency, 50) by Hostname;
   let SpikeContext = Access
   | where TimeGenerated > ago(1h)
-  | summarize ErrorClients = make_set_if(ClientIp, isnotempty(ClientIp) and IsError, 20), AllClients = make_set_if(ClientIp, isnotempty(ClientIp), 20), Resource = take_any(Resource) by Hostname, Bin = bin(TimeGenerated, 15m)
+  | extend IpKey = tolower(ClientIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize ErrorClients = make_set_if(ClientIp, isnotempty(ClientIp) and IsError, 20), AllClients = make_set_if(ClientIp, isnotempty(ClientIp), 20), TiClients = make_set_if(ClientIp, isnotempty(TiIds), 10), TiMatches = make_set_if(strcat(ClientIp, " (", TiIds, ")"), isnotempty(TiIds), 10), Resource = take_any(Resource) by Hostname, Bin = bin(TimeGenerated, 15m)
   | extend SampleClients = iff(array_length(ErrorClients) > 0, ErrorClients, AllClients)
-  | project Hostname, Bin, SampleClients, Resource;
-  let Results = materialize(Binned
+  | project Hostname, Bin, SampleClients, TiClients, TiMatches, Resource;
+  Binned
   | where Bin >= ago(1h)
   | join kind=inner Baseline on Hostname
   | extend ErrorZ = round((Errors - AvgErrors) / iff(StdErrors == 0, 1.0, StdErrors), 1)
   | where (Errors >= 50 and ErrorZ >= 4) or (P95Latency > 5 * BaseLatency and P95Latency >= 5)
   | join kind=leftouter SpikeContext on Hostname, Bin
-  | project Bin, Hostname, Resource, Requests, Errors, BaselineAvgErrors = round(AvgErrors, 1), ErrorZ, P95Latency, BaseLatency, SampleClients
-  | serialize RowId = row_number());
-  let TiHits = Results
-  | mv-expand IpKey = SampleClients to typeof(string)
-  | extend IpKey = tolower(IpKey)
-  | join kind=inner Indicators on IpKey
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-  Results
-  | lookup kind=leftouter TiHits on RowId
-  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0]))
-  | project TimeGenerated = Bin, Hostname, Resource, Requests, Errors, BaselineAvgErrors, ErrorZ, P95Latency, BaseLatency, PrimaryIp, SampleClients, ThreatIntelMatch
+  | extend PrimaryIp = iff(array_length(TiClients) > 0, tostring(TiClients[0]), tostring(SampleClients[0])), ThreatIntelMatch = strcat_array(TiMatches, "; ")
+  | project TimeGenerated = Bin, Hostname, Resource, Requests, Errors, BaselineAvgErrors = round(AvgErrors, 1), ErrorZ, P95Latency, BaseLatency, PrimaryIp, SampleClients, ThreatIntelMatch
 false_positives:
   - Planned deployments, maintenance windows and origin outages unrelated to an attack.
   - New hosts with little history, where the baseline is not yet meaningful.

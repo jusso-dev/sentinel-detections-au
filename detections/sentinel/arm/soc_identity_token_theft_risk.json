@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Session Token Theft or Adversary-in-the-Middle Risk Detected",
-        "description": "Detects Microsoft Entra ID Protection findings for a stolen or replayed token, or for an adversary-in-the-middle phishing proxy. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects Microsoft Entra ID Protection findings for a stolen or replayed token, or for an adversary-in-the-middle phishing proxy. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": true,
-        "query": "AADUserRiskEvents\n| where RiskEventType in~ (\"anomalousToken\", \"attackerinTheMiddle\", \"tokenIssuerAnomaly\", \"suspiciousAPITraffic\")\n| where RiskLevel in~ (\"medium\", \"high\")\n| where RiskState !in~ (\"dismissed\", \"confirmedSafe\")\n| project TimeGenerated, UserPrincipalName, IpAddress, RiskEventType, RiskLevel, RiskState",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAADUserRiskEvents\n| where TimeGenerated > ago(1h)\n| where RiskEventType in~ (\"anomalousToken\", \"attackerinTheMiddle\", \"tokenIssuerAnomaly\", \"suspiciousAPITraffic\")\n| where RiskLevel in~ (\"medium\", \"high\")\n| where RiskState !in~ (\"dismissed\", \"confirmedSafe\")\n| extend IpKey = tolower(IpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, UserPrincipalName, UserId, IpAddress, RiskEventType, RiskLevel, RiskState, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -50,6 +50,9 @@
         "eventGroupingSettings": {
           "aggregationKind": "SingleAlert"
         },
+        "customDetails": {
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -57,6 +60,10 @@
               {
                 "identifier": "FullName",
                 "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
               }
             ]
           },

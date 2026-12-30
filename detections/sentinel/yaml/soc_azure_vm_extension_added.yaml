@@ -6,7 +6,9 @@ description: 'Detects a new or changed extension on an Azure virtual machine, sc
   extension types and publishers and whether the caller has added extensions in the past fourteen days.
   Script extensions such as the Custom Script Extension are reported by Command Run on a Virtual Machine
   Through Azure, and VMAccess password or SSH key resets by Virtual Machine Password or SSH Key Reset
-  Through Azure, so they are left out here. ISM controls: ISM-0580, ISM-1405.'
+  Through Azure, so they are left out here. If a threat intelligence feed writes to ThreatIntelIndicators,
+  an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM
+  controls: ISM-0580, ISM-1405.'
 severity: Low
 status: Experimental
 kind: Scheduled
@@ -30,6 +32,24 @@ query: 'let ExtensionOps = dynamic(["Microsoft.Compute/virtualMachines/extension
   let CoveredElsewhere = dynamic(["customscriptextension", "customscript", "customscriptforlinux", "runcommandwindows",
   "runcommandlinux", "runcommandhandlerwindows", "runcommandhandlerlinux", "vmaccessagent", "vmaccessforlinux",
   "enablevmaccess"]);
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
 
   let Known = AzureActivity
 
@@ -61,20 +81,33 @@ query: 'let ExtensionOps = dynamic(["Microsoft.Compute/virtualMachines/extension
 
   | extend Machine = iff(isempty(Machine), tolower(ResourceId), Machine)
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize TimeGenerated = max(TimeGenerated), Ops = dcount(CorrelationId), Machines = dcount(Machine),
   Targets = make_set(Machine, 25), Extensions = make_set(ExtensionType, 10), Publishers = make_set_if(Publisher,
-  isnotempty(Publisher), 10), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
+  isnotempty(Publisher), 10), IPs = make_set(CallerIpAddress, 5), TIMatches = make_set_if(strcat(CallerIpAddress,
+  " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10) by Caller, SubscriptionId
 
   | extend NewCaller = not(Caller in (Known))
 
-  | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Targets[0]), ExtensionList = strcat_array(Extensions,
-  ", "), PublisherList = strcat_array(Publishers, ", ")
+  | extend CallerIpAddress = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), ResourceId
+  = tostring(Targets[0]), ExtensionList = strcat_array(Extensions, ", "), PublisherList = strcat_array(Publishers,
+  ", ")
 
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, NewCaller, Machines, Ops,
-  ExtensionList, PublisherList, Targets, IPs
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+  Caller, "")
+
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceId,
+  NewCaller, Machines, Ops, ExtensionList, PublisherList, Targets, IPs, ThreatIntelMatch
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -83,7 +116,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address
@@ -97,5 +132,6 @@ customDetails:
   Machines: Machines
   Extensions: ExtensionList
   Publishers: PublisherList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

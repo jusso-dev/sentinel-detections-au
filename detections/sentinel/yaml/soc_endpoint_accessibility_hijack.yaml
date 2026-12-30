@@ -27,11 +27,12 @@ query: 'DeviceRegistryEvents
 
   | where RegistryValueName =~ "Debugger"
 
-  | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName,
-  InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+  | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain
+  = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType,
+  RegistryKey, RegistryValueName, RegistryValueData, ReportId
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -45,7 +46,13 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
 - entityType: RegistryKey
   fieldMappings:
   - identifier: Key
     columnName: RegistryKey
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: InitiatingProcessCommandLine

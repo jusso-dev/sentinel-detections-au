@@ -4,14 +4,15 @@ description: 'Detects one user or application being refused access by Key Vault 
   in an hour, or by three or more vaults. This happens when a stolen token or credential is used to probe
   which vaults and secrets it can reach. Only 403 Forbidden responses are counted, because Key Vault clients
   receive 401 on every first request as part of the normal authentication challenge. Needs Key Vault diagnostic
-  settings that send AuditEvent logs to the resource-specific AZKVAuditLogs table. ISM controls: ISM-0580,
-  ISM-1405.'
+  settings that send AuditEvent logs to the resource-specific AZKVAuditLogs table. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -20,7 +21,27 @@ tactics:
 relevantTechniques:
 - T1526
 - T1555.006
-query: 'AZKVAuditLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AZKVAuditLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where HttpStatusCode == 403 or ResultSignature =~ "Forbidden"
 
@@ -30,19 +51,25 @@ query: 'AZKVAuditLogs
 
   | extend Principal = coalesce(Upn, AppId, ObjectId, "unknown")
 
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize TimeGenerated = max(TimeGenerated), Denied = count(), Vaults = dcount(_ResourceId), VaultList
   = make_set(_ResourceId, 10), Operations = make_set(OperationName, 10), IPs = make_set(CallerIpAddress,
+  10), TIMatches = make_set_if(strcat(CallerIpAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch),
   10), Upn = take_any(Upn), ObjectId = take_any(ObjectId), AppId = take_any(AppId) by Principal
 
   | where Denied >= 25 or Vaults >= 3
 
-  | extend PrimaryIP = tostring(IPs[0])
+  | extend PrimaryIP = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), VaultResourceId
+  = tostring(VaultList[0])
 
-  | project TimeGenerated, Principal, Upn, ObjectId, AppId, PrimaryIP, Denied, Vaults, VaultList, Operations,
-  IPs
+  | project TimeGenerated, Principal, Upn, ObjectId, AppId, PrimaryIP, VaultResourceId, Denied, Vaults,
+  VaultList, Operations, IPs, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 entityMappings:
 - entityType: Account
   fieldMappings:
@@ -56,10 +83,15 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: PrimaryIP
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: VaultResourceId
 customDetails:
   Principal: Principal
   AppId: AppId
   Denied: Denied
   Vaults: Vaults
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

@@ -8,15 +8,17 @@ description: Detects an analytics rule being deleted or disabled, and a person c
   or pipeline service principal, to ApprovedCallers so the rule fires on hands-on-keyboard changes
   rather than normal deployments. Needs Sentinel auditing and health monitoring turned on. The Microsoft
   Sentinel Rule, Connector or Automation Deleted or Disabled rule sees the same deletions in
-  AzureActivity, without the before and after state.
+  AzureActivity, without the before and after state. If a threat intelligence feed writes to
+  ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the
+  rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -28,6 +30,7 @@ ism_controls:
   - ISM-1405
 tables:
   - SentinelAudit
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -46,11 +49,22 @@ custom_details:
   RuleName: RuleName
   RuleKind: RuleKind
   ChangedProperties: ChangedProperties
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   // Add the CI/CD identities that deploy rules, such as the Microsoft Sentinel Repositories or pipeline service principal.
   let ApprovedCallers = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   SentinelAudit
+  | where TimeGenerated > ago(1h)
   | where SentinelResourceType has "Analytic" or OperationName has "alertRules"
   | where Status =~ "Success"
   | extend InitiatingUser = tostring(ExtendedProperties.CallerName), CallerIpAddress = tostring(ExtendedProperties.CallerIpAddress)
@@ -68,7 +82,9 @@ query: |
           or Changed contains "entit", "Detection logic changed",
       "")
   | where Change in ("Rule deleted", "Rule disabled", "Rule enabled state changed") or (Change == "Detection logic changed" and InitiatingUser has "@")
-  | project TimeGenerated, Change, RuleName, RuleKind = SentinelResourceKind, OperationName, InitiatingUser, CallerIpAddress, ChangedProperties = substring(Changed, 0, 300), RuleResourceId = SentinelResourceId, CorrelationId, Description
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Change, RuleName, RuleKind = SentinelResourceKind, OperationName, InitiatingUser, CallerIpAddress, ChangedProperties = substring(Changed, 0, 300), RuleResourceId = SentinelResourceId, CorrelationId, Description, ThreatIntelMatch
 false_positives:
   - Detection engineers tuning rules by hand. Record the change in your change control system.
   - A deployment identity that is not yet in ApprovedCallers.
@@ -77,3 +93,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/sentinel/audit-sentinel-data
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/sentinelaudit
   - https://attack.mitre.org/techniques/T1685/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -6,7 +6,7 @@ description: >-
   types. Common temporary and backup extensions such as .tmp and .bak are ignored. Isolate the
   device immediately. Ransom Note Written to Many Folders covers the note that usually follows.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
@@ -39,6 +39,24 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: InitiatingProcessFileName
+      - identifier: Directory
+        column_name: InitiatingProcessFolderPath
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: ProcessHashAlgorithm
+      - identifier: Value
+        column_name: InitiatingProcessSHA256
+  - entity_type: Process
+    field_mappings:
+      - identifier: ProcessId
+        column_name: InitiatingProcessId
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
 defender_xdr:
   recommended_actions: Isolate the device immediately. Disable the account, protect backups, and
     check file servers it could reach.
@@ -54,9 +72,10 @@ query: |
   | extend NewExt = tolower(extract(@"\.([^.]+)$", 1, FileName)), OldExt = tolower(extract(@"\.([^.]+)$", 1, PreviousFileName))
   | where isnotempty(NewExt) and NewExt !in (CommonExtensions)
   | where FileName startswith PreviousFileName or NewExt != OldExt
-  | summarize Files = dcount(FileName), Folders = dcount(FolderPath), OldTypes = dcount(OldExt), Samples = make_set(FileName, 10), arg_max(Timestamp, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName, InitiatingProcessId
+  | summarize Files = dcount(FileName), Folders = dcount(FolderPath), OldTypes = dcount(OldExt), Samples = make_set(FileName, 10), arg_max(Timestamp, ReportId, InitiatingProcessAccountName, InitiatingProcessCommandLine, InitiatingProcessFolderPath, InitiatingProcessSHA256) by DeviceId, DeviceName, InitiatingProcessFileName, InitiatingProcessId
   | where Files >= 100 and (Folders >= 10 or OldTypes >= 5)
-  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessId, Files, Folders, OldTypes, Samples
+  | extend ProcessHashAlgorithm = iff(isnotempty(InitiatingProcessSHA256), "SHA256", "")
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessFolderPath, InitiatingProcessSHA256, ProcessHashAlgorithm, InitiatingProcessCommandLine, InitiatingProcessId, Files, Folders, OldTypes, Samples
 false_positives:
   - Backup, archive and file conversion software that adds or changes extensions in bulk.
 references:

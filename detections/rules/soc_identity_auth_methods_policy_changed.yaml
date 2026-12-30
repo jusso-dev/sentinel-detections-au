@@ -12,14 +12,16 @@ description: >-
   Disabled or Removed for a User (soc_identity_mfa_disabled_for_user), and cross-tenant access
   by Cross-Tenant Access, Synchronisation or Multitenant Organisation Trust Changed
   (soc_identity_cross_tenant_access_changed).
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -35,6 +37,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -56,8 +59,19 @@ custom_details:
   HighRisk: HighRisk
   InitiatingApp: InitiatingApp
   ChangeSummary: ChangeSummary
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AuditLogs
+  | where TimeGenerated > ago(1h)
   | where OperationName in~ ("Authentication Methods Policy Update", "Authentication Methods Policy Reset", "Update authentication methods policy", "Update authorization policy", "Update external user policy")
       or (OperationName =~ "Update policy" and tostring(TargetResources) has_any ("Security Defaults", "securityDefaults"))
   | where Result =~ "success"
@@ -65,7 +79,9 @@ query: |
   | extend Changes = replace_regex(tostring(TargetResources[0].modifiedProperties), @'\\', "")
   | extend HighRisk = tostring(TargetResources) has_any ("Security Defaults", "securityDefaults") or Changes contains '"state":"enabled"'
   | extend ChangeSummary = substring(Changes, 0, 1500)
-  | project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Target, HighRisk, ChangeSummary, TargetResources
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Target, HighRisk, ChangeSummary, TargetResources, ThreatIntelMatch
 false_positives:
   - Approved rollout of a new authentication method or change to guest invitation settings.
   - Tenants moving from security defaults to Conditional Access, which turns security defaults off on purpose.
@@ -75,3 +91,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1556/006/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

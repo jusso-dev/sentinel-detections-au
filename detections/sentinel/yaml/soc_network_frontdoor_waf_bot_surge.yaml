@@ -1,13 +1,14 @@
 id: d5de3024-2e0f-5673-94ca-eacad9225d18
 name: Azure Front Door WAF Bot, Rate Limit or Challenge Activity Surge
 description: 'Detects an Azure Front Door web application firewall bot manager, rate limit, JavaScript
-  challenge or CAPTCHA rule firing two hundred or more times in the last hour and more than five times
-  its hourly average over the previous seven days. Surges mark bot campaigns such as credential stuffing,
-  scraping, inventory hoarding and application layer floods, and failed challenges show automation that
-  the WAF is fighting. Rate limit rules are custom rules, so their names must contain RateLimit to be
-  counted, or add your rule names to the filter. The clients behind the surge are listed. If a threat
+  challenge or CAPTCHA rule firing two hundred or more times in the last completed hour and more than
+  five times its hourly average over the previous seven days. Surges mark bot campaigns such as credential
+  stuffing, scraping, inventory hoarding and application layer floods, and failed challenges show automation
+  that the WAF is fighting. Rate limit rules are custom rules, so their names must contain RateLimit to
+  be counted, or add your rule names to the filter. The clients behind the surge are listed. If a threat
   intelligence feed writes to ThreatIntelIndicators, a matching client is added to ThreatIntelMatch and
-  used as the primary address; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
+  used as the primary address; the rule fires either way. Each run checks the previous full clock hour,
+  so every hour is checked once and in full. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -34,7 +35,11 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
+
+  let TargetHour = bin(ago(1h), 1h);
 
   let BotEvents = materialize(AzureDiagnostics
 
@@ -55,21 +60,26 @@ query: 'let Indicators = ThreatIntelIndicators
 
   let Baseline = Hourly
 
-  | where Hour < ago(1h)
+  | where Hour < TargetHour
 
   | summarize AvgEvents = avg(Events) by Policy, Rule, Action;
 
   let SurgeContext = BotEvents
 
-  | where TimeGenerated > ago(1h)
+  | where TimeGenerated >= TargetHour and TimeGenerated < TargetHour + 1h
+
+  | extend IpKey = tolower(ClientIp)
+
+  | lookup kind=leftouter Indicators on IpKey
 
   | summarize SampleClients = make_set_if(ClientIp, isnotempty(ClientIp), 20), Hosts = make_set_if(Hostname,
-  isnotempty(Hostname), 10), Resource = take_any(Resource) by Policy, Rule, Action, Hour = bin(TimeGenerated,
-  1h);
+  isnotempty(Hostname), 10), TiClients = make_set_if(ClientIp, isnotempty(TiIds), 10), TiMatches = make_set_if(strcat(ClientIp,
+  " (", TiIds, ")"), isnotempty(TiIds), 10), Resource = take_any(Resource) by Policy, Rule, Action, Hour
+  = bin(TimeGenerated, 1h);
 
-  let Results = materialize(Hourly
+  Hourly
 
-  | where Hour >= ago(1h)
+  | where Hour == TargetHour
 
   | join kind=leftouter Baseline on Policy, Rule, Action
 
@@ -79,36 +89,14 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | join kind=leftouter SurgeContext on Policy, Rule, Action, Hour
 
-  | project Hour, Resource, Policy, Rule, Action, Events, Clients, BaselineAvg = round(AvgEvents, 0),
-  SampleClients, Hosts
+  | extend PrimaryIp = iff(array_length(TiClients) > 0, tostring(TiClients[0]), tostring(SampleClients[0])),
+  PrimaryHost = tostring(Hosts[0]), ThreatIntelMatch = strcat_array(TiMatches, "; ")
 
-  | serialize RowId = row_number());
-
-  let TiHits = Results
-
-  | mv-expand IpKey = SampleClients to typeof(string)
-
-  | extend IpKey = tolower(IpKey)
-
-  | join kind=inner Indicators on IpKey
-
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
-  ",")), 5) by RowId
-
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0])), PrimaryHost
-  = tostring(Hosts[0])
-
-  | project TimeGenerated = Hour, Resource, Policy, Rule, Action, Events, Clients, BaselineAvg, PrimaryIp,
-  PrimaryHost, SampleClients, Hosts, ThreatIntelMatch
+  | project TimeGenerated = Hour, Resource, Policy, Rule, Action, Events, Clients, BaselineAvg = round(AvgEvents,
+  0), PrimaryIp, PrimaryHost, SampleClients, Hosts, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

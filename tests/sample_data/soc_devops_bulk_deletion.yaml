@@ -4,7 +4,8 @@ positive_cases:
 - name: Three repositories deleted
   tables:
     AzureDevOpsAuditing:
-    - TimeGenerated: '2026-12-20T11:10:00Z'
+    - &id001
+      TimeGenerated: '2026-12-20T11:10:00Z'
       OperationName: Git.RepositoryDeleted
       ActorUPN: dev.user@contoso.example
       ActorDisplayName: dev.user
@@ -17,7 +18,8 @@ positive_cases:
       ProjectId: 11111111-0000-0000-0000-000000000001
       Details: Deleted repository payments-api
       Data: {}
-    - TimeGenerated: '2026-12-20T11:12:00Z'
+    - &id002
+      TimeGenerated: '2026-12-20T11:12:00Z'
       OperationName: Git.RepositoryDeleted
       ActorUPN: dev.user@contoso.example
       ActorDisplayName: dev.user
@@ -30,7 +32,8 @@ positive_cases:
       ProjectId: 11111111-0000-0000-0000-000000000001
       Details: Deleted repository payments-web
       Data: {}
-    - TimeGenerated: '2026-12-20T11:14:00Z'
+    - &id003
+      TimeGenerated: '2026-12-20T11:14:00Z'
       OperationName: Git.RepositoryDeleted
       ActorUPN: dev.user@contoso.example
       ActorDisplayName: dev.user
@@ -59,6 +62,21 @@ positive_cases:
       ProjectId: 11111111-0000-0000-0000-000000000001
       Details: Project Payments was permanently deleted
       Data: {}
+- name: Same activity from an address that matches threat intelligence
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - *id002
+    - *id003
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-19T00:00:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.10
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-02-19T00:00:00Z'
 negative_cases:
 - name: One repository deleted
   tables:

@@ -7,13 +7,15 @@ description: 'Detects the Intune Company Portal, the Microsoft Authentication Br
   to get Microsoft Graph tokens from unmanaged hosts or to register rogue devices for a primary refresh
   token. Interactive and non-interactive sign-ins are both read. Expect some alerts from genuine new device
   enrolments that touch Microsoft Graph, and compare the resources, user agents and operating systems
-  with normal enrolment activity before escalating. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+  with normal enrolment activity before escalating. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1504, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -24,22 +26,29 @@ relevantTechniques:
 - T1528
 - T1550.001
 - T1556.009
-query: "let BypassClients = dynamic([\n    \"9ba1a5c7-f17a-4de9-a1f1-6178c8d51223\", // Microsoft Intune\
-  \ Company Portal\n    \"29d9ed98-a469-4536-ade2-f981bc1d605e\", // Microsoft Authentication Broker\n\
-  \    \"b90d5b8f-5503-4153-b545-b31cecfaece2\", // AADJ CSP (device enrolment)\n    \"dd762716-544d-4aeb-a526-687b73838a22\"\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet BypassClients = dynamic([\n    \"9ba1a5c7-f17a-4de9-a1f1-6178c8d51223\"\
+  , // Microsoft Intune Company Portal\n    \"29d9ed98-a469-4536-ade2-f981bc1d605e\", // Microsoft Authentication\
+  \ Broker\n    \"b90d5b8f-5503-4153-b545-b31cecfaece2\", // AADJ CSP (device enrolment)\n    \"dd762716-544d-4aeb-a526-687b73838a22\"\
   \  // Device Registration Client\n]);\nlet EnrollmentResources = dynamic([\"Microsoft Intune Enrollment\"\
   , \"Device Registration Service\", \"Microsoft Intune\", \"Microsoft Device Directory Service\"]);\n\
   union isfuzzy=true\n    (SigninLogs | extend Dev = parse_json(tostring(DeviceDetail)), Country = tostring(parse_json(tostring(LocationDetails)).countryOrRegion)),\n\
   \    (AADNonInteractiveUserSignInLogs | extend Dev = parse_json(DeviceDetail), Country = tostring(parse_json(LocationDetails).countryOrRegion))\n\
   | where ResultType == \"0\"\n| where AppId in (BypassClients)\n| where ResourceDisplayName !in~ (EnrollmentResources)\n\
-  | where isempty(tostring(Dev.deviceId)) or tostring(Dev.isCompliant) != \"true\"\n| summarize\n    TimeGenerated\
-  \ = max(TimeGenerated),\n    Tokens = count(),\n    Resources = make_set(ResourceDisplayName, 10),\n\
-  \    IPs = make_set(IPAddress, 10),\n    Countries = make_set(Country, 5),\n    UAs = make_set(UserAgent,\
-  \ 5),\n    Os = make_set(tostring(Dev.operatingSystem), 5)\n    by UserPrincipalName, AppDisplayName\n\
+  | where TimeGenerated > ago(1h)\n| where isempty(tostring(Dev.deviceId)) or tostring(Dev.isCompliant)\
+  \ != \"true\"\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n\
+  \    TimeGenerated = max(TimeGenerated),\n    Tokens = count(),\n    Resources = make_set(ResourceDisplayName,\
+  \ 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(Country, 5),\n    UAs = make_set(UserAgent,\
+  \ 5),\n    Os = make_set(tostring(Dev.operatingSystem), 5),\n    ThreatIntelHits = make_set_if(strcat(IPAddress,\
+  \ \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 5)\n    by UserPrincipalName, AppDisplayName\n\
   | extend PrimaryIP = tostring(IPs[0]), ResourceList = strcat_array(Resources, \", \"), CountryList =\
   \ strcat_array(Countries, \", \"),\n    UserAgentList = strcat_array(UAs, \" | \"), OsList = strcat_array(Os,\
-  \ \", \")\n| order by Tokens desc\n"
-version: 1.0.0
+  \ \", \"), ThreatIntelMatch = strcat_array(ThreatIntelHits, \", \")\n| order by Tokens desc\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -64,5 +73,6 @@ customDetails:
   Countries: CountryList
   UserAgents: UserAgentList
   OperatingSystems: OsList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

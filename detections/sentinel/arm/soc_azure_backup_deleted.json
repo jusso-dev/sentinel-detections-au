@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Azure Backup Protection Removed",
-        "description": "Detects a Recovery Services or Backup vault, protected item, protection container, backup instance or backup policy being deleted. Attackers such as Storm-0501 remove backups before they delete or encrypt data so it cannot be recovered. Removing a backup policy stops every item that uses it from being backed up. The Azure Backup Security Settings Weakened or Policy Changed rule covers soft delete, immutability and multi-user authorisation, and Mass Deletion of Azure Resources covers wider destruction. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+        "description": "Detects a Recovery Services or Backup vault, protected item, protection container, backup instance or backup policy being deleted. Attackers such as Storm-0501 remove backups before they delete or encrypt data so it cannot be recovered. Removing a backup policy stops every item that uses it from being backed up. The Azure Backup Security Settings Weakened or Policy Changed rule covers soft delete, immutability and multi-user authorisation, and Mass Deletion of Azure Resources covers wider destruction. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "High",
         "enabled": true,
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.RecoveryServices/vaults/delete\", \"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete\", \"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/delete\", \"Microsoft.RecoveryServices/vaults/backupPolicies/delete\", \"Microsoft.DataProtection/backupVaults/delete\", \"Microsoft.DataProtection/backupVaults/backupInstances/delete\", \"Microsoft.DataProtection/backupVaults/backupPolicies/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue in~ (\"Microsoft.RecoveryServices/vaults/delete\", \"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete\", \"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/delete\", \"Microsoft.RecoveryServices/vaults/backupPolicies/delete\", \"Microsoft.DataProtection/backupVaults/delete\", \"Microsoft.DataProtection/backupVaults/backupInstances/delete\", \"Microsoft.DataProtection/backupVaults/backupPolicies/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n// Caller is an object ID for service principals and managed identities, and a UPN for users.\n| extend CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\", Caller, \"\")\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -51,7 +51,8 @@
         },
         "customDetails": {
           "Operation": "OperationNameValue",
-          "SubscriptionId": "SubscriptionId"
+          "SubscriptionId": "SubscriptionId",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {
@@ -59,7 +60,11 @@
             "fieldMappings": [
               {
                 "identifier": "FullName",
-                "columnName": "Caller"
+                "columnName": "CallerUpn"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "CallerObjectId"
               }
             ]
           },

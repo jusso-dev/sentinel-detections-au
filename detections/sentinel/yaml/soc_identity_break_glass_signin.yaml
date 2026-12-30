@@ -5,13 +5,14 @@ description: 'Detects any sign-in attempt, successful or not, by an emergency ac
   so every use must be explained, and failed attempts show someone is trying the account. Replace the
   placeholder accounts with your own before enabling this rule, or load them from a watchlist. Microsoft
   recommends alerting on every use of these accounts; shorten the query frequency if you need a faster
-  response. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.'
+  response. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added
+  to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -20,13 +21,19 @@ tactics:
 - PrivilegeEscalation
 relevantTechniques:
 - T1078.004
-query: "// Replace with your emergency access accounts, or read them from a watchlist.\nlet BreakGlassAccounts\
-  \ = dynamic([\"breakglass1@example.com.au\", \"breakglass2@example.com.au\"]);\nunion isfuzzy=true\n\
-  \    (SigninLogs | extend SignInType = \"Interactive\"),\n    (AADNonInteractiveUserSignInLogs | extend\
-  \ SignInType = \"NonInteractive\")\n| where UserPrincipalName in~ (BreakGlassAccounts)\n| project TimeGenerated,\
-  \ SignInType, UserPrincipalName, UserId, ResultType, ResultDescription, IPAddress, Location, AppDisplayName,\
-  \ ResourceDisplayName, UserAgent, ConditionalAccessStatus\n"
-version: 1.1.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Replace with your emergency access accounts, or read them\
+  \ from a watchlist.\nlet BreakGlassAccounts = dynamic([\"breakglass1@example.com.au\", \"breakglass2@example.com.au\"\
+  ]);\nunion isfuzzy=true\n    (SigninLogs | extend SignInType = \"Interactive\"),\n    (AADNonInteractiveUserSignInLogs\
+  \ | extend SignInType = \"NonInteractive\")\n| where TimeGenerated > ago(1h)\n| where UserPrincipalName\
+  \ in~ (BreakGlassAccounts)\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators\
+  \ on IpKey\n| project TimeGenerated, SignInType, UserPrincipalName, UserId, ResultType, ResultDescription,\
+  \ IPAddress, Location, AppDisplayName, ResourceDisplayName, UserAgent, ConditionalAccessStatus, ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -54,3 +61,4 @@ customDetails:
   Country: Location
   Resource: ResourceDisplayName
   CAStatus: ConditionalAccessStatus
+  ThreatIntelMatch: ThreatIntelMatch

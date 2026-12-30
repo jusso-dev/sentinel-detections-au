@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Azure DevOps Organisation Security Policy Changed",
-        "description": "Detects a change to an Azure DevOps organisation policy or ownership: third-party OAuth access, SSH authentication, public projects, guest access, token limits, Conditional Access policy validation, pipeline organisation settings, a change of owner or the organisation being disconnected from Microsoft Entra ID. These rarely change, so each one should match a change record. Audit logging changes are also covered by 'Azure DevOps Audit Stream Disabled, Deleted or Changed'. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "description": "Detects a change to an Azure DevOps organisation policy or ownership: third-party OAuth access, SSH authentication, public projects, guest access, token limits, Conditional Access policy validation, pipeline organisation settings, a change of owner or the organisation being disconnected from Microsoft Entra ID. These rarely change, so each one should match a change record. Audit logging changes are also covered by 'Azure DevOps Audit Stream Disabled, Deleted or Changed'. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": false,
-        "query": "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"OrganizationPolicy.PolicyValueUpdated\", \"OrganizationPolicy.EnforcePolicyRemoved\", \"Pipelines.OrganizationSettings\", \"Organization.UnlinkFromAAD\", \"Organization.Update.Owner\", \"Organization.Update.ForceUpdateOwner\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),\n    Setting = coalesce(tostring(Data.PolicyName), tostring(Data.EnforcePolicyName), tostring(Data.SettingName)),\n    NewSetting = coalesce(tostring(Data.PolicyValue), tostring(Data.NewValue))\n| project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, Setting, NewSetting",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"OrganizationPolicy.PolicyValueUpdated\", \"OrganizationPolicy.EnforcePolicyRemoved\", \"Pipelines.OrganizationSettings\", \"Organization.UnlinkFromAAD\", \"Organization.Update.Owner\", \"Organization.Update.ForceUpdateOwner\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),\n    Setting = coalesce(tostring(Data.PolicyName), tostring(Data.EnforcePolicyName), tostring(Data.SettingName)),\n    NewSetting = coalesce(tostring(Data.PolicyValue), tostring(Data.NewValue))\n| extend IpKey = tolower(IpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, Setting, NewSetting, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT3H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -59,7 +59,8 @@
           "Organisation": "Organisation",
           "ProjectName": "ProjectName",
           "Setting": "Setting",
-          "NewSetting": "NewSetting"
+          "NewSetting": "NewSetting",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {

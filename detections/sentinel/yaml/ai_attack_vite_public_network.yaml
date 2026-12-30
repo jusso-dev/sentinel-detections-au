@@ -29,20 +29,21 @@ query: "let DeveloperEndpoints = dynamic([\"registry.npmjs.org\", \"github.com\"
   \ = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n    | where TimeGenerated > ago(14d)\n   \
   \ | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n    | summarize arg_max(TimeGenerated,\
   \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil, Confidence) by Id\n    | where IsActive\
-  \ and not(Revoked) and not(IsDeleted)\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize\
-  \ ThreatIntelConfidence = max(Confidence) by IndicatorIP = tolower(ObservableValue);\nDeviceNetworkEvents\n\
-  | where TimeGenerated > ago(1h)\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\")\n| where\
-  \ InitiatingProcessCommandLine has \"vite\"\n| where RemoteIPType == \"Public\"\n| where not(RemoteUrl\
-  \ has_any (DeveloperEndpoints)) and not(RemoteUrl has_any (ApprovedDomains)) and RemoteIP !in (ApprovedAddresses)\n\
-  | summarize Connections = count(), ActionTypeSet = make_set(ActionType, 5), PortSet = make_set(tostring(RemotePort),\
-  \ 10),\n    UrlSet = make_set(RemoteUrl, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)\n\
-  \    by DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,\
-  \ RemoteIP, InitiatingProcessCommandLine\n| extend IndicatorIP = tolower(RemoteIP)\n| lookup kind=leftouter\
-  \ Indicators on IndicatorIP\n| extend ThreatIntelMatch = isnotnull(ThreatIntelConfidence)\n| project\
-  \ TimeGenerated = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, RemoteIP, InitiatingProcessCommandLine,\
-  \ Connections,\n    ActionTypes = strcat_array(ActionTypeSet, \", \"), RemotePorts = strcat_array(PortSet,\
-  \ \", \"), SampleUrls = strcat_array(UrlSet, \", \"),\n    ThreatIntelMatch, ThreatIntelConfidence\n"
-version: 1.0.0
+  \ == true and Revoked != true and IsDeleted != true\n    | where isnull(ValidUntil) or ValidUntil >\
+  \ now()\n    | summarize ThreatIntelConfidence = max(Confidence) by IndicatorIP = tolower(ObservableValue);\n\
+  DeviceNetworkEvents\n| where TimeGenerated > ago(1h)\n| where InitiatingProcessFileName in~ (\"node.exe\"\
+  , \"node\")\n| where InitiatingProcessCommandLine has \"vite\"\n| where RemoteIPType == \"Public\"\n\
+  | where not(RemoteUrl has_any (DeveloperEndpoints)) and not(RemoteUrl has_any (ApprovedDomains)) and\
+  \ RemoteIP !in (ApprovedAddresses)\n| summarize Connections = count(), ActionTypeSet = make_set(ActionType,\
+  \ 5), PortSet = make_set(tostring(RemotePort), 10),\n    UrlSet = make_set(RemoteUrl, 10), FirstSeen\
+  \ = min(TimeGenerated), LastSeen = max(TimeGenerated)\n    by DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,\
+  \ AccountDomain = InitiatingProcessAccountDomain, RemoteIP, InitiatingProcessCommandLine\n| extend IndicatorIP\
+  \ = tolower(RemoteIP)\n| lookup kind=leftouter Indicators on IndicatorIP\n| extend ThreatIntelMatch\
+  \ = isnotnull(ThreatIntelConfidence)\n| project TimeGenerated = LastSeen, DeviceId, DeviceName, AccountName,\
+  \ AccountDomain, RemoteIP, InitiatingProcessCommandLine, Connections,\n    ActionTypes = strcat_array(ActionTypeSet,\
+  \ \", \"), RemotePorts = strcat_array(PortSet, \", \"), SampleUrls = strcat_array(UrlSet, \", \"),\n\
+  \    ThreatIntelMatch, ThreatIntelConfidence\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

@@ -8,14 +8,15 @@ description: 'Detects an administrator or application registering, updating or d
   Access Pass Created for a User (soc_identity_temporary_access_pass) covers Temporary Access Passes alone,
   and Strong Authentication Disabled or Removed for a User (soc_identity_mfa_disabled_for_user) covers
   MFA removal. Raise the severity when the target holds a privileged role, and consider excluding service
-  desk staff for low-privilege targets if the volume is high. ISM controls: ISM-0580, ISM-1405, ISM-1504,
-  ISM-1650, ISM-1683.'
+  desk staff for low-privilege targets if the volume is high. If a threat intelligence feed writes to
+  ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way.
+  ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650, ISM-1683.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -24,18 +25,25 @@ tactics:
 relevantTechniques:
 - T1098
 - T1556.006
-query: "AuditLogs\n| where OperationName in~ (\"Admin registered security info\", \"Admin updated security\
-  \ info\", \"Admin deleted security info\",\n    \"Reset password (by admin)\", \"Admin started password\
-  \ reset\", \"Update StsRefreshTokenValidFrom TimeGenerated\")\n    or (OperationName =~ \"User registered\
-  \ security info\" and tostring(TargetResources) has \"TemporaryAccessPass\")\n| where Result =~ \"success\"\
-  \n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n\
-  | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n\
-  | extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend TargetUser = tostring(TargetResources[0].userPrincipalName),\
-  \ TargetUserId = tostring(TargetResources[0].id)\n| extend IsTap = tostring(TargetResources) has \"\
-  TemporaryAccessPass\" or ResultReason has \"Temporary Access Pass\"\n| where Actor !~ TargetUser\n|\
-  \ project TimeGenerated, OperationName, Actor, ActorId, ActorIP, TargetUser, TargetUserId, IsTap, ResultReason,\
-  \ CorrelationId\n| order by IsTap desc, TimeGenerated desc\n"
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName\
+  \ in~ (\"Admin registered security info\", \"Admin updated security info\", \"Admin deleted security\
+  \ info\",\n    \"Reset password (by admin)\", \"Admin started password reset\", \"Update StsRefreshTokenValidFrom\
+  \ TimeGenerated\")\n    or (OperationName =~ \"User registered security info\" and tostring(TargetResources)\
+  \ has \"TemporaryAccessPass\")\n| where Result =~ \"success\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName),\
+  \ tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id),\
+  \ tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n\
+  | extend TargetUser = tostring(TargetResources[0].userPrincipalName), TargetUserId = tostring(TargetResources[0].id)\n\
+  | extend IsTap = tostring(TargetResources) has \"TemporaryAccessPass\" or ResultReason has \"Temporary\
+  \ Access Pass\"\n| where Actor !~ TargetUser\n| extend IpKey = tolower(ActorIP)\n| lookup kind=leftouter\
+  \ Indicators on IpKey\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, TargetUser,\
+  \ TargetUserId, IsTap, ResultReason, CorrelationId, ThreatIntelMatch\n| order by IsTap desc, TimeGenerated\
+  \ desc\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -61,5 +69,6 @@ customDetails:
   Operation: OperationName
   IsTap: IsTap
   ResultReason: ResultReason
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

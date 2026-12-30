@@ -6,8 +6,10 @@ description: >-
   or SSH keys in two hours. Azure DevOps does not audit every token read, so a quiet result does
   not prove a token is safe. See also 'Azure DevOps Personal Access Token Found in a Public
   Repository'.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added
+  to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -28,6 +30,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureDevOpsAuditing
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -43,7 +46,17 @@ custom_details:
   Events: Events
   Operations: OperationList
   UserAgents: UserAgentList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Activity = AzureDevOpsAuditing
       | where TimeGenerated > ago(14d)
       | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time()
@@ -61,7 +74,9 @@ query: |
       | extend Finding = "Tokens created in bulk";
   union NewAddress, Bulk
   | extend OperationList = strcat_array(Operations, ", "), UserAgentList = strcat_array(UserAgents, ", ")
-  | project TimeGenerated = EndTime, StartTime, Finding, Actor, IpAddress, Organisation, Events, OperationList, UserAgentList
+  | extend IpKey = tolower(IpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = EndTime, StartTime, Finding, Actor, IpAddress, Organisation, Events, OperationList, UserAgentList, ThreatIntelMatch
 false_positives:
   - Developers working from a new network, such as travel or a new home connection.
   - Automation that rotates many tokens at once.
@@ -70,3 +85,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
   - https://attack.mitre.org/techniques/T1550/001/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

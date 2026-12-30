@@ -7,15 +7,17 @@ description: Detects the Owner, User Access Administrator or Role Based Access C
   roles) being assigned at subscription scope or to a service principal or foreign group. The role,
   principal, principal type, scope and scope level come from the request body, and HighRisk marks
   assignments at subscription scope or above or to a service principal or foreign group. The alert is
-  raised once, in the hour the successful result arrives.
+  raised once, in the hour the successful result arrives. If a threat intelligence feed writes to
+  ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the
+  rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -29,6 +31,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -37,7 +40,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -53,6 +58,7 @@ custom_details:
   Scope: Scope
   ScopeLevel: ScopeLevel
   HighRisk: HighRisk
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   // Owner, User Access Administrator and Role Based Access Control Administrator alert at any scope.
@@ -61,7 +67,17 @@ query: |
   // Azure Kubernetes Service RBAC Cluster Admin and Azure Kubernetes Service Cluster Admin Role alert at subscription scope
   // or above, or when given to a service principal or foreign group.
   let ExtendedRoles = dynamic(["b24988ac-6180-42a0-ab88-20f7382dd24c", "9980e02c-c2be-4d73-94e8-173b1dc7cf3c", "00482a5a-887f-4fb3-b363-3b7fe8e74483", "17d1049b-9a84-46fb-8f53-869881c3d3ab", "b7e6dc6d-f1e8-4753-8033-0f276bb0955b", "b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b", "0ab0b1a8-8aac-4efd-b8c2-3ee1fb270be8"]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue =~ "Microsoft.Authorization/roleAssignments/write"
   | extend Details = todynamic(Properties)
   | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
@@ -85,7 +101,12 @@ query: |
       IsExtended = RoleDefinitionId in (ExtendedRoles) or RoleProperties has_any (ExtendedRoles)
   | extend HighRisk = ScopeLevel in ("TenantRoot", "ManagementGroup", "Subscription") or PrincipalType in~ ("ForeignGroup", "ServicePrincipal")
   | where IsCore or ScopeLevel in ("TenantRoot", "ManagementGroup") or (IsExtended and HighRisk)
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, RoleDefinitionId, PrincipalId, PrincipalType, Scope, ScopeLevel, HighRisk, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, RoleDefinitionId, PrincipalId, PrincipalType, Scope, ScopeLevel, HighRisk, CorrelationId, ThreatIntelMatch
 false_positives:
   - Landing zone and subscription provisioning pipelines.
   - Privileged Identity Management activations of eligible Azure roles.
@@ -93,3 +114,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles
   - https://attack.mitre.org/techniques/T1098/003/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -7,8 +7,9 @@ description: >-
   or file. External Teams Message Posing as the Help Desk covers federated senders seen in
   MessageEvents; this rule uses the Office 365 audit log so it also works without Defender for
   Office 365. Review the chat with the internal participant before they act on it.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -27,6 +28,7 @@ ism_controls:
   - ISM-1228
 tables:
   - OfficeActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: Office365
     data_types:
@@ -45,8 +47,18 @@ custom_details:
   Chats: Chats
   Events: Events
   Operations: OperationList
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let KnownActors = OfficeActivity
   | where TimeGenerated between (ago(14d) .. ago(1h))
   | where OfficeWorkload =~ "MicrosoftTeams" and Operation in~ ("ChatCreated", "MessageSent")
@@ -58,13 +70,18 @@ query: |
   | where Operation in~ ("ChatCreated", "MessageSent", "MessageCreatedHasLink", "MessageCreatedHasFile", "MemberAdded")
   | where UserId contains "#ext#" or tostring(Members) contains "#ext#"
   | where UserId !in (KnownActors)
-  | summarize Events = count(), Chats = dcount(ChatThreadId), Operations = make_set(Operation, 10), MemberList = make_set(tostring(Members), 5), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated)
+  // Every source address is checked against threat intelligence, not only the first.
+  | extend IpKey = tolower(case(ClientIP startswith "[", extract(@"^\[([^\]]+)\]", 1, ClientIP), countof(ClientIP, ":") == 1, tostring(split(ClientIP, ":")[0]), ClientIP))
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize Events = count(), Chats = dcount(ChatThreadId), Operations = make_set(Operation, 10), MemberList = make_set(tostring(Members), 5), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated),
+      ThreatIntelMatches = make_set_if(strcat(IpKey, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10)
       by ExternalSender = UserId, ChatName
-  | extend PrimaryIP = tostring(IPs[0]), OperationList = strcat_array(Operations, ", ")
-  | project TimeGenerated = LastSeen, ExternalSender, ChatName, Chats, Events, OperationList, MemberList, PrimaryIP, IPs
+  | extend PrimaryIP = tostring(IPs[0]), OperationList = strcat_array(Operations, ", "), ThreatIntelMatch = strcat_array(ThreatIntelMatches, ", ")
+  | project TimeGenerated = LastSeen, ExternalSender, ChatName, Chats, Events, OperationList, MemberList, PrimaryIP, IPs, ThreatIntelMatch
 false_positives:
   - New guests from partner organisations starting a project chat.
 references:
   - https://learn.microsoft.com/en-us/purview/audit-teams-audit-log-events
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/officeactivity
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
   - https://attack.mitre.org/techniques/T1566/003/

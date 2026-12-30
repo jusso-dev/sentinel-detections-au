@@ -1,21 +1,32 @@
 rule: detections/rules/soc_identity_pim_permanent_assignment.yaml
 table: AuditLogs
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Permanent active assignment
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        OperationName: Add member to role in PIM completed (permanent)
-        Result: success
-        ResultReason: ''
-        InitiatedBy:
-          user:
-            userPrincipalName: admin@example.com.au
-            ipAddress: 203.0.113.20
-        TargetResources:
-          - displayName: Global Administrator
-            userPrincipalName: Global Administrator
-            type: Other
-            modifiedProperties: []
+  - name: Permanent active assignment (address matches threat intelligence)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          OperationName: Add member to role in PIM completed (permanent)
+          Result: success
+          ResultReason: ''
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Global Administrator
+              userPrincipalName: Global Administrator
+              type: Other
+              modifiedProperties: []
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.20
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Time-bound assignment
     rows:

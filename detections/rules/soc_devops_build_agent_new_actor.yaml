@@ -5,8 +5,10 @@ description: >-
   previous 14 days. A rogue agent receives pipeline jobs along with their secrets and source code.
   Scale set agents register constantly under the same identity, so they are learned from the
   baseline.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added
+  to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureDevOpsAuditing
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -41,7 +44,17 @@ custom_details:
   Events: Events
   Agents: AgentList
   Pools: PoolList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Changes = AzureDevOpsAuditing
       | where TimeGenerated > ago(14d)
       | where OperationName in ("Library.AgentAdded", "Library.AgentPoolCreated")
@@ -52,7 +65,9 @@ query: |
   | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Agents = make_set(tostring(Data.AgentName), 20), Pools = make_set(tostring(Data.AgentPoolName), 20)
       by Actor, IpAddress, Organisation = ScopeDisplayName
   | extend AgentList = strcat_array(Agents, ", "), PoolList = strcat_array(Pools, ", ")
-  | project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Events, AgentList, PoolList
+  | extend IpKey = tolower(IpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Events, AgentList, PoolList, ThreatIntelMatch
 false_positives:
   - A new build engineer registering agents for a project.
   - Agents rebuilt less often than every 14 days.
@@ -61,3 +76,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
   - https://attack.mitre.org/techniques/T1072/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

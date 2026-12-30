@@ -25,11 +25,13 @@ query: 'DeviceProcessEvents
   | where ProcessCommandLine matches regex "\\|\\s*(sudo\\s+)?(ba|z|da)?sh\\b" or ProcessCommandLine has
   "base64 -d"
 
-  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName,
-  ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName,
+  FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -43,11 +45,23 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+  - identifier: Sid
+    columnName: AccountSid
 - entityType: File
   fieldMappings:
   - identifier: Name
     columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
 - entityType: Process
   fieldMappings:
   - identifier: CommandLine
     columnName: ProcessCommandLine
+- entityType: FileHash
+  fieldMappings:
+  - identifier: Algorithm
+    columnName: HashAlgorithm
+  - identifier: Value
+    columnName: SHA256

@@ -20,15 +20,16 @@ query: 'DeviceLogonEvents
 
   | summarize Failures = countif(ActionType == "LogonFailed"), LastSuccess = maxif(TimeGenerated, ActionType
   == "LogonSuccess"), FirstFailure = minif(TimeGenerated, ActionType == "LogonFailed"), Accounts = make_set(AccountName,
-  25), arg_max(TimeGenerated, ReportId) by DeviceId, DeviceName, RemoteIP
+  25), SuccessAccount = take_anyif(AccountName, ActionType == "LogonSuccess"), arg_max(TimeGenerated,
+  ReportId) by DeviceId, DeviceName, RemoteIP
 
   | where Failures >= 20 and LastSuccess > FirstFailure
 
   | project TimeGenerated, ReportId, DeviceId, DeviceName, RemoteIP, Failures, FirstFailure, LastSuccess,
-  Accounts
+  SuccessAccount, Accounts
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -42,3 +43,7 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: RemoteIP
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: SuccessAccount

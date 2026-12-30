@@ -2,16 +2,19 @@ id: f9552d6a-0354-53c6-93a2-88433a15c5f3
 name: MFA Prompt Bombing Followed by an Approved Sign-In
 description: 'Detects a user who rejects or ignores four or more multi-factor authentication prompts (result
   500121) and then completes a sign-in within the two hour window, which suggests a prompt was approved
-  under pressure. The two hour lookback catches prompt bombing that spans two hourly runs. Repeated MFA
-  Prompts Denied or Ignored (soc_identity_mfa_fatigue) alerts on the prompts alone. Check whether the
-  successful sign-in came from the same addresses and countries as the denied prompts; a success from
-  a new address is a strong sign of compromise. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.'
+  under pressure. The two hour lookback catches prompt bombing that spans two hourly runs, and the rule
+  alerts only when a successful sign-in arrived since the previous run, so the same approval does not
+  alert twice. Repeated MFA Prompts Denied or Ignored (soc_identity_mfa_fatigue) alerts on the prompts
+  alone. Check whether the successful sign-in came from the same addresses and countries as the denied
+  prompts; a success from a new address is a strong sign of compromise. If a threat intelligence feed
+  writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either
+  way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT2H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -20,17 +23,26 @@ tactics:
 relevantTechniques:
 - T1621
 - T1078.004
-query: "SigninLogs\n| where ResultType in (\"500121\", \"50074\", \"50076\", \"0\")\n| summarize Denied\
-  \ = countif(ResultType == \"500121\"), MfaPrompts = countif(ResultType in (\"500121\", \"50074\", \"\
-  50076\")),\n    LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstDenied = minif(TimeGenerated,\
-  \ ResultType == \"500121\"),\n    UserId = take_any(UserId), SuccessIPs = make_set_if(IPAddress, ResultType\
-  \ == \"0\", 5),\n    IPAddresses = make_set(IPAddress, 10), Countries = make_set(Location, 5), Apps\
-  \ = make_set(AppDisplayName, 5) by UserPrincipalName\n| where Denied >= 4 and LastSuccess > FirstDenied\n\
-  | extend SuccessIP = tostring(SuccessIPs[0]), IPList = strcat_array(IPAddresses, \", \"), CountryList\
-  \ = strcat_array(Countries, \", \"), AppList = strcat_array(Apps, \", \")\n| project TimeGenerated =\
-  \ LastSuccess, UserPrincipalName, UserId, SuccessIP, Denied, MfaPrompts, FirstDenied, IPList, CountryList,\
-  \ AppList\n"
-version: 1.1.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nSigninLogs\n| where TimeGenerated > ago(2h)\n| where ResultType\
+  \ in (\"500121\", \"50074\", \"50076\", \"0\")\n| extend IpKey = tolower(IPAddress), IngestedAt = ingestion_time()\n\
+  | lookup kind=leftouter Indicators on IpKey\n| summarize Denied = countif(ResultType == \"500121\"),\
+  \ MfaPrompts = countif(ResultType in (\"500121\", \"50074\", \"50076\")),\n    LastSuccess = maxif(TimeGenerated,\
+  \ ResultType == \"0\"), LastSuccessIngested = maxif(IngestedAt, ResultType == \"0\"), FirstDenied =\
+  \ minif(TimeGenerated, ResultType == \"500121\"),\n    UserId = take_any(UserId), SuccessIPs = make_set_if(IPAddress,\
+  \ ResultType == \"0\", 5),\n    IPAddresses = make_set(IPAddress, 10), Countries = make_set(Location,\
+  \ 5), Apps = make_set(AppDisplayName, 5),\n    TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch,\
+  \ \")\"), isnotempty(ThreatIntelMatch), 5) by UserPrincipalName\n| where Denied >= 4 and LastSuccess\
+  \ > FirstDenied\n// Alert only when the successful sign-in arrived since the previous hourly run.\n\
+  | where LastSuccessIngested > ago(1h)\n| extend SuccessIP = tostring(SuccessIPs[0]), IPList = strcat_array(IPAddresses,\
+  \ \", \"), CountryList = strcat_array(Countries, \", \"), AppList = strcat_array(Apps, \", \"), ThreatIntelMatch\
+  \ = strcat_array(TIMatches, \", \")\n| project TimeGenerated = LastSuccess, UserPrincipalName, UserId,\
+  \ SuccessIP, Denied, MfaPrompts, FirstDenied, IPList, CountryList, AppList, ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -53,3 +65,4 @@ customDetails:
   IPAddresses: IPList
   Countries: CountryList
   Apps: AppList
+  ThreatIntelMatch: ThreatIntelMatch

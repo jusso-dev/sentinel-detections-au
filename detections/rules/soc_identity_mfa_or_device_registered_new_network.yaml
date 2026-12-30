@@ -16,8 +16,10 @@ description: >-
   Password or Sessions (soc_identity_admin_changed_user_auth), and one account registering many
   devices by Many Devices Registered by One Account (soc_identity_bulk_device_registration). Add
   the organisation's own networks to TrustedAsns as strings, for example "64512".
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -44,6 +46,7 @@ tables:
   - AuditLogs
   - SigninLogs
   - AADNonInteractiveUserSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -72,7 +75,17 @@ custom_details:
   Countries: Countries
   RiskySignins: RiskySignins
   Detail: Detail
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // The organisation's own networks, as ASN strings such as "64512".
   let TrustedAsns = dynamic([]);
   let Changes = materialize(AuditLogs
@@ -101,7 +114,10 @@ query: |
   let Context = Changes
   | join kind=inner (Signins | where TimeGenerated > ago(5h)) on User
   | where TimeGenerated between ((ChangeTime - 4h) .. (ChangeTime + 15m))
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter (Indicators | project IpKey, SessionThreatIntel = ThreatIntelMatch) on IpKey
   | summarize SessionAsns = make_set_if(Asn, TimeGenerated >= ChangeTime - 30m, 10), SessionIPs = make_set_if(IPAddress, TimeGenerated >= ChangeTime - 30m, 10),
+      SessionThreatIntelHits = make_set_if(strcat(IPAddress, " (", SessionThreatIntel, ")"), TimeGenerated >= ChangeTime - 30m and isnotempty(SessionThreatIntel), 10),
       Countries = make_set(Country, 5), RiskySignins = countif(Risk in~ ("medium", "high"))
       by ChangeTime, User, OperationName, CorrelationId;
   Changes
@@ -119,7 +135,13 @@ query: |
       array_length(NewAsns) > 0, "Changed from a network not used in 14 days",
       "Changed from an IP address with no sign-in from this user in 14 days")
   | extend SourceIP = coalesce(AuditIP, tostring(SessionIPs[0])), NewNetworks = strcat_array(NewAsns, ", "), Countries = strcat_array(Countries, ", ")
-  | project TimeGenerated = ChangeTime, User, UserId, OperationName, Reason, Detail, Device, SourceIP, NewNetworks, Countries, RiskySignins, HistoryDays, CorrelationId
+  // Check the audit address and every address in the session before the change.
+  | extend IpKey = tolower(AuditIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | extend ThreatIntelMatch = strcat_array(set_union(
+      iff(isnotempty(ThreatIntelMatch), pack_array(strcat(AuditIP, " (", ThreatIntelMatch, ")")), dynamic([])),
+      coalesce(SessionThreatIntelHits, dynamic([]))), ", ")
+  | project TimeGenerated = ChangeTime, User, UserId, OperationName, Reason, Detail, Device, SourceIP, NewNetworks, Countries, RiskySignins, HistoryDays, CorrelationId, ThreatIntelMatch
 false_positives:
   - Users replacing a phone or security key while travelling or on a new home or mobile network.
   - Device joins during a hardware refresh from a new office or build network; add those networks to TrustedAsns.
@@ -131,3 +153,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1556/006/
   - https://attack.mitre.org/techniques/T1098/005/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

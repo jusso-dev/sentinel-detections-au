@@ -3,7 +3,8 @@ name: Azure DevOps Extension Installed From a New Publisher
 description: 'Detects a Marketplace extension installed from a publisher the organisation has not installed,
   updated or enabled an extension from in the previous 14 days. Extensions can run inside pipelines and
   can read code, tokens and variables. Microsoft publishers are excluded, and trusted publishers can be
-  added to ApprovedPublishers. ISM controls: ISM-0580, ISM-1405.'
+  added to ApprovedPublishers. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -18,17 +19,23 @@ tactics:
 relevantTechniques:
 - T1176
 - T1195.002
-query: "// Trusted Marketplace publishers in addition to Microsoft, by publisher name.\nlet ApprovedPublishers\
-  \ = dynamic([]);\nlet Installs = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where\
-  \ OperationName in (\"Extension.Installed\", \"Extension.VersionUpdated\", \"Extension.Enabled\")\n\
-  \    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), Publisher = tostring(Data.PublisherName),\n\
-  \        ExtensionName = tostring(Data.ExtensionName), IngestedAt = ingestion_time();\nlet KnownPublishers\
-  \ = Installs | where IngestedAt <= ago(1h) | distinct Publisher;\nInstalls\n| where IngestedAt > ago(1h)\
-  \ and OperationName == \"Extension.Installed\"\n| where Publisher !in (KnownPublishers) and Publisher\
-  \ !in~ (\"Microsoft\", \"Microsoft DevLabs\", \"ms\") and Publisher !in~ (ApprovedPublishers)\n| project\
-  \ TimeGenerated, Actor, IpAddress, UserAgent, OperationName, Publisher, ExtensionName, Organisation\
-  \ = ScopeDisplayName, Details\n"
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Trusted Marketplace publishers in addition to Microsoft,\
+  \ by publisher name.\nlet ApprovedPublishers = dynamic([]);\nlet Installs = AzureDevOpsAuditing\n  \
+  \  | where TimeGenerated > ago(14d)\n    | where OperationName in (\"Extension.Installed\", \"Extension.VersionUpdated\"\
+  , \"Extension.Enabled\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),\
+  \ Publisher = tostring(Data.PublisherName),\n        ExtensionName = tostring(Data.ExtensionName), IngestedAt\
+  \ = ingestion_time();\nlet KnownPublishers = Installs | where IngestedAt <= ago(1h) | distinct Publisher;\n\
+  Installs\n| where IngestedAt > ago(1h) and OperationName == \"Extension.Installed\"\n| where Publisher\
+  \ !in (KnownPublishers) and Publisher !in~ (\"Microsoft\", \"Microsoft DevLabs\", \"ms\") and Publisher\
+  \ !in~ (ApprovedPublishers)\n| extend IpKey = tolower(IpAddress)\n| lookup kind=leftouter Indicators\
+  \ on IpKey\n| project TimeGenerated, Actor, IpAddress, UserAgent, OperationName, Publisher, ExtensionName,\
+  \ Organisation = ScopeDisplayName, Details, ThreatIntelMatch\n"
+version: 1.0.1
 entityMappings:
 - entityType: Account
   fieldMappings:
@@ -42,5 +49,6 @@ customDetails:
   Organisation: Organisation
   Publisher: Publisher
   ExtensionName: ExtensionName
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

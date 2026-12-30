@@ -20,10 +20,11 @@ relevantTechniques:
 - T1003.001
 query: "DeviceProcessEvents\n| extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))\n\
   | where (ProcessCommandLine has \"comsvcs\" and ProcessCommandLine matches regex @\"(?i)minidump|#\\\
-  s*[+-]?\\d+\")\n    or (Tool startswith \"procdump\" and ProcessCommandLine has \"lsass\")\n| project\
-  \ TimeGenerated, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine,\
-  \ ReportId\n"
-version: 1.1.0
+  s*[+-]?\\d+\")\n    or (Tool startswith \"procdump\" and ProcessCommandLine has \"lsass\")\n| extend\
+  \ HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName,\
+  \ AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm,\
+  \ ProcessCommandLine, ReportId\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -31,13 +32,29 @@ requiredDataConnectors:
 entityMappings:
 - entityType: Host
   fieldMappings:
-  - identifier: HostName
+  - identifier: FullName
     columnName: DeviceName
 - entityType: Account
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+  - identifier: Sid
+    columnName: AccountSid
 - entityType: Process
   fieldMappings:
   - identifier: CommandLine
     columnName: ProcessCommandLine
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
+- entityType: FileHash
+  fieldMappings:
+  - identifier: Algorithm
+    columnName: HashAlgorithm
+  - identifier: Value
+    columnName: SHA256

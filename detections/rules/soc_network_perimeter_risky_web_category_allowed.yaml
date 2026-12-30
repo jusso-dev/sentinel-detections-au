@@ -10,7 +10,7 @@ description: Detects Azure Firewall application rules allowing an internal host 
   ThreatIntelMatch; the rule fires either way. Web categories need Azure Firewall Premium or Standard
   with web categories configured. Remove Uncategorized from RiskyCategories if it is too noisy.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -26,6 +26,9 @@ techniques:
   - T1572
   - T1090
   - T1567
+  - T1567.002
+  - T1567.003
+  - T1567.004
 ism_controls:
   - ISM-0580
   - ISM-1228
@@ -70,28 +73,31 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("domain-name:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | distinct DomainKey = tolower(ObservableValue);
-  let TiDomains = toscalar(Indicators | summarize make_set(DomainKey));
+  | summarize IndicatorIds = make_set(Id, 5) by DomainKey = tolower(ObservableValue)
+  | project DomainKey, TiIds = strcat_array(IndicatorIds, ",");
   AZFWApplicationRule
   | where TimeGenerated > ago(1h)
   | where Action =~ "Allow"
   | where WebCategory in~ (RiskyCategories) or Fqdn has_any (TunnelDomains)
   | extend Domain = tolower(Fqdn)
+  | extend DomainKey = Domain
+  | lookup kind=leftouter Indicators on DomainKey
   | summarize
       TimeGenerated = max(TimeGenerated),
       Requests = count(),
       Fqdns = make_set_if(Domain, isnotempty(Domain) and isnull(parse_ipv4(Domain)), 20),
+      TiDomains = make_set_if(Domain, isnotempty(TiIds), 10),
+      TiMatches = make_set_if(strcat(Domain, " (", TiIds, ")"), isnotempty(TiIds), 10),
       Categories = make_set_if(WebCategory, isnotempty(WebCategory), 10),
       Rules = make_set(strcat(RuleCollection, "/", Rule), 5),
       Firewall = take_anyif(_ResourceId, isnotempty(_ResourceId)),
       FirstSeen = min(TimeGenerated)
       by SourceIp
-  | extend TiHits = set_intersect(Fqdns, TiDomains)
   | extend
-      PrimaryDomain = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Fqdns[0])),
-      ThreatIntelMatch = strcat_array(TiHits, ", "),
+      PrimaryDomain = iff(array_length(TiDomains) > 0, tostring(TiDomains[0]), tostring(Fqdns[0])),
+      ThreatIntelMatch = strcat_array(TiMatches, "; "),
       DomainList = strcat_array(Fqdns, ", "),
       CategoryList = strcat_array(Categories, ", "),
       RuleList = strcat_array(Rules, ", ")
@@ -105,3 +111,6 @@ references:
   - https://learn.microsoft.com/en-us/azure/firewall/web-categories
   - https://attack.mitre.org/techniques/T1572/
   - https://attack.mitre.org/techniques/T1567/
+  - https://attack.mitre.org/techniques/T1567/002/
+  - https://attack.mitre.org/techniques/T1567/003/
+  - https://attack.mitre.org/techniques/T1567/004/

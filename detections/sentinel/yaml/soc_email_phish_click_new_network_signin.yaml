@@ -32,17 +32,19 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   | where IsClickedThrough == true or ThreatTypes has \"Phish\"\n| project ClickTime = TimeGenerated,\
   \ User = tolower(AccountUpn), Url, ClickAction = ActionType, Workload;\nlet Users = Clicks | distinct\
   \ User;\nlet Signins = SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\"\n|\
-  \ extend User = tolower(UserPrincipalName)\n| where User in (Users) and isnotempty(tostring(AutonomousSystemNumber));\n\
-  let KnownNetworks = Signins\n| where TimeGenerated < ago(4h)\n| distinct User, AutonomousSystemNumber;\n\
-  Signins\n| where TimeGenerated > ago(4h)\n| join kind=leftanti KnownNetworks on User, AutonomousSystemNumber\n\
-  | project SigninTime = TimeGenerated, User, IPAddress, AutonomousSystemNumber, Country = Location, AppDisplayName,\
-  \ RiskLevelDuringSignIn, UserAgent\n| join kind=inner Clicks on User\n| where SigninTime between (ClickTime\
-  \ .. (ClickTime + 2h)) and SigninTime > ago(75m)\n| summarize ClickTime = min(ClickTime), SigninTime\
-  \ = min(SigninTime), Url = take_any(Url), Apps = make_set(AppDisplayName, 10), UserAgents = make_set(UserAgent,\
-  \ 5), Risk = take_any(RiskLevelDuringSignIn)\n    by User, IPAddress, NetworkAsn = tostring(AutonomousSystemNumber),\
-  \ Country\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| extend\
-  \ ThreatIntelMatch = coalesce(ThreatIntelMatch, \"\")\n| project-away IpKey\n"
-version: 1.0.0
+  \ extend User = tolower(UserPrincipalName)\n| where User in (Users) and isnotempty(tostring(AutonomousSystemNumber))\n\
+  | extend SigninIngested = ingestion_time();\nlet KnownNetworks = Signins\n| where TimeGenerated < ago(4h)\n\
+  | distinct User, AutonomousSystemNumber;\nSignins\n| where TimeGenerated > ago(4h)\n| join kind=leftanti\
+  \ KnownNetworks on User, AutonomousSystemNumber\n| project SigninTime = TimeGenerated, SigninIngested,\
+  \ User, IPAddress, AutonomousSystemNumber, Country = Location, AppDisplayName, RiskLevelDuringSignIn,\
+  \ UserAgent\n| join kind=inner Clicks on User\n// Alert once: only sign-ins ingested since the last\
+  \ hourly run.\n| where SigninTime between (ClickTime .. (ClickTime + 2h)) and SigninIngested > ago(1h)\n\
+  | summarize ClickTime = min(ClickTime), SigninTime = min(SigninTime), Url = take_any(Url), Apps = make_set(AppDisplayName,\
+  \ 10), UserAgents = make_set(UserAgent, 5), Risk = take_any(RiskLevelDuringSignIn)\n    by User, IPAddress,\
+  \ NetworkAsn = tostring(AutonomousSystemNumber), Country\n| extend IpKey = tolower(IPAddress)\n| lookup\
+  \ kind=leftouter Indicators on IpKey\n| extend ThreatIntelMatch = coalesce(ThreatIntelMatch, \"\")\n\
+  | project-away IpKey\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

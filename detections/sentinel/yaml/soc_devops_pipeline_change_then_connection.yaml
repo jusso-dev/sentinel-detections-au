@@ -3,7 +3,9 @@ name: Azure DevOps Pipeline Changed by a New Account, Then a Service Connection 
 description: 'Detects an account that has not created or changed a pipeline in the previous 14 days doing
   so, followed within two hours by a service connection running in the same project. This is how a stolen
   developer account reaches production credentials. See also ''Azure DevOps Service Connection Created,
-  Shared or Opened by a New Account''. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+  Shared or Opened by a New Account''. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -18,22 +20,29 @@ tactics:
 relevantTechniques:
 - T1072
 - T1552
-query: "let Edits = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName\
-  \ in (\"Pipelines.PipelineCreated\", \"Pipelines.PipelineModified\", \"Release.ReleasePipelineCreated\"\
-  , \"Release.ReleasePipelineModified\", \"Pipelines.VariablesSetAtRuntime\")\n    | extend Actor = coalesce(ActorUPN,\
-  \ ActorDisplayName, ActorClientId);\nlet KnownEditors = Edits | where TimeGenerated < ago(4h) | distinct\
-  \ Actor;\nlet NewEdits = Edits\n    | where TimeGenerated > ago(4h) and Actor !in (KnownEditors)\n \
-  \   | project EditTime = TimeGenerated, Actor, IpAddress, ProjectId, ProjectName, PipelineName = tostring(Data.PipelineName),\
-  \ Organisation = ScopeDisplayName;\nAzureDevOpsAuditing\n| where TimeGenerated > ago(4h) and ingestion_time()\
-  \ > ago(1h)\n| where OperationName == \"Library.ServiceConnectionExecuted\"\n| project RunTime = TimeGenerated,\
-  \ ProjectId, ConnectionName = tostring(Data.ConnectionName), ConnectionType = tostring(Data.ConnectionType)\n\
-  | join kind=inner NewEdits on ProjectId\n| where RunTime between (EditTime .. (EditTime + 2h))\n| summarize\
-  \ EditTime = min(EditTime), RunTime = min(RunTime), Pipelines = make_set(PipelineName, 10), Connections\
-  \ = make_set(ConnectionName, 10), ConnectionTypes = make_set(ConnectionType, 5)\n    by Actor, IpAddress,\
-  \ ProjectName, Organisation\n| extend PipelineList = strcat_array(Pipelines, \", \"), ConnectionList\
-  \ = strcat_array(Connections, \", \")\n| project TimeGenerated = RunTime, EditTime, RunTime, Actor,\
-  \ IpAddress, ProjectName, Organisation, PipelineList, ConnectionList, ConnectionTypes\n"
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet Edits = AzureDevOpsAuditing\n    | where TimeGenerated\
+  \ > ago(14d)\n    | where OperationName in (\"Pipelines.PipelineCreated\", \"Pipelines.PipelineModified\"\
+  , \"Release.ReleasePipelineCreated\", \"Release.ReleasePipelineModified\", \"Pipelines.VariablesSetAtRuntime\"\
+  )\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId);\nlet KnownEditors = Edits\
+  \ | where TimeGenerated < ago(4h) | distinct Actor;\nlet NewEdits = Edits\n    | where TimeGenerated\
+  \ > ago(4h) and Actor !in (KnownEditors)\n    | project EditTime = TimeGenerated, Actor, IpAddress,\
+  \ ProjectId, ProjectName, PipelineName = tostring(Data.PipelineName), Organisation = ScopeDisplayName;\n\
+  AzureDevOpsAuditing\n| where TimeGenerated > ago(4h) and ingestion_time() > ago(1h)\n| where OperationName\
+  \ == \"Library.ServiceConnectionExecuted\"\n| project RunTime = TimeGenerated, ProjectId, ConnectionName\
+  \ = tostring(Data.ConnectionName), ConnectionType = tostring(Data.ConnectionType)\n| join kind=inner\
+  \ NewEdits on ProjectId\n| where RunTime between (EditTime .. (EditTime + 2h))\n| summarize EditTime\
+  \ = min(EditTime), RunTime = min(RunTime), Pipelines = make_set(PipelineName, 10), Connections = make_set(ConnectionName,\
+  \ 10), ConnectionTypes = make_set(ConnectionType, 5)\n    by Actor, IpAddress, ProjectName, Organisation\n\
+  | extend PipelineList = strcat_array(Pipelines, \", \"), ConnectionList = strcat_array(Connections,\
+  \ \", \")\n| extend IpKey = tolower(IpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project\
+  \ TimeGenerated = RunTime, EditTime, RunTime, Actor, IpAddress, ProjectName, Organisation, PipelineList,\
+  \ ConnectionList, ConnectionTypes, ThreatIntelMatch\n"
+version: 1.0.1
 entityMappings:
 - entityType: Account
   fieldMappings:
@@ -50,5 +59,6 @@ customDetails:
   RunTime: RunTime
   Pipelines: PipelineList
   Connections: ConnectionList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

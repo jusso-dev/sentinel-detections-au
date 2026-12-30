@@ -36,9 +36,10 @@ query: "let ApprovedAccounts = dynamic([]);  // software deployment and monitori
   \ ReportId, DeviceId, DeviceName), StartTime = min(TimeGenerated), Devices = dcount(DeviceId), DeviceNames\
   \ = make_set(DeviceName, 50),\n    Methods = strcat_array(make_set(Method, 5), \"; \"), Commands = make_set(ProcessCommandLine,\
   \ 20)\n    by AccountName, AccountDomain\n| where Devices >= 5\n| extend SampleDevices = strcat_array(array_slice(DeviceNames,\
-  \ 0, 9), \", \")\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, AccountDomain,\
-  \ StartTime, Devices, Methods, SampleDevices, Commands\n"
-version: 1.0.0
+  \ 0, 9), \", \"), SampleCommand = tostring(Commands[0])\n| project TimeGenerated, ReportId, DeviceId,\
+  \ DeviceName, AccountName, AccountDomain, StartTime, Devices, Methods, SampleDevices, SampleCommand,\
+  \ Commands\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -54,6 +55,10 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: DeviceName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: SampleCommand
 customDetails:
   Devices: Devices
   Methods: Methods

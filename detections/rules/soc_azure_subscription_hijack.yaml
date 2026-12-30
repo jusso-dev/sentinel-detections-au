@@ -6,14 +6,16 @@ description: Detects a subscription or management group being moved, transferred
   between resource groups. An attacker with Owner can move a subscription into a tenant they control,
   out of reach of your policy, logging and Defender for Cloud, or cancel it to destroy workloads.
   Changes by the identities in ApprovedCallers, such as a landing zone vending pipeline, are ignored.
+  If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller
+  address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -29,6 +31,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -37,7 +40,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -49,11 +54,22 @@ entity_mappings:
 custom_details:
   Operation: OperationNameValue
   SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   // Add identities that manage subscriptions, such as a landing zone vending pipeline.
   let ApprovedCallers = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue in~ ("Microsoft.Subscription/aliases/write", "Microsoft.Subscription/subscriptions/cancel/action", "Microsoft.Subscription/subscriptions/rename/action", "Microsoft.Subscription/changeTenantRequest/action", "Microsoft.Subscription/policies/write", "Microsoft.Management/managementGroups/subscriptions/write", "Microsoft.Management/managementGroups/subscriptions/delete", "Microsoft.Management/managementGroups/write", "Microsoft.Management/managementGroups/delete", "Microsoft.Billing/billingAccounts/billingSubscriptions/move/action", "Microsoft.Resources/subscriptions/resourceGroups/moveResources/action")
   | extend Details = todynamic(Properties)
   | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
@@ -63,7 +79,12 @@ query: |
   // Alert once, in the hour the successful result arrives.
   | where CompletedIngestedAt > ago(1h)
   | where Caller !in~ (ApprovedCallers)
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceId, RequestBody = substring(RawBody, 0, 1000), CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceId, RequestBody = substring(RawBody, 0, 1000), CorrelationId, ThreatIntelMatch
 false_positives:
   - Planned reorganisation of management groups, subscription vending and resource moves during a migration.
 references:
@@ -72,3 +93,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/governance/management-groups/manage
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://attack.mitre.org/techniques/T1666/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

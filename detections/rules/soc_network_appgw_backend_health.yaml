@@ -6,8 +6,10 @@ description: Detects an Azure Application Gateway with unhealthy backend hosts, 
   health can be an outage, an application layer denial of service, or a backend that was changed or
   compromised and no longer answers health probes. Send Application Gateway metrics to the workspace
   through a diagnostic setting, otherwise the rule only works for v1 gateways with the performance log.
+  Each run checks one completed five minute window that ended five to ten minutes earlier, so a degraded
+  window alerts once and late metrics have time to arrive.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -43,13 +45,17 @@ custom_details:
   Requests: Requests
 event_grouping: AlertPerResult
 query: |
+  // Evaluate one completed five-minute window per run, ten to fifteen minutes back, so each window alerts once and late metrics have time to arrive.
+  let WindowStart = bin(ago(10m), 5m);
   union isfuzzy=true
       (AGWPerformanceLogs
       | where TimeGenerated > ago(15m)
+      | where TimeGenerated >= WindowStart and TimeGenerated < WindowStart + 5m
       | summarize Unhealthy = todouble(max(UnHealthyHostCount)), Healthy = todouble(min(HealthyHostCount)), Failed = todouble(sum(FailedRequestCount)), Requests = todouble(sum(RequestCount)) by Gateway = _ResourceId, TimeGenerated = bin(TimeGenerated, 5m)
       | extend Source = "AGWPerformanceLogs"),
       (AzureMetrics
       | where TimeGenerated > ago(15m)
+      | where TimeGenerated >= WindowStart and TimeGenerated < WindowStart + 5m
       | where ResourceId has "/APPLICATIONGATEWAYS/"
       | where MetricName in ("UnhealthyHostCount", "HealthyHostCount", "FailedRequests", "TotalRequests")
       | summarize Unhealthy = maxif(Maximum, MetricName == "UnhealthyHostCount"), Healthy = minif(Minimum, MetricName == "HealthyHostCount"), Failed = sumif(Total, MetricName == "FailedRequests"), Requests = sumif(Total, MetricName == "TotalRequests") by Gateway = ResourceId, TimeGenerated = bin(TimeGenerated, 5m)

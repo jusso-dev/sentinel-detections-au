@@ -1,18 +1,29 @@
 rule: detections/rules/soc_identity_privileged_no_phish_resistant_mfa.yaml
 table: SigninLogs
+now: '2026-12-20T03:30:00Z'
 positive_cases:
-  - name: Administrator signs in with password and push notification
-    rows:
-      - TimeGenerated: '2026-12-20T03:00:00Z'
-        UserPrincipalName: adm-jcitizen@contoso.example
-        UserId: 00000000-0000-0000-0000-000000001001
-        ResultType: '0'
-        IPAddress: 203.0.113.10
-        AppDisplayName: Azure Portal
-        CorrelationId: 00000000-0000-0000-0000-000000001002
-        LocationDetails:
-          countryOrRegion: AU
-        AuthenticationDetails: '[{"authenticationMethod":"Password","succeeded":true},{"authenticationMethod":"Mobile app notification","succeeded":true}]'
+  - name: Administrator signs in with password and push notification (address matches threat intelligence)
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T03:00:00Z'
+          UserPrincipalName: adm-jcitizen@contoso.example
+          UserId: 00000000-0000-0000-0000-000000001001
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AppDisplayName: Azure Portal
+          CorrelationId: 00000000-0000-0000-0000-000000001002
+          LocationDetails:
+            countryOrRegion: AU
+          AuthenticationDetails: '[{"authenticationMethod":"Password","succeeded":true},{"authenticationMethod":"Mobile app notification","succeeded":true}]'
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.10
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Administrator signs in with a FIDO2 security key
     rows:

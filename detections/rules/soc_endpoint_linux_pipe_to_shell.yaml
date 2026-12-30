@@ -2,7 +2,7 @@ id: 7554104d-a046-5800-ba94-2e6e80d727d4
 name: Linux or macOS Download Piped to a Shell
 description: Detects a download from the internet being run directly by a shell.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -37,14 +37,26 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+      - identifier: Sid
+        column_name: AccountSid
   - entity_type: File
     field_mappings:
       - identifier: Name
         column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
   - entity_type: Process
     field_mappings:
       - identifier: CommandLine
         column_name: ProcessCommandLine
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
 defender_xdr:
   recommended_actions: Fetch the script from a safe host, review it, and isolate the device if it
     is malicious.
@@ -53,7 +65,8 @@ query: |
   | where FileName in~ ("sh", "bash", "zsh", "dash")
   | where ProcessCommandLine has_any ("curl", "wget")
   | where ProcessCommandLine matches regex "\\|\\s*(sudo\\s+)?(ba|z|da)?sh\\b" or ProcessCommandLine has "base64 -d"
-  | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
   - Developer tool installers.
 references:

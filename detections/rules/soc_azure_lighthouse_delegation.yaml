@@ -6,15 +6,16 @@ description: Detects an Azure Lighthouse registration definition or registration
   in the customer tenant. Attackers who reach Owner can use it to keep access from their own tenant.
   The managing tenant and delegated roles come from the request body. Add the tenant ids of your
   approved managed service providers to ApprovedTenants. The alert is raised once, in the hour the
-  successful result arrives.
+  successful result arrives. If a threat intelligence feed writes to ThreatIntelIndicators, an
+  indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -29,6 +30,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -37,7 +39,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -51,11 +55,22 @@ custom_details:
   DelegatedRoles: DelegatedRoles
   Operation: OperationNameValue
   SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   // Add the tenant ids of approved managed service providers.
   let ApprovedTenants = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue in~ ("Microsoft.ManagedServices/registrationDefinitions/write", "Microsoft.ManagedServices/registrationAssignments/write", "Microsoft.ManagedServices/registrationAssignments/delete")
   | extend Details = todynamic(Properties)
   | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))
@@ -66,7 +81,12 @@ query: |
   | where CompletedIngestedAt > ago(1h)
   | extend ManagedByTenant = extract(@'"managedByTenantId"\s*:\s*"([^"]+)"', 1, RawBody), DelegatedRoles = strcat_array(set_union(extract_all(@'roleDefinitions/([0-9a-fA-F-]{36})', RawBody), extract_all(@'"roleDefinitionId"\s*:\s*"([0-9a-fA-F-]{36})"', RawBody)), ", ")
   | where isempty(ManagedByTenant) or ManagedByTenant !in~ (ApprovedTenants)
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceId, ManagedByTenant, DelegatedRoles, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceId, ManagedByTenant, DelegatedRoles, CorrelationId, ThreatIntelMatch
 false_positives:
   - Onboarding a new managed service provider. Add its tenant to ApprovedTenants once approved.
 references:
@@ -74,3 +94,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/lighthouse/how-to/view-service-provider-activity
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://attack.mitre.org/techniques/T1199/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

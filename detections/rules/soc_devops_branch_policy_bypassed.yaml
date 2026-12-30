@@ -5,14 +5,16 @@ description: >-
   account put unreviewed code into a build. Release automation that is allowed to bypass policy
   can be listed in ApprovedActors. The rule looks at a two-hour window and alerts only when new
   events arrived in the last hour, so a run of bypasses is grouped without alerting twice.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added
+  to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT3H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: AlertPerResult
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AzureDevOpsAuditing
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: Account
     field_mappings:
@@ -42,7 +45,17 @@ custom_details:
   ProjectName: ProjectName
   Events: Events
   Repositories: RepositoryList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Release automation allowed to bypass branch policy, by UPN, display name or client id.
   let ApprovedActors = dynamic([]);
   AzureDevOpsAuditing
@@ -54,7 +67,9 @@ query: |
       by Actor, IpAddress, OperationName, Organisation = ScopeDisplayName, ProjectName
   | where LastIngested > ago(1h)
   | extend RepositoryList = strcat_array(Repositories, ", ")
-  | project TimeGenerated = EndTime, StartTime, Actor, IpAddress, OperationName, Organisation, ProjectName, Events, RepositoryList, Descriptions
+  | extend IpKey = tolower(IpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = EndTime, StartTime, Actor, IpAddress, OperationName, Organisation, ProjectName, Events, RepositoryList, Descriptions, ThreatIntelMatch
 false_positives:
   - Emergency hotfixes approved by the change process.
   - Policy clean-up when a repository is retired.
@@ -63,3 +78,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
   - https://attack.mitre.org/techniques/T1195/002/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -1,21 +1,42 @@
 id: dc808ea8-5d86-5adc-875d-dd432bf4dce0
 name: AI Agent Repeatedly Blocked by Conditional Access
 description: 'Detects an agent identity that Conditional Access blocked at least five times in an hour,
-  which suggests a policy gap or an agent operating outside its approved conditions. ISM controls: ISM-0580,
-  ISM-1405, ISM-1228.'
+  which suggests a policy gap or an agent operating outside its approved conditions. If a threat intelligence
+  feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires
+  either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: Low
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - InitialAccess
 relevantTechniques:
 - T1078.004
-query: 'AADServicePrincipalSignInLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AADServicePrincipalSignInLogs
+
+  | where TimeGenerated > ago(1h)
 
   | extend AgentInfo = parse_json(Agent)
 
@@ -23,13 +44,22 @@ query: 'AADServicePrincipalSignInLogs
 
   | where ConditionalAccessStatus =~ "failure"
 
+  | extend IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize Blocks = count(), Resources = make_set(ResourceDisplayName, 20), IPAddresses = make_set(IPAddress,
-  20) by ServicePrincipalName, ServicePrincipalId
+  20), TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch),
+  5) by ServicePrincipalName, ServicePrincipalId
 
   | where Blocks >= 5
 
+  | extend ThreatIntelMatch = strcat_array(TIMatches, ", ")
+
+  | project-away TIMatches
+
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -39,3 +69,9 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: ServicePrincipalName
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: ServicePrincipalId
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

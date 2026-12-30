@@ -5,13 +5,14 @@ description: 'Detects a service principal being granted an application permissio
   across it. It covers active and eligible role assignments, and matches Microsoft Graph and Exchange
   Online permissions by id when the event leaves the name out. Owners added to an application are covered
   by Suspicious Owner Added to an Application or Service Principal, and admin consent to delegated permissions
-  by the consent rules. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
+  by the consent rules. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -19,19 +20,24 @@ tactics:
 - PrivilegeEscalation
 relevantTechniques:
 - T1098.003
-query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
-  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
-  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
-  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
-  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
-  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
-  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Approved\
-  \ automation, such as a secret rotation pipeline, is matched as the actor.\nlet ExemptActors = Apps\n\
-  \    | where ExemptRules has \"grant\"\n    | project Id;\n// Each of these can be used to become Global\
-  \ Administrator or to weaken sign-in controls.\nlet TakeoverAccess = dynamic([\"RoleManagement.ReadWrite.Directory\"\
-  , \"AppRoleAssignment.ReadWrite.All\", \"Application.ReadWrite.All\", \"Directory.ReadWrite.All\", \"\
-  PrivilegedAccess.ReadWrite.AzureADGroup\", \"PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup\",\
-  \ \"RoleAssignmentSchedule.ReadWrite.Directory\", \"RoleEligibilitySchedule.ReadWrite.Directory\", \"\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Optional watchlist, one row for each application. Without\
+  \ it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project\
+  \ Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\"\
+  , \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"\
+  Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"\
+  ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n \
+  \   | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules\
+  \ = take_any(ExemptRules) by Id;\n// Approved automation, such as a secret rotation pipeline, is matched\
+  \ as the actor.\nlet ExemptActors = Apps\n    | where ExemptRules has \"grant\"\n    | project Id;\n\
+  // Each of these can be used to become Global Administrator or to weaken sign-in controls.\nlet TakeoverAccess\
+  \ = dynamic([\"RoleManagement.ReadWrite.Directory\", \"AppRoleAssignment.ReadWrite.All\", \"Application.ReadWrite.All\"\
+  , \"Directory.ReadWrite.All\", \"PrivilegedAccess.ReadWrite.AzureADGroup\", \"PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup\"\
+  , \"RoleAssignmentSchedule.ReadWrite.Directory\", \"RoleEligibilitySchedule.ReadWrite.Directory\", \"\
   Policy.ReadWrite.ConditionalAccess\", \"UserAuthenticationMethod.ReadWrite.All\", \"Domain.ReadWrite.All\"\
   , \"Global Administrator\", \"Privileged Role Administrator\", \"Privileged Authentication Administrator\"\
   , \"Application Administrator\", \"Cloud Application Administrator\", \"Hybrid Identity Administrator\"\
@@ -51,19 +57,20 @@ query: "// Optional watchlist, one row for each application. Without it nothing 
   , \"MailboxSettings.ReadWrite\", \"Files.Read.All\", \"Files.ReadWrite.All\", \"Sites.Read.All\", \"\
   Sites.ReadWrite.All\", \"Sites.FullControl.All\", \"Chat.Read.All\", \"ChannelMessage.Read.All\", \"\
   full_access_as_app\", \"Exchange.ManageAsApp\", \"Exchange Administrator\", \"SharePoint Administrator\"\
-  , \"Global Reader\"]);\nAuditLogs\n| where ingestion_time() > ago(1h)\n| where Result =~ \"success\"\
-  \n| where OperationName in~ (\"Add app role assignment to service principal\", \"Add member to role\"\
-  , \"Add eligible member to role\", \"Add scoped member to role\")\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName),\
-  \ tostring(InitiatedBy.app.displayName)), ActorId = tolower(coalesce(tostring(InitiatedBy.user.id),\
-  \ tostring(InitiatedBy.app.servicePrincipalId))), ActorIp = coalesce(tostring(InitiatedBy.user.ipAddress),\
-  \ tostring(InitiatedBy.app.ipAddress)), ActorIsApp = isnotempty(tostring(InitiatedBy.app.displayName))\n\
-  | where ActorId !in (ExemptActors)\n| extend IsRole = OperationName has \"member to role\", EventId\
-  \ = Id\n| mv-expand Target = TargetResources\n| mv-expand Property = Target.modifiedProperties\n| extend\
-  \ TargetType = tostring(Target.type), Name = tostring(Property.displayName), Value = replace_string(tostring(Property.newValue),\
-  \ \"\\\"\", \"\")\n// Read properties by name, because their order changes between tenants.\n| summarize\
-  \ Permission = take_anyif(Value, Name =~ \"AppRole.Value\"), PermissionId = take_anyif(Value, Name =~\
-  \ \"AppRole.Id\"), RoleName = take_anyif(Value, Name =~ \"Role.DisplayName\"), ClientName = take_anyif(Value,\
-  \ Name =~ \"ServicePrincipal.DisplayName\"), ClientId = take_anyif(Value, Name =~ \"ServicePrincipal.ObjectID\"\
+  , \"Global Reader\"]);\nAuditLogs\n| where TimeGenerated > ago(1d)\n| where ingestion_time() > ago(1h)\n\
+  | where Result =~ \"success\"\n| where OperationName in~ (\"Add app role assignment to service principal\"\
+  , \"Add member to role\", \"Add eligible member to role\", \"Add scoped member to role\")\n| extend\
+  \ Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)),\
+  \ ActorId = tolower(coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))),\
+  \ ActorIp = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), ActorIsApp\
+  \ = isnotempty(tostring(InitiatedBy.app.displayName))\n| where ActorId !in (ExemptActors)\n| extend\
+  \ IsRole = OperationName has \"member to role\", EventId = Id\n| mv-expand Target = TargetResources\n\
+  | mv-expand Property = Target.modifiedProperties\n| extend TargetType = tostring(Target.type), Name\
+  \ = tostring(Property.displayName), Value = replace_string(tostring(Property.newValue), \"\\\"\", \"\
+  \")\n// Read properties by name, because their order changes between tenants.\n| summarize Permission\
+  \ = take_anyif(Value, Name =~ \"AppRole.Value\"), PermissionId = take_anyif(Value, Name =~ \"AppRole.Id\"\
+  ), RoleName = take_anyif(Value, Name =~ \"Role.DisplayName\"), ClientName = take_anyif(Value, Name =~\
+  \ \"ServicePrincipal.DisplayName\"), ClientId = take_anyif(Value, Name =~ \"ServicePrincipal.ObjectID\"\
   ), TargetName = take_anyif(tostring(Target.displayName), TargetType =~ \"ServicePrincipal\"), TargetId\
   \ = take_anyif(tostring(Target.id), TargetType =~ \"ServicePrincipal\") by EventId, TimeGenerated, IsRole,\
   \ Actor, ActorId, ActorIp\n// For a role the target is the service principal. For a permission the target\
@@ -75,10 +82,10 @@ query: "// Optional watchlist, one row for each application. Without it nothing 
   | extend Impact = case(GrantedAccess in~ (TakeoverAccess), \"Tenant takeover\", GrantedAccess in~ (DirectoryWrite),\
   \ \"Directory-wide write\", GrantedAccess in~ (DataAccess), \"Tenant-wide data access\", \"\")\n| where\
   \ isnotempty(Impact)\n| extend SelfGranted = ActorId =~ ServicePrincipalId, Id = tolower(ServicePrincipalId)\n\
-  | join kind=leftouter Apps on Id\n| where ExemptRules !has \"grant\"\n| project TimeGenerated, AppName,\
-  \ ServicePrincipalId, GrantedAccess, GrantType, Impact, SelfGranted, ResourceApi, Actor, ActorId, ActorIp,\
-  \ Tier\n"
-version: 1.1.0
+  | join kind=leftouter Apps on Id\n| where ExemptRules !has \"grant\"\n| extend IpKey = tolower(ActorIp)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, AppName, ServicePrincipalId, GrantedAccess,\
+  \ GrantType, Impact, SelfGranted, ResourceApi, Actor, ActorId, ActorIp, Tier, ThreatIntelMatch\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -88,14 +95,16 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: Actor
-- entityType: Account
-  fieldMappings:
   - identifier: AadUserId
     columnName: ActorId
 - entityType: CloudApplication
   fieldMappings:
   - identifier: Name
     columnName: AppName
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: ServicePrincipalId
 - entityType: IP
   fieldMappings:
   - identifier: Address
@@ -109,5 +118,6 @@ customDetails:
   ResourceApi: ResourceApi
   Tier: Tier
   Actor: Actor
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

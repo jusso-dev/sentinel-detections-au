@@ -9,15 +9,19 @@ description: >-
   a valid password retry with a spoofed user agent, another client or another resource until
   they find one that no policy covers. Interactive and non-interactive sign-ins are both read.
   Users who are blocked on a personal device and then succeed on a managed one will also match,
-  so check whether the successful sign-in came from a known device and network.
+  so check whether the successful sign-in came from a known device and network. Blocks are read
+  from the past two hours, but the rule alerts only when a successful sign-in arrived since the
+  previous hourly run, so the same success does not alert twice.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT2H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: SingleAlert
@@ -35,6 +39,7 @@ ism_controls:
 tables:
   - SigninLogs
   - AADNonInteractiveUserSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -56,24 +61,44 @@ custom_details:
   BlockedApps: BlockedAppList
   SuccessApps: SuccessAppList
   SuccessCAStatus: SuccessCAStatusList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Blocks = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
+  | where TimeGenerated > ago(2h)
   | where ResultType in ("53000", "53001", "53002", "53003", "53004", "530032", "530034")
   | summarize BlockTime = min(TimeGenerated), BlockedIPs = make_set(IPAddress, 10), BlockedApps = make_set(AppDisplayName, 10),
       BlockedUAs = make_set(UserAgent, 5), BlockCodes = make_set(ResultType, 5) by UserPrincipalName;
   union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
+  | where TimeGenerated > ago(2h)
   | where ResultType == "0"
+  | extend IngestedAt = ingestion_time()
   | join kind=inner Blocks on UserPrincipalName
   | where TimeGenerated between (BlockTime .. (BlockTime + 1h))
   | where not(set_has_element(BlockedIPs, IPAddress)) or not(set_has_element(BlockedUAs, UserAgent))
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
   | summarize
       SuccessTime = min(TimeGenerated),
+      SuccessIngested = max(IngestedAt),
       SuccessIPs = make_set(IPAddress, 10),
       SuccessApps = make_set(AppDisplayName, 10),
       SuccessUAs = make_set(UserAgent, 5),
-      SuccessCAStatus = make_set(ConditionalAccessStatus, 3)
+      SuccessCAStatus = make_set(ConditionalAccessStatus, 3),
+      ThreatIntelHits = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5)
       by UserPrincipalName, BlockTime, BlockedIPList = tostring(BlockedIPs), BlockedAppList = tostring(BlockedApps), BlockCodeList = tostring(BlockCodes)
-  | extend TimeGenerated = SuccessTime, PrimaryIP = tostring(SuccessIPs[0]), SuccessAppList = strcat_array(SuccessApps, ", "), SuccessCAStatusList = strcat_array(SuccessCAStatus, ", ")
+  // Alert only when a successful sign-in arrived since the previous hourly run.
+  | where SuccessIngested > ago(1h)
+  | extend TimeGenerated = SuccessTime, PrimaryIP = tostring(SuccessIPs[0]), SuccessAppList = strcat_array(SuccessApps, ", "), SuccessCAStatusList = strcat_array(SuccessCAStatus, ", "),
+      ThreatIntelMatch = strcat_array(ThreatIntelHits, ", ")
 false_positives:
   - A user blocked on a personal or unmanaged device who then signs in from a managed device or the office network.
   - Mobile users whose IP address changes between a blocked attempt and a successful one.
@@ -82,3 +107,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/conditional-access/troubleshoot-conditional-access
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -1,5 +1,6 @@
 rule: detections/rules/soc_azure_vm_access_reset.yaml
 table: AzureActivity
+now: '2026-12-01T03:12:00Z'
 positive_cases:
   - name: Password reset through the VMAccess extension
     rows:
@@ -37,6 +38,39 @@ positive_cases:
         Properties_d:
           requestbody: '{"properties":{"publisher":"Microsoft.OSTCExtensions","type":"VMAccessForLinux","settings":{"username":"azureuser","ssh_key":"ssh-rsa AAAA"}}}'
         OperationNameValue: Microsoft.Compute/virtualMachines/extensions/write
+  - name: Password reset through the VMAccess extension, from an address in threat intelligence
+    tables:
+      AzureActivity:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Start
+        ResourceGroup: rg-identity
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-identity/providers/Microsoft.Compute/virtualMachines/vm-dc01/extensions/enablevmaccess
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: c-1
+        Properties_d:
+          requestbody: '{"location":"australiaeast","properties":{"publisher":"Microsoft.Compute","type":"VMAccessAgent","typeHandlerVersion":"2.0","settings":{"username":"helpdesk2"}}}'
+        OperationNameValue: Microsoft.Compute/virtualMachines/extensions/write
+      - TimeGenerated: '2026-12-01T03:02:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Succeeded
+        ResourceGroup: rg-identity
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-identity/providers/Microsoft.Compute/virtualMachines/vm-dc01/extensions/enablevmaccess
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: c-1
+        Properties_d: {}
+        OperationNameValue: Microsoft.Compute/virtualMachines/extensions/write
+      ThreatIntelIndicators:
+      - TimeGenerated: '2026-11-30T03:12:00Z'
+        Id: indicator--1
+        ObservableKey: ipv4-addr:value
+        ObservableValue: 203.0.113.20
+        IsActive: true
+        Revoked: false
+        IsDeleted: false
+        ValidUntil: '2027-01-30T03:12:00Z'
 negative_cases:
   - name: Monitoring agent extension installed
     rows:

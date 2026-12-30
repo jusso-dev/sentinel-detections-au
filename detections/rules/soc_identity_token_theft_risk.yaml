@@ -2,14 +2,16 @@ id: 25351d3f-14ab-5d97-b441-e4dd9b4ff565
 name: Session Token Theft or Adversary-in-the-Middle Risk Detected
 description: Detects Microsoft Entra ID Protection findings for a stolen or replayed token, or for
   an adversary-in-the-middle phishing proxy.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -24,6 +26,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AADUserRiskEvents
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -33,19 +36,36 @@ entity_mappings:
     field_mappings:
       - identifier: FullName
         column_name: UserPrincipalName
+      - identifier: AadUserId
+        column_name: UserId
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: IpAddress
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AADUserRiskEvents
+  | where TimeGenerated > ago(1h)
   | where RiskEventType in~ ("anomalousToken", "attackerinTheMiddle", "tokenIssuerAnomaly", "suspiciousAPITraffic")
   | where RiskLevel in~ ("medium", "high")
   | where RiskState !in~ ("dismissed", "confirmedSafe")
-  | project TimeGenerated, UserPrincipalName, IpAddress, RiskEventType, RiskLevel, RiskState
+  | extend IpKey = tolower(IpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, UserPrincipalName, UserId, IpAddress, RiskEventType, RiskLevel, RiskState, ThreatIntelMatch
 false_positives:
   - Token anomalies caused by browser updates or network changes.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aaduserriskevents
   - https://attack.mitre.org/techniques/T1539/
   - https://attack.mitre.org/techniques/T1557/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

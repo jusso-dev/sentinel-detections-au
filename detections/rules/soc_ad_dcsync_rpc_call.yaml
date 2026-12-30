@@ -13,7 +13,7 @@ description: >-
   is turned on. Related rule: DCSync: Directory Replication Rights Used by an Account That Is Not a
   Domain Controller.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -63,12 +63,14 @@ query: |
   | extend OpNum = extract(@'(?i)Name="op_?num">\s*(\d+)', 1, EventData)
   | where isempty(OpNum) or OpNum == "3"
   | extend SourceIP = coalesce(RemoteIpAddress, extract(@'Name="RemoteIpAddress">([^<]*)<', 1, EventData), "unknown (SMB transport)")
-  | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Calls = countif(TimeGenerated > ago(75m)), DomainControllers = make_set(Computer, 20)
+  | extend Ingested = ingestion_time()
+  | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), FirstIngested = min(Ingested), LastIngested = max(Ingested), Calls = countif(Ingested > ago(1h)), DomainControllers = make_set(Computer, 20)
       by SubjectUserName, SubjectDomainName, SourceIP
-  | where LastSeen > ago(75m) and SubjectUserName !in~ (ApprovedAccounts)
+  // Alert once: only calls ingested since the last hourly run.
+  | where LastIngested > ago(1h) and SubjectUserName !in~ (ApprovedAccounts)
   | extend Reason = case(
       SubjectUserName !endswith "$" and SubjectUserName !startswith "MSOL_", "User account replicated the directory",
-      FirstSeen > ago(75m), "Account and source address never replicated before",
+      FirstIngested > ago(1h), "Account and source address never replicated before",
       "")
   | where isnotempty(Reason)
 false_positives:

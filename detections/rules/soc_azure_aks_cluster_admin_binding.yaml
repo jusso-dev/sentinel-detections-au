@@ -5,15 +5,17 @@ description: Detects a person or non-system identity creating or changing Kubern
   cluster role binding to the admin role, a role or cluster role that grants every verb, resource or API
   group with a wildcard, and any binding to the system:anonymous, system:unauthenticated or
   system:authenticated groups, which can open the cluster to anyone who can reach the API server or to
-  every user in the tenant. Only successful requests are reported.
+  every user in the tenant. Only successful requests are reported. If a threat intelligence feed
+  writes to ThreatIntelIndicators, an indicator matching the client address is added to
+  ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -27,6 +29,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AKSAudit
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureKubernetes
     data_types:
@@ -51,9 +54,20 @@ custom_details:
   Subjects: SubjectList
   Wildcard: Wildcard
   BroadSubject: BroadSubject
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AKSAudit
+  | where TimeGenerated > ago(1h)
   | where Verb in ("create", "update", "patch")
   | where Stage == "ResponseComplete" and toint(ResponseStatus.code) between (200 .. 299)
   | extend Resource = tostring(ObjectRef.resource), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0]), RoleName = tostring(RequestObject.roleRef.name)
@@ -64,7 +78,9 @@ query: |
   | extend AdminRole = RoleName == "cluster-admin" or (Resource == "clusterrolebindings" and RoleName == "admin")
   | where AdminRole or Wildcard or BroadSubject
   | extend SubjectList = strcat_array(extract_all(@'"name"\s*:\s*"([^"]+)"', tostring(RequestObject.subjects)), ", "), ObjectName = iff(isempty(tostring(ObjectRef.namespace)), tostring(ObjectRef.name), strcat(tostring(ObjectRef.namespace), "/", tostring(ObjectRef.name)))
-  | project TimeGenerated, UserName, SourceIP, Cluster = _ResourceId, Verb, Resource, ObjectName, RoleName, SubjectList, Wildcard, BroadSubject, UserAgent, RequestObject
+  | extend IpKey = tolower(SourceIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, UserName, SourceIP, Cluster = _ResourceId, Verb, Resource, ObjectName, RoleName, SubjectList, Wildcard, BroadSubject, UserAgent, RequestObject, ThreatIntelMatch
 false_positives:
   - Cluster build pipelines and Helm charts for operators that install their own wildcard roles.
   - Platform engineers granting cluster administrator access through Kubernetes RBAC rather than Azure RBAC.
@@ -73,3 +89,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/aks/concepts-identity
   - https://kubernetes.io/docs/concepts/security/rbac-good-practices/
   - https://attack.mitre.org/techniques/T1098/006/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

@@ -3,14 +3,16 @@ name: High-Privilege Azure Role Assigned to a Service Principal at Broad Scope
 description: >-
   Detects a service principal or managed identity being given a high-privilege Azure role over a
   whole subscription, a management group or the tenant root.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: AlertPerResult
@@ -25,6 +27,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -42,6 +45,10 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: ActorIp
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Scope
 custom_details:
   PrincipalId: PrincipalId
   PrincipalType: PrincipalType
@@ -51,7 +58,17 @@ custom_details:
   Tier: Tier
   Actor: Actor
   CorrelationId: CorrelationId
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -87,7 +104,9 @@ query: |
   | extend Id = tolower(PrincipalId)
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "rbac"
-  | project TimeGenerated = CompletedAt, PrincipalId, PrincipalType, RoleName, ScopeLevel, Scope, Actor, ActorIp, Tier, CorrelationId
+  | extend IpKey = tolower(ActorIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = CompletedAt, PrincipalId, PrincipalType, RoleName, ScopeLevel, Scope, Actor, ActorIp, Tier, CorrelationId, ThreatIntelMatch
 false_positives:
   - Landing zone and subscription provisioning pipelines.
   - Security products that need access to every subscription.
@@ -96,3 +115,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
   - https://attack.mitre.org/techniques/T1098/003/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

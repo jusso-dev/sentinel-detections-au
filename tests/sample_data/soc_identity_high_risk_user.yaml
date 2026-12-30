@@ -1,19 +1,30 @@
 rule: detections/rules/soc_identity_high_risk_user.yaml
 table: AADUserRiskEvents
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: High risk is open
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        UserPrincipalName: jcitizen@example.com.au
-        UserId: 00000000-0000-0000-0000-000000000101
-        IpAddress: 203.0.113.10
-        RiskEventType: unfamiliarFeatures
-        RiskLevel: high
-        RiskState: atRisk
-        DetectionTimingType: realtime
-        Location:
-          countryOrRegion: AU
-        Source: IdentityProtection
+  - name: High risk is open (address matches threat intelligence)
+    tables:
+      AADUserRiskEvents:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          UserId: 00000000-0000-0000-0000-000000000101
+          IpAddress: 203.0.113.10
+          RiskEventType: unfamiliarFeatures
+          RiskLevel: high
+          RiskState: atRisk
+          DetectionTimingType: realtime
+          Location:
+            countryOrRegion: AU
+          Source: IdentityProtection
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.10
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
   - name: Medium adversary-in-the-middle detection is open
     rows:
       - TimeGenerated: '2026-12-01T03:00:00Z'

@@ -7,7 +7,7 @@ description: >-
   joined computer at once. Needs the Audit Directory Service Changes subcategory on domain
   controllers.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -61,10 +61,11 @@ query: |
   let PolicyEdits = SecurityEvent
       | where TimeGenerated > ago(14d)
       | where EventID == 5136 and EventData has "groupPolicyContainer" and EventData has "%%14674"
-      | extend Attribute = extract(@'Name="AttributeLDAPDisplayName">([^<]*)<', 1, EventData), NewValue = extract(@'Name="AttributeValue">([^<]*)<', 1, EventData), PolicyDN = extract(@'Name="ObjectDN">([^<]*)<', 1, EventData);
-  let KnownEditors = PolicyEdits | where TimeGenerated < ago(75m) | distinct SubjectUserName;
+      | extend Attribute = extract(@'Name="AttributeLDAPDisplayName">([^<]*)<', 1, EventData), NewValue = extract(@'Name="AttributeValue">([^<]*)<', 1, EventData), PolicyDN = extract(@'Name="ObjectDN">([^<]*)<', 1, EventData), Ingested = ingestion_time();
+  // Alert once: edits ingested in an earlier run are history by the next run.
+  let KnownEditors = PolicyEdits | where Ingested <= ago(1h) | distinct SubjectUserName;
   PolicyEdits
-  | where TimeGenerated > ago(75m)
+  | where TimeGenerated > ago(75m) and Ingested > ago(1h)
   | extend RunsCode = Attribute in~ ("gPCMachineExtensionNames", "gPCUserExtensionNames") and NewValue has_any (CodeExtensions),
       NewEditor = SubjectUserName !in (KnownEditors)
   | where RunsCode or NewEditor

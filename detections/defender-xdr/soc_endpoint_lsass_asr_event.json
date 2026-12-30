@@ -5,7 +5,7 @@
   "description": "Detects the attack surface reduction rule for LSASS credential theft blocking or auditing a process. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
   "status": "disabled",
   "queryCondition": {
-    "queryText": "DeviceEvents\n| where ActionType in (\"AsrLsassCredentialTheftBlocked\", \"AsrLsassCredentialTheftAudited\")\n| where not(InitiatingProcessFolderPath contains \"\\\\Program Files\" and InitiatingProcessFileName has_any (\"update\", \"setup\"))\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId"
+    "queryText": "DeviceEvents\n| where ActionType in (\"AsrLsassCredentialTheftBlocked\", \"AsrLsassCredentialTheftAudited\")\n| where not(InitiatingProcessFolderPath contains \"\\\\Program Files\" and InitiatingProcessFileName has_any (\"update\", \"setup\"))\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, HashAlgorithm, AdditionalFields, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -38,7 +38,8 @@
         ],
         "accounts": [
           {
-            "nameColumn": "AccountName"
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
           }
         ],
         "files": [

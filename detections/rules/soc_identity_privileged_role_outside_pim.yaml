@@ -2,14 +2,16 @@ id: 26dfd77a-dab0-5c4b-b4b6-ac76a7119941
 name: Privileged Entra ID Role Assigned Outside PIM
 description: Detects a highly privileged Microsoft Entra ID role assigned directly, without Privileged
   Identity Management.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -23,6 +25,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -32,20 +35,43 @@ entity_mappings:
     field_mappings:
       - identifier: FullName
         column_name: InitiatingUser
+      - identifier: AadUserId
+        column_name: InitiatingUserId
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: TargetUser
+      - identifier: AadUserId
+        column_name: TargetUserId
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: IPAddress
+custom_details:
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   AuditLogs
+  | where TimeGenerated > ago(1h)
   | where OperationName in~ ("Add member to role")
   | where Result =~ "success"
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
   | where Identity !in~ ("MS-PIM", "MS-PIM-Fairfax") and InitiatingApp !in~ ("MS-PIM", "MS-PIM-Fairfax")
   | where tostring(TargetResources) has_any ("Global Administrator", "Privileged Role Administrator", "Privileged Authentication Administrator", "Security Administrator", "Exchange Administrator", "SharePoint Administrator", "Application Administrator", "Cloud Application Administrator", "Conditional Access Administrator", "User Administrator", "Hybrid Identity Administrator", "Intune Administrator")
-  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+  | extend TargetUser = tostring(TargetResources[0].userPrincipalName), TargetUserId = tostring(TargetResources[0].id), IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Target, TargetUser, TargetUserId, TargetResources, ThreatIntelMatch
 false_positives:
   - Tenants that do not use Privileged Identity Management.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1098/003/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

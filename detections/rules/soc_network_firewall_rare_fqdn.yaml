@@ -9,7 +9,7 @@ description: Detects a domain allowed by Azure Firewall application rules in the
   way. This rule is a hunting-grade signal, so raise severity for rows with SuspiciousTld, LongLabel or a
   threat intelligence match, and consider filtering to those rows in busy environments.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Low
 status: experimental
 targets:
@@ -59,33 +59,28 @@ query: |
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue)
+  | project ObsKey, TiIds = strcat_array(IndicatorIds, ",");
   let Known = AZFWApplicationRule
   | where TimeGenerated between (ago(14d) .. ago(1h))
   | where Action =~ "Allow"
   | distinct Fqdn = tolower(Fqdn);
-  let Results = materialize(AZFWApplicationRule
+  AZFWApplicationRule
   | where TimeGenerated > ago(1h)
   | where Action =~ "Allow"
   | extend Fqdn = tolower(Fqdn)
   | where isnotempty(Fqdn) and isnull(parse_ipv4(Fqdn)) and isempty(parse_ipv6(Fqdn))
   | join kind=leftanti Known on Fqdn
-  | summarize Requests = count(), Hosts = dcount(SourceIp), SourceHosts = make_set(SourceIp, 5), Categories = make_set_if(WebCategory, isnotempty(WebCategory), 3), Urls = make_set_if(TargetUrl, isnotempty(TargetUrl), 5), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by Fqdn
+  | extend UrlKey = tolower(TargetUrl)
+  | lookup kind=leftouter (Indicators | project UrlKey = ObsKey, UrlTi = TiIds) on UrlKey
+  | summarize Requests = count(), Hosts = dcount(SourceIp), SourceHosts = make_set(SourceIp, 5), Categories = make_set_if(WebCategory, isnotempty(WebCategory), 3), Urls = make_set_if(TargetUrl, isnotempty(TargetUrl), 5), TiUrlMatches = make_set_if(strcat(TargetUrl, " (", UrlTi, ")"), isnotempty(UrlTi), 10), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by Fqdn
   | where Hosts == 1
   | extend Labels = split(Fqdn, ".")
   | extend Tld = tostring(Labels[array_length(Labels) - 1]), LongLabel = strlen(tostring(Labels[0])) >= 25
   | extend SuspiciousTld = Tld in (SuspiciousTlds)
-  | serialize RowId = row_number());
-  let TiHits = Results
-  | extend Observables = array_concat(pack_array(Fqdn), Urls)
-  | mv-expand ObsKey = Observables to typeof(string)
-  | extend ObsKey = tolower(ObsKey)
-  | join kind=inner Indicators on ObsKey
-  | summarize Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-  | project RowId, ThreatIntelMatch = strcat_array(Matches, "; ");
-  Results
-  | lookup kind=leftouter TiHits on RowId
-  | extend SourceHostIp = tostring(SourceHosts[0])
+  | lookup kind=leftouter (Indicators | project Fqdn = ObsKey, FqdnTi = TiIds) on Fqdn
+  | extend TiMatches = iff(isnotempty(FqdnTi), array_concat(pack_array(strcat(Fqdn, " (", FqdnTi, ")")), TiUrlMatches), TiUrlMatches)
+  | extend SourceHostIp = tostring(SourceHosts[0]), ThreatIntelMatch = strcat_array(TiMatches, "; ")
   | project TimeGenerated = LastSeen, Firewall, Fqdn, SourceHostIp, Requests, Categories, Urls, Tld, SuspiciousTld, LongLabel, ThreatIntelMatch
 false_positives:
   - New software updates, SaaS tenants and content delivery hostnames reached for the first time. Exclude

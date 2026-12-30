@@ -7,7 +7,7 @@ description: >-
   Active Directory rules. The rule Windows Event Log Cleared or Disabled by Command covers the
   same intent through Defender for Endpoint process events.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -48,6 +48,8 @@ event_grouping: AlertPerResult
 query: |
   SecurityEvent
   | where TimeGenerated > ago(25m)
+  // Alert once: only events ingested since the last 15-minute run.
+  | where ingestion_time() > ago(15m)
   | where (EventID == 1102 and EventSourceName =~ "Microsoft-Windows-Eventlog")
       or (EventID == 4719 and coalesce(AuditPolicyChanges, EventData) has_any ("8448", "8450"))  // %%8448 success removed, %%8450 failure removed
   | extend Actor = coalesce(SubjectUserName, extract(@'Name="SubjectUserName">([^<]*)<', 1, EventData), extract(@"<SubjectUserName>([^<]*)<", 1, EventData), Account)

@@ -1,13 +1,15 @@
 id: 70505570-8533-5cc4-b722-a25ba53b7641
 name: Azure SQL Firewall Opened or Security Auditing Changed
 description: 'Detects changes to Azure SQL Server firewall rules, auditing policies, Defender for SQL
-  alert policies or server administrators. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+  alert policies or server administrators. If a threat intelligence feed writes to ThreatIntelIndicators,
+  an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM
+  controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -15,7 +17,27 @@ tactics:
 relevantTechniques:
 - T1562.007
 - T1562.008
-query: 'AzureActivity
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AzureActivity
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationNameValue in~ ("Microsoft.Sql/servers/firewallRules/write", "Microsoft.Sql/servers/auditingSettings/write",
   "Microsoft.Sql/servers/databases/auditingSettings/write", "Microsoft.Sql/servers/securityAlertPolicies/write",
@@ -23,11 +45,22 @@ query: 'AzureActivity
 
   | where ActivityStatusValue in~ ("Success", "Succeeded")
 
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
-  ResourceId, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+  Caller, "")
+
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId,
+  ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -36,8 +69,16 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

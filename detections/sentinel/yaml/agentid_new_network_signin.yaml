@@ -2,7 +2,8 @@ id: abd1a44a-d517-504f-b5c6-383cc4c55fc8
 name: AI Agent Signed In From a New Network
 description: 'Detects an established agent identity signing in from an autonomous system it has not used
   in the previous 14 days. Hosted agents normally run from a stable network, so a new one can mean a stolen
-  blueprint credential. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+  blueprint credential. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -16,16 +17,24 @@ tactics:
 - DefenseEvasion
 relevantTechniques:
 - T1078.004
-query: "let AgentSignIns = AADServicePrincipalSignInLogs\n    | where TimeGenerated > ago(14d)\n    |\
-  \ extend AgentInfo = parse_json(Agent)\n    | where tostring(AgentInfo.agentType) in~ (\"agenticAppInstance\"\
-  , \"AgentIdentity\")\n    | where ResultType == \"0\" and isnotempty(AutonomousSystemNumber);\nlet Established\
-  \ = AgentSignIns\n    | where TimeGenerated < ago(7d)\n    | summarize by ServicePrincipalId;\nlet KnownNetworks\
-  \ = AgentSignIns\n    | where TimeGenerated < ago(1h)\n    | summarize by ServicePrincipalId, AutonomousSystemNumber;\n\
-  AgentSignIns\n| where TimeGenerated > ago(1h)\n| where ServicePrincipalId in (Established)\n| join kind=leftanti\
-  \ KnownNetworks on ServicePrincipalId, AutonomousSystemNumber\n| summarize SignIns = count(), IPAddresses\
-  \ = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20) by ServicePrincipalName,\
-  \ ServicePrincipalId, AutonomousSystemNumber\n"
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet AgentSignIns = AADServicePrincipalSignInLogs\n    | where\
+  \ TimeGenerated > ago(14d)\n    | extend AgentInfo = parse_json(Agent)\n    | where tostring(AgentInfo.agentType)\
+  \ in~ (\"agenticAppInstance\", \"AgentIdentity\")\n    | where ResultType == \"0\" and isnotempty(AutonomousSystemNumber);\n\
+  let Established = AgentSignIns\n    | where TimeGenerated < ago(7d)\n    | summarize by ServicePrincipalId;\n\
+  let KnownNetworks = AgentSignIns\n    | where TimeGenerated < ago(1h)\n    | summarize by ServicePrincipalId,\
+  \ AutonomousSystemNumber;\nAgentSignIns\n| where TimeGenerated > ago(1h)\n| where ServicePrincipalId\
+  \ in (Established)\n| join kind=leftanti KnownNetworks on ServicePrincipalId, AutonomousSystemNumber\n\
+  | extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| summarize SignIns\
+  \ = count(), IPAddresses = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), TIMatches\
+  \ = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 5)\
+  \ by ServicePrincipalName, ServicePrincipalId, AutonomousSystemNumber\n| extend ThreatIntelMatch = strcat_array(TIMatches,\
+  \ \", \")\n| project-away TIMatches\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -35,3 +44,9 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: ServicePrincipalName
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: ServicePrincipalId
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

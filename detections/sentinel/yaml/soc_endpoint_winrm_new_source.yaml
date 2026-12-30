@@ -23,11 +23,13 @@ query: "let WinRm = DeviceNetworkEvents\n    | where TimeGenerated > ago(14d)\n 
   \ in (5985, 5986) and ActionType in (\"ConnectionSuccess\", \"ConnectionAttempt\") and RemoteIP !in\
   \ (\"127.0.0.1\", \"::1\");\nlet KnownSources = WinRm | where TimeGenerated < ago(75m) | distinct DeviceId;\n\
   WinRm\n| where TimeGenerated > ago(75m) and DeviceId !in (KnownSources)\n| summarize StartTime = min(TimeGenerated),\
-  \ EndTime = max(TimeGenerated), Targets = dcount(RemoteIP), TargetList = make_set(coalesce(RemoteUrl,\
-  \ RemoteIP), 50),\n    Processes = make_set(InitiatingProcessFileName, 10), Commands = make_set(InitiatingProcessCommandLine,\
-  \ 10)\n    by DeviceId, DeviceName, AccountName = InitiatingProcessAccountName\n| where Targets >= 3\n\
-  | extend SampleTargets = strcat_array(array_slice(TargetList, 0, 9), \", \")\n"
-version: 1.0.0
+  \ EndTime = max(TimeGenerated), LastIngested = max(ingestion_time()), Targets = dcount(RemoteIP), TargetList\
+  \ = make_set(coalesce(RemoteUrl, RemoteIP), 50),\n    Processes = make_set(InitiatingProcessFileName,\
+  \ 10), Commands = make_set(InitiatingProcessCommandLine, 10)\n    by DeviceId, DeviceName, AccountName\
+  \ = InitiatingProcessAccountName\n// Alert once: the fan-out must include connections ingested since\
+  \ the last hourly run.\n| where Targets >= 3 and LastIngested > ago(1h)\n| extend SampleTargets = strcat_array(array_slice(TargetList,\
+  \ 0, 9), \", \"), SampleCommand = tostring(Commands[0])\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -41,6 +43,10 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: SampleCommand
 customDetails:
   Targets: Targets
   SampleTargets: SampleTargets

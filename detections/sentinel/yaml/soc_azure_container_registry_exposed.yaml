@@ -6,13 +6,15 @@ description: 'Detects changes that let someone push or pull images outside norma
   scoped token or scope map is written, when an image is imported, and when a webhook is written. A planted
   image in a trusted registry runs wherever that image is deployed. Changes by the identities in ApprovedCallers,
   such as a platform pipeline, are ignored. Credential listing is covered by the Service Keys or Connection
-  Strings Listed by a New Caller rule. ISM controls: ISM-0580, ISM-1405.'
+  Strings Listed by a New Caller rule. If a threat intelligence feed writes to ThreatIntelIndicators,
+  an indicator matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM
+  controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -21,30 +23,39 @@ relevantTechniques:
 - T1525
 - T1098.001
 query: "// Add platform pipelines that manage registries and import base images.\nlet ApprovedCallers\
-  \ = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.ContainerRegistry/registries/write\"\
-  , \"Microsoft.ContainerRegistry/registries/regenerateCredential/action\", \"Microsoft.ContainerRegistry/registries/tokens/write\"\
-  , \"Microsoft.ContainerRegistry/registries/scopeMaps/write\", \"Microsoft.ContainerRegistry/registries/importImage/action\"\
-  , \"Microsoft.ContainerRegistry/registries/webhooks/write\")\n| extend Details = todynamic(Properties)\n\
-  | extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend\
-  \ Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n\
-  // The request body is often only in the Start record, and the outcome only in a later one, so read\
-  \ them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt =\
-  \ minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller,\
-  \ isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId\
-  \ = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody,\
-  \ isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the\
-  \ hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n\
-  | extend Req = replace_regex(RequestBody, @'[\\\\\" ]', \"\"), Operation = tolower(OperationNameValue)\n\
-  | extend Change = case(\n    Operation endswith \"registries/write\" and Req contains \"adminUserEnabled:true\"\
-  , \"Admin user enabled\",\n    Operation endswith \"registries/write\" and Req contains \"anonymousPullEnabled:true\"\
-  , \"Anonymous pull enabled\",\n    Operation endswith \"registries/write\" and Req contains \"publicNetworkAccess:Enabled\"\
-  , \"Public network access enabled\",\n    Operation endswith \"registries/write\", \"\",\n    Operation\
-  \ has \"regenerateCredential\", \"Registry credential regenerated\",\n    Operation has \"tokens\",\
-  \ \"Repository token written\",\n    Operation has \"scopeMaps\", \"Scope map written\",\n    Operation\
-  \ has \"importImage\", \"Image imported\",\n    \"Webhook written\")\n| where isnotempty(Change)\n|\
-  \ project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,\
-  \ ResourceId, CorrelationId\n"
-version: 1.0.0
+  \ = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where\
+  \ ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAzureActivity\n| where TimeGenerated > ago(1d)\n| where OperationNameValue\
+  \ in~ (\"Microsoft.ContainerRegistry/registries/write\", \"Microsoft.ContainerRegistry/registries/regenerateCredential/action\"\
+  , \"Microsoft.ContainerRegistry/registries/tokens/write\", \"Microsoft.ContainerRegistry/registries/scopeMaps/write\"\
+  , \"Microsoft.ContainerRegistry/registries/importImage/action\", \"Microsoft.ContainerRegistry/registries/webhooks/write\"\
+  )\n| extend Details = todynamic(Properties)\n| extend RequestBody = coalesce(tostring(Details.requestbody),\
+  \ tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"\
+  ), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome\
+  \ only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded),\
+  \ CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue),\
+  \ Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)),\
+  \ SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody =\
+  \ take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n\
+  // Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n|\
+  \ where Caller !in~ (ApprovedCallers)\n| extend Req = replace_regex(RequestBody, @'[\\\\\" ]', \"\"\
+  ), Operation = tolower(OperationNameValue)\n| extend Change = case(\n    Operation endswith \"registries/write\"\
+  \ and Req contains \"adminUserEnabled:true\", \"Admin user enabled\",\n    Operation endswith \"registries/write\"\
+  \ and Req contains \"anonymousPullEnabled:true\", \"Anonymous pull enabled\",\n    Operation endswith\
+  \ \"registries/write\" and Req contains \"publicNetworkAccess:Enabled\", \"Public network access enabled\"\
+  ,\n    Operation endswith \"registries/write\", \"\",\n    Operation has \"regenerateCredential\", \"\
+  Registry credential regenerated\",\n    Operation has \"tokens\", \"Repository token written\",\n  \
+  \  Operation has \"scopeMaps\", \"Scope map written\",\n    Operation has \"importImage\", \"Image imported\"\
+  ,\n    \"Webhook written\")\n| where isnotempty(Change)\n| extend IpKey = tolower(CallerIpAddress)\n\
+  | lookup kind=leftouter Indicators on IpKey\n// Caller is an object ID for service principals and managed\
+  \ identities, and a UPN for users.\n| extend CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\"\
+  , Caller, \"\")\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated,\
+  \ Change, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup,\
+  \ ResourceId, CorrelationId, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -53,7 +64,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address
@@ -65,5 +78,6 @@ entityMappings:
 customDetails:
   Change: Change
   Operation: OperationNameValue
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

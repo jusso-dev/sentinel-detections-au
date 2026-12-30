@@ -8,7 +8,7 @@ description: Detects Azure Firewall network rules allowing a private address to 
   destination is added to ThreatIntelMatch and used as the primary destination; the rule fires either way.
   Tune RiskyOutbound and exclude approved partner destinations.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -62,24 +62,18 @@ query: |
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
-  let Results = materialize(AZFWNetworkRule
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
+  AZFWNetworkRule
   | where TimeGenerated > ago(1h)
   | where Action =~ "Allow"
   | where DestinationPort in (RiskyOutbound)
-  | where ipv4_is_private(SourceIp) and not(ipv4_is_private(DestinationIp))
+  | where ipv4_is_private(SourceIp) and not(coalesce(ipv4_is_private(DestinationIp), false))
   | where DestinationIp !in (ApprovedDestinations)
-  | summarize Connections = count(), DestinationCount = dcount(DestinationIp), Destinations = make_set(DestinationIp, 20), Ports = make_set(DestinationPort, 10), Rules = make_set(strcat(RuleCollection, "/", Rule), 5), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp, Protocol
-  | serialize RowId = row_number());
-  let TiHits = Results
-  | mv-expand IpKey = Destinations to typeof(string)
-  | extend IpKey = tolower(IpKey)
-  | join kind=inner Indicators on IpKey
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-  Results
-  | lookup kind=leftouter TiHits on RowId
-  | extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(Destinations[0]))
+  | extend IpKey = tolower(DestinationIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize Connections = count(), DestinationCount = dcount(DestinationIp), Destinations = make_set(DestinationIp, 20), Ports = make_set(DestinationPort, 10), Rules = make_set(strcat(RuleCollection, "/", Rule), 5), TiDests = make_set_if(DestinationIp, isnotempty(TiIds), 10), TiMatches = make_set_if(strcat(DestinationIp, " (", TiIds, ")"), isnotempty(TiIds), 10), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp, Protocol
+  | extend PrimaryDestinationIp = iff(array_length(TiDests) > 0, tostring(TiDests[0]), tostring(Destinations[0])), ThreatIntelMatch = strcat_array(TiMatches, "; ")
   | project TimeGenerated = LastSeen, Firewall, SourceIp, Protocol, Connections, DestinationCount, PrimaryDestinationIp, Destinations, Ports, Rules, ThreatIntelMatch
 false_positives:
   - Approved SFTP or SSH transfers to partners, and managed database or directory services reached over

@@ -1,5 +1,5 @@
 rule: detections/rules/soc_network_waf_bulk_scraping.yaml
-now: '2026-12-01T04:00:00Z'
+now: '2026-12-01T04:20:00Z'
 positive_cases:
   - name: One client downloads far more than any normal client
     tables:
@@ -38,4 +38,42 @@ negative_cases:
           RequestUri: /images/os-{i}.iso
           HttpStatus: 200
           SentBytes: 200000000
+          _repeat: 10
+  - name: Same surge in the hour the previous run already checked
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-11-28T10:00:00Z'
+          ClientIp: 203.0.113.{i}
+          Host: files.contoso.example
+          RequestUri: /docs/report.pdf
+          HttpStatus: 200
+          SentBytes: 5000000
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 20
+        - TimeGenerated: '2026-12-01T02:20:00Z'
+          ClientIp: 198.51.100.150
+          Host: files.contoso.example
+          RequestUri: /docs/archive-{i}.zip
+          HttpStatus: 200
+          SentBytes: 200000000
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 10
+  - name: Same surge in the current hour, which is not complete yet
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-11-28T10:00:00Z'
+          ClientIp: 203.0.113.{i}
+          Host: files.contoso.example
+          RequestUri: /docs/report.pdf
+          HttpStatus: 200
+          SentBytes: 5000000
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 20
+        - TimeGenerated: '2026-12-01T04:05:00Z'
+          ClientIp: 198.51.100.150
+          Host: files.contoso.example
+          RequestUri: /docs/archive-{i}.zip
+          HttpStatus: 200
+          SentBytes: 200000000
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
           _repeat: 10

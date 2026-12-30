@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "High-Privilege Application Permission Granted",
-        "description": "Detects an application permission that can take over the tenant or read all mail and files being granted to a service principal. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "description": "Detects an application permission that can take over the tenant or read all mail and files being granted to a service principal. High-Privilege Permission or Entra Role Granted to a Service Principal (workload_privileged_grant) covers the same grants with more context. Enable one or the other, not both. High-Risk OAuth Permission Consent Granted in Microsoft Entra ID (identity_ai_high_risk_oauth_consent) also alerts on app role assignments that carry Mail.Read, Files.Read.All, Directory.ReadWrite.All or RoleManagement.ReadWrite.Directory, so the same grant can alert in both. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": true,
-        "query": "AuditLogs\n| where OperationName in~ (\"Add app role assignment to service principal\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| where tostring(TargetResources) has_any (\"RoleManagement.ReadWrite.Directory\", \"AppRoleAssignment.ReadWrite.All\", \"Application.ReadWrite.All\", \"Directory.ReadWrite.All\", \"PrivilegedAccess.ReadWrite.AzureADGroup\", \"Policy.ReadWrite.ConditionalAccess\", \"UserAuthenticationMethod.ReadWrite.All\", \"Mail.ReadWrite\", \"Mail.Read\", \"Mail.Send\", \"Files.ReadWrite.All\", \"Files.Read.All\", \"Sites.FullControl.All\", \"full_access_as_app\", \"Exchange.ManageAsApp\")\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in~ (\"Add app role assignment to service principal\")\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)\n| where tostring(TargetResources) has_any (\"RoleManagement.ReadWrite.Directory\", \"AppRoleAssignment.ReadWrite.All\", \"Application.ReadWrite.All\", \"Directory.ReadWrite.All\", \"PrivilegedAccess.ReadWrite.AzureADGroup\", \"Policy.ReadWrite.ConditionalAccess\", \"UserAuthenticationMethod.ReadWrite.All\", \"Mail.ReadWrite\", \"Mail.Read\", \"Mail.Send\", \"Files.ReadWrite.All\", \"Files.Read.All\", \"Sites.FullControl.All\", \"full_access_as_app\", \"Exchange.ManageAsApp\")\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Target, TargetResources, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -53,6 +53,9 @@
         "subTechniques": [
           "T1098.003"
         ],
+        "customDetails": {
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -60,6 +63,10 @@
               {
                 "identifier": "FullName",
                 "columnName": "InitiatingUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "InitiatingUserId"
               }
             ]
           },

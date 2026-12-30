@@ -10,14 +10,16 @@ description: >-
   sign-ins are both read. Expect some alerts from genuine new device enrolments that touch
   Microsoft Graph, and compare the resources, user agents and operating systems with normal
   enrolment activity before escalating.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: SingleAlert
@@ -37,6 +39,7 @@ ism_controls:
 tables:
   - SigninLogs
   - AADNonInteractiveUserSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -61,7 +64,17 @@ custom_details:
   Countries: CountryList
   UserAgents: UserAgentList
   OperatingSystems: OsList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let BypassClients = dynamic([
       "9ba1a5c7-f17a-4de9-a1f1-6178c8d51223", // Microsoft Intune Company Portal
       "29d9ed98-a469-4536-ade2-f981bc1d605e", // Microsoft Authentication Broker
@@ -75,7 +88,10 @@ query: |
   | where ResultType == "0"
   | where AppId in (BypassClients)
   | where ResourceDisplayName !in~ (EnrollmentResources)
+  | where TimeGenerated > ago(1h)
   | where isempty(tostring(Dev.deviceId)) or tostring(Dev.isCompliant) != "true"
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
   | summarize
       TimeGenerated = max(TimeGenerated),
       Tokens = count(),
@@ -83,10 +99,11 @@ query: |
       IPs = make_set(IPAddress, 10),
       Countries = make_set(Country, 5),
       UAs = make_set(UserAgent, 5),
-      Os = make_set(tostring(Dev.operatingSystem), 5)
+      Os = make_set(tostring(Dev.operatingSystem), 5),
+      ThreatIntelHits = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5)
       by UserPrincipalName, AppDisplayName
   | extend PrimaryIP = tostring(IPs[0]), ResourceList = strcat_array(Resources, ", "), CountryList = strcat_array(Countries, ", "),
-      UserAgentList = strcat_array(UAs, " | "), OsList = strcat_array(Os, ", ")
+      UserAgentList = strcat_array(UAs, " | "), OsList = strcat_array(Os, ", "), ThreatIntelMatch = strcat_array(ThreatIntelHits, ", ")
   | order by Tokens desc
 false_positives:
   - New Windows, macOS, iOS or Android devices enrolling in Intune, which call Microsoft Graph during set-up.
@@ -96,3 +113,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-device-compliance
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
   - https://attack.mitre.org/techniques/T1528/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

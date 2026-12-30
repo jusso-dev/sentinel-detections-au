@@ -21,7 +21,7 @@
         "description": "Detects tunnelling tools that publish an internal service or proxy traffic through the device. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
         "severity": "High",
         "enabled": false,
-        "query": "DeviceProcessEvents\n| where (FileName in~ (\"ngrok.exe\", \"cloudflared.exe\", \"chisel.exe\", \"frpc.exe\", \"plink.exe\", \"ligolo-ng.exe\", \"gost.exe\", \"devtunnel.exe\") and ProcessCommandLine has_any (\"tunnel\", \"tcp\", \"http\", \"client\", \"server\", \"-R\", \"-connect\", \"-L\", \"-c\", \"host\"))\n    or ProcessCommandLine has_all (\"chisel\", \"client\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where (FileName in~ (\"ngrok.exe\", \"cloudflared.exe\", \"chisel.exe\", \"frpc.exe\", \"plink.exe\", \"ligolo-ng.exe\", \"gost.exe\", \"devtunnel.exe\") and ProcessCommandLine has_any (\"tunnel\", \"tcp\", \"http\", \"client\", \"server\", \"-R\", \"-connect\", \"-L\", \"-c\", \"host\"))\n    or ProcessCommandLine has_all (\"chisel\", \"client\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -66,6 +66,14 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              },
+              {
+                "identifier": "Sid",
+                "columnName": "AccountSid"
               }
             ]
           },
@@ -75,6 +83,10 @@
               {
                 "identifier": "Name",
                 "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
               }
             ]
           },
@@ -84,6 +96,19 @@
               {
                 "identifier": "CommandLine",
                 "columnName": "ProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
               }
             ]
           }

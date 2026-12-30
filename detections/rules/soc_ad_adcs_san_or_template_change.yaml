@@ -10,7 +10,7 @@ description: >-
   does not appear in these attributes, so pair this rule with First Certificate-Based Kerberos
   Logon for an Account.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -39,6 +39,8 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
   - entity_type: Host
     field_mappings:
       - identifier: FullName
@@ -52,6 +54,8 @@ event_grouping: AlertPerResult
 query: |
   SecurityEvent
   | where TimeGenerated > ago(75m)
+  // Alert once: only events ingested since the last hourly run.
+  | where ingestion_time() > ago(1h)
   | where EventID in (4886, 4887, 4899, 4900)
   | extend RequestAttributes = coalesce(Attributes, extract(@'Name="Attributes">([^<]*)<', 1, EventData)), RequestedBy = coalesce(Requester, extract(@'Name="Requester">([^<]*)<', 1, EventData), SubjectUserName),
       Template = coalesce(TemplateInternalName, extract(@'Name="TemplateInternalName">([^<]*)<', 1, EventData))
@@ -63,7 +67,8 @@ query: |
   | where isnotempty(Finding)
   | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Issued = countif(EventID == 4887), RequestAttributes = make_set(RequestAttributes, 10)
       by Finding, RequestedBy, Template, CertificateAuthority = Computer
-  | extend AccountName = tostring(split(RequestedBy, "\\")[-1])
+  | extend AccountName = tostring(split(RequestedBy, "\\")[-1]),
+      AccountDomain = iff(array_length(split(RequestedBy, "\\")) > 1, tostring(split(RequestedBy, "\\")[0]), "")
 false_positives:
   - Planned certificate template changes by PKI administrators.
   - Certificate authorities where administrators deliberately accept requester-supplied names. Remove EDITF_ATTRIBUTESUBJECTALTNAME2 instead of excluding them.

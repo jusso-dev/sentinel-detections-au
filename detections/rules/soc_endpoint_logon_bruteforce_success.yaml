@@ -2,7 +2,7 @@ id: ba709fa2-06c5-50f8-837f-0e998efba0cb
 name: Device Logon Brute Force Followed by Success
 description: Detects many failed logons to a device from one address that end in a successful logon.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -36,15 +36,19 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: RemoteIP
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SuccessAccount
 defender_xdr:
   recommended_actions: Isolate the source, reset the account that logged on, and review what it did
     on the device.
 query: |
   DeviceLogonEvents
   | where isnotempty(RemoteIP) and LogonType in ("Network", "RemoteInteractive")
-  | summarize Failures = countif(ActionType == "LogonFailed"), LastSuccess = maxif(Timestamp, ActionType == "LogonSuccess"), FirstFailure = minif(Timestamp, ActionType == "LogonFailed"), Accounts = make_set(AccountName, 25), arg_max(Timestamp, ReportId) by DeviceId, DeviceName, RemoteIP
+  | summarize Failures = countif(ActionType == "LogonFailed"), LastSuccess = maxif(Timestamp, ActionType == "LogonSuccess"), FirstFailure = minif(Timestamp, ActionType == "LogonFailed"), Accounts = make_set(AccountName, 25), SuccessAccount = take_anyif(AccountName, ActionType == "LogonSuccess"), arg_max(Timestamp, ReportId) by DeviceId, DeviceName, RemoteIP
   | where Failures >= 20 and LastSuccess > FirstFailure
-  | project Timestamp, ReportId, DeviceId, DeviceName, RemoteIP, Failures, FirstFailure, LastSuccess, Accounts
+  | project Timestamp, ReportId, DeviceId, DeviceName, RemoteIP, Failures, FirstFailure, LastSuccess, SuccessAccount, Accounts
 false_positives:
   - Vulnerability scanners and services with an old password.
 references:

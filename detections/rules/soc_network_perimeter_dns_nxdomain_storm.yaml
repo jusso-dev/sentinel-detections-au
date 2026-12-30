@@ -3,12 +3,12 @@ name: Burst of Failed DNS Lookups From One Client (Possible DGA Malware)
 description: Detects one client receiving 200 or more NXDOMAIN (name does not exist) answers in an hour,
   for at least half of its lookups and across 100 or more different names. Malware that uses a domain
   generation algorithm tries hundreds of random names until it finds the one its operator registered,
-  which produces this burst of failures. The rule reads DNS server logs normalised to ASimDnsActivityLogs
-  and Azure Firewall DNS proxy logs (AZFWDnsQuery). If a threat intelligence feed writes to
-  ThreatIntelIndicators, sample names that match an indicator are added to ThreatIntelMatch; the rule
-  fires either way.
+  which produces this burst of failures. The rule reads DNS server logs normalised to
+  ASimDnsActivityLogs and Azure Firewall DNS proxy logs (AZFWDnsQuery). If a threat intelligence feed
+  writes to ThreatIntelIndicators, any queried name that matches an indicator is added to
+  ThreatIntelMatch and used as the primary domain; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -65,10 +65,10 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("domain-name:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | distinct DomainKey = tolower(ObservableValue);
-  let TiDomains = toscalar(Indicators | summarize make_set(DomainKey));
+  | summarize IndicatorIds = make_set(Id, 5) by DomainKey = tolower(ObservableValue)
+  | project DomainKey, TiIds = strcat_array(IndicatorIds, ",");
   union isfuzzy=true
       (ASimDnsActivityLogs
       | where TimeGenerated > ago(1h)
@@ -79,21 +79,24 @@ query: |
       | project TimeGenerated, ClientIP = SourceIp, QueryName, ResponseCode,
           LogSource = "Azure Firewall DNS proxy", ResourceId = _ResourceId)
   | extend QueryName = tolower(trim_end(@"\.", QueryName))
+  | extend DomainKey = QueryName
+  | lookup kind=leftouter Indicators on DomainKey
   | summarize
       TimeGenerated = max(TimeGenerated),
       Queries = count(),
       NxDomain = countif(ResponseCode =~ "NXDOMAIN"),
       DistinctNames = dcount(QueryName),
       Samples = make_set_if(QueryName, ResponseCode =~ "NXDOMAIN", 10),
+      TiDomains = make_set_if(QueryName, isnotempty(TiIds), 10),
+      TiMatches = make_set_if(strcat(QueryName, " (", TiIds, ")"), isnotempty(TiIds), 10),
       LogSources = make_set(LogSource, 2),
       Firewall = take_anyif(ResourceId, LogSource == "Azure Firewall DNS proxy")
       by ClientIP
   | extend NxRatio = round(todouble(NxDomain) / Queries, 2)
   | where NxDomain >= 200 and NxRatio >= 0.5 and DistinctNames >= 100
-  | extend TiHits = set_intersect(Samples, TiDomains)
   | extend
-      PrimaryDomain = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Samples[0])),
-      ThreatIntelMatch = strcat_array(TiHits, ", "),
+      PrimaryDomain = iff(array_length(TiDomains) > 0, tostring(TiDomains[0]), tostring(Samples[0])),
+      ThreatIntelMatch = strcat_array(TiMatches, "; "),
       LogSourceList = strcat_array(LogSources, ", ")
   | project TimeGenerated, ClientIP, Queries, NxDomain, NxRatio, DistinctNames, PrimaryDomain, Samples, LogSourceList, Firewall, ThreatIntelMatch
 false_positives:

@@ -4,14 +4,15 @@ description: 'Detects one user or application calling Microsoft Graph to list mo
   types in an hour, as reconnaissance tools such as AzureHound and ROADtools do. Applications need 500
   requests, because sync and governance products read the directory all the time. A scripting client such
   as python-requests needs only four object types. Add approved applications to ExemptApps. Directory
-  Reconnaissance Tool Calling Microsoft Graph covers tools that name themselves in the user agent. ISM
-  controls: ISM-0580, ISM-1405, ISM-1228.'
+  Reconnaissance Tool Calling Microsoft Graph covers tools that name themselves in the user agent. If
+  a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -19,8 +20,26 @@ tactics:
 relevantTechniques:
 - T1087.004
 - T1069.003
-query: '// Application ids of approved directory readers, such as sync or governance products. Left empty
-  on purpose.
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  // Application ids of approved directory readers, such as sync or governance products. Left empty on
+  purpose.
 
   let ExemptApps = dynamic([]);
 
@@ -30,6 +49,8 @@ query: '// Application ids of approved directory readers, such as sync or govern
   "roadrecon", "graphrunner"]);
 
   MicrosoftGraphActivityLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where RequestMethod =~ "GET" and ResponseStatusCode == 200
 
@@ -59,11 +80,15 @@ query: '// Application ids of approved directory readers, such as sync or govern
   | where (CallerType == "User" and ObjectTypes >= 6 and Requests >= 50) or (CallerType == "Application"
   and ObjectTypes >= 6 and Requests >= 500) or (ScriptedClient and ObjectTypes >= 4 and Requests >= 50)
 
+  | extend IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | project TimeGenerated = LastSeen, CallerType, UserId, ServicePrincipalId, AppId, IPAddress, ObjectTypes,
-  Types = strcat_array(Types, ", "), Requests, ScriptedClient, UserAgents
+  Types = strcat_array(Types, ", "), Requests, ScriptedClient, UserAgents, ThreatIntelMatch
 
   '
-version: 1.1.0
+version: 1.1.1
 entityMappings:
 - entityType: Account
   fieldMappings:
@@ -85,3 +110,4 @@ customDetails:
   Requests: Requests
   ScriptedClient: ScriptedClient
   UserAgents: UserAgents
+  ThreatIntelMatch: ThreatIntelMatch

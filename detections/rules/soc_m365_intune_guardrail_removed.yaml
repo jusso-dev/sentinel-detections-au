@@ -6,7 +6,7 @@ description: >-
   changes often come before a mass action, or they weaken the device checks that Conditional Access
   relies on. Confirm the change with the administrator and the change record.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -41,6 +41,8 @@ event_grouping: AlertPerResult
 query: |
   IntuneAuditLogs
   | where TimeGenerated > ago(75m)
+  // Alert once: only events ingested since the last hourly run.
+  | where ingestion_time() > ago(1h)
   | extend Finding = case(
       OperationName contains "OperationApproval", "Multi Admin Approval policy or request changed",
       OperationName matches regex @"(?i)Role(Assignment|Definition)", "Intune admin role changed",

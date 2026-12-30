@@ -5,8 +5,10 @@ description: 'Detects an administrator resetting a user''s password or registeri
   signed in from in the previous 14 days. This is the pattern of a helpdesk social engineering attack,
   where the caller convinces the service desk to reset an account and then signs in from their own infrastructure.
   New starters with no sign-in history alert on their first sign-in; suppress the rule for bulk onboarding
-  if needed. The same reset can alert on more than one hourly run while the four hour window is open.
-  ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650, ISM-1228.'
+  if needed. Each new address alerts once per reset, in the hourly run where its first sign-in after the
+  reset arrives; another new address later in the four hour window raises its own alert. If a threat intelligence
+  feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires
+  either way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -21,22 +23,34 @@ tactics:
 relevantTechniques:
 - T1098
 - T1078.004
-query: "let Resets = AuditLogs\n| where TimeGenerated > ago(5h)\n| where OperationName in~ (\"Reset password\
-  \ (by admin)\", \"Admin registered security info\", \"Reset user password\")\n| where Result =~ \"success\"\
-  \n| extend TargetUser = tolower(tostring(TargetResources[0].userPrincipalName)), Actor = tostring(InitiatedBy.user.userPrincipalName)\n\
-  | project ResetTime = TimeGenerated, TargetUser, Actor, ResetOperation = OperationName;\nlet KnownIPs\
-  \ = SigninLogs\n| where TimeGenerated between (ago(14d) .. ago(5h))\n| where ResultType == \"0\"\n|\
-  \ summarize KnownIPs = make_set(IPAddress, 500) by TargetUser = tolower(UserPrincipalName);\nSigninLogs\n\
-  | where TimeGenerated > ago(5h)\n| where ResultType == \"0\"\n| extend TargetUser = tolower(UserPrincipalName)\n\
-  | join kind=inner Resets on TargetUser\n| where TimeGenerated between (ResetTime .. (ResetTime + 4h))\n\
-  | join kind=leftouter KnownIPs on TargetUser\n| where isnull(KnownIPs) or not(set_has_element(KnownIPs,\
-  \ IPAddress))\n| summarize FirstSignIn = min(TimeGenerated), IPs = make_set(IPAddress, 10), Apps = make_set(AppDisplayName,\
-  \ 10),\n    Countries = make_set(tostring(LocationDetails.countryOrRegion), 5), TargetUserId = take_any(UserId)\n\
-  \    by TargetUser, ResetTime, Actor, ResetOperation\n| extend PrimaryIP = tostring(IPs[0]), IPList\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet Resets = AuditLogs\n| where TimeGenerated > ago(5h)\n\
+  | where OperationName in~ (\"Reset password (by admin)\", \"Admin registered security info\", \"Reset\
+  \ user password\")\n| where Result =~ \"success\"\n| extend TargetUser = tolower(tostring(TargetResources[0].userPrincipalName)),\
+  \ Actor = tostring(InitiatedBy.user.userPrincipalName)\n| project ResetTime = TimeGenerated, TargetUser,\
+  \ Actor, ResetOperation = OperationName;\nlet KnownIPs = SigninLogs\n| where TimeGenerated between (ago(14d)\
+  \ .. ago(5h))\n| where ResultType == \"0\"\n| summarize KnownIPs = make_set(IPAddress, 500) by TargetUser\
+  \ = tolower(UserPrincipalName);\nlet NewIPSignIns = materialize(SigninLogs\n| where TimeGenerated >\
+  \ ago(5h)\n| where ResultType == \"0\"\n| extend TargetUser = tolower(UserPrincipalName), IngestedAt\
+  \ = ingestion_time()\n| join kind=inner Resets on TargetUser\n| where TimeGenerated between (ResetTime\
+  \ .. (ResetTime + 4h))\n| join kind=leftouter KnownIPs on TargetUser\n| where isnull(KnownIPs) or not(set_has_element(KnownIPs,\
+  \ IPAddress)));\n// Alert on a new address only in the run where its first sign-in after the reset arrived.\n\
+  let FirstArrivals = NewIPSignIns\n| summarize FirstIngested = min(IngestedAt) by TargetUser, ResetTime,\
+  \ IPAddress\n| where FirstIngested > ago(1h);\nNewIPSignIns\n| join kind=leftsemi FirstArrivals on TargetUser,\
+  \ ResetTime, IPAddress\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n\
+  | summarize FirstSignIn = min(TimeGenerated), IPs = make_set(IPAddress, 10), Apps = make_set(AppDisplayName,\
+  \ 10),\n    Countries = make_set(tostring(LocationDetails.countryOrRegion), 5), TargetUserId = take_any(UserId),\n\
+  \    TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch),\
+  \ 5)\n    by TargetUser, ResetTime, Actor, ResetOperation\n| extend PrimaryIP = tostring(IPs[0]), IPList\
   \ = strcat_array(IPs, \", \"), AppList = strcat_array(Apps, \", \"), CountryList = strcat_array(Countries,\
-  \ \", \")\n| project TimeGenerated = FirstSignIn, TargetUser, TargetUserId, Actor, ResetOperation, ResetTime,\
-  \ PrimaryIP, IPList, CountryList, AppList\n"
-version: 1.0.0
+  \ \", \"), ThreatIntelMatch = strcat_array(TIMatches, \", \")\n| project TimeGenerated = FirstSignIn,\
+  \ TargetUser, TargetUserId, Actor, ResetOperation, ResetTime, PrimaryIP, IPList, CountryList, AppList,\
+  \ ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -63,5 +77,6 @@ customDetails:
   IPAddresses: IPList
   Countries: CountryList
   Apps: AppList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: SingleAlert

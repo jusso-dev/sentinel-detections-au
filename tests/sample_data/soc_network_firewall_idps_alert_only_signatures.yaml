@@ -1,7 +1,7 @@
 rule: detections/rules/soc_network_firewall_idps_alert_only_signatures.yaml
 now: '2026-12-01T04:00:00Z'
 positive_cases:
-  - name: Medium severity signature in alert mode
+  - name: Medium severity signature in alert mode fired again since the previous run
     tables:
       AZFWIdpsSignature:
         - TimeGenerated: '2026-11-29T03:00:00Z'
@@ -14,7 +14,76 @@ positive_cases:
           Severity: 2
           Action: Alert
           _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+        - TimeGenerated: '2026-11-30T20:00:00Z'
+          SourceIp: 198.51.100.60
+          DestinationIp: 10.1.0.8
+          DestinationPort: 443
+          SignatureId: '2027865'
+          Description: SQL injection attempt
+          Category: Web Application Attack
+          Severity: 2
+          Action: Alert
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: Alert-mode signature from a threat intelligence source outside the first fifteen sources
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-11-30T20:00:00Z'
+          SourceIp: 198.51.100.{i}
+          DestinationIp: 10.1.0.8
+          DestinationPort: 443
+          SignatureId: '2027865'
+          Description: SQL injection attempt
+          Category: Web Application Attack
+          Severity: 2
+          Action: Alert
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+          _repeat: 15
+        - TimeGenerated: '2026-11-30T21:00:00Z'
+          SourceIp: 203.0.113.77
+          DestinationIp: 10.1.0.8
+          DestinationPort: 443
+          SignatureId: '2027865'
+          Description: SQL injection attempt
+          Category: Web Application Attack
+          Severity: 2
+          Action: Alert
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-29T03:00:00Z'
+          Id: ti-idps-1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.77
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
 negative_cases:
+  - name: Signature last fired before the previous daily run
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-11-29T03:00:00Z'
+          SourceIp: 198.51.100.60
+          DestinationIp: 10.1.0.8
+          DestinationPort: 443
+          SignatureId: '2027865'
+          Description: SQL injection attempt
+          Category: Web Application Attack
+          Severity: 2
+          Action: Alert
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: Late-arriving event already reported by the previous run
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-11-29T03:00:00Z'
+          SourceIp: 198.51.100.60
+          DestinationIp: 10.1.0.8
+          DestinationPort: 443
+          SignatureId: '2027865'
+          Description: SQL injection attempt
+          Category: Web Application Attack
+          Severity: 2
+          Action: Alert
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+          _IngestionTime: '2026-11-30T03:30:00Z'
   - name: Same signature already set to deny
     tables:
       AZFWIdpsSignature:

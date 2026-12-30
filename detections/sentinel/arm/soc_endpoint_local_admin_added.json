@@ -21,7 +21,7 @@
         "description": "Detects an account being added to the local Administrators group of a device. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": false,
-        "query": "DeviceEvents\n| where ActionType == \"UserAccountAddedToLocalGroup\"\n| where tostring(AdditionalFields) has_any (\"Administrators\", \"S-1-5-32-544\")\n| project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId",
+        "query": "DeviceEvents\n| where ActionType == \"UserAccountAddedToLocalGroup\"\n| where tostring(AdditionalFields) has_any (\"Administrators\", \"S-1-5-32-544\")\n| project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, MemberSid = AccountSid, AdditionalFields, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -69,6 +69,10 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
               }
             ]
           },
@@ -78,6 +82,24 @@
               {
                 "identifier": "Name",
                 "columnName": "FileName"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "InitiatingProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Sid",
+                "columnName": "MemberSid"
               }
             ]
           }

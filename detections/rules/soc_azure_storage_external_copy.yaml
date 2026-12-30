@@ -5,15 +5,16 @@ description: Detects blob copy operations between a storage account and a differ
   account taken from the request body. Copying straight from storage to storage keeps the data off the
   attacker's network and can move it to an account in another tenant, and an object replication policy
   keeps copying new data after the attacker leaves. Add your own storage account names to OwnAccounts
-  so internal copies do not alert.
+  so internal copies do not alert. If a threat intelligence feed writes to ThreatIntelIndicators, an
+  indicator matching the client address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P1D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -26,6 +27,7 @@ ism_controls:
 tables:
   - StorageBlobLogs
   - AzureActivity
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: IP
     field_mappings:
@@ -41,10 +43,20 @@ custom_details:
   SourceAccount: SrcAccount
   DestAccount: DstAccount
   Callers: CallerList
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   // Your own storage account names, so copies between them do not alert.
   let OwnAccounts = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Copies = StorageBlobLogs
   | where TimeGenerated > ago(1h)
   | where OperationName in ("CopyBlob", "StartCopyFromURL", "CopyBlobFromURL", "PutBlockFromURL", "PutBlobFromURL")
@@ -52,8 +64,9 @@ query: |
   | extend SrcAccount = tolower(tostring(split(tostring(parse_url(SourceUri).Host), ".")[0])), DstAccount = tolower(tostring(split(tostring(parse_url(coalesce(DestinationUri, Uri)).Host), ".")[0]))
   | where isnotempty(SrcAccount) and SrcAccount != DstAccount
   | where not(SrcAccount in (OwnAccounts) and DstAccount in (OwnAccounts))
-  | project TimeGenerated, AccountName, ResourceId = _ResourceId, Kind = "BlobCopy", SrcAccount, DstAccount, Caller = coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, AuthenticationType), ClientIp = tostring(split(CallerIpAddress, ":")[0]), Bytes = ContentLengthHeader;
+  | project TimeGenerated, AccountName, ResourceId = _ResourceId, Kind = "BlobCopy", SrcAccount, DstAccount, Caller = coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, AuthenticationType), ClientIp = case(CallerIpAddress startswith "[", extract("^\\[([^\\]]+)\\]", 1, CallerIpAddress), CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):", 1, CallerIpAddress), CallerIpAddress), Bytes = ContentLengthHeader;
   let Replication = AzureActivity
+  | where TimeGenerated > ago(1d)
   | where OperationNameValue =~ "Microsoft.Storage/storageAccounts/objectReplicationPolicies/write"
   | extend Details = todynamic(Properties)
   | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))
@@ -65,12 +78,15 @@ query: |
   | where not(tolower(tostring(split(DstAccount, "/")[-1])) in (OwnAccounts))
   | project TimeGenerated, AccountName, ResourceId, Kind = "ReplicationPolicy", SrcAccount, DstAccount, Caller, ClientIp, Bytes = long(null);
   union Copies, Replication
-  | summarize TimeGenerated = max(TimeGenerated), Events = count(), Bytes = sum(Bytes), Callers = make_set(Caller, 5), IPs = make_set(ClientIp, 5), ResourceId = take_any(ResourceId) by AccountName, Kind, SrcAccount, DstAccount
-  | extend PrimaryIP = tostring(IPs[0]), CallerList = strcat_array(Callers, ", ")
-  | project TimeGenerated, AccountName, ResourceId, Kind, SrcAccount, DstAccount, Events, Bytes, PrimaryIP, CallerList, IPs
+  | extend IpKey = tolower(ClientIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize TimeGenerated = max(TimeGenerated), Events = count(), Bytes = sum(Bytes), Callers = make_set(Caller, 5), IPs = make_set(ClientIp, 5), TIMatches = make_set_if(strcat(ClientIp, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), ResourceId = take_any(ResourceId) by AccountName, Kind, SrcAccount, DstAccount
+  | extend PrimaryIP = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), CallerList = strcat_array(Callers, ", ")
+  | project TimeGenerated, AccountName, ResourceId, Kind, SrcAccount, DstAccount, Events, Bytes, PrimaryIP, CallerList, IPs, ThreatIntelMatch
 false_positives:
   - Data migrations and disaster recovery copies between accounts that are not yet in OwnAccounts.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagebloblogs
   - https://learn.microsoft.com/en-us/azure/storage/blobs/object-replication-overview
   - https://attack.mitre.org/techniques/T1537/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

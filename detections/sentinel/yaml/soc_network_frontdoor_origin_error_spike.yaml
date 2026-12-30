@@ -35,7 +35,9 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
 
   let Access = materialize(AzureDiagnostics
 
@@ -67,15 +69,20 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where TimeGenerated > ago(1h)
 
+  | extend IpKey = tolower(ClientIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize ErrorClients = make_set_if(ClientIp, isnotempty(ClientIp) and IsError, 20), AllClients =
-  make_set_if(ClientIp, isnotempty(ClientIp), 20), Resource = take_any(Resource) by Hostname, Bin = bin(TimeGenerated,
-  15m)
+  make_set_if(ClientIp, isnotempty(ClientIp), 20), TiClients = make_set_if(ClientIp, isnotempty(TiIds),
+  10), TiMatches = make_set_if(strcat(ClientIp, " (", TiIds, ")"), isnotempty(TiIds), 10), Resource =
+  take_any(Resource) by Hostname, Bin = bin(TimeGenerated, 15m)
 
   | extend SampleClients = iff(array_length(ErrorClients) > 0, ErrorClients, AllClients)
 
-  | project Hostname, Bin, SampleClients, Resource;
+  | project Hostname, Bin, SampleClients, TiClients, TiMatches, Resource;
 
-  let Results = materialize(Binned
+  Binned
 
   | where Bin >= ago(1h)
 
@@ -87,35 +94,14 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | join kind=leftouter SpikeContext on Hostname, Bin
 
-  | project Bin, Hostname, Resource, Requests, Errors, BaselineAvgErrors = round(AvgErrors, 1), ErrorZ,
-  P95Latency, BaseLatency, SampleClients
+  | extend PrimaryIp = iff(array_length(TiClients) > 0, tostring(TiClients[0]), tostring(SampleClients[0])),
+  ThreatIntelMatch = strcat_array(TiMatches, "; ")
 
-  | serialize RowId = row_number());
-
-  let TiHits = Results
-
-  | mv-expand IpKey = SampleClients to typeof(string)
-
-  | extend IpKey = tolower(IpKey)
-
-  | join kind=inner Indicators on IpKey
-
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
-  ",")), 5) by RowId
-
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0]))
-
-  | project TimeGenerated = Bin, Hostname, Resource, Requests, Errors, BaselineAvgErrors, ErrorZ, P95Latency,
-  BaseLatency, PrimaryIp, SampleClients, ThreatIntelMatch
+  | project TimeGenerated = Bin, Hostname, Resource, Requests, Errors, BaselineAvgErrors = round(AvgErrors,
+  1), ErrorZ, P95Latency, BaseLatency, PrimaryIp, SampleClients, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

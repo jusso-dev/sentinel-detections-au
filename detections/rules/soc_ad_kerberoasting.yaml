@@ -7,7 +7,7 @@ description: >-
   Computer accounts and krbtgt are ignored. Needs the Audit Kerberos Service Ticket Operations
   subcategory on domain controllers. Add vulnerability scanners to ApprovedSources.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -55,10 +55,12 @@ query: |
       SourceIP = replace_string(extract(@'Name="IpAddress">([^<]*)<', 1, EventData), "::ffff:", "")
   | where TicketStatus == "0x0" and TicketService !endswith "$" and TicketService !~ "krbtgt" and RequestedBy !contains "$@"
   | where SourceIP !in (ApprovedSources)
-  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Services = dcount(TicketService),
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(ingestion_time()), Services = dcount(TicketService),
       Rc4Services = dcountif(TicketService, Encryption in~ ("0x17", "0x18")), ServiceAccounts = make_set(TicketService, 50)
       by RequestedBy, SourceIP, bin(TimeGenerated, 10m)
   | where Rc4Services >= 3 or Services >= 15
+  // Alert once: a burst must include tickets ingested since the last hourly run.
+  | where LastIngested > ago(1h)
   | summarize StartTime = min(StartTime), EndTime = max(EndTime), Services = max(Services), Rc4Services = max(Rc4Services), ServiceAccounts = make_set(ServiceAccounts, 50)
       by RequestedBy, SourceIP
   | extend AccountName = tostring(split(RequestedBy, "@")[0])

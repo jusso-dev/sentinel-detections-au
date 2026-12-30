@@ -23,25 +23,26 @@ relevantTechniques:
 - T1048
 query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
   \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
-  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n\
-  | where isnull(ValidUntil) or ValidUntil > now()\n| summarize TiIds = strcat_array(make_set(Id, 3),\
-  \ \", \") by IpKey = tolower(ObservableValue);\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and\
-  \ SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize TiIds = strcat_array(make_set(Id,\
+  \ 3), \", \") by IpKey = tolower(ObservableValue);\nNTANetAnalytics\n| where TimeGenerated > ago(1h)\
+  \ and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection\
   \ == \"O\"\n| where DestPort in (53, 853)\n// Each public address entry is IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn.\n\
-  | extend PubList = split(DestPublicIps, \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n|\
-  \ extend P = split(PubEntry, \"|\")\n| extend RawPubIp = tostring(P[0]), PubOutBytes = tolong(P[5])\n\
-  | extend Resolver = iff(isnotempty(RawPubIp), RawPubIp, DestIp),\n    OutBytes = iff(isnotempty(RawPubIp),\
-  \ PubOutBytes, BytesSrcToDest)\n| extend IpKey = tolower(Resolver)\n| lookup kind=leftouter Indicators\
-  \ on IpKey\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Flows = sum(AllowedOutFlows +\
-  \ DeniedOutFlows),\n    Allowed = sum(AllowedOutFlows),\n    BytesOut = sum(OutBytes),\n    Resolvers\
-  \ = make_set_if(Resolver, isnotempty(Resolver), 10),\n    TiResolvers = make_set_if(Resolver, isnotempty(TiIds),\
-  \ 5),\n    TiHits = make_set_if(strcat(Resolver, \" (\", TiIds, \")\"), isnotempty(TiIds), 5)\n    by\
-  \ SrcIp, SrcVm, SrcSubnet, DestPort\n| extend\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n   \
-  \ PrimaryResolverIP = iff(array_length(TiResolvers) > 0, tostring(TiResolvers[0]), tostring(Resolvers[0])),\n\
-  \    ResolverList = strcat_array(Resolvers, \", \"),\n    ThreatIntelMatch = strcat_array(TiHits, \"\
-  ; \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, DestPort, Flows, Allowed, BytesOut,\
-  \ PrimaryResolverIP,\n    ResolverList, ThreatIntelMatch\n"
-version: 1.0.0
+  | extend PubList = split(DestPublicIps, \" \")\n// Record-level flow and byte counts are summed once\
+  \ per record (PubIdx 0), not once per public address.\n| mv-expand with_itemindex = PubIdx PubEntry\
+  \ = PubList to typeof(string)\n| extend P = split(PubEntry, \"|\")\n| extend RawPubIp = tostring(P[0]),\
+  \ PubOutBytes = tolong(P[5])\n| extend Resolver = iff(isnotempty(RawPubIp), RawPubIp, DestIp),\n   \
+  \ OutBytes = iff(isnotempty(RawPubIp), PubOutBytes, BytesSrcToDest)\n| extend IpKey = tolower(Resolver)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| summarize\n    TimeGenerated = max(TimeGenerated),\n\
+  \    Flows = sumif(AllowedOutFlows + DeniedOutFlows, PubIdx == 0),\n    Allowed = sumif(AllowedOutFlows,\
+  \ PubIdx == 0),\n    BytesOut = sum(OutBytes),\n    Resolvers = make_set_if(Resolver, isnotempty(Resolver),\
+  \ 10),\n    TiResolvers = make_set_if(Resolver, isnotempty(TiIds), 5),\n    TiHits = make_set_if(strcat(Resolver,\
+  \ \" (\", TiIds, \")\"), isnotempty(TiIds), 5)\n    by SrcIp, SrcVm, SrcSubnet, DestPort\n| extend\n\
+  \    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryResolverIP = iff(array_length(TiResolvers)\
+  \ > 0, tostring(TiResolvers[0]), tostring(Resolvers[0])),\n    ResolverList = strcat_array(Resolvers,\
+  \ \", \"),\n    ThreatIntelMatch = strcat_array(TiHits, \"; \")\n| project TimeGenerated, SrcIp, SrcHost,\
+  \ SrcVm, SrcSubnet, DestPort, Flows, Allowed, BytesOut, PrimaryResolverIP,\n    ResolverList, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: ThreatIntelligence
   dataTypes:

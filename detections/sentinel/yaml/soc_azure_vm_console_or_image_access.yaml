@@ -5,14 +5,15 @@ description: 'Detects Azure Serial Console connections, retrieval of boot diagno
   Serial Console gives an interactive login that bypasses network controls, boot diagnostics can expose
   secrets written to the console, and capture or generalise can copy a machine image out of its normal
   controls. These are uncommon, so each use is reported for review at low severity. Just-in-time VM access
-  requests are reported by Defender for Cloud JIT Access, Connector or Automation Changed. ISM controls:
-  ISM-0580, ISM-1405.'
+  requests are reported by Defender for Cloud JIT Access, Connector or Automation Changed. If a threat
+  intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address is added
+  to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Low
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -21,7 +22,27 @@ tactics:
 relevantTechniques:
 - T1651
 - T1021.008
-query: 'AzureActivity
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AzureActivity
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationNameValue in~ ("Microsoft.SerialConsole/serialPorts/connect/action", "Microsoft.Compute/virtualMachines/retrieveBootDiagnosticsData/action",
   "Microsoft.Compute/virtualMachines/redeploy/action", "Microsoft.Compute/virtualMachines/reimage/action",
@@ -35,11 +56,22 @@ query: 'AzureActivity
   | extend Machine = iff(isempty(Machine), ResourceId, Machine), StatusList = strcat_array(Statuses, ",
   ")
 
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId,
-  OperationNameValue, StatusList, CorrelationId
+  | extend IpKey = tolower(CallerIpAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+  Caller, "")
+
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup,
+  Machine, ResourceId, OperationNameValue, StatusList, CorrelationId, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -48,7 +80,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address
@@ -60,5 +94,6 @@ entityMappings:
 customDetails:
   Operation: OperationNameValue
   Statuses: StatusList
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

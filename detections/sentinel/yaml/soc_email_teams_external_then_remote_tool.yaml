@@ -27,8 +27,9 @@ query: "let ApprovedSenderDomains = dynamic([]);  // your real external support 
   \ \"@\")[1]))\n| where SenderDomain !in (ApprovedSenderDomains)\n| mv-expand Recipient = RecipientDetails\n\
   | extend RecipientId = tostring(Recipient.RecipientObjectId)\n| where isnotempty(RecipientId) and RecipientId\
   \ != SenderObjectId\n| project MessageTime = TimeGenerated, RecipientId, SenderEmailAddress, SenderDisplayName,\
-  \ SenderDomain, ThreadId;\nDeviceProcessEvents\n| where TimeGenerated > ago(75m)\n| where FileName in~\
-  \ (RemoteTools) and isnotempty(AccountObjectId)\n| project ToolTime = TimeGenerated, ReportId, DeviceId,\
+  \ SenderDomain, ThreadId;\nDeviceProcessEvents\n// Alert once: the tool start must fall in the last\
+  \ hourly run (Defender XDR has no ingestion_time()).\n| where TimeGenerated > ago(1h)\n| where FileName\
+  \ in~ (RemoteTools) and isnotempty(AccountObjectId)\n| project ToolTime = TimeGenerated, ReportId, DeviceId,\
   \ DeviceName, AccountName, AccountUpn, RecipientId = AccountObjectId, RemoteTool = FileName\n| join\
   \ kind=inner Contacts on RecipientId\n| where ToolTime between (MessageTime .. (MessageTime + 1h))\n\
   | summarize MessageTime = min(MessageTime), Messages = count(), SenderNames = make_set(SenderDisplayName,\
@@ -36,7 +37,7 @@ query: "let ApprovedSenderDomains = dynamic([]);  // your real external support 
   \ = RecipientId, RemoteTool, SenderEmailAddress, SenderDomain, ThreadId\n| project TimeGenerated = ToolTime,\
   \ ToolTime, ReportId, DeviceId, DeviceName, AccountUpn, AccountName, AccountObjectId, RemoteTool, SenderEmailAddress,\
   \ SenderDomain, SenderNames, ThreadId, MessageTime, Messages\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -53,6 +54,10 @@ entityMappings:
     columnName: AccountUpn
   - identifier: AadUserId
     columnName: AccountObjectId
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: SenderEmailAddress
 customDetails:
   RemoteTool: RemoteTool
   SenderAddress: SenderEmailAddress

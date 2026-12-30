@@ -5,11 +5,11 @@ description: 'Detects an application layer flood at the web edge, either one cli
   Front Door WAF reporting through the HTTPDDoSRulesetIsActive metric that its HTTP DDoS ruleset is mitigating
   an attack. Signal says which condition fired. This covers layer 7 floods that network level protection
   does not see; Azure DDoS Protection Mitigation Triggered covers volumetric attacks on public IP addresses.
-  The rule runs every five minutes over the last fifteen minutes, so a sustained flood can raise up to
-  three alerts for the same window; alert grouping in the incident settings keeps them together. If a
-  threat intelligence feed writes to ThreatIntelIndicators, a matching client indicator is added to ThreatIntelMatch;
-  the rule fires either way. The metric branch needs Front Door metrics sent to the workspace through
-  a diagnostic setting. ISM controls: ISM-0580, ISM-1405.'
+  The rule runs every five minutes and each run checks one completed five minute window that ended five
+  to ten minutes earlier, so each window alerts once and late logs have time to arrive; a sustained flood
+  raises one alert per window. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  client indicator is added to ThreatIntelMatch; the rule fires either way. The metric branch needs Front
+  Door metrics sent to the workspace through a diagnostic setting. ISM controls: ISM-0580, ISM-1405.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -27,25 +27,29 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(1d)\
   \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
   \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
   \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
-  \ 5) by IpKey = tolower(ObservableValue);\nunion isfuzzy=true\n  (AzureDiagnostics\n  | where TimeGenerated\
-  \ > ago(15m)\n  | where Category in~ (\"FrontDoorAccessLog\", \"FrontdoorAccessLog\")\n  | extend Hostname\
+  \ 5) by IpKey = tolower(ObservableValue);\n// One completed five minute window per run, ten to fifteen\
+  \ minutes back.\nlet WindowStart = bin(ago(10m), 5m);\nunion isfuzzy=true\n  (AzureDiagnostics\n  |\
+  \ where TimeGenerated > ago(15m)\n  | where TimeGenerated >= WindowStart and TimeGenerated < WindowStart\
+  \ + 5m\n  | where Category in~ (\"FrontDoorAccessLog\", \"FrontdoorAccessLog\")\n  | extend Hostname\
   \ = tolower(tostring(column_ifexists(\"hostName_s\", \"\"))), UserAgent = tostring(column_ifexists(\"\
   userAgent_s\", \"\"))\n  | summarize Requests = count(), Paths = dcount(requestUri_s), UserAgents =\
   \ dcount(UserAgent), Hosts = make_set_if(Hostname, isnotempty(Hostname), 5), Resource = take_any(_ResourceId)\
   \ by Key = clientIp_s, TimeGenerated = bin(TimeGenerated, 5m)\n  | where Requests >= 3000\n  | extend\
-  \ Signal = \"ClientRateFrontDoor\"),\n  (AGWAccessLogs\n  | where TimeGenerated > ago(15m)\n  | summarize\
-  \ Requests = count(), Paths = dcount(RequestUri), UserAgents = dcount(UserAgent), Hosts = make_set_if(tolower(Host),\
-  \ isnotempty(Host), 5), Resource = take_any(_ResourceId) by Key = ClientIp, TimeGenerated = bin(TimeGenerated,\
-  \ 5m)\n  | where Requests >= 3000\n  | extend Signal = \"ClientRateAppGateway\"),\n  (AzureMetrics\n\
-  \  | where TimeGenerated > ago(15m)\n  | where MetricName == \"HTTPDDoSRulesetIsActive\" and (Maximum\
-  \ > 0 or Average > 0)\n  | summarize Requests = toint(0), Paths = toint(0), UserAgents = toint(0), Hosts\
-  \ = make_set(Resource, 5), Resource = take_any(ResourceId) by Key = ResourceId, TimeGenerated = bin(TimeGenerated,\
-  \ 5m)\n  | extend Signal = \"FrontDoorHttpDdosRulesetActive\")\n| extend IsClient = Signal != \"FrontDoorHttpDdosRulesetActive\"\
+  \ Signal = \"ClientRateFrontDoor\"),\n  (AGWAccessLogs\n  | where TimeGenerated > ago(15m)\n  | where\
+  \ TimeGenerated >= WindowStart and TimeGenerated < WindowStart + 5m\n  | summarize Requests = count(),\
+  \ Paths = dcount(RequestUri), UserAgents = dcount(UserAgent), Hosts = make_set_if(tolower(Host), isnotempty(Host),\
+  \ 5), Resource = take_any(_ResourceId) by Key = ClientIp, TimeGenerated = bin(TimeGenerated, 5m)\n \
+  \ | where Requests >= 3000\n  | extend Signal = \"ClientRateAppGateway\"),\n  (AzureMetrics\n  | where\
+  \ TimeGenerated > ago(15m)\n  | where TimeGenerated >= WindowStart and TimeGenerated < WindowStart +\
+  \ 5m\n  | where MetricName == \"HTTPDDoSRulesetIsActive\" and (Maximum > 0 or Average > 0)\n  | summarize\
+  \ Requests = toint(0), Paths = toint(0), UserAgents = toint(0), Hosts = make_set(Resource, 5), Resource\
+  \ = take_any(ResourceId) by Key = ResourceId, TimeGenerated = bin(TimeGenerated, 5m)\n  | extend Signal\
+  \ = \"FrontDoorHttpDdosRulesetActive\")\n| extend IsClient = Signal != \"FrontDoorHttpDdosRulesetActive\"\
   \n| extend IpKey = iff(IsClient, tolower(Key), \"\")\n| lookup kind=leftouter Indicators on IpKey\n\
   | extend PrimaryIp = iff(IsClient, Key, \"\"), PrimaryHost = iff(IsClient, tostring(Hosts[0]), \"\"\
   ), ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project TimeGenerated, Signal, PrimaryIp,\
   \ PrimaryHost, Hosts, Resource, Requests, Paths, UserAgents, ThreatIntelMatch\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

@@ -9,7 +9,7 @@ description: >-
   Directory Database or LSASS Memory Dump Written to Disk covers the same behaviour through
   Defender for Endpoint.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -59,6 +59,8 @@ query: |
       | distinct Computer;
   SecurityEvent
   | where TimeGenerated > ago(25m)
+  // Alert once: only events ingested since the last 15-minute run.
+  | where ingestion_time() > ago(15m)
   | where EventID == 4688 and Computer in (DomainControllers)
   | where (NewProcessName endswith @"\ntdsutil.exe" and CommandLine has_any ("ifm", "create full", "ac i ntds", "activate instance ntds"))
       or (NewProcessName endswith @"\vssadmin.exe" and CommandLine has_all ("create", "shadow"))

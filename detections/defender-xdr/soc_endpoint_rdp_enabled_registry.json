@@ -5,7 +5,7 @@
   "description": "Detects Remote Desktop being turned on, or its network level authentication being turned off, through the registry. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
   "status": "disabled",
   "queryCondition": {
-    "queryText": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where (RegistryValueName =~ \"fDenyTSConnections\" or RegistryValueName =~ \"UserAuthentication\")\n| where RegistryKey contains \"\\\\Terminal Server\"\n| where RegistryValueData in (\"0\", \"0x0\", \"0x00000000\")\n| project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId"
+    "queryText": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where (RegistryValueName =~ \"fDenyTSConnections\" or RegistryValueName =~ \"UserAuthentication\")\n| where RegistryKey contains \"\\\\Terminal Server\"\n| where RegistryValueData in (\"0\", \"0x0\", \"0x00000000\")\n| project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -46,7 +46,8 @@
         ],
         "accounts": [
           {
-            "nameColumn": "AccountName"
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
           }
         ],
         "registryValues": [

@@ -19,7 +19,8 @@ relevantTechniques:
 - T1562.001
 - T1562.002
 - T1070.001
-query: "SecurityEvent\n| where TimeGenerated > ago(25m)\n| where (EventID == 1102 and EventSourceName\
+query: "SecurityEvent\n| where TimeGenerated > ago(25m)\n// Alert once: only events ingested since the\
+  \ last 15-minute run.\n| where ingestion_time() > ago(15m)\n| where (EventID == 1102 and EventSourceName\
   \ =~ \"Microsoft-Windows-Eventlog\")\n    or (EventID == 4719 and coalesce(AuditPolicyChanges, EventData)\
   \ has_any (\"8448\", \"8450\"))  // %%8448 success removed, %%8450 failure removed\n| extend Actor =\
   \ coalesce(SubjectUserName, extract(@'Name=\"SubjectUserName\">([^<]*)<', 1, EventData), extract(@\"\
@@ -27,7 +28,7 @@ query: "SecurityEvent\n| where TimeGenerated > ago(25m)\n| where (EventID == 110
   \ log cleared\", \"Audit policy subcategory disabled\")\n| summarize StartTime = min(TimeGenerated),\
   \ EndTime = max(TimeGenerated), Events = count(), Subcategories = make_set(SubcategoryGuid, 20)\n  \
   \  by Computer, Actor, Finding\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

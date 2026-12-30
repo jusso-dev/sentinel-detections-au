@@ -31,27 +31,25 @@ query: "let SensitivePattern = @\"(?i)(/\\.env(\\.|$|\\?)|/\\.git/(config|HEAD)|
   | where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\"\
   )\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by\
   \ Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil)\
-  \ or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\n\
-  let Results = materialize(union isfuzzy=true\n  (AzureDiagnostics\n  | where TimeGenerated > ago(1h)\n\
-  \  | where Category in~ (\"FrontDoorAccessLog\", \"FrontdoorAccessLog\")\n  | project TimeGenerated,\
-  \ Source = \"FrontDoor\", ClientIp = clientIp_s, Hostname = tolower(tostring(column_ifexists(\"hostName_s\"\
-  , \"\"))), Uri = requestUri_s, Status = toint(httpStatusCode_s), Bytes = tolong(column_ifexists(\"responseBytes_s\"\
-  , \"\")), UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\")), Resource = _ResourceId),\n \
-  \ (AGWAccessLogs\n  | where TimeGenerated > ago(1h)\n  | project TimeGenerated, Source = \"AppGateway\"\
-  , ClientIp, Hostname = tolower(Host), Uri = RequestUri, Status = toint(HttpStatus), Bytes = tolong(SentBytes),\
-  \ UserAgent, Resource = _ResourceId)\n| where Uri matches regex SensitivePattern\n| where Status between\
-  \ (200 .. 299) and Bytes > 200\n| summarize Requests = count(), Clients = make_set_if(ClientIp, isnotempty(ClientIp),\
-  \ 15), MaxBytes = max(Bytes), UserAgents = make_set(UserAgent, 5), Resource = take_any(Resource), FirstSeen\
-  \ = min(TimeGenerated), LastSeen = max(TimeGenerated) by Source, Hostname, Uri\n| serialize RowId =\
-  \ row_number());\nlet TiHits = Results\n| mv-expand IpKey = Clients to typeof(string)\n| extend IpKey\
-  \ = tolower(IpKey)\n| join kind=inner Indicators on IpKey\n| summarize ThreatIntelIp = take_any(IpKey),\
-  \ Matches = make_set(strcat(IpKey, \" \", strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project\
-  \ RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter\
-  \ TiHits on RowId\n| extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(Clients[0])),\
-  \ FullUrl = iff(Uri startswith \"http\", Uri, strcat(\"https://\", Hostname, Uri))\n| project TimeGenerated\
-  \ = LastSeen, FirstSeen, Source, Hostname, Uri, FullUrl, Resource, Requests, MaxBytes, PrimaryIp, Clients,\
-  \ UserAgents, ThreatIntelMatch\n"
-version: 1.0.0
+  \ or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n\
+  | project IpKey, TiIds = strcat_array(IndicatorIds, \",\");\nunion isfuzzy=true\n  (AzureDiagnostics\n\
+  \  | where TimeGenerated > ago(1h)\n  | where Category in~ (\"FrontDoorAccessLog\", \"FrontdoorAccessLog\"\
+  )\n  | project TimeGenerated, Source = \"FrontDoor\", ClientIp = clientIp_s, Hostname = tolower(tostring(column_ifexists(\"\
+  hostName_s\", \"\"))), Uri = requestUri_s, Status = toint(httpStatusCode_s), Bytes = tolong(column_ifexists(\"\
+  responseBytes_s\", \"\")), UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\")), Resource =\
+  \ _ResourceId),\n  (AGWAccessLogs\n  | where TimeGenerated > ago(1h)\n  | project TimeGenerated, Source\
+  \ = \"AppGateway\", ClientIp, Hostname = tolower(Host), Uri = RequestUri, Status = toint(HttpStatus),\
+  \ Bytes = tolong(SentBytes), UserAgent, Resource = _ResourceId)\n| where Uri matches regex SensitivePattern\n\
+  | where Status between (200 .. 299) and Bytes > 200\n| extend IpKey = tolower(ClientIp)\n| lookup kind=leftouter\
+  \ Indicators on IpKey\n| summarize Requests = count(), TiClients = make_set_if(ClientIp, isnotempty(TiIds),\
+  \ 10), TiMatches = make_set_if(strcat(ClientIp, \" (\", TiIds, \")\"), isnotempty(TiIds), 10), Clients\
+  \ = make_set_if(ClientIp, isnotempty(ClientIp), 15), MaxBytes = max(Bytes), UserAgents = make_set(UserAgent,\
+  \ 5), Resource = take_any(Resource), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by\
+  \ Source, Hostname, Uri\n| extend PrimaryIp = iff(array_length(TiClients) > 0, tostring(TiClients[0]),\
+  \ tostring(Clients[0])), ThreatIntelMatch = strcat_array(TiMatches, \"; \"), FullUrl = iff(Uri startswith\
+  \ \"http\", Uri, strcat(\"https://\", Hostname, Uri))\n| project TimeGenerated = LastSeen, FirstSeen,\
+  \ Source, Hostname, Uri, FullUrl, Resource, Requests, MaxBytes, PrimaryIp, Clients, UserAgents, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

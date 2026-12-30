@@ -3,7 +3,7 @@ name: One Device Connecting to Many Hosts Over Administrative Ports
 description: Detects a process connecting to many internal hosts over file sharing, Remote Desktop
   or WinRM ports, as in lateral movement or ransomware deployment.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -37,6 +37,10 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: AccountName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
 defender_xdr:
   recommended_actions: Isolate the source device and check the contacted hosts for new services or
     logons.
@@ -44,9 +48,9 @@ query: |
   DeviceNetworkEvents
   | where RemotePort in (445, 3389, 5985, 5986, 135)
   | where RemoteIPType == "Private" and ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed")
-  | summarize Hosts = dcount(RemoteIP), Ports = make_set(RemotePort, 5), arg_max(Timestamp, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName
+  | summarize Hosts = dcount(RemoteIP), Ports = make_set(RemotePort, 5), arg_max(Timestamp, ReportId, InitiatingProcessAccountName, InitiatingProcessCommandLine) by DeviceId, DeviceName, InitiatingProcessFileName
   | where Hosts >= 30
-  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, Hosts, Ports
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, Hosts, Ports
 false_positives:
   - Vulnerability scanners and management servers.
 references:

@@ -5,15 +5,17 @@ description: Detects signs of compute hijacking, such as cryptocurrency mining o
   Machine Learning compute, container groups or container apps in an hour, requests a GPU or HPC size
   (NC, ND, NV, NG, HB or HC series) it has not used in the past eight days, requests a compute quota
   increase, or creates three or more resources in a region it has not used in the past eight days.
-  There is one alert for each caller and subscription, listing the sizes, regions and resources.
+  There is one alert for each caller and subscription, listing the sizes, regions and resources. If a
+  threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address
+  is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: P8D
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -28,6 +30,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AzureActivity
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActivity
     data_types:
@@ -36,7 +39,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -47,11 +52,21 @@ custom_details:
   QuotaChange: QuotaChange
   Sizes: SizeList
   NewRegions: NewRegionList
+  ThreatIntelMatch: ThreatIntelMatch
 event_grouping: AlertPerResult
 query: |
   let ComputeOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Microsoft.Compute/virtualMachineScaleSets/write", "Microsoft.MachineLearningServices/workspaces/computes/write", "Microsoft.Batch/batchAccounts/pools/write", "Microsoft.ContainerInstance/containerGroups/write", "Microsoft.App/containerApps/write"]);
   let QuotaOps = dynamic(["Microsoft.Capacity/resourceProviders/locations/serviceLimits/write", "Microsoft.Quota/quotas/write"]);
   let GpuSizes = @"standard_(nc|nd|nv|ng|hb|hc)";
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let Baseline = AzureActivity
   | where TimeGenerated between (ago(8d) .. ago(1h))
   | where OperationNameValue in~ (ComputeOps)
@@ -65,13 +80,18 @@ query: |
   | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
   | extend Body = tostring(Properties_d.requestbody), IsQuota = OperationNameValue in~ (QuotaOps)
   | extend VmSize = tolower(extract(@'"vmSize"\s*:\s*"([^"]+)"', 1, Body)), Region = tolower(extract(@'"location"\s*:\s*"([^"]+)"', 1, Body))
-  | summarize TimeGenerated = max(TimeGenerated), Created = dcountif(ResourceId, not(IsQuota)), QuotaOpCount = countif(IsQuota), Sizes = make_set_if(VmSize, isnotempty(VmSize), 15), Regions = make_set_if(Region, isnotempty(Region), 15), Operations = make_set(OperationNameValue, 10), Resources = make_set_if(ResourceId, not(IsQuota), 50), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize TimeGenerated = max(TimeGenerated), Created = dcountif(ResourceId, not(IsQuota)), QuotaOpCount = countif(IsQuota), Sizes = make_set_if(VmSize, isnotempty(VmSize), 15), Regions = make_set_if(Region, isnotempty(Region), 15), Operations = make_set(OperationNameValue, 10), Resources = make_set_if(ResourceId, not(IsQuota), 50), IPs = make_set(CallerIpAddress, 5), TIMatches = make_set_if(strcat(CallerIpAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10) by Caller, SubscriptionId
   | join kind=leftouter Baseline on Caller
   | extend NewSizes = set_difference(Sizes, coalesce(KnownSizes, dynamic([]))), NewRegions = set_difference(Regions, coalesce(KnownRegions, dynamic([])))
   | extend NewGpuSize = strcat_array(NewSizes, " ") matches regex GpuSizes, QuotaChange = QuotaOpCount > 0
   | where Created >= 10 or NewGpuSize or QuotaChange or (Created >= 3 and isnotnull(BaselineResources) and array_length(NewRegions) > 0)
-  | extend CallerIpAddress = tostring(IPs[0]), SizeList = strcat_array(Sizes, ", "), NewRegionList = strcat_array(NewRegions, ", ")
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Created, NewGpuSize, QuotaChange, SizeList, NewRegionList, BaselineResources, Regions, Operations, Resources, IPs
+  | extend CallerIpAddress = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), SizeList = strcat_array(Sizes, ", "), NewRegionList = strcat_array(NewRegions, ", ")
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, Created, NewGpuSize, QuotaChange, SizeList, NewRegionList, BaselineResources, Regions, Operations, Resources, IPs, ThreatIntelMatch
   | order by NewGpuSize desc, Created desc
 false_positives:
   - Virtual desktop and scale set autoscaling, test environments and new deployment pipelines.
@@ -82,3 +102,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/quotas/quotas-overview
   - https://attack.mitre.org/techniques/T1496/001/
   - https://attack.mitre.org/techniques/T1578/002/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

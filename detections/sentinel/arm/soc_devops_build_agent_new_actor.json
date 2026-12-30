@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Azure DevOps Build Agent or Pool Added by a New Account",
-        "description": "Detects a self-hosted agent or agent pool added by an account that has not added one in the previous 14 days. A rogue agent receives pipeline jobs along with their secrets and source code. Scale set agents register constantly under the same identity, so they are learned from the baseline. ISM controls: ISM-0580, ISM-1405.",
+        "description": "Detects a self-hosted agent or agent pool added by an account that has not added one in the previous 14 days. A rogue agent receives pipeline jobs along with their secrets and source code. Scale set agents register constantly under the same identity, so they are learned from the baseline. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": false,
-        "query": "let Changes = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName in (\"Library.AgentAdded\", \"Library.AgentPoolCreated\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time();\nlet KnownActors = Changes | where IngestedAt <= ago(1h) | distinct Actor;\nChanges\n| where IngestedAt > ago(1h) and Actor !in (KnownActors)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Agents = make_set(tostring(Data.AgentName), 20), Pools = make_set(tostring(Data.AgentPoolName), 20)\n    by Actor, IpAddress, Organisation = ScopeDisplayName\n| extend AgentList = strcat_array(Agents, \", \"), PoolList = strcat_array(Pools, \", \")\n| project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Events, AgentList, PoolList",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nlet Changes = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName in (\"Library.AgentAdded\", \"Library.AgentPoolCreated\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time();\nlet KnownActors = Changes | where IngestedAt <= ago(1h) | distinct Actor;\nChanges\n| where IngestedAt > ago(1h) and Actor !in (KnownActors)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Agents = make_set(tostring(Data.AgentName), 20), Pools = make_set(tostring(Data.AgentPoolName), 20)\n    by Actor, IpAddress, Organisation = ScopeDisplayName\n| extend AgentList = strcat_array(Agents, \", \"), PoolList = strcat_array(Pools, \", \")\n| extend IpKey = tolower(IpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Events, AgentList, PoolList, ThreatIntelMatch",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -58,7 +58,8 @@
           "Organisation": "Organisation",
           "Events": "Events",
           "Agents": "AgentList",
-          "Pools": "PoolList"
+          "Pools": "PoolList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {

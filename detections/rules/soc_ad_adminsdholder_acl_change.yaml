@@ -7,7 +7,7 @@ description: >-
   descriptor contains the DS-Replication-Get-Changes-All right. Needs the Audit Directory Service
   Changes subcategory and the default auditing entries on these objects.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -53,6 +53,8 @@ event_grouping: AlertPerResult
 query: |
   SecurityEvent
   | where TimeGenerated > ago(75m)
+  // Alert once: only events ingested since the last hourly run.
+  | where ingestion_time() > ago(1h)
   | where EventID == 5136
   | where EventData has "nTSecurityDescriptor" and EventData has "%%14674"  // value added
   | extend TargetDN = extract(@'Name="ObjectDN">([^<]*)<', 1, EventData), TargetClass = extract(@'Name="ObjectClass">([^<]*)<', 1, EventData), NewDescriptor = extract(@'Name="AttributeValue">([^<]*)<', 1, EventData)

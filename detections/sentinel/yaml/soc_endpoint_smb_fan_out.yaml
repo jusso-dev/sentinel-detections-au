@@ -23,15 +23,15 @@ query: 'DeviceNetworkEvents
   | where RemoteIPType == "Private" and ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed")
 
   | summarize Hosts = dcount(RemoteIP), Ports = make_set(RemotePort, 5), arg_max(TimeGenerated, ReportId,
-  InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName
+  InitiatingProcessAccountName, InitiatingProcessCommandLine) by DeviceId, DeviceName, InitiatingProcessFileName
 
   | where Hosts >= 30
 
   | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,
-  InitiatingProcessFileName, Hosts, Ports
+  InitiatingProcessFileName, InitiatingProcessCommandLine, Hosts, Ports
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -45,3 +45,7 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: InitiatingProcessCommandLine

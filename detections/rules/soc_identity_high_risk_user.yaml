@@ -9,14 +9,16 @@ description: >-
   and leaked credential detections also raise Session Token Theft or Adversary-in-the-Middle
   Risk Detected (soc_identity_token_theft_risk) and Leaked Credentials Reported for a User
   (soc_identity_leaked_credentials), so group incidents by account to avoid duplicates.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -33,6 +35,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AADUserRiskEvents
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -54,7 +57,17 @@ custom_details:
   RiskState: RiskState
   Country: Country
   DetectionTiming: DetectionTimingType
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let HighSignal = dynamic([
       "anomalousToken", "tokenIssuerAnomaly", "attackerinTheMiddle", "attemptedPrtAccess",
       "suspiciousBrowser", "leakedCredentials", "investigationsThreatIntelligence",
@@ -62,12 +75,16 @@ query: |
       "suspiciousInboxForwarding", "anomalousUserActivity", "suspiciousAPITraffic",
       "riskyIPAddress", "adminConfirmedUserCompromised", "suspiciousSendingPatterns"]);
   AADUserRiskEvents
+  | where TimeGenerated > ago(1h)
   | where RiskLevel =~ "high" or RiskEventType in~ (HighSignal)
   | where RiskState in~ ("atRisk", "confirmedCompromised")
   | extend Country = tostring(Location.countryOrRegion)
-  | summarize RiskEvents = make_set(RiskEventType, 10), arg_max(TimeGenerated, UserId, IpAddress, RiskLevel, RiskState, Country, DetectionTimingType) by UserPrincipalName
-  | extend RiskEventList = strcat_array(RiskEvents, ", ")
-  | project TimeGenerated, UserPrincipalName, UserId, IpAddress, RiskEventList, RiskLevel, RiskState, Country, DetectionTimingType
+  | extend IpKey = tolower(IpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize RiskEvents = make_set(RiskEventType, 10), TIMatches = make_set_if(strcat(IpAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10),
+      arg_max(TimeGenerated, UserId, IpAddress, RiskLevel, RiskState, Country, DetectionTimingType) by UserPrincipalName
+  | extend RiskEventList = strcat_array(RiskEvents, ", "), ThreatIntelMatch = strcat_array(TIMatches, ", ")
+  | project TimeGenerated, UserPrincipalName, UserId, IpAddress, RiskEventList, RiskLevel, RiskState, Country, DetectionTimingType, ThreatIntelMatch
 false_positives:
   - Risk raised by an approved penetration test or red team exercise.
   - Users on shared or privacy networks that threat intelligence lists as risky.
@@ -76,3 +93,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aaduserriskevents
   - https://attack.mitre.org/techniques/T1078/004/
   - https://attack.mitre.org/techniques/T1557/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

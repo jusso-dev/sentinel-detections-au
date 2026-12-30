@@ -11,7 +11,9 @@ description: 'Detects a successful device code sign-in that either came from a n
   organisation''s own networks to TrustedAsns as strings (for example "64512"). Running az login --use-device-code
   from Codespaces, Cloud Shell or an Azure virtual machine refreshes tokens from Microsoft''s own network
   (ASN 8075), so that one combination of developer tool and network is not counted as replay; a device
-  code sign-in from a new network still alerts. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+  code sign-in from a new network still alerts. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1405, ISM-1504, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -26,13 +28,18 @@ tactics:
 relevantTechniques:
 - T1528
 - T1550.001
-query: "// Accounts that legitimately use device code (meeting rooms, kiosks, IoT), in lower case.\nlet\
-  \ AllowedAccounts = dynamic([]);\n// The organisation's own networks, as ASN strings such as \"64512\"\
-  .\nlet TrustedAsns = dynamic([]);\nlet MicrosoftCloudAsns = dynamic([\"8075\"]);\nlet DeveloperTools\
-  \ = dynamic([\"Microsoft Azure CLI\", \"Microsoft Azure PowerShell\", \"Visual Studio Code\"]);\nlet\
-  \ DeviceCode = materialize(SigninLogs\n| where TimeGenerated between (ago(90m) .. ago(30m))\n| where\
-  \ ResultType == \"0\"\n| where AuthenticationProtocol =~ \"deviceCode\" or OriginalTransferMethod =~\
-  \ \"deviceCodeFlow\"\n| extend User = tolower(UserPrincipalName)\n| where User !in (AllowedAccounts)\n\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Accounts that legitimately use device code (meeting rooms,\
+  \ kiosks, IoT), in lower case.\nlet AllowedAccounts = dynamic([]);\n// The organisation's own networks,\
+  \ as ASN strings such as \"64512\".\nlet TrustedAsns = dynamic([]);\nlet MicrosoftCloudAsns = dynamic([\"\
+  8075\"]);\nlet DeveloperTools = dynamic([\"Microsoft Azure CLI\", \"Microsoft Azure PowerShell\", \"\
+  Visual Studio Code\"]);\nlet DeviceCode = materialize(SigninLogs\n| where TimeGenerated between (ago(90m)\
+  \ .. ago(30m))\n| where ResultType == \"0\"\n| where AuthenticationProtocol =~ \"deviceCode\" or OriginalTransferMethod\
+  \ =~ \"deviceCodeFlow\"\n| extend User = tolower(UserPrincipalName)\n| where User !in (AllowedAccounts)\n\
   | project CodeTime = TimeGenerated, User, UserId, SessionId, CodeIP = IPAddress, CodeAsn = tostring(AutonomousSystemNumber),\
   \ CodeCountry = Location, AppDisplayName, ResourceDisplayName, UserAgent, RiskLevelDuringSignIn);\n\
   let Users = DeviceCode | distinct User;\nlet Sessions = DeviceCode | where isnotempty(SessionId) | distinct\
@@ -43,21 +50,26 @@ query: "// Accounts that legitimately use device code (meeting rooms, kiosks, Io
   \ in (Sessions) | project TimeGenerated, SessionId, IPAddress, Asn = tostring(AutonomousSystemNumber),\
   \ ResultType),\n    (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(90m) | where SessionId\
   \ in (Sessions) | project TimeGenerated, SessionId, IPAddress, Asn = tostring(AutonomousSystemNumber),\
-  \ ResultType)\n| where ResultType == \"0\" and isnotempty(Asn);\nDeviceCode\n| join kind=leftouter (Replay)\
-  \ on SessionId\n| extend Replayed = isnotempty(Asn) and Asn != CodeAsn and Asn !in (TrustedAsns) and\
-  \ TimeGenerated between (CodeTime .. (CodeTime + 30m))\n    and not(Asn in (MicrosoftCloudAsns) and\
-  \ AppDisplayName in~ (DeveloperTools))\n| summarize ReplayAsns = make_set_if(Asn, Replayed, 10), ReplayIPs\
-  \ = make_set_if(IPAddress, Replayed, 10)\n    by CodeTime, User, UserId, SessionId, CodeIP, CodeAsn,\
-  \ CodeCountry, AppDisplayName, ResourceDisplayName, UserAgent, RiskLevelDuringSignIn\n| lookup kind=leftouter\
-  \ KnownAsns on User\n| extend NewNetwork = CodeAsn !in (TrustedAsns) and not(set_has_element(coalesce(KnownAsns,\
-  \ dynamic([])), CodeAsn))\n| where NewNetwork or array_length(ReplayAsns) > 0\n| extend Reason = case(NewNetwork\
-  \ and array_length(ReplayAsns) > 0, \"Device code from a new network and session replayed from another\
-  \ network\",\n    array_length(ReplayAsns) > 0, \"Session replayed from another network within 30 minutes\"\
-  ,\n    \"Device code from a network not used in 14 days\")\n| extend ReplayIP = tostring(ReplayIPs[0]),\
-  \ ReplayNetworks = strcat_array(ReplayAsns, \", \")\n| project TimeGenerated = CodeTime, User, UserId,\
-  \ Reason, CodeIP, CodeAsn, CodeCountry, ReplayIP, ReplayNetworks, AppDisplayName, ResourceDisplayName,\
-  \ UserAgent, RiskLevelDuringSignIn, SessionId\n"
-version: 1.0.0
+  \ ResultType)\n| where ResultType == \"0\" and isnotempty(Asn)\n| extend IpKey = tolower(IPAddress)\n\
+  | lookup kind=leftouter (Indicators | project IpKey, ReplayThreatIntel = ThreatIntelMatch) on IpKey;\n\
+  DeviceCode\n| join kind=leftouter (Replay) on SessionId\n| extend Replayed = isnotempty(Asn) and Asn\
+  \ != CodeAsn and Asn !in (TrustedAsns) and TimeGenerated between (CodeTime .. (CodeTime + 30m))\n  \
+  \  and not(Asn in (MicrosoftCloudAsns) and AppDisplayName in~ (DeveloperTools))\n| summarize ReplayAsns\
+  \ = make_set_if(Asn, Replayed, 10), ReplayIPs = make_set_if(IPAddress, Replayed, 10),\n    ReplayThreatIntelHits\
+  \ = make_set_if(strcat(IPAddress, \" (\", ReplayThreatIntel, \")\"), Replayed and isnotempty(ReplayThreatIntel),\
+  \ 10)\n    by CodeTime, User, UserId, SessionId, CodeIP, CodeAsn, CodeCountry, AppDisplayName, ResourceDisplayName,\
+  \ UserAgent, RiskLevelDuringSignIn\n| lookup kind=leftouter KnownAsns on User\n| extend NewNetwork =\
+  \ CodeAsn !in (TrustedAsns) and not(set_has_element(coalesce(KnownAsns, dynamic([])), CodeAsn))\n| where\
+  \ NewNetwork or array_length(ReplayAsns) > 0\n| extend Reason = case(NewNetwork and array_length(ReplayAsns)\
+  \ > 0, \"Device code from a new network and session replayed from another network\",\n    array_length(ReplayAsns)\
+  \ > 0, \"Session replayed from another network within 30 minutes\",\n    \"Device code from a network\
+  \ not used in 14 days\")\n| extend ReplayIP = tostring(ReplayIPs[0]), ReplayNetworks = strcat_array(ReplayAsns,\
+  \ \", \")\n| extend IpKey = tolower(CodeIP)\n| lookup kind=leftouter Indicators on IpKey\n| extend ThreatIntelMatch\
+  \ = strcat_array(array_concat(\n    iff(isnotempty(ThreatIntelMatch), pack_array(strcat(CodeIP, \" (\"\
+  , ThreatIntelMatch, \")\")), dynamic([])),\n    ReplayThreatIntelHits), \", \")\n| project TimeGenerated\
+  \ = CodeTime, User, UserId, Reason, CodeIP, CodeAsn, CodeCountry, ReplayIP, ReplayNetworks, AppDisplayName,\
+  \ ResourceDisplayName, UserAgent, RiskLevelDuringSignIn, SessionId, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -90,5 +102,6 @@ customDetails:
   Resource: ResourceDisplayName
   Risk: RiskLevelDuringSignIn
   SessionId: SessionId
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

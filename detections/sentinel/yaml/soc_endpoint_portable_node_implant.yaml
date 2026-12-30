@@ -33,15 +33,16 @@ query: "let DeveloperPaths = dynamic([\"Microsoft VS Code\", \"cursor\", \"nvm\"
   \ in~ (\"wscript.exe\", \"cscript.exe\", \"cmd.exe\", \"powershell.exe\", \"msiexec.exe\", \"mshta.exe\"\
   , \"explorer.exe\")\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, Finding\
   \ = iff(FileName =~ \"node.exe\", \"Portable Node.js\", \"Renamed Node.js\"),\n        Evidence = strcat(FolderPath,\
-  \ \" | \", ProcessCommandLine, \" | parent \", InitiatingProcessFileName);\nlet RunKey = DeviceRegistryEvents\n\
-  \    | where ActionType == \"RegistryValueSet\" and RegistryKey has @\"\\CurrentVersion\\Run\" and RegistryValueName\
-  \ contains \"EdgeUpdate\"\n    | where RegistryValueData !has @\"\\Microsoft\\EdgeUpdate\\\"\n    |\
-  \ project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,\
-  \ Finding = \"Fake EdgeUpdate Run key\", Evidence = RegistryValueData;\nunion Node, RunKey\n| summarize\
-  \ arg_max(TimeGenerated, ReportId), StartTime = min(TimeGenerated), Findings = strcat_array(make_set(Finding,\
-  \ 5), \"; \"), Evidence = strcat_array(make_set(Evidence, 15), \" || \")\n    by DeviceId, DeviceName,\
-  \ AccountName\n| extend Evidence = substring(Evidence, 0, 1500)\n"
-version: 1.0.0
+  \ \" | \", ProcessCommandLine, \" | parent \", InitiatingProcessFileName), CommandLine = ProcessCommandLine;\n\
+  let RunKey = DeviceRegistryEvents\n    | where ActionType == \"RegistryValueSet\" and RegistryKey has\
+  \ @\"\\CurrentVersion\\Run\" and RegistryValueName contains \"EdgeUpdate\"\n    | where RegistryValueData\
+  \ !has @\"\\Microsoft\\EdgeUpdate\\\"\n    | project TimeGenerated, ReportId, DeviceId, DeviceName,\
+  \ AccountName = InitiatingProcessAccountName, Finding = \"Fake EdgeUpdate Run key\", Evidence = RegistryValueData,\
+  \ CommandLine = RegistryValueData;\nunion Node, RunKey\n| summarize arg_max(TimeGenerated, ReportId,\
+  \ CommandLine), StartTime = min(TimeGenerated), Findings = strcat_array(make_set(Finding, 5), \"; \"\
+  ), Evidence = strcat_array(make_set(Evidence, 15), \" || \")\n    by DeviceId, DeviceName, AccountName\n\
+  | extend Evidence = substring(Evidence, 0, 1500)\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -56,6 +57,10 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: CommandLine
 customDetails:
   Findings: Findings
   Evidence: Evidence

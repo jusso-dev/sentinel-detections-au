@@ -7,14 +7,16 @@ description: >-
   enforced, so the sign-in went through. Review the policies listed and either enforce them or
   exclude the scenario on purpose. Expect alerts while a new policy is being piloted, and treat
   medium or high risk sign-ins as the priority.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: SingleAlert
@@ -31,6 +33,7 @@ ism_controls:
   - ISM-1228
 tables:
   - SigninLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -51,21 +54,35 @@ custom_details:
   Apps: AppList
   Countries: CountryList
   MaxRisk: MaxRisk
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   SigninLogs
+  | where TimeGenerated > ago(1h)
   | where ResultType == "0"
   | mv-expand Policy = ConditionalAccessPolicies
   | where tostring(Policy.result) in ("reportOnlyFailure", "reportOnlyInterrupted")
-  | extend Loc = parse_json(tostring(LocationDetails))
+  | extend Loc = parse_json(tostring(LocationDetails)), IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
   | summarize
       WouldHaveBlocked = make_set(tostring(Policy.displayName), 10),
       Apps = make_set(AppDisplayName, 10),
       IPs = make_set(IPAddress, 10),
       Countries = make_set(tostring(Loc.countryOrRegion), 5),
       MaxRisk = max(case(RiskLevelDuringSignIn == "high", 3, RiskLevelDuringSignIn == "medium", 2, RiskLevelDuringSignIn == "low", 1, 0)),
-      UserId = take_any(UserId)
+      UserId = take_any(UserId),
+      TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5)
       by UserPrincipalName, bin(TimeGenerated, 1h)
-  | extend PrimaryIP = tostring(IPs[0]), PolicyList = strcat_array(WouldHaveBlocked, ", "), AppList = strcat_array(Apps, ", "), CountryList = strcat_array(Countries, ", ")
+  | extend PrimaryIP = tostring(IPs[0]), PolicyList = strcat_array(WouldHaveBlocked, ", "), AppList = strcat_array(Apps, ", "), CountryList = strcat_array(Countries, ", "),
+      ThreatIntelMatch = strcat_array(TIMatches, ", ")
   | order by MaxRisk desc
 false_positives:
   - New policies piloted in report-only mode before they are enforced.
@@ -74,3 +91,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-report-only
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://attack.mitre.org/techniques/T1556/009/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

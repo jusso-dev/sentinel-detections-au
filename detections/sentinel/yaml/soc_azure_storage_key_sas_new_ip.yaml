@@ -59,7 +59,9 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where StatusText =~ "Success" or StatusCode in ("200", "201", "202", "206")
 
-  | where not(ipv4_is_private(ClientIp))
+  // ipv4_is_private returns null for IPv6 addresses, so they count as public.
+
+  | where not(coalesce(ipv4_is_private(ClientIp), false))
 
   | join kind=leftanti Known on AccountName, ClientIp
 
@@ -76,7 +78,7 @@ query: 'let Indicators = ThreatIntelIndicators
   Ops, UserAgents, SasPolicyViolations, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 entityMappings:
 - entityType: IP
   fieldMappings:

@@ -20,6 +20,48 @@ positive_cases:
           Action: Allow
           Rule: allow-temp-ssh
           RuleCollectionGroup: rcg-app
+  - name: New rule used by a threat intelligence source after fifteen other sources, changed from a listed address
+    tables:
+      AzureActivity:
+      - TimeGenerated: '2026-12-01T03:10:00Z'
+        OperationNameValue: Microsoft.Network/firewallPolicies/ruleCollectionGroups/write
+        ActivityStatusValue: Start
+        Caller: admin@contoso.example
+        CallerIpAddress: 198.51.100.30
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/firewallPolicies/fwpol-hub/ruleCollectionGroups/rcg-app
+        Properties_d:
+          requestbody: '{"properties":{"ruleCollections":[{"name":"temp","rules":[{"ruleType":"NetworkRule","name":"allow-temp-ssh"}]}]}}'
+      AZFWNetworkRule:
+      - TimeGenerated: '2026-12-01T03:20:00Z'
+        SourceIp: 10.1.5.{i}
+        DestinationIp: 198.51.100.99
+        DestinationPort: 22
+        Action: Allow
+        Rule: allow-temp-ssh
+        RuleCollectionGroup: rcg-app
+        _repeat: 15
+      - TimeGenerated: '2026-12-01T03:25:00Z'
+        SourceIp: 203.0.113.99
+        DestinationIp: 198.51.100.99
+        DestinationPort: 22
+        Action: Allow
+        Rule: allow-temp-ssh
+        RuleCollectionGroup: rcg-app
+      ThreatIntelIndicators:
+      - TimeGenerated: '2026-11-30T00:00:00Z'
+        Id: indicator--99
+        ObservableKey: ipv4-addr:value
+        ObservableValue: 203.0.113.99
+        IsActive: true
+        Revoked: false
+        IsDeleted: false
+      - TimeGenerated: '2026-11-30T00:00:00Z'
+        Id: indicator--30
+        ObservableKey: ipv4-addr:value
+        ObservableValue: 198.51.100.30
+        IsActive: true
+        Revoked: false
+        IsDeleted: false
 negative_cases:
   - name: Rule already carried traffic last week
     tables:

@@ -1,7 +1,7 @@
 rule: detections/rules/soc_identity_risky_user_still_signing_in.yaml
 now: '2026-12-20T12:00:00Z'
 positive_cases:
-  - name: High-risk user keeps signing in
+  - name: High-risk user keeps signing in (address matches threat intelligence)
     tables:
       AADRiskyUsers:
         - TimeGenerated: '2026-12-19T08:00:00Z'
@@ -19,12 +19,21 @@ positive_cases:
           LocationDetails:
             countryOrRegion: US
       AADNonInteractiveUserSignInLogs:
-        - TimeGenerated: '2026-12-20T10:05:00Z'
+        - TimeGenerated: '2026-12-20T11:35:00Z'
           UserPrincipalName: jcitizen@contoso.example
           ResultType: '0'
           IPAddress: 198.51.100.20
           AppDisplayName: Microsoft Teams
           LocationDetails: '{"countryOrRegion":"US"}'
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T12:00:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.20
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Risk remediated before the sign-ins
     tables:
@@ -68,3 +77,28 @@ negative_cases:
           LocationDetails:
             countryOrRegion: US
       AADNonInteractiveUserSignInLogs: []
+  - name: Risky user's sign-ins all arrived before the previous run (already alerted)
+    tables:
+      AADRiskyUsers:
+        - TimeGenerated: '2026-12-19T08:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          RiskLastUpdatedDateTime: '2026-12-19T08:00:00Z'
+          RiskLevel: high
+          RiskState: atRisk
+          RiskDetail: none
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T10:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.20
+          AppDisplayName: Office 365 Exchange Online
+          LocationDetails:
+            countryOrRegion: US
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T10:30:00Z'
+          _IngestionTime: '2026-12-20T10:40:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.20
+          AppDisplayName: Microsoft Teams
+          LocationDetails: '{"countryOrRegion":"US"}'

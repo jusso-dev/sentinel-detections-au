@@ -20,7 +20,8 @@ relevantTechniques:
 - T1003
 - T1003.003
 query: "let DomainControllers = SecurityEvent\n    | where TimeGenerated > ago(1d)\n    | where EventID\
-  \ == 4768\n    | distinct Computer;\nSecurityEvent\n| where TimeGenerated > ago(25m)\n| where EventID\
+  \ == 4768\n    | distinct Computer;\nSecurityEvent\n| where TimeGenerated > ago(25m)\n// Alert once:\
+  \ only events ingested since the last 15-minute run.\n| where ingestion_time() > ago(15m)\n| where EventID\
   \ == 4688 and Computer in (DomainControllers)\n| where (NewProcessName endswith @\"\\ntdsutil.exe\"\
   \ and CommandLine has_any (\"ifm\", \"create full\", \"ac i ntds\", \"activate instance ntds\"))\n \
   \   or (NewProcessName endswith @\"\\vssadmin.exe\" and CommandLine has_all (\"create\", \"shadow\"\
@@ -28,7 +29,7 @@ query: "let DomainControllers = SecurityEvent\n    | where TimeGenerated > ago(1
   \ and CommandLine has \"ntds.dit\")\n    or (CommandLine has \"ntds.dit\" and CommandLine has_any (\"\
   copy\", \"HarddiskVolumeShadowCopy\", \"robocopy\"))\n| project TimeGenerated, Actor = SubjectUserName,\
   \ SubjectDomainName, Computer, NewProcessName, CommandLine, ParentProcessName\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

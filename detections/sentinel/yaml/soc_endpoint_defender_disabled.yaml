@@ -25,9 +25,10 @@ query: "let ApprovedParents = dynamic([]);  // for example ccmexec.exe or intune
   ))\n    or (ProcessCommandLine has \"Set-MpPreference\" and ProcessCommandLine matches regex @\"(?i)-Disable\\\
   w+\\s+(\\$true|1)\\b\")\n    or (FileName =~ \"MpCmdRun.exe\" and ProcessCommandLine has \"RemoveDefinitions\"\
   )\n    or ProcessCommandLine has_all (\"Uninstall-WindowsFeature\", \"Windows-Defender\")\n| where InitiatingProcessFileName\
-  \ !in~ (ApprovedParents)\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName,\
-  \ FileName, ProcessCommandLine, ReportId\n"
-version: 1.1.0
+  \ !in~ (ApprovedParents)\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project\
+  \ TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName,\
+  \ FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -41,11 +42,23 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+  - identifier: Sid
+    columnName: AccountSid
 - entityType: File
   fieldMappings:
   - identifier: Name
     columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
 - entityType: Process
   fieldMappings:
   - identifier: CommandLine
     columnName: ProcessCommandLine
+- entityType: FileHash
+  fieldMappings:
+  - identifier: Algorithm
+    columnName: HashAlgorithm
+  - identifier: Value
+    columnName: SHA256

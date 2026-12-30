@@ -8,14 +8,16 @@ description: >-
   Code Sign-In From a New Network or Replayed From Another Network
   (soc_identity_device_code_new_network_or_replay) is the narrower, higher-confidence version of
   this rule. Treat a sign-in from a network the user does not normally use as more urgent.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -32,6 +34,7 @@ ism_controls:
 tables:
   - SigninLogs
   - AADNonInteractiveUserSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -59,14 +62,26 @@ custom_details:
   CAStatus: ConditionalAccessStatus
   Risk: RiskLevelDuringSignIn
   SignInType: SignInType
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   union isfuzzy=true
       (SigninLogs | extend SignInType = "Interactive"),
       (AADNonInteractiveUserSignInLogs | extend SignInType = "NonInteractive")
+  | where TimeGenerated > ago(1h)
   | where ResultType == "0"
   | where AuthenticationProtocol =~ "deviceCode" or OriginalTransferMethod =~ "deviceCodeFlow"
-  | extend Asn = tostring(AutonomousSystemNumber)
-  | project TimeGenerated, SignInType, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, ResourceDisplayName, UserAgent, ConditionalAccessStatus, RiskLevelDuringSignIn
+  | extend Asn = tostring(AutonomousSystemNumber), IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, SignInType, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, ResourceDisplayName, UserAgent, ConditionalAccessStatus, RiskLevelDuringSignIn, ThreatIntelMatch
 false_positives:
   - Meeting room devices, and administrators using command line tools on hosts without a browser.
   - Accounts deliberately excluded from the authentication flows policy, such as kiosks and IoT devices.
@@ -76,3 +91,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
   - https://attack.mitre.org/techniques/T1566/002/
   - https://attack.mitre.org/techniques/T1528/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

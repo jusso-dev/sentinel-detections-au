@@ -27,6 +27,38 @@ positive_cases:
           IsActive: true
           Revoked: false
           IsDeleted: false
+  - name: Victim calls out to a threat intelligence address after fifteen other addresses
+    tables:
+      AZFWIdpsSignature:
+      - TimeGenerated: '2026-12-01T03:10:00Z'
+        SourceIp: 198.51.100.60
+        DestinationIp: 10.1.0.8
+        DestinationPort: 443
+        SignatureId: '2034647'
+        Description: Apache Log4j RCE attempt
+        Severity: 1
+        Action: Alert
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      AZFWNetworkRule:
+      - TimeGenerated: '2026-12-01T03:16:00Z'
+        SourceIp: 10.1.0.8
+        DestinationIp: 198.51.100.{i}
+        DestinationPort: 443
+        Action: Allow
+        _repeat: 15
+      - TimeGenerated: '2026-12-01T03:20:00Z'
+        SourceIp: 10.1.0.8
+        DestinationIp: 203.0.113.99
+        DestinationPort: 443
+        Action: Allow
+      ThreatIntelIndicators:
+      - TimeGenerated: '2026-11-30T00:00:00Z'
+        Id: indicator--99
+        ObservableKey: ipv4-addr:value
+        ObservableValue: 203.0.113.99
+        IsActive: true
+        Revoked: false
+        IsDeleted: false
 negative_cases:
   - name: Outbound traffic happened before the alert
     tables:

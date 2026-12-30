@@ -22,16 +22,16 @@ query: 'DeviceFileEvents
   | where FileName matches regex "(?i)(readme|recover|restore|decrypt|how[_ -]?to|ransom|unlock|your[_
   -]?files|instruction).*\\.(txt|hta|html?|rtf)$"
 
-  | summarize Folders = dcount(FolderPath), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName)
-  by DeviceId, DeviceName, FileName, InitiatingProcessFileName
+  | summarize Folders = dcount(FolderPath), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName,
+  InitiatingProcessCommandLine) by DeviceId, DeviceName, FileName, InitiatingProcessFileName
 
   | where Folders >= 10
 
   | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,
-  FileName, InitiatingProcessFileName, Folders
+  FileName, InitiatingProcessFileName, InitiatingProcessCommandLine, Folders
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -49,3 +49,7 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: FileName
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: InitiatingProcessCommandLine

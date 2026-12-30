@@ -16,7 +16,7 @@ hunting queries via `python -m pipeline.coverage`.
 | Advisories mapped to detections | 9 |
 | Canonical detection rules (Sentinel and/or Defender XDR) | 397 |
 | Threat hunting queries | 15 |
-| Unique MITRE ATT&CK Enterprise techniques covered | 197 |
+| Unique MITRE ATT&CK Enterprise techniques covered | 205 |
 | Unique ASD ISM controls referenced | 10 |
 
 ## MITRE ATT&CK Navigator layer
@@ -73,7 +73,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Automated API Schema, Source Map and Configuration File Harvesting From One Address](../detections/rules/ai_attack_web_api_recon_harvesting.yaml) (`T1595.002, T1595.003, T1083`)
 - **Detection:** [Password-Protected Archive Staging for Data Exfiltration](../detections/rules/apt_archive_staging_exfil.yaml) (`T1560.001`)
 - **Detection:** [LSASS Memory Dump via Comsvcs or Native Dump Utilities](../detections/rules/apt_lsass_memory_access.yaml) (`T1003.001`)
-- **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112`)
+- **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112, T1685`)
 - **Detection:** [Web Server Process Spawning Command Shell (Web Shell Follow-On)](../detections/rules/edge_citrix_webshell_followup.yaml) (`T1190, T1505.003`)
 - **Detection:** [High-Risk OAuth Permission Consent Granted in Microsoft Entra ID](../detections/rules/identity_ai_high_risk_oauth_consent.yaml) (`T1528, T1550.001`)
 - **Detection:** [Credential Added to Microsoft Entra ID Application or Service Principal](../detections/rules/identity_ai_service_app_credential_add.yaml) (`T1098.001`)
@@ -98,7 +98,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Computer Account Created by an Unusual User or Renamed Without a Trailing Dollar Sign](../detections/rules/soc_ad_machine_account_abuse.yaml) (`T1136, T1136.002, T1078, T1078.002`)
 - **Detection:** [Active Directory Database Theft With Shadow Copy or Ntdsutil on a Domain Controller](../detections/rules/soc_ad_ntds_theft_on_dc.yaml) (`T1003, T1003.003`)
 - **Detection:** [On-Premises Password Spray Against Active Directory Accounts](../detections/rules/soc_ad_password_spray.yaml) (`T1110, T1110.003`)
-- **Detection:** [Member Added to a Privileged Active Directory Group](../detections/rules/soc_ad_privileged_group_member_added.yaml) (`T1098`)
+- **Detection:** [Member Added to a Privileged Active Directory Group](../detections/rules/soc_ad_privileged_group_member_added.yaml) (`T1098, T1098.007`)
 - **Detection:** [Windows Security Log Cleared or Audit Policy Subcategory Disabled](../detections/rules/soc_ad_security_log_cleared.yaml) (`T1685, T1685.001, T1685.005`)
 - **Detection:** [Shadow Credentials: Key Credential Written to an Account by Another Account](../detections/rules/soc_ad_shadow_credentials.yaml) (`T1556, T1098`)
 - **Detection:** [SID History Added to an Active Directory Account](../detections/rules/soc_ad_sid_history_added.yaml) (`T1134, T1134.005`)
@@ -142,7 +142,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Monitoring, Alerting or Data Collection Removed](../detections/rules/soc_azure_monitoring_removed.yaml) (`T1685, T1685.002`)
 - **Detection:** [Azure Network Security Rule or Firewall Changed](../detections/rules/soc_azure_nsg_or_firewall_changed.yaml) (`T1686.001`)
 - **Detection:** [Privileged Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
-- **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685`)
+- **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685, T1685.002`)
 - **Detection:** [Service Keys or Connection Strings Listed by a New Caller](../detections/rules/soc_azure_service_keys_listed_new_caller.yaml) (`T1552`)
 - **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Anonymous Download of Many Storage Blobs](../detections/rules/soc_azure_storage_anonymous_read.yaml) (`T1530`)
@@ -162,7 +162,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Managed Identity Newly Attached to an Azure Compute Resource](../detections/rules/soc_azure_vm_managed_identity_attached.yaml) (`T1098, T1078.004`)
 - **Detection:** [Command Run on a Virtual Machine Through Azure](../detections/rules/soc_azure_vm_run_command.yaml) (`T1651`)
 - **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
-- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
+- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098.003`)
 - **Detection:** [Azure DevOps Deployment Approval or Check Removed](../detections/rules/soc_devops_approval_check_removed.yaml) (`T1685, T1072`)
 - **Detection:** [Azure DevOps Audit Stream Disabled, Deleted or Changed](../detections/rules/soc_devops_audit_stream_disabled.yaml) (`T1685.002`)
 - **Detection:** [Azure DevOps Branch Protection Bypassed or Removed](../detections/rules/soc_devops_branch_policy_bypassed.yaml) (`T1685, T1195.002`)
@@ -218,14 +218,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Linux Password File Read by an Unusual Command](../detections/rules/soc_endpoint_linux_shadow_access.yaml) (`T1003.008`)
 - **Detection:** [Account Added to the Local Administrators Group](../detections/rules/soc_endpoint_local_admin_added.yaml) (`T1098.007`)
 - **Detection:** [Device Logon Brute Force Followed by Success](../detections/rules/soc_endpoint_logon_bruteforce_success.yaml) (`T1110.001`)
-- **Detection:** [System Utility Connecting to the Internet](../detections/rules/soc_endpoint_lolbin_network.yaml) (`T1105, T1218`)
+- **Detection:** [System Utility Connecting to the Internet](../detections/rules/soc_endpoint_lolbin_network.yaml) (`T1105, T1218, T1218.003, T1218.004, T1218.005, T1218.009, T1218.010`)
 - **Detection:** [Credential Theft From LSASS Blocked or Audited by Attack Surface Reduction](../detections/rules/soc_endpoint_lsass_asr_event.yaml) (`T1003.001`)
 - **Detection:** [macOS Script Asking for the User Password](../detections/rules/soc_endpoint_macos_fake_password_prompt.yaml) (`T1056.002, T1059.002`)
 - **Detection:** [Same Malware Detected on Several Devices](../detections/rules/soc_endpoint_malware_many_devices.yaml) (`T1204.002, T1570`)
 - **Detection:** [Ransomware Precursor: Many Services or Processes Stopped Within Minutes](../detections/rules/soc_endpoint_mass_service_stop.yaml) (`T1489, T1685`)
 - **Detection:** [Mshta Running Remote or Inline Script](../detections/rules/soc_endpoint_mshta_remote.yaml) (`T1218.005`)
 - **Detection:** [Device With Alerts Across Several Attack Stages](../detections/rules/soc_endpoint_multi_stage_alerts.yaml) (`T1204, T1547`)
-- **Detection:** [Remote Access Tool Never Seen in the Organisation Before](../detections/rules/soc_endpoint_new_remote_access_tool.yaml) (`T1219`)
+- **Detection:** [Remote Access Tool Never Seen in the Organisation Before](../detections/rules/soc_endpoint_new_remote_access_tool.yaml) (`T1219, T1219.002`)
 - **Detection:** [Office Application Started a Script Interpreter or Shell](../detections/rules/soc_endpoint_office_child_process.yaml) (`T1204.002, T1566.001`)
 - **Detection:** [Portable Node.js Implant or Fake EdgeUpdate Run Key](../detections/rules/soc_endpoint_portable_node_implant.yaml) (`T1059, T1059.007, T1547, T1547.001, T1036, T1036.005`)
 - **Detection:** [PowerShell Download and Execute in Memory](../detections/rules/soc_endpoint_powershell_download_cradle.yaml) (`T1059.001, T1105`)
@@ -236,9 +236,9 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Remote Desktop Logon From a Public Address](../detections/rules/soc_endpoint_rdp_from_internet.yaml) (`T1133, T1021.001`)
 - **Detection:** [System Recovery Disabled With Bcdedit or Wbadmin](../detections/rules/soc_endpoint_recovery_disabled.yaml) (`T1490`)
 - **Detection:** [Regsvr32 Loading a Remote or Scriptlet File](../detections/rules/soc_endpoint_regsvr32_scriptlet.yaml) (`T1218.010`)
-- **Detection:** [Remote Access Tool Running](../detections/rules/soc_endpoint_remote_access_tool.yaml) (`T1219`)
+- **Detection:** [Remote Access Tool Running](../detections/rules/soc_endpoint_remote_access_tool.yaml) (`T1219, T1219.002`)
 - **Detection:** [One Account Running Remote Commands on Many Devices](../detections/rules/soc_endpoint_remote_exec_fan_out.yaml) (`T1021, T1021.002, T1021.006, T1047, T1569, T1569.002`)
-- **Detection:** [Quick Assist or Remote Support Session Followed by Reconnaissance](../detections/rules/soc_endpoint_remote_support_recon.yaml) (`T1566, T1566.004, T1219, T1082, T1033`)
+- **Detection:** [Quick Assist or Remote Support Session Followed by Reconnaissance](../detections/rules/soc_endpoint_remote_support_recon.yaml) (`T1566, T1566.004, T1219, T1082, T1033, T1219.002`)
 - **Detection:** [Suspicious Program Added to a Run Key](../detections/rules/soc_endpoint_run_key_persistence.yaml) (`T1547.001`)
 - **Detection:** [Rundll32 Running Script or a Library From a User Folder](../detections/rules/soc_endpoint_rundll32_suspicious.yaml) (`T1218.011`)
 - **Detection:** [Registry Hive Saved to Steal Password Hashes](../detections/rules/soc_endpoint_sam_hive_dump.yaml) (`T1003.002, T1003.004`)
@@ -352,7 +352,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Possible DNS Tunnelling](../detections/rules/soc_network_dns_tunnel.yaml) (`T1071.004, T1048`)
 - **Detection:** [Azure Firewall DNAT Rule Publishing a Management or Database Port](../detections/rules/soc_network_firewall_dnat_mgmt_port.yaml) (`T1133`)
 - **Detection:** [Azure Firewall DNAT Rule Connection or Source Spike](../detections/rules/soc_network_firewall_dnat_spike.yaml) (`T1110, T1133`)
-- **Detection:** [Azure Firewall DNS Proxy Lookup for Tunnelling, Remote Access, Mining or Callback Services](../detections/rules/soc_network_firewall_dns_proxy_risky_service.yaml) (`T1572, T1090, T1219, T1496.001`)
+- **Detection:** [Azure Firewall DNS Proxy Lookup for Tunnelling, Remote Access, Mining or Callback Services](../detections/rules/soc_network_firewall_dns_proxy_risky_service.yaml) (`T1572, T1090, T1219, T1219.001, T1219.002, T1496.001`)
 - **Detection:** [Azure Firewall Top Flow From an Internal Host to a New Internet Destination](../detections/rules/soc_network_firewall_fat_flow_new_destination.yaml) (`T1048, T1567`)
 - **Detection:** [Azure Firewall Flow Trace Shows Many Invalid or SYN-Only Flows From One Address](../detections/rules/soc_network_firewall_flow_trace_invalid.yaml) (`T1046`)
 - **Detection:** [Azure Firewall Rule FQDN Failing to Resolve](../detections/rules/soc_network_firewall_fqdn_resolution_failure.yaml) (`T1686.001`)
@@ -369,7 +369,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Firewall Application Rule Traffic to a Raw IP Address or Non-Standard Port](../detections/rules/soc_network_firewall_raw_ip_or_nonstandard_port.yaml) (`T1071.001, T1571`)
 - **Detection:** [Azure Firewall Rule Change Followed by Traffic on a Newly Used Rule](../detections/rules/soc_network_firewall_rule_change_new_traffic.yaml) (`T1686.001`)
 - **Detection:** [Azure Firewall Traffic Matching a Sentinel Threat Intelligence Indicator](../detections/rules/soc_network_firewall_ti_match.yaml) (`T1071, T1133`)
-- **Detection:** [Internet Brute Force to an Azure Admin Port Followed by a Long Session](../detections/rules/soc_network_flow_admin_port_bruteforce.yaml) (`T1110, T1133, T1021`)
+- **Detection:** [Internet Brute Force to an Azure Admin Port Followed by a Long Session](../detections/rules/soc_network_flow_admin_port_bruteforce.yaml) (`T1110, T1133, T1021, T1021.001, T1021.004, T1021.006`)
 - **Detection:** [Regular-Interval Outbound Connections From an Azure Host (Beaconing)](../detections/rules/soc_network_flow_beaconing.yaml) (`T1071`)
 - **Detection:** [Azure Host Querying an Internet DNS Resolver Directly](../detections/rules/soc_network_flow_external_dns_resolver.yaml) (`T1071.004, T1048`)
 - **Detection:** [Internal Host Scanning Many Azure Hosts or Ports](../detections/rules/soc_network_flow_internal_port_scan.yaml) (`T1046, T1018`)
@@ -378,7 +378,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Network Traffic With an Address Traffic Analytics Flags as Malicious](../detections/rules/soc_network_flow_malicious_ip_traffic.yaml) (`T1071, T1133`)
 - **Detection:** [Internet Traffic Allowed to an Azure Management or Database Port](../detections/rules/soc_network_flow_mgmt_port_exposed.yaml) (`T1133, T1021`)
 - **Detection:** [Azure Host Connecting Out on Cryptocurrency Mining Pool Ports](../detections/rules/soc_network_flow_mining_pool.yaml) (`T1496.001`)
-- **Detection:** [New East-West Remote Administration Path Between Azure Hosts](../detections/rules/soc_network_flow_new_lateral_admin_path.yaml) (`T1021, T1570`)
+- **Detection:** [New East-West Remote Administration Path Between Azure Hosts](../detections/rules/soc_network_flow_new_lateral_admin_path.yaml) (`T1021, T1021.001, T1021.002, T1021.003, T1021.004, T1021.006, T1570`)
 - **Detection:** [Azure Host Reaching the Internet on a Port It Has Not Used Before](../detections/rules/soc_network_flow_new_outbound_port.yaml) (`T1571, T1071`)
 - **Detection:** [Spike in Flows Denied by One Network Security Group Rule](../detections/rules/soc_network_flow_nsg_deny_spike.yaml) (`T1046, T1071`)
 - **Detection:** [Azure Host Reaching Storage, SQL or Key Vault Over Public Endpoints](../detections/rules/soc_network_flow_paas_public_endpoint.yaml) (`T1537, T1530`)
@@ -399,7 +399,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Burst of Failed DNS Lookups From One Client (Possible DGA Malware)](../detections/rules/soc_network_perimeter_dns_nxdomain_storm.yaml) (`T1568.002`)
 - **Detection:** [Spike in Azure Firewall Denies for One Internal Host](../detections/rules/soc_network_perimeter_egress_deny_spike.yaml) (`T1071, T1046`)
 - **Detection:** [Azure Network Change That Opens the Perimeter or Removes a Control](../detections/rules/soc_network_perimeter_opened_by_change.yaml) (`T1686.001, T1685.002`)
-- **Detection:** [Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service](../detections/rules/soc_network_perimeter_risky_web_category_allowed.yaml) (`T1572, T1090, T1567`)
+- **Detection:** [Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service](../detections/rules/soc_network_perimeter_risky_web_category_allowed.yaml) (`T1572, T1090, T1567, T1567.002, T1567.003, T1567.004`)
 - **Detection:** [Azure VPN or ExpressRoute Gateway Configuration Changed](../detections/rules/soc_network_perimeter_vpn_gateway_change.yaml) (`T1133`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [DNS Lookup of a Known Malicious Domain](../detections/rules/soc_network_ti_dns_domain.yaml) (`T1071.004`)
@@ -471,7 +471,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Offensive MCP Server or Bridge Listening for Tool Requests](../detections/rules/ai_attack_mcp_offensive_server.yaml) (`T1059, T1071.001`)
 - **Detection:** [Scripting Runtime Spawning Shells in a Machine-Speed Feedback Loop](../detections/rules/ai_attack_mcp_shell_feedback_loop.yaml) (`T1059.001, T1059.003, T1059.004, T1059.006`)
 - **Detection:** [Vite Dev Server Node Process Started a Shell or Download Tool](../detections/rules/ai_attack_vite_shell_spawned.yaml) (`T1059.001, T1059.003, T1059.004, T1059.007`)
-- **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112`)
+- **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112, T1685`)
 - **Detection:** [Certutil Abuse for Remote File Download or Decoding](../detections/rules/lotl_certutil_remote_download.yaml) (`T1105`)
 - **Detection:** [Netsh Portproxy Tunnel Configuration](../detections/rules/lotl_netsh_portproxy_tunnel.yaml) (`T1090.001`)
 - **Detection:** [Suspicious Scheduled Task Creation Invoking Script Engine](../detections/rules/lotl_schtasks_suspicious_persistence.yaml) (`T1053.005`)
@@ -496,7 +496,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Linux or macOS Download Piped to a Shell](../detections/rules/soc_endpoint_linux_pipe_to_shell.yaml) (`T1059.004, T1105`)
 - **Detection:** [Linux or macOS Reverse Shell](../detections/rules/soc_endpoint_linux_reverse_shell.yaml) (`T1059.004, T1059.006`)
 - **Detection:** [Mshta Running Remote or Inline Script](../detections/rules/soc_endpoint_mshta_remote.yaml) (`T1218.005`)
-- **Detection:** [Remote Access Tool Never Seen in the Organisation Before](../detections/rules/soc_endpoint_new_remote_access_tool.yaml) (`T1219`)
+- **Detection:** [Remote Access Tool Never Seen in the Organisation Before](../detections/rules/soc_endpoint_new_remote_access_tool.yaml) (`T1219, T1219.002`)
 - **Detection:** [Office Application Started a Script Interpreter or Shell](../detections/rules/soc_endpoint_office_child_process.yaml) (`T1204.002, T1566.001`)
 - **Detection:** [Portable Node.js Implant or Fake EdgeUpdate Run Key](../detections/rules/soc_endpoint_portable_node_implant.yaml) (`T1059, T1059.007, T1547, T1547.001, T1036, T1036.005`)
 - **Detection:** [PowerShell Download and Execute in Memory](../detections/rules/soc_endpoint_powershell_download_cradle.yaml) (`T1059.001, T1105`)
@@ -504,7 +504,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Remote Desktop Enabled Through the Registry](../detections/rules/soc_endpoint_rdp_enabled_registry.yaml) (`T1021.001, T1112`)
 - **Detection:** [System Recovery Disabled With Bcdedit or Wbadmin](../detections/rules/soc_endpoint_recovery_disabled.yaml) (`T1490`)
 - **Detection:** [Regsvr32 Loading a Remote or Scriptlet File](../detections/rules/soc_endpoint_regsvr32_scriptlet.yaml) (`T1218.010`)
-- **Detection:** [Remote Access Tool Running](../detections/rules/soc_endpoint_remote_access_tool.yaml) (`T1219`)
+- **Detection:** [Remote Access Tool Running](../detections/rules/soc_endpoint_remote_access_tool.yaml) (`T1219, T1219.002`)
 - **Detection:** [Suspicious Program Added to a Run Key](../detections/rules/soc_endpoint_run_key_persistence.yaml) (`T1547.001`)
 - **Detection:** [Rundll32 Running Script or a Library From a User Folder](../detections/rules/soc_endpoint_rundll32_suspicious.yaml) (`T1218.011`)
 - **Detection:** [Registry Hive Saved to Steal Password Hashes](../detections/rules/soc_endpoint_sam_hive_dump.yaml) (`T1003.002, T1003.004`)
@@ -559,7 +559,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Computer Account Created by an Unusual User or Renamed Without a Trailing Dollar Sign](../detections/rules/soc_ad_machine_account_abuse.yaml) (`T1136, T1136.002, T1078, T1078.002`)
 - **Detection:** [Active Directory Database Theft With Shadow Copy or Ntdsutil on a Domain Controller](../detections/rules/soc_ad_ntds_theft_on_dc.yaml) (`T1003, T1003.003`)
 - **Detection:** [On-Premises Password Spray Against Active Directory Accounts](../detections/rules/soc_ad_password_spray.yaml) (`T1110, T1110.003`)
-- **Detection:** [Member Added to a Privileged Active Directory Group](../detections/rules/soc_ad_privileged_group_member_added.yaml) (`T1098`)
+- **Detection:** [Member Added to a Privileged Active Directory Group](../detections/rules/soc_ad_privileged_group_member_added.yaml) (`T1098, T1098.007`)
 - **Detection:** [Windows Security Log Cleared or Audit Policy Subcategory Disabled](../detections/rules/soc_ad_security_log_cleared.yaml) (`T1685, T1685.001, T1685.005`)
 - **Detection:** [Shadow Credentials: Key Credential Written to an Account by Another Account](../detections/rules/soc_ad_shadow_credentials.yaml) (`T1556, T1098`)
 - **Detection:** [SID History Added to an Active Directory Account](../detections/rules/soc_ad_sid_history_added.yaml) (`T1134, T1134.005`)
@@ -586,7 +586,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Medium-Severity Defender for Cloud Workload Alert](../detections/rules/soc_azure_vm_defender_workload_alert.yaml) (`T1651, T1609`)
 - **Detection:** [Managed Identity Token Requested From the Instance Metadata Service by a Command](../detections/rules/soc_azure_vm_imds_token_theft.yaml) (`T1552.005`)
 - **Detection:** [Command Run on a Virtual Machine Through Azure](../detections/rules/soc_azure_vm_run_command.yaml) (`T1651`)
-- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
+- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098.003`)
 - **Detection:** [Azure DevOps Deployment Approval or Check Removed](../detections/rules/soc_devops_approval_check_removed.yaml) (`T1685, T1072`)
 - **Detection:** [Azure DevOps Audit Stream Disabled, Deleted or Changed](../detections/rules/soc_devops_audit_stream_disabled.yaml) (`T1685.002`)
 - **Detection:** [Azure DevOps Repositories, Projects or Pipelines Deleted in Bulk](../detections/rules/soc_devops_bulk_deletion.yaml) (`T1485`)
@@ -613,11 +613,11 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Credential Theft From LSASS Blocked or Audited by Attack Surface Reduction](../detections/rules/soc_endpoint_lsass_asr_event.yaml) (`T1003.001`)
 - **Detection:** [macOS Script Asking for the User Password](../detections/rules/soc_endpoint_macos_fake_password_prompt.yaml) (`T1056.002, T1059.002`)
 - **Detection:** [Ransomware Precursor: Many Services or Processes Stopped Within Minutes](../detections/rules/soc_endpoint_mass_service_stop.yaml) (`T1489, T1685`)
-- **Detection:** [Remote Access Tool Never Seen in the Organisation Before](../detections/rules/soc_endpoint_new_remote_access_tool.yaml) (`T1219`)
+- **Detection:** [Remote Access Tool Never Seen in the Organisation Before](../detections/rules/soc_endpoint_new_remote_access_tool.yaml) (`T1219, T1219.002`)
 - **Detection:** [Portable Node.js Implant or Fake EdgeUpdate Run Key](../detections/rules/soc_endpoint_portable_node_implant.yaml) (`T1059, T1059.007, T1547, T1547.001, T1036, T1036.005`)
 - **Detection:** [Remote Desktop Logon From a Public Address](../detections/rules/soc_endpoint_rdp_from_internet.yaml) (`T1133, T1021.001`)
 - **Detection:** [One Account Running Remote Commands on Many Devices](../detections/rules/soc_endpoint_remote_exec_fan_out.yaml) (`T1021, T1021.002, T1021.006, T1047, T1569, T1569.002`)
-- **Detection:** [Quick Assist or Remote Support Session Followed by Reconnaissance](../detections/rules/soc_endpoint_remote_support_recon.yaml) (`T1566, T1566.004, T1219, T1082, T1033`)
+- **Detection:** [Quick Assist or Remote Support Session Followed by Reconnaissance](../detections/rules/soc_endpoint_remote_support_recon.yaml) (`T1566, T1566.004, T1219, T1082, T1033, T1219.002`)
 - **Detection:** [Registry Hive Saved to Steal Password Hashes](../detections/rules/soc_endpoint_sam_hive_dump.yaml) (`T1003.002, T1003.004`)
 - **Detection:** [Driver Abused to Kill Security Tools Loaded or Registered as a Service](../detections/rules/soc_endpoint_vulnerable_driver.yaml) (`T1068, T1685, T1543, T1543.003`)
 - **Detection:** [Device Starts Using WinRM Against Several Hosts for the First Time](../detections/rules/soc_endpoint_winrm_new_source.yaml) (`T1021, T1021.006`)
@@ -674,7 +674,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Internal Host Repeatedly Denied to Malicious Web Categories by Azure Firewall](../detections/rules/soc_network_firewall_malicious_category_denies.yaml) (`T1071.001`)
 - **Detection:** [Azure Firewall Rule Change Followed by Traffic on a Newly Used Rule](../detections/rules/soc_network_firewall_rule_change_new_traffic.yaml) (`T1686.001`)
 - **Detection:** [Azure Firewall Traffic Matching a Sentinel Threat Intelligence Indicator](../detections/rules/soc_network_firewall_ti_match.yaml) (`T1071, T1133`)
-- **Detection:** [Internet Brute Force to an Azure Admin Port Followed by a Long Session](../detections/rules/soc_network_flow_admin_port_bruteforce.yaml) (`T1110, T1133, T1021`)
+- **Detection:** [Internet Brute Force to an Azure Admin Port Followed by a Long Session](../detections/rules/soc_network_flow_admin_port_bruteforce.yaml) (`T1110, T1133, T1021, T1021.001, T1021.004, T1021.006`)
 - **Detection:** [Regular-Interval Outbound Connections From an Azure Host (Beaconing)](../detections/rules/soc_network_flow_beaconing.yaml) (`T1071`)
 - **Detection:** [Azure Host Querying an Internet DNS Resolver Directly](../detections/rules/soc_network_flow_external_dns_resolver.yaml) (`T1071.004, T1048`)
 - **Detection:** [Internal Host Scanning Many Azure Hosts or Ports](../detections/rules/soc_network_flow_internal_port_scan.yaml) (`T1046, T1018`)
@@ -682,7 +682,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Network Traffic With an Address Traffic Analytics Flags as Malicious](../detections/rules/soc_network_flow_malicious_ip_traffic.yaml) (`T1071, T1133`)
 - **Detection:** [Internet Traffic Allowed to an Azure Management or Database Port](../detections/rules/soc_network_flow_mgmt_port_exposed.yaml) (`T1133, T1021`)
 - **Detection:** [Azure Host Connecting Out on Cryptocurrency Mining Pool Ports](../detections/rules/soc_network_flow_mining_pool.yaml) (`T1496.001`)
-- **Detection:** [New East-West Remote Administration Path Between Azure Hosts](../detections/rules/soc_network_flow_new_lateral_admin_path.yaml) (`T1021, T1570`)
+- **Detection:** [New East-West Remote Administration Path Between Azure Hosts](../detections/rules/soc_network_flow_new_lateral_admin_path.yaml) (`T1021, T1021.001, T1021.002, T1021.003, T1021.004, T1021.006, T1570`)
 - **Detection:** [Azure Host Reaching the Internet on a Port It Has Not Used Before](../detections/rules/soc_network_flow_new_outbound_port.yaml) (`T1571, T1071`)
 - **Detection:** [Spike in Flows Denied by One Network Security Group Rule](../detections/rules/soc_network_flow_nsg_deny_spike.yaml) (`T1046, T1071`)
 - **Detection:** [Azure Front Door Origin Error or Latency Spike Against Baseline](../detections/rules/soc_network_frontdoor_origin_error_spike.yaml) (`T1499.003, T1499.004`)
@@ -691,7 +691,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Burst of Failed DNS Lookups From One Client (Possible DGA Malware)](../detections/rules/soc_network_perimeter_dns_nxdomain_storm.yaml) (`T1568.002`)
 - **Detection:** [Spike in Azure Firewall Denies for One Internal Host](../detections/rules/soc_network_perimeter_egress_deny_spike.yaml) (`T1071, T1046`)
 - **Detection:** [Azure Network Change That Opens the Perimeter or Removes a Control](../detections/rules/soc_network_perimeter_opened_by_change.yaml) (`T1686.001, T1685.002`)
-- **Detection:** [Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service](../detections/rules/soc_network_perimeter_risky_web_category_allowed.yaml) (`T1572, T1090, T1567`)
+- **Detection:** [Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service](../detections/rules/soc_network_perimeter_risky_web_category_allowed.yaml) (`T1572, T1090, T1567, T1567.002, T1567.003, T1567.004`)
 - **Detection:** [Azure VPN or ExpressRoute Gateway Configuration Changed](../detections/rules/soc_network_perimeter_vpn_gateway_change.yaml) (`T1133`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [Web Application Firewall Attack Followed by Successful Requests From the Same Client](../detections/rules/soc_network_waf_attack_then_success.yaml) (`T1190`)
@@ -750,7 +750,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Automated API Schema, Source Map and Configuration File Harvesting From One Address](../detections/rules/ai_attack_web_api_recon_harvesting.yaml) (`T1595.002, T1595.003, T1083`)
 - **Detection:** [Password-Protected Archive Staging for Data Exfiltration](../detections/rules/apt_archive_staging_exfil.yaml) (`T1560.001`)
 - **Detection:** [LSASS Memory Dump via Comsvcs or Native Dump Utilities](../detections/rules/apt_lsass_memory_access.yaml) (`T1003.001`)
-- **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112`)
+- **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112, T1685`)
 - **Detection:** [Web Server Process Spawning Command Shell (Web Shell Follow-On)](../detections/rules/edge_citrix_webshell_followup.yaml) (`T1190, T1505.003`)
 - **Detection:** [High-Risk OAuth Permission Consent Granted in Microsoft Entra ID](../detections/rules/identity_ai_high_risk_oauth_consent.yaml) (`T1528, T1550.001`)
 - **Detection:** [Credential Added to Microsoft Entra ID Application or Service Principal](../detections/rules/identity_ai_service_app_credential_add.yaml) (`T1098.001`)
@@ -775,7 +775,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Computer Account Created by an Unusual User or Renamed Without a Trailing Dollar Sign](../detections/rules/soc_ad_machine_account_abuse.yaml) (`T1136, T1136.002, T1078, T1078.002`)
 - **Detection:** [Active Directory Database Theft With Shadow Copy or Ntdsutil on a Domain Controller](../detections/rules/soc_ad_ntds_theft_on_dc.yaml) (`T1003, T1003.003`)
 - **Detection:** [On-Premises Password Spray Against Active Directory Accounts](../detections/rules/soc_ad_password_spray.yaml) (`T1110, T1110.003`)
-- **Detection:** [Member Added to a Privileged Active Directory Group](../detections/rules/soc_ad_privileged_group_member_added.yaml) (`T1098`)
+- **Detection:** [Member Added to a Privileged Active Directory Group](../detections/rules/soc_ad_privileged_group_member_added.yaml) (`T1098, T1098.007`)
 - **Detection:** [Windows Security Log Cleared or Audit Policy Subcategory Disabled](../detections/rules/soc_ad_security_log_cleared.yaml) (`T1685, T1685.001, T1685.005`)
 - **Detection:** [Shadow Credentials: Key Credential Written to an Account by Another Account](../detections/rules/soc_ad_shadow_credentials.yaml) (`T1556, T1098`)
 - **Detection:** [SID History Added to an Active Directory Account](../detections/rules/soc_ad_sid_history_added.yaml) (`T1134, T1134.005`)
@@ -819,7 +819,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Monitoring, Alerting or Data Collection Removed](../detections/rules/soc_azure_monitoring_removed.yaml) (`T1685, T1685.002`)
 - **Detection:** [Azure Network Security Rule or Firewall Changed](../detections/rules/soc_azure_nsg_or_firewall_changed.yaml) (`T1686.001`)
 - **Detection:** [Privileged Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
-- **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685`)
+- **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685, T1685.002`)
 - **Detection:** [Service Keys or Connection Strings Listed by a New Caller](../detections/rules/soc_azure_service_keys_listed_new_caller.yaml) (`T1552`)
 - **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Anonymous Download of Many Storage Blobs](../detections/rules/soc_azure_storage_anonymous_read.yaml) (`T1530`)
@@ -839,7 +839,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Managed Identity Newly Attached to an Azure Compute Resource](../detections/rules/soc_azure_vm_managed_identity_attached.yaml) (`T1098, T1078.004`)
 - **Detection:** [Command Run on a Virtual Machine Through Azure](../detections/rules/soc_azure_vm_run_command.yaml) (`T1651`)
 - **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
-- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
+- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098.003`)
 - **Detection:** [Azure DevOps Deployment Approval or Check Removed](../detections/rules/soc_devops_approval_check_removed.yaml) (`T1685, T1072`)
 - **Detection:** [Azure DevOps Audit Stream Disabled, Deleted or Changed](../detections/rules/soc_devops_audit_stream_disabled.yaml) (`T1685.002`)
 - **Detection:** [Azure DevOps Branch Protection Bypassed or Removed](../detections/rules/soc_devops_branch_policy_bypassed.yaml) (`T1685, T1195.002`)
@@ -895,14 +895,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Linux Password File Read by an Unusual Command](../detections/rules/soc_endpoint_linux_shadow_access.yaml) (`T1003.008`)
 - **Detection:** [Account Added to the Local Administrators Group](../detections/rules/soc_endpoint_local_admin_added.yaml) (`T1098.007`)
 - **Detection:** [Device Logon Brute Force Followed by Success](../detections/rules/soc_endpoint_logon_bruteforce_success.yaml) (`T1110.001`)
-- **Detection:** [System Utility Connecting to the Internet](../detections/rules/soc_endpoint_lolbin_network.yaml) (`T1105, T1218`)
+- **Detection:** [System Utility Connecting to the Internet](../detections/rules/soc_endpoint_lolbin_network.yaml) (`T1105, T1218, T1218.003, T1218.004, T1218.005, T1218.009, T1218.010`)
 - **Detection:** [Credential Theft From LSASS Blocked or Audited by Attack Surface Reduction](../detections/rules/soc_endpoint_lsass_asr_event.yaml) (`T1003.001`)
 - **Detection:** [macOS Script Asking for the User Password](../detections/rules/soc_endpoint_macos_fake_password_prompt.yaml) (`T1056.002, T1059.002`)
 - **Detection:** [Same Malware Detected on Several Devices](../detections/rules/soc_endpoint_malware_many_devices.yaml) (`T1204.002, T1570`)
 - **Detection:** [Ransomware Precursor: Many Services or Processes Stopped Within Minutes](../detections/rules/soc_endpoint_mass_service_stop.yaml) (`T1489, T1685`)
 - **Detection:** [Mshta Running Remote or Inline Script](../detections/rules/soc_endpoint_mshta_remote.yaml) (`T1218.005`)
 - **Detection:** [Device With Alerts Across Several Attack Stages](../detections/rules/soc_endpoint_multi_stage_alerts.yaml) (`T1204, T1547`)
-- **Detection:** [Remote Access Tool Never Seen in the Organisation Before](../detections/rules/soc_endpoint_new_remote_access_tool.yaml) (`T1219`)
+- **Detection:** [Remote Access Tool Never Seen in the Organisation Before](../detections/rules/soc_endpoint_new_remote_access_tool.yaml) (`T1219, T1219.002`)
 - **Detection:** [Office Application Started a Script Interpreter or Shell](../detections/rules/soc_endpoint_office_child_process.yaml) (`T1204.002, T1566.001`)
 - **Detection:** [Portable Node.js Implant or Fake EdgeUpdate Run Key](../detections/rules/soc_endpoint_portable_node_implant.yaml) (`T1059, T1059.007, T1547, T1547.001, T1036, T1036.005`)
 - **Detection:** [PowerShell Download and Execute in Memory](../detections/rules/soc_endpoint_powershell_download_cradle.yaml) (`T1059.001, T1105`)
@@ -913,9 +913,9 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Remote Desktop Logon From a Public Address](../detections/rules/soc_endpoint_rdp_from_internet.yaml) (`T1133, T1021.001`)
 - **Detection:** [System Recovery Disabled With Bcdedit or Wbadmin](../detections/rules/soc_endpoint_recovery_disabled.yaml) (`T1490`)
 - **Detection:** [Regsvr32 Loading a Remote or Scriptlet File](../detections/rules/soc_endpoint_regsvr32_scriptlet.yaml) (`T1218.010`)
-- **Detection:** [Remote Access Tool Running](../detections/rules/soc_endpoint_remote_access_tool.yaml) (`T1219`)
+- **Detection:** [Remote Access Tool Running](../detections/rules/soc_endpoint_remote_access_tool.yaml) (`T1219, T1219.002`)
 - **Detection:** [One Account Running Remote Commands on Many Devices](../detections/rules/soc_endpoint_remote_exec_fan_out.yaml) (`T1021, T1021.002, T1021.006, T1047, T1569, T1569.002`)
-- **Detection:** [Quick Assist or Remote Support Session Followed by Reconnaissance](../detections/rules/soc_endpoint_remote_support_recon.yaml) (`T1566, T1566.004, T1219, T1082, T1033`)
+- **Detection:** [Quick Assist or Remote Support Session Followed by Reconnaissance](../detections/rules/soc_endpoint_remote_support_recon.yaml) (`T1566, T1566.004, T1219, T1082, T1033, T1219.002`)
 - **Detection:** [Suspicious Program Added to a Run Key](../detections/rules/soc_endpoint_run_key_persistence.yaml) (`T1547.001`)
 - **Detection:** [Rundll32 Running Script or a Library From a User Folder](../detections/rules/soc_endpoint_rundll32_suspicious.yaml) (`T1218.011`)
 - **Detection:** [Registry Hive Saved to Steal Password Hashes](../detections/rules/soc_endpoint_sam_hive_dump.yaml) (`T1003.002, T1003.004`)
@@ -1029,7 +1029,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Possible DNS Tunnelling](../detections/rules/soc_network_dns_tunnel.yaml) (`T1071.004, T1048`)
 - **Detection:** [Azure Firewall DNAT Rule Publishing a Management or Database Port](../detections/rules/soc_network_firewall_dnat_mgmt_port.yaml) (`T1133`)
 - **Detection:** [Azure Firewall DNAT Rule Connection or Source Spike](../detections/rules/soc_network_firewall_dnat_spike.yaml) (`T1110, T1133`)
-- **Detection:** [Azure Firewall DNS Proxy Lookup for Tunnelling, Remote Access, Mining or Callback Services](../detections/rules/soc_network_firewall_dns_proxy_risky_service.yaml) (`T1572, T1090, T1219, T1496.001`)
+- **Detection:** [Azure Firewall DNS Proxy Lookup for Tunnelling, Remote Access, Mining or Callback Services](../detections/rules/soc_network_firewall_dns_proxy_risky_service.yaml) (`T1572, T1090, T1219, T1219.001, T1219.002, T1496.001`)
 - **Detection:** [Azure Firewall Top Flow From an Internal Host to a New Internet Destination](../detections/rules/soc_network_firewall_fat_flow_new_destination.yaml) (`T1048, T1567`)
 - **Detection:** [Azure Firewall Flow Trace Shows Many Invalid or SYN-Only Flows From One Address](../detections/rules/soc_network_firewall_flow_trace_invalid.yaml) (`T1046`)
 - **Detection:** [Azure Firewall Rule FQDN Failing to Resolve](../detections/rules/soc_network_firewall_fqdn_resolution_failure.yaml) (`T1686.001`)
@@ -1046,7 +1046,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Firewall Application Rule Traffic to a Raw IP Address or Non-Standard Port](../detections/rules/soc_network_firewall_raw_ip_or_nonstandard_port.yaml) (`T1071.001, T1571`)
 - **Detection:** [Azure Firewall Rule Change Followed by Traffic on a Newly Used Rule](../detections/rules/soc_network_firewall_rule_change_new_traffic.yaml) (`T1686.001`)
 - **Detection:** [Azure Firewall Traffic Matching a Sentinel Threat Intelligence Indicator](../detections/rules/soc_network_firewall_ti_match.yaml) (`T1071, T1133`)
-- **Detection:** [Internet Brute Force to an Azure Admin Port Followed by a Long Session](../detections/rules/soc_network_flow_admin_port_bruteforce.yaml) (`T1110, T1133, T1021`)
+- **Detection:** [Internet Brute Force to an Azure Admin Port Followed by a Long Session](../detections/rules/soc_network_flow_admin_port_bruteforce.yaml) (`T1110, T1133, T1021, T1021.001, T1021.004, T1021.006`)
 - **Detection:** [Regular-Interval Outbound Connections From an Azure Host (Beaconing)](../detections/rules/soc_network_flow_beaconing.yaml) (`T1071`)
 - **Detection:** [Azure Host Querying an Internet DNS Resolver Directly](../detections/rules/soc_network_flow_external_dns_resolver.yaml) (`T1071.004, T1048`)
 - **Detection:** [Internal Host Scanning Many Azure Hosts or Ports](../detections/rules/soc_network_flow_internal_port_scan.yaml) (`T1046, T1018`)
@@ -1055,7 +1055,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Network Traffic With an Address Traffic Analytics Flags as Malicious](../detections/rules/soc_network_flow_malicious_ip_traffic.yaml) (`T1071, T1133`)
 - **Detection:** [Internet Traffic Allowed to an Azure Management or Database Port](../detections/rules/soc_network_flow_mgmt_port_exposed.yaml) (`T1133, T1021`)
 - **Detection:** [Azure Host Connecting Out on Cryptocurrency Mining Pool Ports](../detections/rules/soc_network_flow_mining_pool.yaml) (`T1496.001`)
-- **Detection:** [New East-West Remote Administration Path Between Azure Hosts](../detections/rules/soc_network_flow_new_lateral_admin_path.yaml) (`T1021, T1570`)
+- **Detection:** [New East-West Remote Administration Path Between Azure Hosts](../detections/rules/soc_network_flow_new_lateral_admin_path.yaml) (`T1021, T1021.001, T1021.002, T1021.003, T1021.004, T1021.006, T1570`)
 - **Detection:** [Azure Host Reaching the Internet on a Port It Has Not Used Before](../detections/rules/soc_network_flow_new_outbound_port.yaml) (`T1571, T1071`)
 - **Detection:** [Spike in Flows Denied by One Network Security Group Rule](../detections/rules/soc_network_flow_nsg_deny_spike.yaml) (`T1046, T1071`)
 - **Detection:** [Azure Host Reaching Storage, SQL or Key Vault Over Public Endpoints](../detections/rules/soc_network_flow_paas_public_endpoint.yaml) (`T1537, T1530`)
@@ -1076,7 +1076,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Burst of Failed DNS Lookups From One Client (Possible DGA Malware)](../detections/rules/soc_network_perimeter_dns_nxdomain_storm.yaml) (`T1568.002`)
 - **Detection:** [Spike in Azure Firewall Denies for One Internal Host](../detections/rules/soc_network_perimeter_egress_deny_spike.yaml) (`T1071, T1046`)
 - **Detection:** [Azure Network Change That Opens the Perimeter or Removes a Control](../detections/rules/soc_network_perimeter_opened_by_change.yaml) (`T1686.001, T1685.002`)
-- **Detection:** [Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service](../detections/rules/soc_network_perimeter_risky_web_category_allowed.yaml) (`T1572, T1090, T1567`)
+- **Detection:** [Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service](../detections/rules/soc_network_perimeter_risky_web_category_allowed.yaml) (`T1572, T1090, T1567, T1567.002, T1567.003, T1567.004`)
 - **Detection:** [Azure VPN or ExpressRoute Gateway Configuration Changed](../detections/rules/soc_network_perimeter_vpn_gateway_change.yaml) (`T1133`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [DNS Lookup of a Known Malicious Domain](../detections/rules/soc_network_ti_dns_domain.yaml) (`T1071.004`)
@@ -1203,7 +1203,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 - **Detection:** [ClickFix OpenCode Campaign Installer Run From a Pasted Command](../detections/rules/ai_attack_clickfix_opencode_lure.yaml) (`T1204.004, T1059.001, T1105`)
 - **Detection:** [ClickFix OpenCode Campaign Hidden Scheduled Task Persistence](../detections/rules/ai_attack_clickfix_opencode_task_persistence.yaml) (`T1053.005, T1059.001`)
-- **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112`)
+- **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112, T1685`)
 - **Detection:** [Encoded PowerShell Execution via Living off the Land](../detections/rules/lotl_encoded_powershell.yaml) (`T1059.001`)
 - **Detection:** [Suspicious Scheduled Task Creation Invoking Script Engine](../detections/rules/lotl_schtasks_suspicious_persistence.yaml) (`T1053.005`)
 - **Detection:** [ClickFix: Command Pasted Into the Run Dialog](../detections/rules/soc_endpoint_clickfix_paste.yaml) (`T1204.004, T1059.001`)
@@ -1221,7 +1221,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [AdminSDHolder or Domain Root Permissions Changed](../detections/rules/soc_ad_adminsdholder_acl_change.yaml) (`T1222, T1222.001, T1098`)
 - **Detection:** [Kerberos Delegation Granted or Pre-Authentication Disabled on an Account](../detections/rules/soc_ad_delegation_or_preauth_change.yaml) (`T1098, T1558, T1134, T1134.001`)
 - **Detection:** [Computer Account Created by an Unusual User or Renamed Without a Trailing Dollar Sign](../detections/rules/soc_ad_machine_account_abuse.yaml) (`T1136, T1136.002, T1078, T1078.002`)
-- **Detection:** [Member Added to a Privileged Active Directory Group](../detections/rules/soc_ad_privileged_group_member_added.yaml) (`T1098`)
+- **Detection:** [Member Added to a Privileged Active Directory Group](../detections/rules/soc_ad_privileged_group_member_added.yaml) (`T1098, T1098.007`)
 - **Detection:** [Shadow Credentials: Key Credential Written to an Account by Another Account](../detections/rules/soc_ad_shadow_credentials.yaml) (`T1556, T1098`)
 - **Detection:** [SID History Added to an Active Directory Account](../detections/rules/soc_ad_sid_history_added.yaml) (`T1134, T1134.005`)
 - **Detection:** [Cluster Administrator or Wildcard Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
@@ -1231,7 +1231,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Privileged Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
 - **Detection:** [Virtual Machine Password or SSH Key Reset Through Azure](../detections/rules/soc_azure_vm_access_reset.yaml) (`T1098, T1098.004`)
 - **Detection:** [Managed Identity Newly Attached to an Azure Compute Resource](../detections/rules/soc_azure_vm_managed_identity_attached.yaml) (`T1098, T1078.004`)
-- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
+- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098.003`)
 - **Detection:** [Azure DevOps Organisation Security Policy Changed](../detections/rules/soc_devops_org_policy_changed.yaml) (`T1556, T1685`)
 - **Detection:** [Azure DevOps Service Connection Created, Shared or Opened by a New Account](../detections/rules/soc_devops_service_connection_new_actor.yaml) (`T1098.001, T1552`)
 - **Detection:** [Account Added to the Local Administrators Group](../detections/rules/soc_endpoint_local_admin_added.yaml) (`T1098.007`)
@@ -1346,10 +1346,11 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1005` | Data from Local System | collection | 2 |
 | `T1018` | Remote System Discovery | discovery | 2 |
 | `T1021` | Remote Services | lateral-movement | 8 |
-| `T1021.001` | Remote Desktop Protocol | lateral-movement | 2 |
-| `T1021.002` | SMB/Windows Admin Shares | lateral-movement | 4 |
-| `T1021.004` | SSH | lateral-movement | 1 |
-| `T1021.006` | Windows Remote Management | lateral-movement | 3 |
+| `T1021.001` | Remote Desktop Protocol | lateral-movement | 4 |
+| `T1021.002` | SMB/Windows Admin Shares | lateral-movement | 5 |
+| `T1021.003` | Distributed Component Object Model | lateral-movement | 1 |
+| `T1021.004` | SSH | lateral-movement | 3 |
+| `T1021.006` | Windows Remote Management | lateral-movement | 5 |
 | `T1021.008` | Direct Cloud VM Connections | lateral-movement | 1 |
 | `T1027` | Obfuscated Files or Information | stealth | 1 |
 | `T1033` | System Owner/User Discovery | discovery | 2 |
@@ -1393,14 +1394,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1090.001` | Internal Proxy | command-and-control | 1 |
 | `T1090.003` | Multi-hop Proxy | command-and-control | 1 |
 | `T1090.004` | Domain Fronting | command-and-control | 1 |
-| `T1098` | Account Manipulation | persistence, privilege-escalation | 15 |
+| `T1098` | Account Manipulation | persistence, privilege-escalation | 14 |
 | `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 13 |
 | `T1098.002` | Additional Email Delegate Permissions | persistence, privilege-escalation | 1 |
-| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 18 |
+| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 19 |
 | `T1098.004` | SSH Authorized Keys | persistence, privilege-escalation | 2 |
 | `T1098.005` | Device Registration | persistence, privilege-escalation | 2 |
 | `T1098.006` | Additional Container Cluster Roles | persistence, privilege-escalation | 1 |
-| `T1098.007` | Additional Local or Domain Groups | persistence, privilege-escalation | 2 |
+| `T1098.007` | Additional Local or Domain Groups | persistence, privilege-escalation | 3 |
 | `T1105` | Ingress Tool Transfer | command-and-control | 8 |
 | `T1110` | Brute Force | credential-access | 4 |
 | `T1110.001` | Password Guessing | credential-access | 5 |
@@ -1431,10 +1432,15 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1213` | Data from Information Repositories | collection | 3 |
 | `T1213.002` | Sharepoint | collection | 2 |
 | `T1218` | System Binary Proxy Execution | stealth | 1 |
-| `T1218.005` | Mshta | stealth | 2 |
-| `T1218.010` | Regsvr32 | stealth | 1 |
+| `T1218.003` | CMSTP | stealth | 1 |
+| `T1218.004` | InstallUtil | stealth | 1 |
+| `T1218.005` | Mshta | stealth | 3 |
+| `T1218.009` | Regsvcs/Regasm | stealth | 1 |
+| `T1218.010` | Regsvr32 | stealth | 2 |
 | `T1218.011` | Rundll32 | stealth | 1 |
 | `T1219` | Remote Access Tools | command-and-control | 5 |
+| `T1219.001` | IDE Tunneling | command-and-control | 1 |
+| `T1219.002` | Remote Desktop Software | command-and-control | 4 |
 | `T1222` | File and Directory Permissions Modification | defense-impairment | 1 |
 | `T1222.001` | Windows Permissions | defense-impairment | 1 |
 | `T1482` | Domain Trust Discovery | discovery | 1 |
@@ -1499,7 +1505,9 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1566.003` | Spearphishing via Service | initial-access | 3 |
 | `T1566.004` | Spearphishing Voice | initial-access | 1 |
 | `T1567` | Exfiltration Over Web Service | exfiltration | 7 |
-| `T1567.002` | Exfiltration to Cloud Storage | exfiltration | 1 |
+| `T1567.002` | Exfiltration to Cloud Storage | exfiltration | 2 |
+| `T1567.003` | Exfiltration to Text Storage Sites | exfiltration | 1 |
+| `T1567.004` | Exfiltration Over Webhook | exfiltration | 1 |
 | `T1568.002` | Domain Generation Algorithms | command-and-control | 1 |
 | `T1569` | System Services | execution | 1 |
 | `T1569.002` | Service Execution | execution | 2 |
@@ -1527,9 +1535,9 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1667` | Email Bombing | impact | 1 |
 | `T1684.001` | Impersonation | stealth | 2 |
 | `T1684.002` | Email Spoofing | stealth | 1 |
-| `T1685` | Disable or Modify Tools | defense-impairment | 26 |
+| `T1685` | Disable or Modify Tools | defense-impairment | 27 |
 | `T1685.001` | Disable or Modify Windows Event Log | defense-impairment | 2 |
-| `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 14 |
+| `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 15 |
 | `T1685.005` | Clear Windows Event Logs | defense-impairment | 3 |
 | `T1686.001` | Cloud Firewall | defense-impairment | 17 |
 | `T1686.003` | Windows Host Firewall | defense-impairment | 1 |

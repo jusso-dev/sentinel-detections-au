@@ -34,7 +34,9 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
 
   let Baseline = AZFWNatRule
 
@@ -59,10 +61,15 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | summarize SampleSources = make_set(SourceIp, 15) by Rule, TranslatedIp, TranslatedPort;
 
-  let Results = materialize(Recent
+  Recent
 
-  | summarize Conns = count(), Sources = dcount(SourceIp), Firewall = take_any(_ResourceId), LastSeen
-  = max(TimeGenerated) by Rule, TranslatedIp, TranslatedPort
+  | extend IpKey = tolower(SourceIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | summarize Conns = count(), Sources = dcount(SourceIp), TiSources = make_set_if(SourceIp, isnotempty(TiIds),
+  10), TiMatches = make_set_if(strcat(SourceIp, " (", TiIds, ")"), isnotempty(TiIds), 10), Firewall =
+  take_any(_ResourceId), LastSeen = max(TimeGenerated) by Rule, TranslatedIp, TranslatedPort
 
   | lookup kind=leftouter Baseline on Rule, TranslatedIp, TranslatedPort
 
@@ -72,33 +79,15 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | lookup kind=leftouter TopSources on Rule, TranslatedIp, TranslatedPort
 
-  | serialize RowId = row_number());
-
-  let TiHits = Results
-
-  | mv-expand IpKey = SampleSources to typeof(string)
-
-  | extend IpKey = tolower(IpKey)
-
-  | join kind=inner Indicators on IpKey
-
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
-  ",")), 5) by RowId
-
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimarySourceIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleSources[0]))
+  | extend PrimarySourceIp = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(SampleSources[0])),
+  ThreatIntelMatch = strcat_array(TiMatches, "; ")
 
   | project TimeGenerated = LastSeen, Firewall, Rule, TranslatedIp, TranslatedPort, Conns, BaselineP95Conns
   = round(P95Conns, 0), Sources, BaselineP95Sources = round(P95Sources, 0), PrimarySourceIp, SampleSources,
   ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:

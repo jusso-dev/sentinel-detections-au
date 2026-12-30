@@ -4,7 +4,7 @@ description: >-
   Detects a text, HTML, HTA or RTF file named like a ransom note (for example readme, restore,
   decrypt, how to or instructions) being created by one process in 10 or more folders.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
@@ -41,6 +41,10 @@ entity_mappings:
     field_mappings:
       - identifier: Name
         column_name: FileName
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: InitiatingProcessCommandLine
 defender_xdr:
   recommended_actions: Isolate the device immediately, protect backups, and start your ransomware
     response plan.
@@ -48,9 +52,9 @@ query: |
   DeviceFileEvents
   | where ActionType == "FileCreated"
   | where FileName matches regex "(?i)(readme|recover|restore|decrypt|how[_ -]?to|ransom|unlock|your[_ -]?files|instruction).*\\.(txt|hta|html?|rtf)$"
-  | summarize Folders = dcount(FolderPath), arg_max(Timestamp, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, FileName, InitiatingProcessFileName
+  | summarize Folders = dcount(FolderPath), arg_max(Timestamp, ReportId, InitiatingProcessAccountName, InitiatingProcessCommandLine) by DeviceId, DeviceName, FileName, InitiatingProcessFileName
   | where Folders >= 10
-  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, FileName, InitiatingProcessFileName, Folders
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, FileName, InitiatingProcessFileName, InitiatingProcessCommandLine, Folders
 false_positives:
   - Developer tools that unpack many packages. Exclude those processes.
 references:

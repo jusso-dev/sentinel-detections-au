@@ -10,8 +10,10 @@ description: >-
   network alone, and Service Principal Activity From a Known Malicious Address
   (workload_ti_activity) alerts on Graph calls from threat intelligence addresses. Exempt an
   application with the `location` keyword in the WorkloadIdentities watchlist.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -38,6 +40,7 @@ ism_controls:
 tables:
   - AADServicePrincipalSignInLogs
   - MicrosoftGraphActivityLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -68,7 +71,17 @@ custom_details:
   SampleUris: SampleUriList
   UserAgents: UserAgentList
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
   let Apps = _GetWatchlist("WorkloadIdentities")
       | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
@@ -114,7 +127,9 @@ query: |
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "graphlocation"
   | extend CategoryList = strcat_array(Categories, ", "), MethodList = strcat_array(Methods, ", "), SampleUriList = strcat_array(SampleUris, ", "), UserAgentList = strcat_array(UserAgents, ", ")
-  | project TimeGenerated = LastCall, AppName, AppId, ServicePrincipalId, IPAddress, Asn, Country, GraphCalls, SuccessCalls, CategoryList, MethodList, SampleUriList, UserAgentList, Tier
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastCall, AppName, AppId, ServicePrincipalId, IPAddress, Asn, Country, GraphCalls, SuccessCalls, CategoryList, MethodList, SampleUriList, UserAgentList, Tier, ThreatIntelMatch
 false_positives:
   - An application moved to a new host or cloud region that starts its normal Graph work from there.
   - Directory synchronisation or backup products whose vendor changed hosting.
@@ -126,3 +141,4 @@ references:
   - https://attack.mitre.org/techniques/T1098/001/
   - https://attack.mitre.org/techniques/T1087/004/
   - https://attack.mitre.org/techniques/T1114/002/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

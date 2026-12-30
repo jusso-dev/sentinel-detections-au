@@ -3,13 +3,14 @@ name: Azure DevOps Deployment Approval or Check Removed
 description: 'Detects an approval or check being deleted or disabled on an environment, service connection
   or other protected resource, and shows whether a deployment completed in the same project afterwards.
   A removed check followed by a deployment means a change reached its target without the review the check
-  was meant to enforce. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+  was meant to enforce. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: P1D
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -18,17 +19,23 @@ tactics:
 relevantTechniques:
 - T1562.001
 - T1072
-query: "let Deployments = AzureDevOpsAuditing\n    | where TimeGenerated > ago(3h)\n    | where OperationName\
-  \ in (\"Pipelines.DeploymentJobCompleted\", \"Release.DeploymentCompleted\")\n    | summarize LastDeployment\
-  \ = max(TimeGenerated), Deployments = count() by ProjectId;\nAzureDevOpsAuditing\n| where ingestion_time()\
-  \ > ago(1h)\n| where OperationName in (\"CheckConfiguration.Deleted\", \"CheckConfiguration.Disabled\"\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet Deployments = AzureDevOpsAuditing\n    | where TimeGenerated\
+  \ > ago(3h)\n    | where OperationName in (\"Pipelines.DeploymentJobCompleted\", \"Release.DeploymentCompleted\"\
+  )\n    | summarize LastDeployment = max(TimeGenerated), Deployments = count() by ProjectId;\nAzureDevOpsAuditing\n\
+  | where ingestion_time() > ago(1h)\n| where OperationName in (\"CheckConfiguration.Deleted\", \"CheckConfiguration.Disabled\"\
   )\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), CheckType = tostring(Data.Type),\n\
   \    ProtectedResource = strcat(tostring(Data.ResourceType), \" \", tostring(Data.ResourceName))\n|\
   \ lookup kind=leftouter Deployments on ProjectId\n| extend DeployedAfterwards = isnotempty(LastDeployment)\
-  \ and LastDeployment > TimeGenerated\n| project TimeGenerated, Actor, IpAddress, UserAgent, OperationName,\
-  \ CheckType, ProtectedResource, DeployedAfterwards, LastDeployment, Deployments, Organisation = ScopeDisplayName,\
-  \ ProjectName, Details\n"
-version: 1.0.0
+  \ and LastDeployment > TimeGenerated\n| extend IpKey = tolower(IpAddress)\n| lookup kind=leftouter Indicators\
+  \ on IpKey\n| project TimeGenerated, Actor, IpAddress, UserAgent, OperationName, CheckType, ProtectedResource,\
+  \ DeployedAfterwards, LastDeployment, Deployments, Organisation = ScopeDisplayName, ProjectName, Details,\
+  \ ThreatIntelMatch\n"
+version: 1.0.1
 entityMappings:
 - entityType: Account
   fieldMappings:
@@ -45,5 +52,6 @@ customDetails:
   CheckType: CheckType
   ProtectedResource: ProtectedResource
   DeployedAfterwards: DeployedAfterwards
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

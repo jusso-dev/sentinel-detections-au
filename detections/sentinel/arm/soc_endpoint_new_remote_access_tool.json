@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Remote Access Tool Never Seen in the Organisation Before",
-        "description": "Detects a remote monitoring or access product running for the first time in 14 days anywhere in the organisation's estate. Attackers often install a second remote access tool as backup access, or bring one in during fake help desk calls. The organisation's normal tools are learned from the 14-day baseline, so this stays quiet where Remote Access Tool Running, which alerts on every execution of a listed tool, would be noisy. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
+        "description": "Detects a remote monitoring or access product running for the first time in 14 days anywhere in the organisation's estate. Attackers often install a second remote access tool as backup access, or bring one in during fake help desk calls. The organisation's normal tools are learned from the 14-day baseline, so this stays quiet where Remote Access Tool Running, which alerts on every execution of a listed tool, would be noisy. If a threat intelligence feed writes to ThreatIntelIndicators, a matching SHA-256 indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
         "severity": "Medium",
         "enabled": false,
-        "query": "let RemoteTools = dynamic([\"AnyDesk\", \"TeamViewer\", \"ScreenConnect\", \"ConnectWise\", \"Atera\", \"AteraAgent\", \"Splashtop\", \"RustDesk\", \"MeshAgent\", \"MeshCentral\", \"NetSupport\", \"SimpleHelp\", \"Action1\", \"Level Software\", \"LogMeIn\", \"GoToAssist\", \"BeyondTrust\", \"Bomgar\", \"Zoho Assist\", \"ZohoMeeting\", \"UltraViewer\", \"Supremo\", \"RemotePC\", \"FleetDeck\", \"PDQConnect\", \"Tactical RMM\", \"NinjaRMM\", \"DWAgent\", \"HopToDesk\", \"ISL Light\", \"Syncro\", \"N-able\"]);\nDeviceProcessEvents\n| where TimeGenerated > ago(14d)\n| where FileName !in~ (\"msedge.exe\", \"chrome.exe\", \"firefox.exe\")\n| where ProcessVersionInfoProductName has_any (RemoteTools) or ProcessVersionInfoCompanyName has_any (RemoteTools)\n    or FileName has_any (\"anydesk\", \"rustdesk\", \"meshagent\", \"screenconnect\", \"ateraagent\", \"client32\", \"level-windows\", \"dwagent\", \"hoptodesk\", \"ultraviewer\", \"tacticalrmm\")\n| extend Product = coalesce(ProcessVersionInfoProductName, ProcessVersionInfoCompanyName, FileName)\n| summarize FirstSeen = min(TimeGenerated), Devices = dcount(DeviceId), arg_min(TimeGenerated, DeviceId, DeviceName, AccountName, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName, SHA256)\n    by Product\n| where FirstSeen > ago(75m)\n| project-away TimeGenerated\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey matches regex @\"(?i)^file:hashes\\.'?sha-?256'?$\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by HashKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project HashKey, ThreatIntelMatch;\nlet RemoteTools = dynamic([\"AnyDesk\", \"TeamViewer\", \"ScreenConnect\", \"ConnectWise\", \"Atera\", \"AteraAgent\", \"Splashtop\", \"RustDesk\", \"MeshAgent\", \"MeshCentral\", \"NetSupport\", \"SimpleHelp\", \"Action1\", \"Level Software\", \"LogMeIn\", \"GoToAssist\", \"BeyondTrust\", \"Bomgar\", \"Zoho Assist\", \"ZohoMeeting\", \"UltraViewer\", \"Supremo\", \"RemotePC\", \"FleetDeck\", \"PDQConnect\", \"Tactical RMM\", \"NinjaRMM\", \"DWAgent\", \"HopToDesk\", \"ISL Light\", \"Syncro\", \"N-able\"]);\nDeviceProcessEvents\n| where TimeGenerated > ago(14d)\n| where FileName !in~ (\"msedge.exe\", \"chrome.exe\", \"firefox.exe\")\n| where ProcessVersionInfoProductName has_any (RemoteTools) or ProcessVersionInfoCompanyName has_any (RemoteTools)\n    or FileName has_any (\"anydesk\", \"rustdesk\", \"meshagent\", \"screenconnect\", \"ateraagent\", \"client32\", \"level-windows\", \"dwagent\", \"hoptodesk\", \"ultraviewer\", \"tacticalrmm\")\n| extend Product = coalesce(ProcessVersionInfoProductName, ProcessVersionInfoCompanyName, FileName)\n// Every build seen is checked against threat intelligence, not only the first.\n| extend HashKey = tolower(SHA256)\n| lookup kind=leftouter Indicators on HashKey\n| summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Devices = dcount(DeviceId), arg_min(TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName, SHA256),\n    ThreatIntelMatches = make_set_if(strcat(HashKey, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 10)\n    by Product\n// Alert once: the product's first run was ingested since the last hourly run.\n| where FirstIngested > ago(1h)\n| project-away TimeGenerated, FirstIngested\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\"), ThreatIntelMatch = strcat_array(ThreatIntelMatches, \", \")\n| project-away ThreatIntelMatches",
         "queryFrequency": "PT1H",
         "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
@@ -49,11 +49,15 @@
         "eventGroupingSettings": {
           "aggregationKind": "AlertPerResult"
         },
+        "subTechniques": [
+          "T1219.002"
+        ],
         "customDetails": {
           "Product": "Product",
           "Devices": "Devices",
           "FolderPath": "FolderPath",
-          "ParentProcess": "InitiatingProcessFileName"
+          "ParentProcess": "InitiatingProcessFileName",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {
@@ -71,6 +75,10 @@
               {
                 "identifier": "Name",
                 "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
               }
             ]
           },

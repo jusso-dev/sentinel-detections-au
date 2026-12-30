@@ -10,8 +10,10 @@ description: >-
   or Deleted (soc_identity_ca_policy_changed) alerts on every successful change; this rule adds
   who made it and from where. Expect alerts when a new administrator joins or an administrator
   works from a new network.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -33,6 +35,7 @@ ism_controls:
   - ISM-1650
 tables:
   - AuditLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -54,7 +57,17 @@ custom_details:
   NewActor: NewActor
   NewIP: NewIP
   Result: Result
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let CaOps = dynamic(["Add conditional access policy", "Update conditional access policy", "Delete conditional access policy",
       "Add named location", "Update named location", "Delete named location"]);
   let Baseline = AuditLogs
@@ -72,7 +85,9 @@ query: |
   | join kind=leftouter Baseline on Actor
   | extend NewActor = isnull(KnownIPs), NewIP = isnull(KnownIPs) or not(set_has_element(KnownIPs, ActorIP))
   | where NewActor or NewIP
-  | project TimeGenerated, OperationName, Actor, ActorId, ActorIP, NewActor, NewIP, Target = tostring(TargetResources[0].displayName), Result, CorrelationId
+  | extend IpKey = tolower(ActorIP)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, OperationName, Actor, ActorId, ActorIP, NewActor, NewIP, Target = tostring(TargetResources[0].displayName), Result, CorrelationId, ThreatIntelMatch
 false_positives:
   - A new Conditional Access administrator, or an existing one working from home, travelling or on a new VPN egress address.
   - Automation accounts or applications making their first change after deployment.
@@ -81,3 +96,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1556/009/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

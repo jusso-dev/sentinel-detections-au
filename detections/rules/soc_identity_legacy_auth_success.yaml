@@ -7,14 +7,16 @@ description: >-
   block is missing or the account is excluded. Results are grouped by user, client and
   application for the hour. Exclude approved service accounts, such as multifunction printers that
   send with SMTP AUTH, by user name once they are documented.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -30,6 +32,7 @@ ism_controls:
 tables:
   - SigninLogs
   - AADNonInteractiveUserSignInLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -54,25 +57,39 @@ custom_details:
   IPAddresses: IPList
   Countries: CountryList
   CAStatus: CAStatusList
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   let LegacyClients = dynamic([
       "Exchange ActiveSync", "IMAP4", "POP3", "Authenticated SMTP", "Exchange Web Services",
       "MAPI Over HTTP", "Offline Address Book", "Outlook Anywhere (RPC over HTTP)",
       "Exchange Online PowerShell", "Other clients", "Autodiscover", "Reporting Web Services",
       "Universal Outlook"]);
   union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
+  | where TimeGenerated > ago(1h)
   | where ResultType == "0"
   | where ClientAppUsed in~ (LegacyClients)
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
   | summarize
       TimeGenerated = max(TimeGenerated),
       SignIns = count(),
       IPs = make_set(IPAddress, 10),
       Countries = make_set(Location, 5),
       UAs = make_set(UserAgent, 5),
-      CAStatus = make_set(ConditionalAccessStatus, 3)
+      CAStatus = make_set(ConditionalAccessStatus, 3),
+      TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5)
       by UserPrincipalName, ClientAppUsed, AppDisplayName
-  | extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), CountryList = strcat_array(Countries, ", "), CAStatusList = strcat_array(CAStatus, ", ")
-  | project TimeGenerated, UserPrincipalName, IPAddress, ClientAppUsed, AppDisplayName, SignIns, IPList, CountryList, CAStatusList, UAs
+  | extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), CountryList = strcat_array(Countries, ", "), CAStatusList = strcat_array(CAStatus, ", "), ThreatIntelMatch = strcat_array(TIMatches, ", ")
+  | project TimeGenerated, UserPrincipalName, IPAddress, ClientAppUsed, AppDisplayName, SignIns, IPList, CountryList, CAStatusList, UAs, ThreatIntelMatch
 false_positives:
   - Scanners and line-of-business mailers that still send with SMTP AUTH.
   - Older mail clients on shared or kiosk devices before they are migrated to modern authentication.
@@ -81,3 +98,4 @@ references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

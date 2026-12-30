@@ -11,14 +11,16 @@ description: >-
   from your administrator list or a watchlist, and change the prefixes to match your naming
   standard. Sign-ins that reuse an earlier MFA claim ("Previously satisfied") also alert, which
   shows where a session was not established with a phishing-resistant method.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
+  added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 event_grouping: SingleAlert
@@ -34,6 +36,7 @@ ism_controls:
   - ISM-1683
 tables:
   - SigninLogs
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
@@ -57,20 +60,32 @@ custom_details:
   Methods: MethodList
   Country: Country
   CorrelationId: CorrelationId
+  ThreatIntelMatch: ThreatIntelMatch
 query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   // Privileged accounts by user principal name, for example from _GetWatchlist("PrivilegedUsers").
   let PrivilegedUsers = dynamic([]);
   let PhishingResistantMethods = dynamic(["FIDO2 security key", "Windows Hello for Business", "Passkey", "X.509 Certificate",
       "Certificate-based authentication", "Passkey (device-bound)", "Platform Credential"]);
   SigninLogs
+  | where TimeGenerated > ago(1h)
   | where ResultType == "0"
   | where UserPrincipalName in~ (PrivilegedUsers) or UserPrincipalName startswith "adm-" or UserPrincipalName startswith "admin"
   | mv-expand Step = todynamic(AuthenticationDetails)
   | summarize Methods = make_set(tostring(Step.authenticationMethod), 10)
       by TimeGenerated, UserPrincipalName, UserId, IPAddress, AppDisplayName, CorrelationId, Country = tostring(LocationDetails.countryOrRegion)
   | where not(Methods has_any (PhishingResistantMethods))
-  | extend MethodList = strcat_array(Methods, ", ")
-  | project TimeGenerated, UserPrincipalName, UserId, IPAddress, AppDisplayName, Country, MethodList, CorrelationId
+  | extend MethodList = strcat_array(Methods, ", "), IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, UserPrincipalName, UserId, IPAddress, AppDisplayName, Country, MethodList, CorrelationId, ThreatIntelMatch
 false_positives:
   - Administrators still being moved to FIDO2 or passkeys, or using a Temporary Access Pass to register one.
   - Accounts that match the adm- or admin prefixes but are not privileged, such as shared mailboxes.
@@ -79,3 +94,4 @@ references:
   - https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-admin-phish-resistant-mfa
   - https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/essential-eight/essential-eight-maturity-model
   - https://attack.mitre.org/techniques/T1078/004/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

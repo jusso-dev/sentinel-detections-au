@@ -6,8 +6,8 @@ description: 'Detects an Azure Front Door profile or Azure Application Gateway t
   and attackers who can change diagnostic settings do this before they act. The rule works per resource,
   so it catches one silent gateway among many, which the table-level Log Source Silent or Ingestion Dropped
   Against Its Baseline rule cannot. WAF and firewall log categories are not checked because they only
-  record matches and are often legitimately quiet. The rule keeps firing each hour until logs resume or
-  two days pass; close the incident once the cause is known. Front Door logs are read from AzureDiagnostics
+  record matches and are often legitimately quiet. The rule fires once, in the run where the silence passes
+  three hours, rather than every hour until logs resume. Front Door logs are read from AzureDiagnostics
   and Application Gateway logs from AGWAccessLogs. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
@@ -26,10 +26,11 @@ query: "union isfuzzy=true\n  (AzureDiagnostics\n  | where TimeGenerated > ago(2
   \ Records = count(), ActiveHours = dcount(bin(TimeGenerated, 1h)) by Resource = _ResourceId, Log = \"\
   FrontDoorAccessLog\"),\n  (AGWAccessLogs\n  | where TimeGenerated > ago(2d)\n  | summarize LastSeen\
   \ = max(TimeGenerated), Records = count(), ActiveHours = dcount(bin(TimeGenerated, 1h)) by Resource\
-  \ = _ResourceId, Log = \"AGWAccessLogs\")\n| where isnotempty(Resource)\n| where LastSeen < ago(3h)\
-  \ and ActiveHours >= 24\n| extend HoursSilent = datetime_diff('hour', now(), LastSeen)\n| project TimeGenerated\
-  \ = LastSeen, Resource, Log, LastSeen, HoursSilent, ActiveHours, Records\n"
-version: 1.0.0
+  \ = _ResourceId, Log = \"AGWAccessLogs\")\n| where isnotempty(Resource)\n| where ActiveHours >= 24\n\
+  // Only the run in which the silence crosses three hours alerts, so one outage raises one alert.\n|\
+  \ where LastSeen between (ago(4h) .. ago(3h))\n| extend HoursSilent = datetime_diff('hour', now(), LastSeen)\n\
+  | project TimeGenerated = LastSeen, Resource, Log, LastSeen, HoursSilent, ActiveHours, Records\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

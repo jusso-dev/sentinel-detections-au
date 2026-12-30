@@ -7,8 +7,9 @@ description: 'Detects an established service principal signing in from a network
   is what an attacker with a stolen credential does next. Service Principal Signed In From a New Network
   or Country (workload_rare_signin_location) alerts on the new network alone, and Service Principal Activity
   From a Known Malicious Address (workload_ti_activity) alerts on Graph calls from threat intelligence
-  addresses. Exempt an application with the `location` keyword in the WorkloadIdentities watchlist. ISM
-  controls: ISM-0580, ISM-1405, ISM-1228.'
+  addresses. Exempt an application with the `location` keyword in the WorkloadIdentities watchlist. If
+  a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -27,24 +28,30 @@ relevantTechniques:
 - T1098.001
 - T1087.004
 - T1114.002
-query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
-  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
-  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
-  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
-  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
-  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
-  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet Access\
-  \ = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" and isnotempty(AutonomousSystemNumber)\
-  \ and isnotempty(IPAddress)\n    | extend Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n\
-  \    | summarize FirstSeen = min(IngestedAt), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId),\
-  \ Country = take_any(Location) by ServicePrincipalId, Asn, IPAddress);\n// Networks used before this\
-  \ hour. A week of history is needed, so new applications do not alert.\nlet Established = Access\n \
-  \   | where FirstSeen <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownAsns = make_set(Asn,\
-  \ 100) by ServicePrincipalId\n    | where HistoryStart <= ago(7d);\n// Addresses on a network the application\
-  \ first used in this hour.\nlet NewNetworks = Access\n    | where FirstSeen > ago(1h)\n    | join kind=inner\
-  \ Established on ServicePrincipalId\n    | where not(set_has_element(KnownAsns, Asn))\n    | project\
-  \ ServicePrincipalId = tolower(ServicePrincipalId), IPAddress = tolower(IPAddress), Asn, Country, AppName,\
-  \ SignInAppId = AppId;\n// App-only Graph calls from those addresses in the same hour.\nMicrosoftGraphActivityLogs\n\
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\n// Optional watchlist, one row for each application. Without\
+  \ it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project\
+  \ Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\"\
+  , \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"\
+  Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"\
+  ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n \
+  \   | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules\
+  \ = take_any(ExemptRules) by Id;\nlet Access = materialize(AADServicePrincipalSignInLogs\n    | where\
+  \ ResultType == \"0\" and isnotempty(AutonomousSystemNumber) and isnotempty(IPAddress)\n    | extend\
+  \ Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n    | summarize FirstSeen =\
+  \ min(IngestedAt), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Country = take_any(Location)\
+  \ by ServicePrincipalId, Asn, IPAddress);\n// Networks used before this hour. A week of history is needed,\
+  \ so new applications do not alert.\nlet Established = Access\n    | where FirstSeen <= ago(1h)\n  \
+  \  | summarize HistoryStart = min(FirstSeen), KnownAsns = make_set(Asn, 100) by ServicePrincipalId\n\
+  \    | where HistoryStart <= ago(7d);\n// Addresses on a network the application first used in this\
+  \ hour.\nlet NewNetworks = Access\n    | where FirstSeen > ago(1h)\n    | join kind=inner Established\
+  \ on ServicePrincipalId\n    | where not(set_has_element(KnownAsns, Asn))\n    | project ServicePrincipalId\
+  \ = tolower(ServicePrincipalId), IPAddress = tolower(IPAddress), Asn, Country, AppName, SignInAppId\
+  \ = AppId;\n// App-only Graph calls from those addresses in the same hour.\nMicrosoftGraphActivityLogs\n\
   | where ingestion_time() > ago(1h)\n| where isempty(UserId) and isnotempty(ServicePrincipalId)\n| extend\
   \ ServicePrincipalId = tolower(ServicePrincipalId), IPAddress = tolower(IPAddress), Path = tostring(split(RequestUri,\
   \ \"?\")[0])\n| join kind=inner NewNetworks on ServicePrincipalId, IPAddress\n// Order matters: /applications/{id}/addPassword\
@@ -65,10 +72,10 @@ query: "// Optional watchlist, one row for each application. Without it nothing 
   \ = ServicePrincipalId, AppId = coalesce(SignInAppId, GraphAppId)\n| join kind=leftouter Apps on Id\n\
   | where ExemptRules !has \"graphlocation\"\n| extend CategoryList = strcat_array(Categories, \", \"\
   ), MethodList = strcat_array(Methods, \", \"), SampleUriList = strcat_array(SampleUris, \", \"), UserAgentList\
-  \ = strcat_array(UserAgents, \", \")\n| project TimeGenerated = LastCall, AppName, AppId, ServicePrincipalId,\
-  \ IPAddress, Asn, Country, GraphCalls, SuccessCalls, CategoryList, MethodList, SampleUriList, UserAgentList,\
-  \ Tier\n"
-version: 1.0.0
+  \ = strcat_array(UserAgents, \", \")\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators\
+  \ on IpKey\n| project TimeGenerated = LastCall, AppName, AppId, ServicePrincipalId, IPAddress, Asn,\
+  \ Country, GraphCalls, SuccessCalls, CategoryList, MethodList, SampleUriList, UserAgentList, Tier, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -99,5 +106,6 @@ customDetails:
   SampleUris: SampleUriList
   UserAgents: UserAgentList
   Tier: Tier
+  ThreatIntelMatch: ThreatIntelMatch
 eventGroupingSettings:
   aggregationKind: AlertPerResult

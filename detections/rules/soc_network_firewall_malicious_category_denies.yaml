@@ -8,7 +8,7 @@ description: Detects an internal host that Azure Firewall denied ten or more tim
   matching domain or the source address is added to ThreatIntelMatch; the rule fires either way. Web
   categories need Azure Firewall Premium.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -58,24 +58,21 @@ query: |
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
-  let Results = materialize(AZFWApplicationRule
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue)
+  | project ObsKey, TiIds = strcat_array(IndicatorIds, ",");
+  AZFWApplicationRule
   | where TimeGenerated > ago(1h)
   | where Action =~ "Deny"
   | where WebCategory in~ (BadCategories)
-  | summarize Denies = count(), Fqdns = dcount(Fqdn), SampleFqdns = make_set_if(Fqdn, isnotempty(Fqdn) and isnull(parse_ipv4(Fqdn)) and isempty(parse_ipv6(Fqdn)), 15), Categories = make_set(WebCategory, 5), Firewall = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIp
+  | extend IsDomain = isnotempty(Fqdn) and isnull(parse_ipv4(Fqdn)) and isempty(parse_ipv6(Fqdn))
+  | extend DomainKey = iff(IsDomain, tolower(Fqdn), "")
+  | lookup kind=leftouter (Indicators | project DomainKey = ObsKey, DomainTi = TiIds) on DomainKey
+  | summarize Denies = count(), Fqdns = dcount(Fqdn), SampleFqdns = make_set_if(Fqdn, IsDomain, 15), TiDomains = make_set_if(DomainKey, isnotempty(DomainTi), 10), TiDomainMatches = make_set_if(strcat(DomainKey, " (", DomainTi, ")"), isnotempty(DomainTi), 10), Categories = make_set(WebCategory, 5), Firewall = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIp
   | where Denies >= 10 or Fqdns >= 3
-  | serialize RowId = row_number());
-  let TiHits = Results
-  | extend Observables = array_concat(pack_array(SourceIp), SampleFqdns)
-  | mv-expand ObsKey = Observables to typeof(string)
-  | extend ObsKey = tolower(ObsKey)
-  | join kind=inner Indicators on ObsKey
-  | summarize ThreatIntelDomain = take_anyif(ObsKey, isnull(parse_ipv4(ObsKey)) and isempty(parse_ipv6(ObsKey))), Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-  | project RowId, ThreatIntelDomain, ThreatIntelMatch = strcat_array(Matches, "; ");
-  Results
-  | lookup kind=leftouter TiHits on RowId
-  | extend PrimaryDomain = iff(isnotempty(ThreatIntelDomain), ThreatIntelDomain, tostring(SampleFqdns[0]))
+  | extend IpKey = tolower(SourceIp)
+  | lookup kind=leftouter (Indicators | project IpKey = ObsKey, IpTi = TiIds) on IpKey
+  | extend TiMatches = iff(isnotempty(IpTi), array_concat(pack_array(strcat(SourceIp, " (", IpTi, ")")), TiDomainMatches), TiDomainMatches)
+  | extend PrimaryDomain = iff(array_length(TiDomains) > 0, tostring(TiDomains[0]), tostring(SampleFqdns[0])), ThreatIntelMatch = strcat_array(TiMatches, "; ")
   | project TimeGenerated = LastSeen, FirstSeen, Firewall, SourceIp, Denies, Fqdns, Categories, PrimaryDomain, SampleFqdns, ThreatIntelMatch
 false_positives:
   - Security tools, sandboxes and analysts deliberately browsing known bad sites, and miscategorised

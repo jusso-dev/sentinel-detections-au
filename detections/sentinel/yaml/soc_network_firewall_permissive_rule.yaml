@@ -31,51 +31,42 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
 
-  let Results = materialize(AZFWNetworkRule
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
+
+  AZFWNetworkRule
 
   | where TimeGenerated > ago(1d)
 
   | where Action =~ "Allow"
 
+  | extend IsPublicDest = not(coalesce(ipv4_is_private(DestinationIp), false))
+
+  | extend IpKey = iff(IsPublicDest, tolower(DestinationIp), "")
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize Hits = count(), DistinctSources = dcount(SourceIp), DistinctDestinations = dcount(DestinationIp),
-  DistinctPorts = dcount(DestinationPort), PublicDestinations = dcountif(DestinationIp, not(ipv4_is_private(DestinationIp))),
-  SampleSources = make_set(SourceIp, 10), SamplePublicDests = make_set_if(DestinationIp, not(ipv4_is_private(DestinationIp)),
-  25), SamplePorts = make_set(DestinationPort, 30), LastSeen = max(TimeGenerated) by Firewall = _ResourceId,
-  Policy, RuleCollectionGroup, RuleCollection, Rule
+  DistinctPorts = dcount(DestinationPort), PublicDestinations = dcountif(DestinationIp, IsPublicDest),
+  SampleSources = make_set(SourceIp, 10), SamplePublicDests = make_set_if(DestinationIp, IsPublicDest,
+  25), SamplePorts = make_set(DestinationPort, 30), TiDests = make_set_if(DestinationIp, isnotempty(TiIds),
+  10), TiMatches = make_set_if(strcat(DestinationIp, " (", TiIds, ")"), isnotempty(TiIds), 10), LastSeen
+  = max(TimeGenerated) by Firewall = _ResourceId, Policy, RuleCollectionGroup, RuleCollection, Rule
 
   | where DistinctPorts >= 50 or PublicDestinations >= 500 or (DistinctDestinations >= 1000 and DistinctPorts
   >= 10)
 
-  | serialize RowId = row_number());
-
-  let TiHits = Results
-
-  | mv-expand IpKey = SamplePublicDests to typeof(string)
-
-  | extend IpKey = tolower(IpKey)
-
-  | join kind=inner Indicators on IpKey
-
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
-  ",")), 5) by RowId
-
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimarySourceIp = tostring(SampleSources[0]), PrimaryDestinationIp = iff(isnotempty(ThreatIntelIp),
-  ThreatIntelIp, tostring(SamplePublicDests[0]))
+  | extend PrimarySourceIp = tostring(SampleSources[0]), PrimaryDestinationIp = iff(array_length(TiDests)
+  > 0, tostring(TiDests[0]), tostring(SamplePublicDests[0])), ThreatIntelMatch = strcat_array(TiMatches,
+  "; ")
 
   | project TimeGenerated = LastSeen, Firewall, Policy, RuleCollectionGroup, RuleCollection, Rule, Hits,
   DistinctSources, DistinctDestinations, DistinctPorts, PublicDestinations, PrimarySourceIp, PrimaryDestinationIp,
   SampleSources, SamplePublicDests, SamplePorts, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:

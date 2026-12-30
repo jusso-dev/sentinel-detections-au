@@ -35,9 +35,11 @@ query: 'let BadCategories = dynamic(["Malicious", "Malware", "Phishing", "Hackin
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue)
 
-  let Results = materialize(AZFWApplicationRule
+  | project ObsKey, TiIds = strcat_array(IndicatorIds, ",");
+
+  AZFWApplicationRule
 
   | where TimeGenerated > ago(1h)
 
@@ -45,41 +47,34 @@ query: 'let BadCategories = dynamic(["Malicious", "Malware", "Phishing", "Hackin
 
   | where WebCategory in~ (BadCategories)
 
-  | summarize Denies = count(), Fqdns = dcount(Fqdn), SampleFqdns = make_set_if(Fqdn, isnotempty(Fqdn)
-  and isnull(parse_ipv4(Fqdn)) and isempty(parse_ipv6(Fqdn)), 15), Categories = make_set(WebCategory,
-  5), Firewall = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
-  by SourceIp
+  | extend IsDomain = isnotempty(Fqdn) and isnull(parse_ipv4(Fqdn)) and isempty(parse_ipv6(Fqdn))
+
+  | extend DomainKey = iff(IsDomain, tolower(Fqdn), "")
+
+  | lookup kind=leftouter (Indicators | project DomainKey = ObsKey, DomainTi = TiIds) on DomainKey
+
+  | summarize Denies = count(), Fqdns = dcount(Fqdn), SampleFqdns = make_set_if(Fqdn, IsDomain, 15), TiDomains
+  = make_set_if(DomainKey, isnotempty(DomainTi), 10), TiDomainMatches = make_set_if(strcat(DomainKey,
+  " (", DomainTi, ")"), isnotempty(DomainTi), 10), Categories = make_set(WebCategory, 5), Firewall = take_any(_ResourceId),
+  FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIp
 
   | where Denies >= 10 or Fqdns >= 3
 
-  | serialize RowId = row_number());
+  | extend IpKey = tolower(SourceIp)
 
-  let TiHits = Results
+  | lookup kind=leftouter (Indicators | project IpKey = ObsKey, IpTi = TiIds) on IpKey
 
-  | extend Observables = array_concat(pack_array(SourceIp), SampleFqdns)
+  | extend TiMatches = iff(isnotempty(IpTi), array_concat(pack_array(strcat(SourceIp, " (", IpTi, ")")),
+  TiDomainMatches), TiDomainMatches)
 
-  | mv-expand ObsKey = Observables to typeof(string)
-
-  | extend ObsKey = tolower(ObsKey)
-
-  | join kind=inner Indicators on ObsKey
-
-  | summarize ThreatIntelDomain = take_anyif(ObsKey, isnull(parse_ipv4(ObsKey)) and isempty(parse_ipv6(ObsKey))),
-  Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-
-  | project RowId, ThreatIntelDomain, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimaryDomain = iff(isnotempty(ThreatIntelDomain), ThreatIntelDomain, tostring(SampleFqdns[0]))
+  | extend PrimaryDomain = iff(array_length(TiDomains) > 0, tostring(TiDomains[0]), tostring(SampleFqdns[0])),
+  ThreatIntelMatch = strcat_array(TiMatches, "; ")
 
   | project TimeGenerated = LastSeen, FirstSeen, Firewall, SourceIp, Denies, Fqdns, Categories, PrimaryDomain,
   SampleFqdns, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:

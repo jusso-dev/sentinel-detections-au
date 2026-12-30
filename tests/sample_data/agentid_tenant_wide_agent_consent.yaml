@@ -1,7 +1,7 @@
 rule: detections/rules/agentid_tenant_wide_agent_consent.yaml
 now: '2026-12-20T12:00:00Z'
 positive_cases:
-- name: access_agent granted for all users
+- name: access_agent granted for all users (address matches threat intelligence)
   tables:
     AuditLogs:
     - TimeGenerated: '2026-12-20T11:40:00Z'
@@ -10,6 +10,8 @@ positive_cases:
       InitiatedBy:
         user:
           userPrincipalName: admin@example.com.au
+          id: 00000000-0000-0000-0000-0000000000a1
+          ipAddress: 203.0.113.10
       TargetResources:
       - displayName: SOC Agent Blueprint
         type: ServicePrincipal
@@ -19,6 +21,15 @@ positive_cases:
         - displayName: DelegatedPermissionGrant.ConsentType
           newValue: '"AllPrincipals"'
       CorrelationId: eeeeeeee-0000-0000-0000-000000000001
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-12-19T12:00:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.10
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
 - name: access_agent granted for one user
   tables:

@@ -1,31 +1,42 @@
 rule: detections/rules/soc_identity_admin_portal_no_ca.yaml
 table: SigninLogs
+now: '2026-12-20T03:30:00Z'
 positive_cases:
-  - name: Azure portal sign-in with only a report-only policy failing
-    rows:
-      - TimeGenerated: '2026-12-20T03:00:00Z'
-        UserPrincipalName: admin@contoso.example
-        UserId: 00000000-0000-0000-0000-000000000201
-        AppId: c44b4083-3bb0-49c1-b47d-974e53cbdf3c
-        AppDisplayName: Azure Portal
-        ResourceIdentity: 797f4846-ba00-4fd7-ba43-dac1f8f63013
-        ResourceDisplayName: Windows Azure Service Management API
-        IPAddress: 203.0.113.50
-        ResultType: '0'
-        AuthenticationRequirement: singleFactorAuthentication
-        ConditionalAccessStatus: notApplied
-        RiskLevelDuringSignIn: none
-        UserAgent: Mozilla/5.0
-        LocationDetails:
-          countryOrRegion: AU
-        DeviceDetail:
-          isCompliant: false
-          trustType: ''
-        ConditionalAccessPolicies:
-          - displayName: Require MFA for admins
-            result: reportOnlyFailure
-            enforcedGrantControls:
-              - Mfa
+  - name: Azure portal sign-in with only a report-only policy failing (address matches threat intelligence)
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T03:00:00Z'
+          UserPrincipalName: admin@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000201
+          AppId: c44b4083-3bb0-49c1-b47d-974e53cbdf3c
+          AppDisplayName: Azure Portal
+          ResourceIdentity: 797f4846-ba00-4fd7-ba43-dac1f8f63013
+          ResourceDisplayName: Windows Azure Service Management API
+          IPAddress: 203.0.113.50
+          ResultType: '0'
+          AuthenticationRequirement: singleFactorAuthentication
+          ConditionalAccessStatus: notApplied
+          RiskLevelDuringSignIn: none
+          UserAgent: Mozilla/5.0
+          LocationDetails:
+            countryOrRegion: AU
+          DeviceDetail:
+            isCompliant: false
+            trustType: ''
+          ConditionalAccessPolicies:
+            - displayName: Require MFA for admins
+              result: reportOnlyFailure
+              enforcedGrantControls:
+                - Mfa
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T03:30:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.50
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
   - name: Azure portal sign-in with MFA enforced
     rows:

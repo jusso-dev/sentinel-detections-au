@@ -1,13 +1,16 @@
 id: 0049c619-6741-57a2-b4da-bbae4c6a4150
 name: Owner Added to an Application or Service Principal
 description: 'Detects a new owner on an application or service principal. Owners can add credentials and
-  use the permissions of the application. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
+  use the permissions of the application. Suspicious Owner Added to an Application or Service Principal
+  (workload_owner_added) covers the same events and alerts only on suspicious ones. Enable one or the
+  other, not both. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-1650.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -15,7 +18,27 @@ tactics:
 - PrivilegeEscalation
 relevantTechniques:
 - T1098.003
-query: 'AuditLogs
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AuditLogs
+
+  | where TimeGenerated > ago(1h)
 
   | where OperationName in~ ("Add owner to application", "Add owner to service principal")
 
@@ -24,10 +47,15 @@ query: 'AuditLogs
   | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
   IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
 
-  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
+  | extend IpKey = tolower(IPAddress)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources,
+  ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -41,3 +69,9 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: Target
+customDetails:
+  ThreatIntelMatch: ThreatIntelMatch

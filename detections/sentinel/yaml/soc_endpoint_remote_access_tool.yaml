@@ -14,6 +14,7 @@ tactics:
 - CommandAndControl
 relevantTechniques:
 - T1219
+- T1219.002
 query: 'DeviceProcessEvents
 
   | where FileName in~ ("anydesk.exe", "atera_agent.exe", "ateraagent.exe", "splashtopstreamer.exe", "srservice.exe",
@@ -22,15 +23,16 @@ query: 'DeviceProcessEvents
   "dwagent.exe", "ultraviewer_desktop.exe", "action1_agent.exe", "simplehelpcustomer.exe", "level-windows-amd64.exe")
 
   | summarize Executions = count(), Commands = make_set(ProcessCommandLine, 5), arg_max(TimeGenerated,
-  ReportId, AccountName, AccountSid) by DeviceId, DeviceName, FileName
+  ReportId, AccountName, AccountDomain, AccountSid, FolderPath, SHA256) by DeviceId, DeviceName, FileName
 
-  | extend InitiatingProcessFileName = "", ProcessCommandLine = tostring(Commands[0])
+  | extend InitiatingProcessFileName = "", ProcessCommandLine = tostring(Commands[0]), HashAlgorithm =
+  iff(isnotempty(SHA256), "SHA256", "")
 
-  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName,
-  ProcessCommandLine, ReportId
+  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName,
+  FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -44,11 +46,23 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+  - identifier: Sid
+    columnName: AccountSid
 - entityType: File
   fieldMappings:
   - identifier: Name
     columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
 - entityType: Process
   fieldMappings:
   - identifier: CommandLine
     columnName: ProcessCommandLine
+- entityType: FileHash
+  fieldMappings:
+  - identifier: Algorithm
+    columnName: HashAlgorithm
+  - identifier: Value
+    columnName: SHA256

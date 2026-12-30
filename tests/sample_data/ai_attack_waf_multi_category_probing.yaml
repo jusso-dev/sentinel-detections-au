@@ -1,4 +1,5 @@
 rule: detections/rules/ai_attack_waf_multi_category_probing.yaml
+now: '2026-12-20T03:50:00Z'
 positive_cases:
   - name: SQL injection, traversal and command injection within minutes on Application Gateway
     tables:
@@ -22,6 +23,37 @@ positive_cases:
           RuleId: '932100'
           RequestUri: /ping?host=127.0.0.1;id{i}
       AzureDiagnostics: []
+  - name: SQL injection, traversal and command injection from a threat intelligence address
+    tables:
+      AGWFirewallLogs:
+        - _repeat: 4
+          TimeGenerated: '2026-12-20T03:01:00Z'
+          ClientIp: 203.0.113.45
+          Hostname: app.contoso.example
+          RuleId: '942100'
+          RequestUri: /api/items?id=1%27%20or%201=1--{i}
+        - _repeat: 4
+          TimeGenerated: '2026-12-20T03:02:00Z'
+          ClientIp: 203.0.113.45
+          Hostname: app.contoso.example
+          RuleId: '930100'
+          RequestUri: /download?file=../../etc/passwd{i}
+        - _repeat: 3
+          TimeGenerated: '2026-12-20T03:03:00Z'
+          ClientIp: 203.0.113.45
+          Hostname: app.contoso.example
+          RuleId: '932100'
+          RequestUri: /ping?host=127.0.0.1;id{i}
+      AzureDiagnostics: []
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-15T00:00:00Z'
+          Id: indicator--00000000-0000-0000-0000-000000000045
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.45
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
   - name: Front Door WAF burst across categories
     tables:
       AGWFirewallLogs: []

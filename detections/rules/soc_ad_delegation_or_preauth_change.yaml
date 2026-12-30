@@ -9,7 +9,7 @@ description: >-
   domain controller also raises this alert. Needs the Audit Directory Service Changes and Audit
   User Account Management and Computer Account Management subcategories on domain controllers.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -54,12 +54,15 @@ event_grouping: AlertPerResult
 query: |
   let AttributeWrites = SecurityEvent
       | where TimeGenerated > ago(75m)
+      // Alert once: only events ingested since the last hourly run.
+      | where ingestion_time() > ago(1h)
       | where EventID == 5136 and EventData has "%%14674"  // value added
       | where EventData has_any ("msDS-AllowedToActOnBehalfOfOtherIdentity", "msDS-AllowedToDelegateTo")
       | project TimeGenerated, SubjectUserName, Computer, Target = extract(@'Name="ObjectDN">([^<]*)<', 1, EventData),
           Change = strcat("Delegation attribute written: ", extract(@'Name="AttributeLDAPDisplayName">([^<]*)<', 1, EventData));
   let FlagChanges = SecurityEvent
       | where TimeGenerated > ago(75m)
+      | where ingestion_time() > ago(1h)
       | where EventID in (4738, 4742)
       | extend Flags = coalesce(UserAccountControl, extract(@'Name="UserAccountControl">([^<]*)<', 1, EventData))
       | extend Change = case(
