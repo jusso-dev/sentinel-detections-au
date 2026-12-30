@@ -14,9 +14,9 @@ hunting queries via `python -m pipeline.coverage`.
 | --- | ---: |
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 9 |
-| Canonical detection rules (Sentinel and/or Defender XDR) | 309 |
+| Canonical detection rules (Sentinel and/or Defender XDR) | 318 |
 | Threat hunting queries | 15 |
-| Unique MITRE ATT&CK Enterprise techniques covered | 180 |
+| Unique MITRE ATT&CK Enterprise techniques covered | 185 |
 | Unique ASD ISM controls referenced | 10 |
 
 ## MITRE ATT&CK Navigator layer
@@ -29,16 +29,16 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 324 |
+| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 333 |
 | `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 62 |
-| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 156 |
-| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 324 |
+| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 164 |
+| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 333 |
 | `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 48 |
 | `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 11 |
 | `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 10 |
-| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 57 |
+| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 59 |
 | `ISM-1683` | Guidelines for System Access | Central logging of multi-factor authentication events | 5 |
-| `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 21 |
+| `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 22 |
 
 ### Detections and hunting queries by ISM control
 
@@ -102,11 +102,15 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Windows Security Log Cleared or Audit Policy Subcategory Disabled](../detections/rules/soc_ad_security_log_cleared.yaml) (`T1685, T1685.001, T1685.005`)
 - **Detection:** [Shadow Credentials: Key Credential Written to an Account by Another Account](../detections/rules/soc_ad_shadow_credentials.yaml) (`T1556, T1098`)
 - **Detection:** [SID History Added to an Active Directory Account](../detections/rules/soc_ad_sid_history_added.yaml) (`T1134, T1134.005`)
-- **Detection:** [Kubernetes Cluster Administrator Credentials Requested](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609`)
-- **Detection:** [Cluster Administrator Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
+- **Detection:** [Kubernetes Cluster Credentials Requested or Cluster Access Weakened](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609, T1578.005`)
+- **Detection:** [Anonymous or Refused Requests to a Kubernetes API Server](../detections/rules/soc_azure_aks_api_probing.yaml) (`T1613, T1190`)
+- **Detection:** [Cluster Administrator or Wildcard Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
 - **Detection:** [Interactive Command Run in a Kubernetes Pod](../detections/rules/soc_azure_aks_pod_exec.yaml) (`T1609`)
-- **Detection:** [Azure App Service or Function App Secrets Retrieved](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001`)
-- **Detection:** [Automation Runbook or Webhook Created](../detections/rules/soc_azure_automation_runbook.yaml) (`T1546, T1651`)
+- **Detection:** [Privileged or Host-Access Workload Created in Kubernetes](../detections/rules/soc_azure_aks_privileged_pod.yaml) (`T1610, T1611`)
+- **Detection:** [Kubernetes Secrets Enumerated or Service Account Token Requested](../detections/rules/soc_azure_aks_secret_enumeration.yaml) (`T1552.007, T1528`)
+- **Detection:** [Azure App Service or Function App Secrets Retrieved or Publishing Access Changed](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001, T1098.001`)
+- **Detection:** [App Service Deployment Console or Web Shell Path Used From an Unexpected Address](../detections/rules/soc_azure_app_service_kudu_or_webshell.yaml) (`T1505.003, T1651`)
+- **Detection:** [Automation Runbook, Webhook or Logic App Workflow Changed](../detections/rules/soc_azure_automation_runbook.yaml) (`T1546, T1651, T1053`)
 - **Detection:** [Azure Backup Security Settings Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
 - **Detection:** [Azure Backup Protection Removed](../detections/rules/soc_azure_backup_deleted.yaml) (`T1490`)
 - **Detection:** [Azure DDoS Protection Plan or Policy Deleted](../detections/rules/soc_azure_ddos_protection_removed.yaml) (`T1686.001`)
@@ -122,7 +126,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Resource Lock or Policy Assignment Deleted](../detections/rules/soc_azure_lock_or_policy_deleted.yaml) (`T1685`)
 - **Detection:** [Log Analytics Workspace, Table or Data Purged](../detections/rules/soc_azure_log_workspace_deleted.yaml) (`T1685.002, T1485`)
 - **Detection:** [Mass Deletion of Azure Resources](../detections/rules/soc_azure_mass_resource_deletion.yaml) (`T1485`)
-- **Detection:** [Unusual Number of Virtual Machines Created](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
+- **Detection:** [Unusual Virtual Machine Creation, New GPU Size or Compute Quota Increase](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
 - **Detection:** [Azure Network Security Rule or Firewall Changed](../detections/rules/soc_azure_nsg_or_firewall_changed.yaml) (`T1686.001`)
 - **Detection:** [Owner or Access Administrator Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
 - **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685`)
@@ -131,7 +135,12 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
 - **Detection:** [Mass Deletion of Azure Storage Blobs](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485`)
 - **Detection:** [Azure Storage Account Firewall or Public Access Weakened](../detections/rules/soc_azure_storage_public_access_enabled.yaml) (`T1686.001, T1530`)
+- **Detection:** [Virtual Machine Password or SSH Key Reset Through Azure](../detections/rules/soc_azure_vm_access_reset.yaml) (`T1098, T1098.004`)
+- **Detection:** [Serial Console, Boot Diagnostics or Image Capture Used on a Virtual Machine](../detections/rules/soc_azure_vm_console_or_image_access.yaml) (`T1651, T1021.008`)
+- **Detection:** [Medium-Severity Defender for Cloud Workload Alert](../detections/rules/soc_azure_vm_defender_workload_alert.yaml) (`T1651, T1609`)
 - **Detection:** [Virtual Machine Extension Added](../detections/rules/soc_azure_vm_extension_added.yaml) (`T1651, T1098`)
+- **Detection:** [Managed Identity Token Requested From the Instance Metadata Service by a Command](../detections/rules/soc_azure_vm_imds_token_theft.yaml) (`T1552.005`)
+- **Detection:** [Managed Identity Newly Attached to an Azure Compute Resource](../detections/rules/soc_azure_vm_managed_identity_attached.yaml) (`T1098, T1078.004`)
 - **Detection:** [Command Run on a Virtual Machine Through Azure](../detections/rules/soc_azure_vm_run_command.yaml) (`T1651`)
 - **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
 - **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
@@ -475,16 +484,24 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Windows Security Log Cleared or Audit Policy Subcategory Disabled](../detections/rules/soc_ad_security_log_cleared.yaml) (`T1685, T1685.001, T1685.005`)
 - **Detection:** [Shadow Credentials: Key Credential Written to an Account by Another Account](../detections/rules/soc_ad_shadow_credentials.yaml) (`T1556, T1098`)
 - **Detection:** [SID History Added to an Active Directory Account](../detections/rules/soc_ad_sid_history_added.yaml) (`T1134, T1134.005`)
-- **Detection:** [Kubernetes Cluster Administrator Credentials Requested](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609`)
-- **Detection:** [Azure App Service or Function App Secrets Retrieved](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001`)
+- **Detection:** [Kubernetes Cluster Credentials Requested or Cluster Access Weakened](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609, T1578.005`)
+- **Detection:** [Anonymous or Refused Requests to a Kubernetes API Server](../detections/rules/soc_azure_aks_api_probing.yaml) (`T1613, T1190`)
+- **Detection:** [Privileged or Host-Access Workload Created in Kubernetes](../detections/rules/soc_azure_aks_privileged_pod.yaml) (`T1610, T1611`)
+- **Detection:** [Kubernetes Secrets Enumerated or Service Account Token Requested](../detections/rules/soc_azure_aks_secret_enumeration.yaml) (`T1552.007, T1528`)
+- **Detection:** [Azure App Service or Function App Secrets Retrieved or Publishing Access Changed](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001, T1098.001`)
+- **Detection:** [App Service Deployment Console or Web Shell Path Used From an Unexpected Address](../detections/rules/soc_azure_app_service_kudu_or_webshell.yaml) (`T1505.003, T1651`)
 - **Detection:** [High-Severity Microsoft Defender for Cloud Alert](../detections/rules/soc_azure_defender_for_cloud_high_alert.yaml) (`T1190, T1078.004`)
 - **Detection:** [Virtual Machine Disk or Snapshot Exported](../detections/rules/soc_azure_disk_export.yaml) (`T1537, T1578.001`)
 - **Detection:** [Key Vault Access Changed or Vault Deleted](../detections/rules/soc_azure_key_vault_access_changed.yaml) (`T1555.006`)
 - **Detection:** [Bulk Reading of Key Vault Secrets](../detections/rules/soc_azure_key_vault_bulk_read.yaml) (`T1555.006`)
 - **Detection:** [Key Vault Secret, Key or Certificate Deleted or Purged](../detections/rules/soc_azure_key_vault_secret_deleted.yaml) (`T1485`)
-- **Detection:** [Unusual Number of Virtual Machines Created](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
+- **Detection:** [Unusual Virtual Machine Creation, New GPU Size or Compute Quota Increase](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
 - **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
+- **Detection:** [Virtual Machine Password or SSH Key Reset Through Azure](../detections/rules/soc_azure_vm_access_reset.yaml) (`T1098, T1098.004`)
+- **Detection:** [Medium-Severity Defender for Cloud Workload Alert](../detections/rules/soc_azure_vm_defender_workload_alert.yaml) (`T1651, T1609`)
+- **Detection:** [Managed Identity Token Requested From the Instance Metadata Service by a Command](../detections/rules/soc_azure_vm_imds_token_theft.yaml) (`T1552.005`)
+- **Detection:** [Command Run on a Virtual Machine Through Azure](../detections/rules/soc_azure_vm_run_command.yaml) (`T1651`)
 - **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
 - **Detection:** [Azure DevOps Deployment Approval or Check Removed](../detections/rules/soc_devops_approval_check_removed.yaml) (`T1685, T1072`)
 - **Detection:** [Azure DevOps Audit Stream Disabled, Deleted or Changed](../detections/rules/soc_devops_audit_stream_disabled.yaml) (`T1685.002`)
@@ -653,11 +670,15 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Windows Security Log Cleared or Audit Policy Subcategory Disabled](../detections/rules/soc_ad_security_log_cleared.yaml) (`T1685, T1685.001, T1685.005`)
 - **Detection:** [Shadow Credentials: Key Credential Written to an Account by Another Account](../detections/rules/soc_ad_shadow_credentials.yaml) (`T1556, T1098`)
 - **Detection:** [SID History Added to an Active Directory Account](../detections/rules/soc_ad_sid_history_added.yaml) (`T1134, T1134.005`)
-- **Detection:** [Kubernetes Cluster Administrator Credentials Requested](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609`)
-- **Detection:** [Cluster Administrator Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
+- **Detection:** [Kubernetes Cluster Credentials Requested or Cluster Access Weakened](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609, T1578.005`)
+- **Detection:** [Anonymous or Refused Requests to a Kubernetes API Server](../detections/rules/soc_azure_aks_api_probing.yaml) (`T1613, T1190`)
+- **Detection:** [Cluster Administrator or Wildcard Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
 - **Detection:** [Interactive Command Run in a Kubernetes Pod](../detections/rules/soc_azure_aks_pod_exec.yaml) (`T1609`)
-- **Detection:** [Azure App Service or Function App Secrets Retrieved](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001`)
-- **Detection:** [Automation Runbook or Webhook Created](../detections/rules/soc_azure_automation_runbook.yaml) (`T1546, T1651`)
+- **Detection:** [Privileged or Host-Access Workload Created in Kubernetes](../detections/rules/soc_azure_aks_privileged_pod.yaml) (`T1610, T1611`)
+- **Detection:** [Kubernetes Secrets Enumerated or Service Account Token Requested](../detections/rules/soc_azure_aks_secret_enumeration.yaml) (`T1552.007, T1528`)
+- **Detection:** [Azure App Service or Function App Secrets Retrieved or Publishing Access Changed](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001, T1098.001`)
+- **Detection:** [App Service Deployment Console or Web Shell Path Used From an Unexpected Address](../detections/rules/soc_azure_app_service_kudu_or_webshell.yaml) (`T1505.003, T1651`)
+- **Detection:** [Automation Runbook, Webhook or Logic App Workflow Changed](../detections/rules/soc_azure_automation_runbook.yaml) (`T1546, T1651, T1053`)
 - **Detection:** [Azure Backup Security Settings Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
 - **Detection:** [Azure Backup Protection Removed](../detections/rules/soc_azure_backup_deleted.yaml) (`T1490`)
 - **Detection:** [Azure DDoS Protection Plan or Policy Deleted](../detections/rules/soc_azure_ddos_protection_removed.yaml) (`T1686.001`)
@@ -673,7 +694,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Resource Lock or Policy Assignment Deleted](../detections/rules/soc_azure_lock_or_policy_deleted.yaml) (`T1685`)
 - **Detection:** [Log Analytics Workspace, Table or Data Purged](../detections/rules/soc_azure_log_workspace_deleted.yaml) (`T1685.002, T1485`)
 - **Detection:** [Mass Deletion of Azure Resources](../detections/rules/soc_azure_mass_resource_deletion.yaml) (`T1485`)
-- **Detection:** [Unusual Number of Virtual Machines Created](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
+- **Detection:** [Unusual Virtual Machine Creation, New GPU Size or Compute Quota Increase](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
 - **Detection:** [Azure Network Security Rule or Firewall Changed](../detections/rules/soc_azure_nsg_or_firewall_changed.yaml) (`T1686.001`)
 - **Detection:** [Owner or Access Administrator Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
 - **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685`)
@@ -682,7 +703,12 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
 - **Detection:** [Mass Deletion of Azure Storage Blobs](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485`)
 - **Detection:** [Azure Storage Account Firewall or Public Access Weakened](../detections/rules/soc_azure_storage_public_access_enabled.yaml) (`T1686.001, T1530`)
+- **Detection:** [Virtual Machine Password or SSH Key Reset Through Azure](../detections/rules/soc_azure_vm_access_reset.yaml) (`T1098, T1098.004`)
+- **Detection:** [Serial Console, Boot Diagnostics or Image Capture Used on a Virtual Machine](../detections/rules/soc_azure_vm_console_or_image_access.yaml) (`T1651, T1021.008`)
+- **Detection:** [Medium-Severity Defender for Cloud Workload Alert](../detections/rules/soc_azure_vm_defender_workload_alert.yaml) (`T1651, T1609`)
 - **Detection:** [Virtual Machine Extension Added](../detections/rules/soc_azure_vm_extension_added.yaml) (`T1651, T1098`)
+- **Detection:** [Managed Identity Token Requested From the Instance Metadata Service by a Command](../detections/rules/soc_azure_vm_imds_token_theft.yaml) (`T1552.005`)
+- **Detection:** [Managed Identity Newly Attached to an Azure Compute Resource](../detections/rules/soc_azure_vm_managed_identity_attached.yaml) (`T1098, T1078.004`)
 - **Detection:** [Command Run on a Virtual Machine Through Azure](../detections/rules/soc_azure_vm_run_command.yaml) (`T1651`)
 - **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
 - **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
@@ -1010,9 +1036,11 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Member Added to a Privileged Active Directory Group](../detections/rules/soc_ad_privileged_group_member_added.yaml) (`T1098`)
 - **Detection:** [Shadow Credentials: Key Credential Written to an Account by Another Account](../detections/rules/soc_ad_shadow_credentials.yaml) (`T1556, T1098`)
 - **Detection:** [SID History Added to an Active Directory Account](../detections/rules/soc_ad_sid_history_added.yaml) (`T1134, T1134.005`)
-- **Detection:** [Cluster Administrator Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
+- **Detection:** [Cluster Administrator or Wildcard Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
 - **Detection:** [Credential Added to a Managed Identity](../detections/rules/soc_azure_federated_credential_added.yaml) (`T1098.001`)
 - **Detection:** [Owner or Access Administrator Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
+- **Detection:** [Virtual Machine Password or SSH Key Reset Through Azure](../detections/rules/soc_azure_vm_access_reset.yaml) (`T1098, T1098.004`)
+- **Detection:** [Managed Identity Newly Attached to an Azure Compute Resource](../detections/rules/soc_azure_vm_managed_identity_attached.yaml) (`T1098, T1078.004`)
 - **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
 - **Detection:** [Azure DevOps Organisation Security Policy Changed](../detections/rules/soc_devops_org_policy_changed.yaml) (`T1556, T1685`)
 - **Detection:** [Azure DevOps Service Connection Created, Shared or Opened by a New Account](../detections/rules/soc_devops_service_connection_new_actor.yaml) (`T1098.001, T1552`)
@@ -1077,6 +1105,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Autonomous AI Pentest Framework User Agent or Canary Probe Path in Web Logs](../detections/rules/ai_attack_web_agentic_user_agents.yaml) (`T1595.002, T1595.003, T1190`)
 - **Detection:** [Automated API Schema, Source Map and Configuration File Harvesting From One Address](../detections/rules/ai_attack_web_api_recon_harvesting.yaml) (`T1595.002, T1595.003, T1083`)
 - **Detection:** [Web Server Process Spawning Command Shell (Web Shell Follow-On)](../detections/rules/edge_citrix_webshell_followup.yaml) (`T1190, T1505.003`)
+- **Detection:** [App Service Deployment Console or Web Shell Path Used From an Unexpected Address](../detections/rules/soc_azure_app_service_kudu_or_webshell.yaml) (`T1505.003, T1651`)
 - **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
 - **Detection:** [Azure Firewall Intrusion Detection High-Severity Match](../detections/rules/soc_network_azure_firewall_idps.yaml) (`T1190, T1071`)
 - **Detection:** [Azure Front Door Web Application Attack From One Address](../detections/rules/soc_network_frontdoor_waf_attack_burst.yaml) (`T1190, T1595.002`)
@@ -1123,6 +1152,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1021.002` | SMB/Windows Admin Shares | lateral-movement | 4 |
 | `T1021.004` | SSH | lateral-movement | 1 |
 | `T1021.006` | Windows Remote Management | lateral-movement | 3 |
+| `T1021.008` | Direct Cloud VM Connections | lateral-movement | 1 |
 | `T1027` | Obfuscated Files or Information | stealth | 1 |
 | `T1033` | System Owner/User Discovery | discovery | 2 |
 | `T1036` | Masquerading | stealth | 1 |
@@ -1131,7 +1161,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1046` | Network Service Discovery | discovery | 4 |
 | `T1047` | Windows Management Instrumentation | execution | 2 |
 | `T1048` | Exfiltration Over Alternative Protocol | exfiltration | 2 |
-| `T1053` | Scheduled Task/Job | execution, persistence, privilege-escalation | 1 |
+| `T1053` | Scheduled Task/Job | execution, persistence, privilege-escalation | 2 |
 | `T1053.003` | Cron | execution, persistence, privilege-escalation | 1 |
 | `T1053.005` | Scheduled Task | execution, persistence, privilege-escalation | 3 |
 | `T1056.002` | GUI Input Capture | collection, credential-access | 1 |
@@ -1154,7 +1184,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1072` | Software Deployment Tools | execution, lateral-movement | 4 |
 | `T1078` | Valid Accounts | initial-access, persistence, privilege-escalation, stealth | 3 |
 | `T1078.002` | Domain Accounts | initial-access, persistence, privilege-escalation, stealth | 1 |
-| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 46 |
+| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 47 |
 | `T1080` | Taint Shared Content | lateral-movement | 1 |
 | `T1082` | System Information Discovery | discovery | 1 |
 | `T1083` | File and Directory Discovery | discovery | 1 |
@@ -1164,11 +1194,11 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1090` | Proxy | command-and-control | 1 |
 | `T1090.001` | Internal Proxy | command-and-control | 1 |
 | `T1090.003` | Multi-hop Proxy | command-and-control | 1 |
-| `T1098` | Account Manipulation | persistence, privilege-escalation | 13 |
-| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 11 |
+| `T1098` | Account Manipulation | persistence, privilege-escalation | 15 |
+| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 12 |
 | `T1098.002` | Additional Email Delegate Permissions | persistence, privilege-escalation | 1 |
 | `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 15 |
-| `T1098.004` | SSH Authorized Keys | persistence, privilege-escalation | 1 |
+| `T1098.004` | SSH Authorized Keys | persistence, privilege-escalation | 2 |
 | `T1098.005` | Device Registration | persistence, privilege-escalation | 2 |
 | `T1098.006` | Additional Container Cluster Roles | persistence, privilege-escalation | 1 |
 | `T1098.007` | Additional Local or Domain Groups | persistence, privilege-escalation | 2 |
@@ -1191,7 +1221,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1136.003` | Cloud Account | persistence | 1 |
 | `T1176` | Software Extensions | persistence | 1 |
 | `T1176.001` | Browser Extensions | persistence | 1 |
-| `T1190` | Exploit Public-Facing Application | initial-access | 15 |
+| `T1190` | Exploit Public-Facing Application | initial-access | 16 |
 | `T1195.002` | Compromise Software Supply Chain | initial-access | 3 |
 | `T1197` | BITS Jobs | execution, persistence, stealth | 1 |
 | `T1199` | Trusted Relationship | initial-access | 3 |
@@ -1218,9 +1248,9 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1490` | Inhibit System Recovery | impact | 5 |
 | `T1496.001` | Compute Hijacking | impact | 2 |
 | `T1498` | Network Denial of Service | impact | 1 |
-| `T1505.003` | Web Shell | persistence | 4 |
+| `T1505.003` | Web Shell | persistence | 5 |
 | `T1526` | Cloud Service Discovery | discovery | 1 |
-| `T1528` | Steal Application Access Token | credential-access | 7 |
+| `T1528` | Steal Application Access Token | credential-access | 8 |
 | `T1530` | Data from Cloud Storage | collection | 5 |
 | `T1531` | Account Access Removal | impact | 2 |
 | `T1534` | Internal Spearphishing | lateral-movement | 3 |
@@ -1242,7 +1272,8 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1552` | Unsecured Credentials | credential-access | 5 |
 | `T1552.001` | Credentials In Files | credential-access | 4 |
 | `T1552.004` | Private Keys | credential-access | 3 |
-| `T1552.007` | Container API | credential-access | 1 |
+| `T1552.005` | Cloud Instance Metadata API | credential-access | 1 |
+| `T1552.007` | Container API | credential-access | 2 |
 | `T1555` | Credentials from Password Stores | credential-access | 1 |
 | `T1555.003` | Credentials from Web Browsers | credential-access | 2 |
 | `T1555.006` | Cloud Secrets Management Stores | credential-access | 3 |
@@ -1271,15 +1302,18 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1572` | Protocol Tunneling | command-and-control | 2 |
 | `T1578.001` | Create Snapshot | defense-impairment | 1 |
 | `T1578.002` | Create Cloud Instance | defense-impairment | 1 |
+| `T1578.005` | Modify Cloud Compute Configurations | defense-impairment | 1 |
 | `T1595.002` | Vulnerability Scanning | reconnaissance | 9 |
 | `T1595.003` | Wordlist Scanning | reconnaissance | 4 |
 | `T1606` | Forge Web Credentials | credential-access | 1 |
 | `T1606.002` | SAML Tokens | credential-access | 1 |
-| `T1609` | Container Administration Command | execution | 2 |
-| `T1610` | Deploy Container | execution | 1 |
+| `T1609` | Container Administration Command | execution | 3 |
+| `T1610` | Deploy Container | execution | 2 |
+| `T1611` | Escape to Host | privilege-escalation | 1 |
+| `T1613` | Container and Resource Discovery | discovery | 1 |
 | `T1621` | Multi-Factor Authentication Request Generation | credential-access | 2 |
 | `T1649` | Steal or Forge Authentication Certificates | credential-access | 3 |
-| `T1651` | Cloud Administration Command | execution | 3 |
+| `T1651` | Cloud Administration Command | execution | 6 |
 | `T1667` | Email Bombing | impact | 1 |
 | `T1684.001` | Impersonation | stealth | 2 |
 | `T1684.002` | Email Spoofing | stealth | 1 |

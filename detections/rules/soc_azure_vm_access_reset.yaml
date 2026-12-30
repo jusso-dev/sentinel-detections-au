@@ -1,0 +1,74 @@
+id: a19b605c-f1c0-5336-bee9-a89844ec63af
+name: Virtual Machine Password or SSH Key Reset Through Azure
+description: Detects the VMAccess extension being used on an Azure virtual machine or scale set, which is
+  how the Azure portal and CLI reset a local administrator password, add or reset a local user, or
+  replace an SSH key. An attacker with Virtual Machine Contributor rights can use it to create their own
+  login on a machine, including a domain controller, without knowing any existing credential. Each
+  reset is reported once, with the extension type and the settings named in the request. Expect this
+  to be rare outside of help desk recovery of a locked out machine.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1098
+  - T1098.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-1650
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Machine
+custom_details:
+  Operation: OperationNameValue
+  Extension: ExtensionType
+  Settings: SettingList
+event_grouping: AlertPerResult
+query: |
+  AzureActivity
+  | where OperationNameValue in~ ("Microsoft.Compute/virtualMachines/extensions/write", "Microsoft.Compute/virtualMachineScaleSets/extensions/write")
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+  | extend Body = tostring(Properties_d.requestbody)
+  | extend ExtensionName = tolower(extract(@"(?i)/extensions/([^/]+)$", 1, ResourceId))
+  | extend ExtensionType = coalesce(extract(@'"type"\s*:\s*"([^"]+)"', 1, Body), ExtensionName)
+  | where ExtensionType in~ ("VMAccessAgent", "VMAccessForLinux") or ExtensionName contains "vmaccess" or Body has_any ("VMAccessAgent", "VMAccessForLinux") or Body matches regex @'"(reset_ssh|ssh_key|remove_user|remove_prior_keys)"\s*:'
+  | extend SettingText = strcat_array(extract_all(@'"(username|password|ssh_key|reset_ssh|remove_user|expiration|remove_prior_keys)"\s*:', Body), ", ")
+  | summarize TimeGenerated = min(TimeGenerated), Statuses = make_set(ActivityStatusValue, 5), BodyType = take_anyif(ExtensionType, isnotempty(Body)), SettingList = take_anyif(SettingText, isnotempty(SettingText)) by Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, CorrelationId
+  | extend ExtensionType = coalesce(BodyType, extract(@"(?i)/extensions/([^/]+)$", 1, ResourceId))
+  | extend Machine = extract(@"(?i)^(.+?/(?:virtualmachines|virtualmachinescalesets)/[^/]+)", 1, ResourceId)
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, ExtensionType, SettingList, Statuses, CorrelationId
+false_positives:
+  - Help desk or administrators recovering access to a machine through Reset password in the Azure
+    portal. Confirm the change with the person who made it.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-machines/windows/reset-local-password-without-agent
+  - https://learn.microsoft.com/en-us/azure/virtual-machines/extensions/vmaccess-linux
+  - https://attack.mitre.org/techniques/T1098/004/

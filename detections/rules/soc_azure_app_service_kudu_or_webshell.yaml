@@ -1,0 +1,95 @@
+id: fabf4793-fddb-5eb0-8757-579acddb36be
+name: App Service Deployment Console or Web Shell Path Used From an Unexpected Address
+description: Detects successful requests to an Azure App Service or Function App that reach code
+  deployment and management paths, or that look like a web shell, from an address outside your
+  deployment pipelines. On the Kudu (SCM) site this covers zip deploy, publish, the virtual file
+  system, the command and debug consoles, web SSH, settings and Web Deploy. On any host it covers the
+  Functions admin and host key endpoints, and POST requests to script pages with web shell names such as
+  cmd, shell, upload, eval, wso, AntSword, Godzilla or Behinder. An attacker with stolen publishing
+  credentials or a function key uses these to change code or run commands. Add the egress ranges of your
+  build agents to CicdRanges. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  indicator is added to ThreatIntelMatch; the rule fires either way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - Execution
+techniques:
+  - T1505.003
+  - T1651
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-2185
+tables:
+  - AppServiceHTTPLogs
+  - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: CsHost
+  - entity_type: URL
+    field_mappings:
+      - identifier: Url
+        column_name: PrimaryUrl
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: App
+custom_details:
+  Requests: Requests
+  Successes: Successes
+  Paths: PathList
+  UserAgents: UserAgentList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  // Egress ranges of your build agents and deployment pipelines, for example "198.51.100.0/24".
+  let CicdRanges = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
+  AppServiceHTTPLogs
+  | where TimeGenerated > ago(1h)
+  | extend ScmSite = CsHost has "scm"
+  | where (ScmSite and CsUriStem matches regex @"(?i)^/(api/(zipdeploy|publish|vfs/|command|settings|deployments|functions/admin)|debugconsole|webssh|msdeploy\.axd)")
+      or CsUriStem matches regex @"(?i)^/admin/(host/keys|host/systemkeys|functions)"
+      or (CsMethod == "POST" and CsUriStem matches regex @"(?i)\.(aspx|ashx|asmx|jsp|jspx|php|cfm)$" and CsUriStem matches regex @"(?i)(shell|cmd|upload|exec|eval|c99|r57|wso|china|antsword|godzilla|behinder)")
+  | where not(ipv4_is_in_any_range(CIp, CicdRanges))
+  | summarize TimeGenerated = max(TimeGenerated), Requests = count(), Successes = countif(ScStatus between (200 .. 299)), Paths = make_set(CsUriStem, 15), Methods = make_set(CsMethod, 5), UserAgents = make_set(UserAgent, 5) by CIp, CsHost, App = _ResourceId
+  | where Successes > 0
+  | extend IpKey = tolower(CIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | extend PrimaryUrl = strcat("https://", CsHost, tostring(Paths[0])), PathList = strcat_array(Paths, ", "), UserAgentList = strcat_array(UserAgents, ", ")
+  | project TimeGenerated, CIp, CsHost, App, PrimaryUrl, Requests, Successes, PathList, UserAgentList, ThreatIntelMatch, Methods
+  | order by Successes desc
+false_positives:
+  - Developers deploying from their workstations with zip deploy or Visual Studio, and build agents
+    whose egress ranges are not yet in CicdRanges.
+  - Applications that genuinely have upload or command pages with these names.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/appservicehttplogs
+  - https://learn.microsoft.com/en-us/azure/app-service/resources-kudu
+  - https://learn.microsoft.com/en-us/azure/azure-functions/function-keys-how-to
+  - https://www.microsoft.com/en-us/security/blog/2021/02/11/web-shell-attacks-continue-to-rise/
+  - https://attack.mitre.org/techniques/T1505/003/

@@ -1,0 +1,93 @@
+id: 9f4bfdd9-3636-5477-822d-0c2583c63bb8
+name: Anonymous or Refused Requests to a Kubernetes API Server
+description: 'Detects one source address making twenty or more anonymous, unauthenticated (401) or forbidden
+  (403) requests to an AKS cluster API server in an hour. Internet scanners probe exposed API servers
+  for anonymous access, and an attacker with a stolen or low-privilege credential produces many refused
+  requests while working out what it can do. ToolUserAgent is true when the user agent belongs to a known
+  Kubernetes attack or audit tool, or a generic scripting client. If a threat intelligence feed writes
+  to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way.
+  Restricting the API server with authorised IP ranges or a private cluster removes most of this traffic.
+  ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+- InitialAccess
+relevantTechniques:
+- T1613
+- T1190
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project IpKey, ThreatIntelMatch;
+
+  AKSAudit
+
+  | where TimeGenerated > ago(1h)
+
+  | extend UserName = tostring(User.username), Code = toint(ResponseStatus.code)
+
+  | where UserName == "system:anonymous" or Code in (401, 403)
+
+  | summarize TimeGenerated = max(TimeGenerated), Requests = count(), Forbidden = countif(Code == 403),
+  Unauthorised = countif(Code == 401), Uris = make_set(RequestUri, 15), Users = make_set(UserName, 10),
+  UserAgents = make_set(UserAgent, 5) by SourceIP = tostring(SourceIps[0]), Cluster = _ResourceId
+
+  | where Requests >= 20
+
+  | extend ToolUserAgent = strcat_array(UserAgents, " ") matches regex @"(?i)(kubectl-who-can|peirates|kube-hunter|kubescape|kubiscan|trivy|curl/|python-requests|go-http-client|nuclei|zgrab|masscan)"
+
+  | extend IpKey = tolower(SourceIP)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | extend UserList = strcat_array(Users, ", ")
+
+  | project TimeGenerated, SourceIP, Cluster, Requests, Forbidden, Unauthorised, ToolUserAgent, UserList,
+  ThreatIntelMatch, Uris, UserAgents
+
+  | order by Requests desc
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureKubernetes
+  dataTypes:
+  - AKSAudit
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIP
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Cluster
+customDetails:
+  Requests: Requests
+  Forbidden: Forbidden
+  Unauthorised: Unauthorised
+  ToolUserAgent: ToolUserAgent
+  Users: UserList
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

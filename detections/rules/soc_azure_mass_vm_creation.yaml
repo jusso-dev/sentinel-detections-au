@@ -1,15 +1,19 @@
 id: 16e3e31c-02d1-5432-80f2-a81381ec2568
-name: Unusual Number of Virtual Machines Created
-description: Detects one identity creating ten or more virtual machines or scale sets in an hour,
-  as in cryptocurrency mining on a stolen account.
+name: Unusual Virtual Machine Creation, New GPU Size or Compute Quota Increase
+description: Detects signs of compute hijacking, such as cryptocurrency mining on a stolen account. It
+  alerts when one identity creates or changes ten or more virtual machines, scale sets, Batch pools,
+  Machine Learning compute, container groups or container apps in an hour, requests a GPU or HPC size
+  (NC, ND, NV, NG, HB or HC series) it has not used in the past eight days, requests a compute quota
+  increase, or creates three or more resources in a region it has not used in the past eight days.
+  There is one alert for each caller and subscription, listing the sizes, regions and resources.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P8D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -37,16 +41,44 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+custom_details:
+  Created: Created
+  NewGpuSize: NewGpuSize
+  QuotaChange: QuotaChange
+  Sizes: SizeList
+  NewRegions: NewRegionList
+event_grouping: AlertPerResult
 query: |
+  let ComputeOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Microsoft.Compute/virtualMachineScaleSets/write", "Microsoft.MachineLearningServices/workspaces/computes/write", "Microsoft.Batch/batchAccounts/pools/write", "Microsoft.ContainerInstance/containerGroups/write", "Microsoft.App/containerApps/write"]);
+  let QuotaOps = dynamic(["Microsoft.Capacity/resourceProviders/locations/serviceLimits/write", "Microsoft.Quota/quotas/write"]);
+  let GpuSizes = @"standard_(nc|nd|nv|ng|hb|hc)";
+  let Baseline = AzureActivity
+  | where TimeGenerated between (ago(8d) .. ago(1h))
+  | where OperationNameValue in~ (ComputeOps)
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted")
+  | extend Body = tostring(Properties_d.requestbody)
+  | extend VmSize = tolower(extract(@'"vmSize"\s*:\s*"([^"]+)"', 1, Body)), Region = tolower(extract(@'"location"\s*:\s*"([^"]+)"', 1, Body))
+  | summarize BaselineResources = dcount(ResourceId), KnownSizes = make_set_if(VmSize, isnotempty(VmSize), 100), KnownRegions = make_set_if(Region, isnotempty(Region), 50) by Caller;
   AzureActivity
-  | where OperationNameValue in~ ("Microsoft.Compute/virtualMachines/write", "Microsoft.Compute/virtualMachineScaleSets/write", "Microsoft.MachineLearningServices/workspaces/computes/write")
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | summarize Created = dcount(ResourceId), Resources = make_set(ResourceId, 50), arg_max(TimeGenerated, CallerIpAddress) by Caller, SubscriptionId
-  | where Created >= 10
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Created, Resources
+  | where TimeGenerated > ago(1h)
+  | where OperationNameValue in~ (ComputeOps) or OperationNameValue in~ (QuotaOps)
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+  | extend Body = tostring(Properties_d.requestbody), IsQuota = OperationNameValue in~ (QuotaOps)
+  | extend VmSize = tolower(extract(@'"vmSize"\s*:\s*"([^"]+)"', 1, Body)), Region = tolower(extract(@'"location"\s*:\s*"([^"]+)"', 1, Body))
+  | summarize TimeGenerated = max(TimeGenerated), Created = dcountif(ResourceId, not(IsQuota)), QuotaOpCount = countif(IsQuota), Sizes = make_set_if(VmSize, isnotempty(VmSize), 15), Regions = make_set_if(Region, isnotempty(Region), 15), Operations = make_set(OperationNameValue, 10), Resources = make_set_if(ResourceId, not(IsQuota), 50), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
+  | join kind=leftouter Baseline on Caller
+  | extend NewSizes = set_difference(Sizes, coalesce(KnownSizes, dynamic([]))), NewRegions = set_difference(Regions, coalesce(KnownRegions, dynamic([])))
+  | extend NewGpuSize = strcat_array(NewSizes, " ") matches regex GpuSizes, QuotaChange = QuotaOpCount > 0
+  | where Created >= 10 or NewGpuSize or QuotaChange or (Created >= 3 and isnotnull(BaselineResources) and array_length(NewRegions) > 0)
+  | extend CallerIpAddress = tostring(IPs[0]), SizeList = strcat_array(Sizes, ", "), NewRegionList = strcat_array(NewRegions, ", ")
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Created, NewGpuSize, QuotaChange, SizeList, NewRegionList, BaselineResources, Regions, Operations, Resources, IPs
+  | order by NewGpuSize desc, Created desc
 false_positives:
-  - Virtual desktop scaling and test environments.
+  - Virtual desktop and scale set autoscaling, test environments and new deployment pipelines.
+  - Data science teams starting a new GPU size, and planned quota increases before a project.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/overview
+  - https://learn.microsoft.com/en-us/azure/quotas/quotas-overview
   - https://attack.mitre.org/techniques/T1496/001/
   - https://attack.mitre.org/techniques/T1578/002/

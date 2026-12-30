@@ -1,13 +1,18 @@
 id: 16e3e31c-02d1-5432-80f2-a81381ec2568
-name: Unusual Number of Virtual Machines Created
-description: 'Detects one identity creating ten or more virtual machines or scale sets in an hour, as
-  in cryptocurrency mining on a stolen account. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+name: Unusual Virtual Machine Creation, New GPU Size or Compute Quota Increase
+description: 'Detects signs of compute hijacking, such as cryptocurrency mining on a stolen account. It
+  alerts when one identity creates or changes ten or more virtual machines, scale sets, Batch pools, Machine
+  Learning compute, container groups or container apps in an hour, requests a GPU or HPC size (NC, ND,
+  NV, NG, HB or HC series) it has not used in the past eight days, requests a compute quota increase,
+  or creates three or more resources in a region it has not used in the past eight days. There is one
+  alert for each caller and subscription, listing the sizes, regions and resources. ISM controls: ISM-0580,
+  ISM-1405, ISM-1228.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P8D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -16,22 +21,69 @@ tactics:
 relevantTechniques:
 - T1496.001
 - T1578.002
-query: 'AzureActivity
+query: 'let ComputeOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Microsoft.Compute/virtualMachineScaleSets/write",
+  "Microsoft.MachineLearningServices/workspaces/computes/write", "Microsoft.Batch/batchAccounts/pools/write",
+  "Microsoft.ContainerInstance/containerGroups/write", "Microsoft.App/containerApps/write"]);
 
-  | where OperationNameValue in~ ("Microsoft.Compute/virtualMachines/write", "Microsoft.Compute/virtualMachineScaleSets/write",
-  "Microsoft.MachineLearningServices/workspaces/computes/write")
+  let QuotaOps = dynamic(["Microsoft.Capacity/resourceProviders/locations/serviceLimits/write", "Microsoft.Quota/quotas/write"]);
 
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
+  let GpuSizes = @"standard_(nc|nd|nv|ng|hb|hc)";
 
-  | summarize Created = dcount(ResourceId), Resources = make_set(ResourceId, 50), arg_max(TimeGenerated,
-  CallerIpAddress) by Caller, SubscriptionId
+  let Baseline = AzureActivity
 
-  | where Created >= 10
+  | where TimeGenerated between (ago(8d) .. ago(1h))
 
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Created, Resources
+  | where OperationNameValue in~ (ComputeOps)
+
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted")
+
+  | extend Body = tostring(Properties_d.requestbody)
+
+  | extend VmSize = tolower(extract(@''"vmSize"\s*:\s*"([^"]+)"'', 1, Body)), Region = tolower(extract(@''"location"\s*:\s*"([^"]+)"'',
+  1, Body))
+
+  | summarize BaselineResources = dcount(ResourceId), KnownSizes = make_set_if(VmSize, isnotempty(VmSize),
+  100), KnownRegions = make_set_if(Region, isnotempty(Region), 50) by Caller;
+
+  AzureActivity
+
+  | where TimeGenerated > ago(1h)
+
+  | where OperationNameValue in~ (ComputeOps) or OperationNameValue in~ (QuotaOps)
+
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+
+  | extend Body = tostring(Properties_d.requestbody), IsQuota = OperationNameValue in~ (QuotaOps)
+
+  | extend VmSize = tolower(extract(@''"vmSize"\s*:\s*"([^"]+)"'', 1, Body)), Region = tolower(extract(@''"location"\s*:\s*"([^"]+)"'',
+  1, Body))
+
+  | summarize TimeGenerated = max(TimeGenerated), Created = dcountif(ResourceId, not(IsQuota)), QuotaOpCount
+  = countif(IsQuota), Sizes = make_set_if(VmSize, isnotempty(VmSize), 15), Regions = make_set_if(Region,
+  isnotempty(Region), 15), Operations = make_set(OperationNameValue, 10), Resources = make_set_if(ResourceId,
+  not(IsQuota), 50), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
+
+  | join kind=leftouter Baseline on Caller
+
+  | extend NewSizes = set_difference(Sizes, coalesce(KnownSizes, dynamic([]))), NewRegions = set_difference(Regions,
+  coalesce(KnownRegions, dynamic([])))
+
+  | extend NewGpuSize = strcat_array(NewSizes, " ") matches regex GpuSizes, QuotaChange = QuotaOpCount
+  > 0
+
+  | where Created >= 10 or NewGpuSize or QuotaChange or (Created >= 3 and isnotnull(BaselineResources)
+  and array_length(NewRegions) > 0)
+
+  | extend CallerIpAddress = tostring(IPs[0]), SizeList = strcat_array(Sizes, ", "), NewRegionList = strcat_array(NewRegions,
+  ", ")
+
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Created, NewGpuSize, QuotaChange,
+  SizeList, NewRegionList, BaselineResources, Regions, Operations, Resources, IPs
+
+  | order by NewGpuSize desc, Created desc
 
   '
-version: 1.0.0
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -45,3 +97,11 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: CallerIpAddress
+customDetails:
+  Created: Created
+  NewGpuSize: NewGpuSize
+  QuotaChange: QuotaChange
+  Sizes: SizeList
+  NewRegions: NewRegionList
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

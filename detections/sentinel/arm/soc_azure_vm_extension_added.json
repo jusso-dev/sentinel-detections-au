@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Virtual Machine Extension Added",
-        "description": "Detects a new or changed virtual machine extension. Extensions run code as system and can reset local passwords. ISM controls: ISM-0580, ISM-1405.",
+        "description": "Detects a new or changed extension on an Azure virtual machine, scale set, classic virtual machine or Azure Arc machine. Extensions run code as SYSTEM or root, so an unexpected extension can be persistence or a way to run tools. There is one alert for each caller and subscription, listing the extension types and publishers and whether the caller has added extensions in the past fourteen days. Script extensions such as the Custom Script Extension are reported by Command Run on a Virtual Machine Through Azure, and VMAccess password or SSH key resets by Virtual Machine Password or SSH Key Reset Through Azure, so they are left out here. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Low",
         "enabled": false,
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Compute/virtualMachines/extensions/write\", \"Microsoft.HybridCompute/machines/extensions/write\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "let ExtensionOps = dynamic([\"Microsoft.Compute/virtualMachines/extensions/write\", \"Microsoft.Compute/virtualMachineScaleSets/extensions/write\", \"Microsoft.HybridCompute/machines/extensions/write\", \"Microsoft.ClassicCompute/virtualMachines/extensions/write\"]);\n// Reported by Command Run on a Virtual Machine Through Azure and Virtual Machine Password or SSH Key Reset Through Azure.\nlet CoveredElsewhere = dynamic([\"customscriptextension\", \"customscript\", \"customscriptforlinux\", \"runcommandwindows\", \"runcommandlinux\", \"runcommandhandlerwindows\", \"runcommandhandlerlinux\", \"vmaccessagent\", \"vmaccessforlinux\", \"enablevmaccess\"]);\nlet Known = AzureActivity\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where OperationNameValue in~ (ExtensionOps)\n| distinct Caller;\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue in~ (ExtensionOps)\n| where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\", \"Success\", \"Succeeded\")\n| extend Body = tostring(Properties_d.requestbody)\n| extend ExtensionName = tolower(extract(@\"(?i)/extensions/([^/]+)$\", 1, ResourceId))\n| extend ExtensionType = tolower(coalesce(extract(@'\"type\"\\s*:\\s*\"([^\"]+)\"', 1, Body), ExtensionName)), Publisher = extract(@'\"publisher\"\\s*:\\s*\"([^\"]+)\"', 1, Body)\n| where not(ExtensionType in (CoveredElsewhere)) and not(ExtensionName in (CoveredElsewhere))\n| extend Machine = tolower(extract(@\"(?i)^(.+?/(?:virtualmachines|machines|virtualmachinescalesets)/[^/]+)\", 1, ResourceId))\n| extend Machine = iff(isempty(Machine), tolower(ResourceId), Machine)\n| summarize TimeGenerated = max(TimeGenerated), Ops = dcount(CorrelationId), Machines = dcount(Machine), Targets = make_set(Machine, 25), Extensions = make_set(ExtensionType, 10), Publishers = make_set_if(Publisher, isnotempty(Publisher), 10), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId\n| extend NewCaller = not(Caller in (Known))\n| extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Targets[0]), ExtensionList = strcat_array(Extensions, \", \"), PublisherList = strcat_array(Publishers, \", \")\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, NewCaller, Machines, Ops, ExtensionList, PublisherList, Targets, IPs",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -49,7 +49,13 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "NewCaller": "NewCaller",
+          "Machines": "Machines",
+          "Extensions": "ExtensionList",
+          "Publishers": "PublisherList"
         },
         "entityMappings": [
           {
@@ -67,6 +73,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }

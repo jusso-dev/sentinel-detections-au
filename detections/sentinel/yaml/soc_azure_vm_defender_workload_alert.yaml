@@ -1,0 +1,48 @@
+id: 5cd85286-7e2a-5560-bb00-be6c8212eb70
+name: Medium-Severity Defender for Cloud Workload Alert
+description: 'Detects medium severity Microsoft Defender for Cloud alerts for servers, containers and
+  Kubernetes, App Service, Azure Resource Manager and Azure Arc machines, such as suspicious Run Command
+  use, cryptocurrency mining, web shells, instance metadata token theft, privileged containers and reverse
+  shells. These are often left without an incident when only high severity alerts are turned into incidents,
+  yet they are commonly the first sign of a compromised workload. Each alert is reported once, using its
+  latest state, and dismissed or resolved alerts are skipped. High severity alerts are reported by High-Severity
+  Microsoft Defender for Cloud Alert, so they are left out here. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+relevantTechniques:
+- T1651
+- T1609
+query: "SecurityAlert\n| where ProductName in~ (\"Azure Security Center\", \"Microsoft Defender for Cloud\"\
+  ) or ProviderName =~ \"Microsoft Defender for Cloud\"\n| summarize arg_max(TimeGenerated, AlertName,\
+  \ AlertSeverity, AlertType, Status, CompromisedEntity, ResourceId, Tactics, Techniques, Description,\
+  \ AlertLink) by SystemAlertId\n| where AlertSeverity =~ \"Medium\" and Status !in~ (\"Dismissed\", \"\
+  Resolved\")\n| where AlertType matches regex @\"(?i)^(VM_|K8S|AKS_|AppServices_|ARM_|Arc|Containers|CryptoMiner|Linux|Windows|SQL\\\
+  .VM)\"\n    or AlertName matches regex @\"(?i)(run command|crypto|mining|web ?shell|imds|metadata|container|kubernetes|privileged|reverse\
+  \ shell|credential)\"\n| project TimeGenerated, SystemAlertId, AlertName, AlertSeverity, AlertType,\
+  \ Status, CompromisedEntity, ResourceId, Tactics, Techniques, Description, AlertLink\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureSecurityCenter
+  dataTypes:
+  - SecurityAlert
+entityMappings:
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  AlertName: AlertName
+  AlertType: AlertType
+  CompromisedEntity: CompromisedEntity
+  SystemAlertId: SystemAlertId
+  DefenderTactics: Tactics
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

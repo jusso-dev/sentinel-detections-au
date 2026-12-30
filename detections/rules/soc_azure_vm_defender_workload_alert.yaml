@@ -1,0 +1,62 @@
+id: 5cd85286-7e2a-5560-bb00-be6c8212eb70
+name: Medium-Severity Defender for Cloud Workload Alert
+description: Detects medium severity Microsoft Defender for Cloud alerts for servers, containers and
+  Kubernetes, App Service, Azure Resource Manager and Azure Arc machines, such as suspicious Run Command
+  use, cryptocurrency mining, web shells, instance metadata token theft, privileged containers and
+  reverse shells. These are often left without an incident when only high severity alerts are turned
+  into incidents, yet they are commonly the first sign of a compromised workload. Each alert is reported
+  once, using its latest state, and dismissed or resolved alerts are skipped. High severity alerts are
+  reported by High-Severity Microsoft Defender for Cloud Alert, so they are left out here.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+techniques:
+  - T1651
+  - T1609
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityAlert
+required_data_connectors:
+  - connector_id: AzureSecurityCenter
+    data_types:
+      - SecurityAlert
+entity_mappings:
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  AlertName: AlertName
+  AlertType: AlertType
+  CompromisedEntity: CompromisedEntity
+  SystemAlertId: SystemAlertId
+  DefenderTactics: Tactics
+event_grouping: AlertPerResult
+query: |
+  SecurityAlert
+  | where ProductName in~ ("Azure Security Center", "Microsoft Defender for Cloud") or ProviderName =~ "Microsoft Defender for Cloud"
+  | summarize arg_max(TimeGenerated, AlertName, AlertSeverity, AlertType, Status, CompromisedEntity, ResourceId, Tactics, Techniques, Description, AlertLink) by SystemAlertId
+  | where AlertSeverity =~ "Medium" and Status !in~ ("Dismissed", "Resolved")
+  | where AlertType matches regex @"(?i)^(VM_|K8S|AKS_|AppServices_|ARM_|Arc|Containers|CryptoMiner|Linux|Windows|SQL\.VM)"
+      or AlertName matches regex @"(?i)(run command|crypto|mining|web ?shell|imds|metadata|container|kubernetes|privileged|reverse shell|credential)"
+  | project TimeGenerated, SystemAlertId, AlertName, AlertSeverity, AlertType, Status, CompromisedEntity, ResourceId, Tactics, Techniques, Description, AlertLink
+false_positives:
+  - Defender for Cloud detections of authorised penetration testing, red team tools or administrator
+    scripts. Suppress the specific alert type for the specific resource in Defender for Cloud.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityalert
+  - https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-reference
+  - https://learn.microsoft.com/en-us/azure/sentinel/connect-defender-for-cloud
+  - https://attack.mitre.org/techniques/T1651/

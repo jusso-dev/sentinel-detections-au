@@ -1,0 +1,66 @@
+id: 68551977-a4a2-5def-b1fb-b81ab240d2f9
+name: Serial Console, Boot Diagnostics or Image Capture Used on a Virtual Machine
+description: Detects Azure Serial Console connections, retrieval of boot diagnostics data such as the
+  screenshot and serial log, and redeploy, reimage, generalise or capture of an Azure virtual machine.
+  Serial Console gives an interactive login that bypasses network controls, boot diagnostics can expose
+  secrets written to the console, and capture or generalise can copy a machine image out of its normal
+  controls. These are uncommon, so each use is reported for review at low severity. Just-in-time VM
+  access requests are reported by Defender for Cloud JIT Access, Connector or Automation Changed.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Low
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+  - LateralMovement
+techniques:
+  - T1651
+  - T1021.008
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Machine
+custom_details:
+  Operation: OperationNameValue
+  Statuses: StatusList
+event_grouping: AlertPerResult
+query: |
+  AzureActivity
+  | where OperationNameValue in~ ("Microsoft.SerialConsole/serialPorts/connect/action", "Microsoft.Compute/virtualMachines/retrieveBootDiagnosticsData/action", "Microsoft.Compute/virtualMachines/redeploy/action", "Microsoft.Compute/virtualMachines/reimage/action", "Microsoft.Compute/virtualMachines/generalize/action", "Microsoft.Compute/virtualMachines/capture/action")
+  | summarize TimeGenerated = min(TimeGenerated), Statuses = make_set(ActivityStatusValue, 5) by Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, CorrelationId
+  | extend Machine = extract(@"(?i)^(.+?/virtualmachines/[^/]+)", 1, ResourceId)
+  | extend Machine = iff(isempty(Machine), ResourceId, Machine), StatusList = strcat_array(Statuses, ", ")
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, StatusList, CorrelationId
+false_positives:
+  - Administrators troubleshooting a machine that will not boot or cannot be reached over the network.
+  - Image build pipelines that generalise and capture machines.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-machines/windows/serial-console-windows
+  - https://learn.microsoft.com/en-us/azure/virtual-machines/boot-diagnostics
+  - https://attack.mitre.org/techniques/T1021/008/
+  - https://attack.mitre.org/techniques/T1651/

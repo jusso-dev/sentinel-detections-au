@@ -1,0 +1,64 @@
+id: 68551977-a4a2-5def-b1fb-b81ab240d2f9
+name: Serial Console, Boot Diagnostics or Image Capture Used on a Virtual Machine
+description: 'Detects Azure Serial Console connections, retrieval of boot diagnostics data such as the
+  screenshot and serial log, and redeploy, reimage, generalise or capture of an Azure virtual machine.
+  Serial Console gives an interactive login that bypasses network controls, boot diagnostics can expose
+  secrets written to the console, and capture or generalise can copy a machine image out of its normal
+  controls. These are uncommon, so each use is reported for review at low severity. Just-in-time VM access
+  requests are reported by Defender for Cloud JIT Access, Connector or Automation Changed. ISM controls:
+  ISM-0580, ISM-1405.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- LateralMovement
+relevantTechniques:
+- T1651
+- T1021.008
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.SerialConsole/serialPorts/connect/action", "Microsoft.Compute/virtualMachines/retrieveBootDiagnosticsData/action",
+  "Microsoft.Compute/virtualMachines/redeploy/action", "Microsoft.Compute/virtualMachines/reimage/action",
+  "Microsoft.Compute/virtualMachines/generalize/action", "Microsoft.Compute/virtualMachines/capture/action")
+
+  | summarize TimeGenerated = min(TimeGenerated), Statuses = make_set(ActivityStatusValue, 5) by Caller,
+  CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, CorrelationId
+
+  | extend Machine = extract(@"(?i)^(.+?/virtualmachines/[^/]+)", 1, ResourceId)
+
+  | extend Machine = iff(isempty(Machine), ResourceId, Machine), StatusList = strcat_array(Statuses, ",
+  ")
+
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId,
+  OperationNameValue, StatusList, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Machine
+customDetails:
+  Operation: OperationNameValue
+  Statuses: StatusList
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
