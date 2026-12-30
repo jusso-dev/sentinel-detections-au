@@ -1,0 +1,46 @@
+rule: detections/rules/soc_identity_new_external_tenant_signin.yaml
+table: SigninLogs
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+  - name: Member signs in to a tenant no one has used before
+    rows:
+      - TimeGenerated: '2026-12-20T05:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserType: Member
+        ResultType: '0'
+        AADTenantId: 00000000-0000-0000-0000-00000000aaaa
+        ResourceTenantId: 00000000-0000-0000-0000-00000000bbbb
+        CrossTenantAccessType: b2bCollaboration
+        IPAddress: 203.0.113.10
+        AppDisplayName: Microsoft Teams
+negative_cases:
+  - name: Member signs in to a partner tenant used last week
+    rows:
+      - TimeGenerated: '2026-12-12T05:00:00Z'
+        UserPrincipalName: colleague@contoso.example
+        UserType: Member
+        ResultType: '0'
+        AADTenantId: 00000000-0000-0000-0000-00000000aaaa
+        ResourceTenantId: 00000000-0000-0000-0000-00000000cccc
+        CrossTenantAccessType: b2bCollaboration
+        IPAddress: 203.0.113.11
+        AppDisplayName: Microsoft Teams
+      - TimeGenerated: '2026-12-20T05:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserType: Member
+        ResultType: '0'
+        AADTenantId: 00000000-0000-0000-0000-00000000aaaa
+        ResourceTenantId: 00000000-0000-0000-0000-00000000cccc
+        CrossTenantAccessType: b2bCollaboration
+        IPAddress: 203.0.113.10
+        AppDisplayName: Microsoft Teams
+  - name: Member signs in to the home tenant
+    rows:
+      - TimeGenerated: '2026-12-20T05:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserType: Member
+        ResultType: '0'
+        AADTenantId: 00000000-0000-0000-0000-00000000aaaa
+        ResourceTenantId: 00000000-0000-0000-0000-00000000aaaa
+        IPAddress: 203.0.113.10
+        AppDisplayName: OfficeHome

@@ -1,0 +1,52 @@
+rule: detections/rules/soc_identity_sync_account_unusual_signin.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+  - name: Sync account signs in from a new IP address
+    tables:
+      SigninLogs: []
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-15T02:00:00Z'
+          UserPrincipalName: sync_connect01_0000000000aa@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000901
+          UserDisplayName: On-Premises Directory Synchronization Service Account
+          ResultType: '0'
+          IPAddress: 203.0.113.50
+          AppDisplayName: Microsoft Azure AD Sync
+          ResourceDisplayName: Windows Azure Active Directory
+        - TimeGenerated: '2026-12-20T11:30:00Z'
+          UserPrincipalName: sync_connect01_0000000000aa@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000901
+          UserDisplayName: On-Premises Directory Synchronization Service Account
+          ResultType: '0'
+          IPAddress: 198.51.100.66
+          AppDisplayName: Microsoft Azure AD Sync
+          ResourceDisplayName: Windows Azure Active Directory
+          UserAgent: python-requests/2.31
+negative_cases:
+  - name: Sync account signs in from the Entra Connect server as usual
+    tables:
+      SigninLogs: []
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-15T02:00:00Z'
+          UserPrincipalName: sync_connect01_0000000000aa@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000901
+          ResultType: '0'
+          IPAddress: 203.0.113.50
+          AppDisplayName: Microsoft Azure AD Sync
+        - TimeGenerated: '2026-12-20T11:30:00Z'
+          UserPrincipalName: sync_connect01_0000000000aa@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000901
+          ResultType: '0'
+          IPAddress: 203.0.113.50
+          AppDisplayName: Microsoft Azure AD Sync
+  - name: Ordinary user signs in from a new IP address
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T11:30:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000902
+          UserDisplayName: Jane Citizen
+          ResultType: '0'
+          IPAddress: 198.51.100.66
+          AppDisplayName: OfficeHome
+      AADNonInteractiveUserSignInLogs: []

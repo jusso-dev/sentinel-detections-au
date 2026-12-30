@@ -1,0 +1,67 @@
+id: a8754bcf-3d2a-5f55-89d5-fd2a36f23951
+name: Credential Reset by an Administrator Followed by Sign-In From a New IP Address
+description: 'Detects an administrator resetting a user''s password or registering security info for them,
+  followed within four hours by a successful sign-in by that user from an IP address the user has not
+  signed in from in the previous 14 days. This is the pattern of a helpdesk social engineering attack,
+  where the caller convinces the service desk to reset an account and then signs in from their own infrastructure.
+  New starters with no sign-in history alert on their first sign-in; suppress the rule for bulk onboarding
+  if needed. The same reset can alert on more than one hourly run while the four hour window is open.
+  ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- InitialAccess
+relevantTechniques:
+- T1098
+- T1078.004
+query: "let Resets = AuditLogs\n| where TimeGenerated > ago(5h)\n| where OperationName in~ (\"Reset password\
+  \ (by admin)\", \"Admin registered security info\", \"Reset user password\")\n| where Result =~ \"success\"\
+  \n| extend TargetUser = tolower(tostring(TargetResources[0].userPrincipalName)), Actor = tostring(InitiatedBy.user.userPrincipalName)\n\
+  | project ResetTime = TimeGenerated, TargetUser, Actor, ResetOperation = OperationName;\nlet KnownIPs\
+  \ = SigninLogs\n| where TimeGenerated between (ago(14d) .. ago(5h))\n| where ResultType == \"0\"\n|\
+  \ summarize KnownIPs = make_set(IPAddress, 500) by TargetUser = tolower(UserPrincipalName);\nSigninLogs\n\
+  | where TimeGenerated > ago(5h)\n| where ResultType == \"0\"\n| extend TargetUser = tolower(UserPrincipalName)\n\
+  | join kind=inner Resets on TargetUser\n| where TimeGenerated between (ResetTime .. (ResetTime + 4h))\n\
+  | join kind=leftouter KnownIPs on TargetUser\n| where isnull(KnownIPs) or not(set_has_element(KnownIPs,\
+  \ IPAddress))\n| summarize FirstSignIn = min(TimeGenerated), IPs = make_set(IPAddress, 10), Apps = make_set(AppDisplayName,\
+  \ 10),\n    Countries = make_set(tostring(LocationDetails.countryOrRegion), 5), TargetUserId = take_any(UserId)\n\
+  \    by TargetUser, ResetTime, Actor, ResetOperation\n| extend PrimaryIP = tostring(IPs[0]), IPList\
+  \ = strcat_array(IPs, \", \"), AppList = strcat_array(Apps, \", \"), CountryList = strcat_array(Countries,\
+  \ \", \")\n| project TimeGenerated = FirstSignIn, TargetUser, TargetUserId, Actor, ResetOperation, ResetTime,\
+  \ PrimaryIP, IPList, CountryList, AppList\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+  - SigninLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: TargetUser
+  - identifier: AadUserId
+    columnName: TargetUserId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryIP
+customDetails:
+  Operation: ResetOperation
+  ResetTime: ResetTime
+  IPAddresses: IPList
+  Countries: CountryList
+  Apps: AppList
+eventGroupingSettings:
+  aggregationKind: SingleAlert

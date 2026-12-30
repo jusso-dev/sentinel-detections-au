@@ -1,0 +1,36 @@
+rule: detections/rules/soc_identity_report_only_would_block.yaml
+table: SigninLogs
+positive_cases:
+  - name: Risky sign-in that only a report-only policy would have blocked
+    rows:
+      - TimeGenerated: '2026-12-20T03:10:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        AppDisplayName: Office 365 Exchange Online
+        IPAddress: 198.51.100.60
+        ResultType: '0'
+        RiskLevelDuringSignIn: medium
+        LocationDetails:
+          countryOrRegion: US
+        ConditionalAccessPolicies:
+          - displayName: Block risky sign-ins
+            result: reportOnlyFailure
+          - displayName: Require MFA for all users
+            result: success
+negative_cases:
+  - name: Report-only policy would have allowed the sign-in
+    rows:
+      - TimeGenerated: '2026-12-20T03:10:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        AppDisplayName: Office 365 Exchange Online
+        IPAddress: 203.0.113.10
+        ResultType: '0'
+        RiskLevelDuringSignIn: none
+        LocationDetails:
+          countryOrRegion: AU
+        ConditionalAccessPolicies:
+          - displayName: Block risky sign-ins
+            result: reportOnlySuccess
+          - displayName: Require MFA for all users
+            result: success

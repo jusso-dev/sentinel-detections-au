@@ -1,0 +1,53 @@
+rule: detections/rules/soc_identity_unmanaged_device_sensitive_app.yaml
+table: SigninLogs
+positive_cases:
+  - name: Member reaches Exchange Online from an unmanaged device
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        UserType: Member
+        AppDisplayName: Office 365 Exchange Online
+        ResourceDisplayName: Office 365 Exchange Online
+        IPAddress: 198.51.100.90
+        ResultType: '0'
+        DeviceDetail:
+          isCompliant: false
+          isManaged: false
+          operatingSystem: Windows10
+          browser: Chrome 120.0
+        LocationDetails:
+          countryOrRegion: US
+negative_cases:
+  - name: Member reaches Exchange Online from a compliant device
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        UserType: Member
+        AppDisplayName: Office 365 Exchange Online
+        ResourceDisplayName: Office 365 Exchange Online
+        IPAddress: 203.0.113.10
+        ResultType: '0'
+        DeviceDetail:
+          isCompliant: true
+          isManaged: true
+          operatingSystem: Windows10
+          browser: Edge 120.0
+        LocationDetails:
+          countryOrRegion: AU
+  - name: Guest reaches Teams from a personal device
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: partner_example.com#EXT#@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000501
+        UserType: Guest
+        AppDisplayName: Microsoft Teams
+        ResourceDisplayName: Microsoft Teams
+        IPAddress: 203.0.113.95
+        ResultType: '0'
+        DeviceDetail:
+          isCompliant: false
+          isManaged: false
+        LocationDetails:
+          countryOrRegion: AU

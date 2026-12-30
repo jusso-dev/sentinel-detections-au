@@ -1,0 +1,146 @@
+rule: detections/rules/soc_identity_mfa_or_device_registered_new_network.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+  - name: Authenticator registered from a network the user has never used
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-20T11:30:00Z'
+          OperationName: User registered security info
+          Result: success
+          ResultReason: User registered Authenticator App with Notification and Code
+          CorrelationId: 44444444-0000-0000-0000-000000000001
+          InitiatedBy:
+            user:
+              userPrincipalName: jcitizen@contoso.example
+              id: 00000000-0000-0000-0000-000000000101
+              ipAddress: 198.51.100.70
+          TargetResources:
+            - displayName: Jane Citizen
+              userPrincipalName: jcitizen@contoso.example
+              type: User
+      SigninLogs:
+        - TimeGenerated: '2026-12-10T01:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          RiskLevelDuringSignIn: none
+          Location: AU
+        - TimeGenerated: '2026-12-12T01:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          RiskLevelDuringSignIn: none
+          Location: AU
+        - TimeGenerated: '2026-12-15T01:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          RiskLevelDuringSignIn: none
+          Location: AU
+        - TimeGenerated: '2026-12-20T11:25:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.70
+          AutonomousSystemNumber: 64999
+          RiskLevelDuringSignIn: none
+          Location: NL
+      AADNonInteractiveUserSignInLogs: []
+  - name: New starter registers a device owner after a risky sign-in
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-20T11:40:00Z'
+          OperationName: Add registered owner to device
+          Result: success
+          ResultReason: ''
+          CorrelationId: 44444444-0000-0000-0000-000000000002
+          InitiatedBy:
+            app:
+              displayName: Device Registration Service
+          TargetResources:
+            - displayName: DESKTOP-ROGUE01
+              type: Device
+            - displayName: New Starter
+              userPrincipalName: newstarter@contoso.example
+              id: 00000000-0000-0000-0000-000000000102
+              type: User
+      SigninLogs: []
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T09:30:00Z'
+          UserPrincipalName: newstarter@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.80
+          AutonomousSystemNumber: 64999
+          RiskLevelDuringSignIn: medium
+          Location: US
+negative_cases:
+  - name: Authenticator registered from the usual network
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-20T11:30:00Z'
+          OperationName: User registered security info
+          Result: success
+          ResultReason: User registered Authenticator App with Notification and Code
+          CorrelationId: 44444444-0000-0000-0000-000000000003
+          InitiatedBy:
+            user:
+              userPrincipalName: jcitizen@contoso.example
+              id: 00000000-0000-0000-0000-000000000101
+              ipAddress: 203.0.113.10
+          TargetResources:
+            - displayName: Jane Citizen
+              userPrincipalName: jcitizen@contoso.example
+              type: User
+      SigninLogs:
+        - TimeGenerated: '2026-12-10T01:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          RiskLevelDuringSignIn: none
+        - TimeGenerated: '2026-12-12T01:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          RiskLevelDuringSignIn: none
+        - TimeGenerated: '2026-12-15T01:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          RiskLevelDuringSignIn: none
+        - TimeGenerated: '2026-12-20T11:25:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          RiskLevelDuringSignIn: none
+      AADNonInteractiveUserSignInLogs: []
+  - name: New starter enrols MFA on their first day with no risk
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-20T11:30:00Z'
+          OperationName: User registered security info
+          Result: success
+          ResultReason: User registered Authenticator App with Notification and Code
+          CorrelationId: 44444444-0000-0000-0000-000000000004
+          InitiatedBy:
+            user:
+              userPrincipalName: newstarter@contoso.example
+              id: 00000000-0000-0000-0000-000000000102
+              ipAddress: 203.0.113.40
+          TargetResources:
+            - displayName: New Starter
+              userPrincipalName: newstarter@contoso.example
+              type: User
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T11:20:00Z'
+          UserPrincipalName: newstarter@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.40
+          AutonomousSystemNumber: 64501
+          RiskLevelDuringSignIn: none
+      AADNonInteractiveUserSignInLogs: []

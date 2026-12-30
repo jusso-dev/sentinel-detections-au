@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f5bc4816-97a3-53f9-99bd-423a106ef9bc')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f5bc4816-97a3-53f9-99bd-423a106ef9bc')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Conditional Access Policy Disabled, Deleted or Switched to Report-Only",
+        "description": "Detects a Conditional Access policy that was enforced being turned off, switched to report-only mode, or deleted. Each of these silently removes a sign-in control, and attackers with administrator access use them to stop multi-factor authentication or device requirements from applying to their sessions. The old and new policy state are read from the audit record, so ordinary edits to an enabled policy do not alert here. Conditional Access Policy Changed or Deleted (soc_identity_ca_policy_changed) is the broad rule that alerts on every change; this rule is the narrower, higher-confidence version. Expect alerts during planned policy retirement or troubleshooting, and confirm each one against a change record. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AuditLogs\n| where OperationName in~ (\"Update conditional access policy\", \"Delete conditional access policy\")\n| where Result =~ \"success\"\n| mv-expand Target = TargetResources\n| mv-expand Prop = Target.modifiedProperties\n| where tostring(Prop.displayName) =~ \"ConditionalAccessPolicy\"\n| extend OldPolicy = parse_json(tostring(Prop.oldValue)), NewPolicy = parse_json(tostring(Prop.newValue))\n| extend OldState = tostring(OldPolicy.state), NewState = tostring(NewPolicy.state)\n| extend PolicyName = coalesce(tostring(NewPolicy.displayName), tostring(OldPolicy.displayName), tostring(Target.displayName))\n| where OperationName =~ \"Delete conditional access policy\"\n    or (OldState =~ \"enabled\" and NewState in~ (\"disabled\", \"enabledForReportingButNotEnforced\"))\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| project TimeGenerated, OperationName, Actor, ActorId, ActorIP, PolicyName, OldState, NewState, CorrelationId",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.009"
+        ],
+        "customDetails": {
+          "PolicyName": "PolicyName",
+          "Operation": "OperationName",
+          "OldState": "OldState",
+          "NewState": "NewState"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+rule: detections/rules/soc_identity_ca_policy_weakened.yaml
+table: AuditLogs
+positive_cases:
+  - name: User excluded and MFA removed from a policy
+    rows:
+      - TimeGenerated: '2026-12-20T11:50:00Z'
+        OperationName: Update conditional access policy
+        Result: success
+        CorrelationId: 11111111-0000-0000-0000-000000000011
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000201
+            ipAddress: 198.51.100.40
+        TargetResources:
+          - displayName: Require MFA for all users
+            modifiedProperties:
+              - displayName: ConditionalAccessPolicy
+                oldValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"OR","builtInControls":["mfa"]}}'
+                newValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":["00000000-0000-0000-0000-000000000999"]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"OR","builtInControls":["compliantDevice"]}}'
+  - name: Include scope narrowed from all users
+    rows:
+      - TimeGenerated: '2026-12-20T11:50:00Z'
+        OperationName: Update conditional access policy
+        Result: success
+        CorrelationId: 11111111-0000-0000-0000-000000000012
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000201
+            ipAddress: 198.51.100.40
+        TargetResources:
+          - displayName: Block legacy authentication
+            modifiedProperties:
+              - displayName: ConditionalAccessPolicy
+                oldValue: '{"displayName":"Block legacy authentication","state":"enabled","conditions":{"users":{"includeUsers":["All"]},"applications":{"includeApplications":["All"]}},"grantControls":{"operator":"OR","builtInControls":["block"]}}'
+                newValue: '{"displayName":"Block legacy authentication","state":"enabled","conditions":{"users":{"includeUsers":["00000000-0000-0000-0000-000000000555"]},"applications":{"includeApplications":["All"]}},"grantControls":{"operator":"OR","builtInControls":["block"]}}'
+negative_cases:
+  - name: Policy strengthened with an extra control
+    rows:
+      - TimeGenerated: '2026-12-20T11:50:00Z'
+        OperationName: Update conditional access policy
+        Result: success
+        CorrelationId: 11111111-0000-0000-0000-000000000013
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000201
+            ipAddress: 198.51.100.40
+        TargetResources:
+          - displayName: Require MFA for all users
+            modifiedProperties:
+              - displayName: ConditionalAccessPolicy
+                oldValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"OR","builtInControls":["mfa"]}}'
+                newValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"AND","builtInControls":["mfa","compliantDevice"]}}'

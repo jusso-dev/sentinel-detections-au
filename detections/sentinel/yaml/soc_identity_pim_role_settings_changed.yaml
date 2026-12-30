@@ -1,0 +1,57 @@
+id: 57c5e3b9-18b3-58d6-89a8-c1902f7bda24
+name: PIM Role Settings Changed
+description: 'Detects a change to Privileged Identity Management role settings, the policy that decides
+  whether activating a role needs approval, multi-factor authentication or a justification, how long an
+  activation lasts, and whether permanent assignments are allowed. An attacker with Privileged Role Administrator
+  rights weakens these settings so that a compromised eligible account can activate a role without approval
+  or MFA. The Changes detail lists each property with its old and new value, so removed approval, MFA
+  or justification requirements are easy to spot. Permanent assignments and assignments made outside PIM
+  are covered by Permanent Privileged Role Assignment in PIM (soc_identity_pim_permanent_assignment) and
+  Privileged Entra ID Role Assigned Outside PIM (soc_identity_privileged_role_outside_pim). ISM controls:
+  ISM-0580, ISM-1405, ISM-1650, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- PrivilegeEscalation
+relevantTechniques:
+- T1484
+- T1098.003
+query: "AuditLogs\n| where LoggedByService =~ \"PIM\"\n| where OperationName has_any (\"Update role setting\
+  \ in PIM\", \"Update role management policy\")\n| where Result =~ \"success\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName),\
+  \ tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id),\
+  \ tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n\
+  | mv-expand Target = TargetResources\n| mv-expand Prop = Target.modifiedProperties\n| summarize\n  \
+  \  Changes = make_set(strcat(tostring(Prop.displayName), \": \", substring(tostring(Prop.oldValue),\
+  \ 0, 120), \" -> \", substring(tostring(Prop.newValue), 0, 200)), 20),\n    Targets = make_set(tostring(Target.displayName),\
+  \ 5)\n    by TimeGenerated, OperationName, Actor, ActorId, ActorIP, CorrelationId\n| extend ChangeList\
+  \ = substring(strcat_array(Changes, \"; \"), 0, 2000), TargetList = strcat_array(Targets, \", \")\n\
+  | project TimeGenerated, OperationName, Actor, ActorId, ActorIP, TargetList, ChangeList, CorrelationId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+  - identifier: AadUserId
+    columnName: ActorId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ActorIP
+customDetails:
+  Operation: OperationName
+  Roles: TargetList
+  Changes: ChangeList
+eventGroupingSettings:
+  aggregationKind: SingleAlert

@@ -1,0 +1,91 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/29fcca0c-fe89-5a6e-bbc7-3a7118ea4716')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/29fcca0c-fe89-5a6e-bbc7-3a7118ea4716')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Report-Only Conditional Access Policy Would Have Blocked a Successful Sign-In",
+        "description": "Detects successful sign-ins that a Conditional Access policy in report-only mode would have blocked or interrupted, grouped by user and hour and ordered by the highest sign-in risk. Policies left in report-only mode are a common gap: the control looks configured but is not enforced, so the sign-in went through. Review the policies listed and either enforce them or exclude the scenario on purpose. Expect alerts while a new policy is being piloted, and treat medium or high risk sign-ins as the priority. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "SigninLogs\n| where ResultType == \"0\"\n| mv-expand Policy = ConditionalAccessPolicies\n| where tostring(Policy.result) in (\"reportOnlyFailure\", \"reportOnlyInterrupted\")\n| extend Loc = parse_json(tostring(LocationDetails))\n| summarize\n    WouldHaveBlocked = make_set(tostring(Policy.displayName), 10),\n    Apps = make_set(AppDisplayName, 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(tostring(Loc.countryOrRegion), 5),\n    MaxRisk = max(case(RiskLevelDuringSignIn == \"high\", 3, RiskLevelDuringSignIn == \"medium\", 2, RiskLevelDuringSignIn == \"low\", 1, 0)),\n    UserId = take_any(UserId)\n    by UserPrincipalName, bin(TimeGenerated, 1h)\n| extend PrimaryIP = tostring(IPs[0]), PolicyList = strcat_array(WouldHaveBlocked, \", \"), AppList = strcat_array(Apps, \", \"), CountryList = strcat_array(Countries, \", \")\n| order by MaxRisk desc",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1556",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.009",
+          "T1078.004"
+        ],
+        "customDetails": {
+          "WouldHaveBlocked": "PolicyList",
+          "Apps": "AppList",
+          "Countries": "CountryList",
+          "MaxRisk": "MaxRisk"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

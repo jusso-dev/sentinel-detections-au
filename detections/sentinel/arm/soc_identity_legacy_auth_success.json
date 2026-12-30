@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Successful Legacy Authentication Sign-In",
-        "description": "Detects a successful sign-in over a legacy protocol, which cannot perform multi-factor authentication. ISM controls: ISM-0580, ISM-1405, ISM-1504.",
+        "description": "Detects a successful sign-in over a legacy protocol, in interactive or non-interactive sign-in logs. Legacy protocols cannot perform multi-factor authentication, and a Conditional Access policy that blocks legacy authentication should stop all of them, so any success means the block is missing or the account is excluded. Results are grouped by user, client and application for the hour. Exclude approved service accounts, such as multifunction printers that send with SMTP AUTH, by user name once they are documented. ISM controls: ISM-0580, ISM-1405, ISM-1504.",
         "severity": "Medium",
         "enabled": false,
-        "query": "SigninLogs\n| where ResultType == \"0\"\n| where ClientAppUsed in~ (\"IMAP4\", \"POP3\", \"Authenticated SMTP\", \"Exchange ActiveSync\", \"Exchange Web Services\", \"MAPI Over HTTP\", \"Autodiscover\", \"Other clients\")\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, ClientAppUsed, AppDisplayName",
+        "query": "let LegacyClients = dynamic([\n    \"Exchange ActiveSync\", \"IMAP4\", \"POP3\", \"Authenticated SMTP\", \"Exchange Web Services\",\n    \"MAPI Over HTTP\", \"Offline Address Book\", \"Outlook Anywhere (RPC over HTTP)\",\n    \"Exchange Online PowerShell\", \"Other clients\", \"Autodiscover\", \"Reporting Web Services\",\n    \"Universal Outlook\"]);\nunion isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where ResultType == \"0\"\n| where ClientAppUsed in~ (LegacyClients)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    SignIns = count(),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(Location, 5),\n    UAs = make_set(UserAgent, 5),\n    CAStatus = make_set(ConditionalAccessStatus, 3)\n    by UserPrincipalName, ClientAppUsed, AppDisplayName\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, \", \"), CountryList = strcat_array(Countries, \", \"), CAStatusList = strcat_array(CAStatus, \", \")\n| project TimeGenerated, UserPrincipalName, IPAddress, ClientAppUsed, AppDisplayName, SignIns, IPList, CountryList, CAStatusList, UAs",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -29,10 +29,12 @@
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "InitialAccess"
+          "InitialAccess",
+          "CredentialAccess"
         ],
         "techniques": [
-          "T1078"
+          "T1078",
+          "T1110"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -52,6 +54,13 @@
         "subTechniques": [
           "T1078.004"
         ],
+        "customDetails": {
+          "ClientApp": "ClientAppUsed",
+          "SignIns": "SignIns",
+          "IPAddresses": "IPList",
+          "Countries": "CountryList",
+          "CAStatus": "CAStatusList"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -68,6 +77,15 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
               }
             ]
           }

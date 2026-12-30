@@ -1,15 +1,20 @@
 id: f9552d6a-0354-53c6-93a2-88433a15c5f3
 name: MFA Prompt Bombing Followed by an Approved Sign-In
-description: Detects a user who rejects or ignores several multi-factor authentication prompts and
-  then completes a sign-in, which suggests a prompt was approved under pressure.
+description: >-
+  Detects a user who rejects or ignores four or more multi-factor authentication prompts (result
+  500121) and then completes a sign-in within the two hour window, which suggests a prompt was
+  approved under pressure. The two hour lookback catches prompt bombing that spans two hourly
+  runs. Repeated MFA Prompts Denied or Ignored (soc_identity_mfa_fatigue) alerts on the prompts
+  alone. Check whether the successful sign-in came from the same addresses and countries as the
+  denied prompts; a success from a new address is a strong sign of compromise.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: PT2H
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -34,14 +39,35 @@ entity_mappings:
     field_mappings:
       - identifier: FullName
         column_name: UserPrincipalName
+      - identifier: AadUserId
+        column_name: UserId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SuccessIP
+custom_details:
+  Denied: Denied
+  MfaPrompts: MfaPrompts
+  FirstDenied: FirstDenied
+  IPAddresses: IPList
+  Countries: CountryList
+  Apps: AppList
 query: |
   SigninLogs
-  | summarize Denied = countif(ResultType == "500121"), LastSuccess = maxif(TimeGenerated, ResultType == "0"), FirstDenied = minif(TimeGenerated, ResultType == "500121"), IPAddresses = make_set(IPAddress, 10) by UserPrincipalName
+  | where ResultType in ("500121", "50074", "50076", "0")
+  | summarize Denied = countif(ResultType == "500121"), MfaPrompts = countif(ResultType in ("500121", "50074", "50076")),
+      LastSuccess = maxif(TimeGenerated, ResultType == "0"), FirstDenied = minif(TimeGenerated, ResultType == "500121"),
+      UserId = take_any(UserId), SuccessIPs = make_set_if(IPAddress, ResultType == "0", 5),
+      IPAddresses = make_set(IPAddress, 10), Countries = make_set(Location, 5), Apps = make_set(AppDisplayName, 5) by UserPrincipalName
   | where Denied >= 4 and LastSuccess > FirstDenied
-  | project TimeGenerated = LastSuccess, UserPrincipalName, Denied, FirstDenied, IPAddresses
+  | extend SuccessIP = tostring(SuccessIPs[0]), IPList = strcat_array(IPAddresses, ", "), CountryList = strcat_array(Countries, ", "), AppList = strcat_array(Apps, ", ")
+  | project TimeGenerated = LastSuccess, UserPrincipalName, UserId, SuccessIP, Denied, MfaPrompts, FirstDenied, IPList, CountryList, AppList
 false_positives:
   - Users who struggle with a new authenticator before signing in.
+  - Users who repeatedly ignore prompts raised by a misconfigured mail client before signing in themselves.
 references:
+  - https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-mfa-number-match
+  - https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://attack.mitre.org/techniques/T1621/
   - https://attack.mitre.org/techniques/T1078/004/

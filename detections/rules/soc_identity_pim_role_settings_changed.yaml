@@ -1,0 +1,77 @@
+id: 57c5e3b9-18b3-58d6-89a8-c1902f7bda24
+name: PIM Role Settings Changed
+description: >-
+  Detects a change to Privileged Identity Management role settings, the policy that decides
+  whether activating a role needs approval, multi-factor authentication or a justification, how
+  long an activation lasts, and whether permanent assignments are allowed. An attacker with
+  Privileged Role Administrator rights weakens these settings so that a compromised eligible
+  account can activate a role without approval or MFA. The Changes detail lists each property
+  with its old and new value, so removed approval, MFA or justification requirements are easy to
+  spot. Permanent assignments and assignments made outside PIM are covered by Permanent
+  Privileged Role Assignment in PIM (soc_identity_pim_permanent_assignment) and Privileged Entra
+  ID Role Assigned Outside PIM (soc_identity_privileged_role_outside_pim).
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - DefenseEvasion
+  - PrivilegeEscalation
+techniques:
+  - T1484
+  - T1098.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+  - ISM-1228
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+      - identifier: AadUserId
+        column_name: ActorId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ActorIP
+custom_details:
+  Operation: OperationName
+  Roles: TargetList
+  Changes: ChangeList
+query: |
+  AuditLogs
+  | where LoggedByService =~ "PIM"
+  | where OperationName has_any ("Update role setting in PIM", "Update role management policy")
+  | where Result =~ "success"
+  | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
+  | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))
+  | extend ActorIP = tostring(InitiatedBy.user.ipAddress)
+  | mv-expand Target = TargetResources
+  | mv-expand Prop = Target.modifiedProperties
+  | summarize
+      Changes = make_set(strcat(tostring(Prop.displayName), ": ", substring(tostring(Prop.oldValue), 0, 120), " -> ", substring(tostring(Prop.newValue), 0, 200)), 20),
+      Targets = make_set(tostring(Target.displayName), 5)
+      by TimeGenerated, OperationName, Actor, ActorId, ActorIP, CorrelationId
+  | extend ChangeList = substring(strcat_array(Changes, "; "), 0, 2000), TargetList = strcat_array(Targets, ", ")
+  | project TimeGenerated, OperationName, Actor, ActorId, ActorIP, TargetList, ChangeList, CorrelationId
+false_positives:
+  - Planned changes to activation duration, approvers or notification settings by the identity team.
+references:
+  - https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-change-default-settings
+  - https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-use-audit-log
+  - https://attack.mitre.org/techniques/T1484/

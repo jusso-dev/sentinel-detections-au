@@ -7,16 +7,37 @@ positive_cases:
         OperationName: Add a partner to cross-tenant access setting
         Result: success
         ResultReason: ''
+        CorrelationId: 11111111-0000-0000-0000-000000000001
         InitiatedBy:
           user:
             userPrincipalName: admin@example.com.au
+            id: 00000000-0000-0000-0000-000000000201
             ipAddress: 203.0.113.20
         TargetResources:
           - displayName: Partner tenant
-            userPrincipalName: Partner tenant
+            id: 22222222-0000-0000-0000-000000000001
             type: Other
             modifiedProperties: []
-negative_cases:
+  - name: Inbound user synchronisation turned on for a partner
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: Update a partner cross-tenant identity sync setting
+        Result: success
+        ResultReason: ''
+        CorrelationId: 11111111-0000-0000-0000-000000000002
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@example.com.au
+            id: 00000000-0000-0000-0000-000000000201
+            ipAddress: 203.0.113.20
+        TargetResources:
+          - displayName: ''
+            id: 22222222-0000-0000-0000-000000000002
+            type: Other
+            modifiedProperties:
+              - displayName: userSyncInbound
+                oldValue: '{"isSyncAllowed":false}'
+                newValue: '{"isSyncAllowed":true,"tenantId":"22222222-0000-0000-0000-000000000002"}'
   - name: Partner removed
     rows:
       - TimeGenerated: '2026-12-01T03:00:00Z'
@@ -24,11 +45,42 @@ negative_cases:
         Result: success
         ResultReason: ''
         InitiatedBy:
+          app:
+            displayName: Tenant Automation
+            servicePrincipalId: 33333333-0000-0000-0000-000000000001
+        TargetResources:
+          - displayName: Partner tenant
+            id: 22222222-0000-0000-0000-000000000003
+            type: Other
+            modifiedProperties: []
+negative_cases:
+  - name: Failed attempt to add a partner
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: Add a partner to cross-tenant access setting
+        Result: failure
+        ResultReason: Insufficient privileges
+        InitiatedBy:
+          user:
+            userPrincipalName: helpdesk@example.com.au
+            ipAddress: 203.0.113.20
+        TargetResources:
+          - displayName: Partner tenant
+            id: 22222222-0000-0000-0000-000000000001
+            type: Other
+            modifiedProperties: []
+  - name: Ordinary user update
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        OperationName: Update user
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
           user:
             userPrincipalName: admin@example.com.au
             ipAddress: 203.0.113.20
         TargetResources:
-          - displayName: Partner tenant
-            userPrincipalName: Partner tenant
-            type: Other
+          - displayName: jcitizen@example.com.au
+            userPrincipalName: jcitizen@example.com.au
+            type: User
             modifiedProperties: []

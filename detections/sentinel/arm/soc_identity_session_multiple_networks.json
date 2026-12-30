@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/84fbc1df-23cf-5f20-b239-46f67f704500')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/84fbc1df-23cf-5f20-b239-46f67f704500')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Sign-In Session Used From Different Networks and Countries",
+        "description": "Detects one sign-in session (SessionId) that succeeded from two or more networks (autonomous system numbers) in two or more countries within an hour, across interactive and non-interactive sign-ins. Stolen session cookies and refresh tokens are replayed from attacker infrastructure while the victim keeps using the original session, so the same session shows up in two places at once. This rule reads the raw sign-in logs; Session Token Theft or Adversary-in-the-Middle Risk Detected (soc_identity_token_theft_risk) is the Microsoft Entra ID Protection counterpart and needs Entra ID P2. Private addresses are ignored. Mobile users who roam between a home network and a mobile carrier near a border, and split-tunnel VPNs, can trigger it; exclude known corporate egress networks if needed. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "union isfuzzy=true\n    (SigninLogs | extend Country = tostring(LocationDetails.countryOrRegion)),\n    (AADNonInteractiveUserSignInLogs | extend Country = tostring(parse_json(LocationDetails).countryOrRegion))\n| where ResultType == \"0\" and isnotempty(SessionId) and isnotempty(AutonomousSystemNumber)\n// ipv4_is_private() returns null for IPv6 addresses, so keep those rather than dropping them.\n| where not(coalesce(ipv4_is_private(IPAddress), false))\n| summarize\n    AsnCount = dcount(AutonomousSystemNumber),\n    Asns = make_set(AutonomousSystemNumber, 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(Country, 10),\n    UserAgents = make_set(UserAgent, 5),\n    Apps = make_set(AppDisplayName, 10),\n    FirstSeen = min(TimeGenerated),\n    LastSeen = max(TimeGenerated)\n    by UserPrincipalName, SessionId\n| where AsnCount >= 2 and array_length(Countries) >= 2\n| extend PrimaryIP = tostring(IPs[0]), AsnList = strcat_array(Asns, \", \"), CountryList = strcat_array(Countries, \", \"), IPList = strcat_array(IPs, \", \"), AppList = strcat_array(Apps, \", \")\n| project TimeGenerated = LastSeen, UserPrincipalName, SessionId, PrimaryIP, AsnCount, AsnList, CountryList, IPList, AppList, UserAgents, FirstSeen",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1539",
+          "T1550"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1550.004"
+        ],
+        "customDetails": {
+          "SessionId": "SessionId",
+          "NetworkCount": "AsnCount",
+          "Networks": "AsnList",
+          "Countries": "CountryList",
+          "IPAddresses": "IPList",
+          "Apps": "AppList",
+          "FirstSeen": "FirstSeen"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

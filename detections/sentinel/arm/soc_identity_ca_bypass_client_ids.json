@@ -1,0 +1,99 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ea8831e1-c074-5b77-ba98-3e4ce6aa3f98')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ea8831e1-c074-5b77-ba98-3e4ce6aa3f98')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Device Enrolment Client Used From an Unmanaged Device for Other Resources",
+        "description": "Detects the Intune Company Portal, the Microsoft Authentication Broker or the device registration clients obtaining tokens, from a device that is not registered or not compliant, for resources other than device enrolment and registration. These clients are exempt from compliant-device requirements so that new devices can enrol, and tools such as TokenSmith, ROADtools and GraphSpy abuse that exemption to get Microsoft Graph tokens from unmanaged hosts or to register rogue devices for a primary refresh token. Interactive and non-interactive sign-ins are both read. Expect some alerts from genuine new device enrolments that touch Microsoft Graph, and compare the resources, user agents and operating systems with normal enrolment activity before escalating. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let BypassClients = dynamic([\n    \"9ba1a5c7-f17a-4de9-a1f1-6178c8d51223\", // Microsoft Intune Company Portal\n    \"29d9ed98-a469-4536-ade2-f981bc1d605e\", // Microsoft Authentication Broker\n    \"b90d5b8f-5503-4153-b545-b31cecfaece2\", // AADJ CSP (device enrolment)\n    \"dd762716-544d-4aeb-a526-687b73838a22\"  // Device Registration Client\n]);\nlet EnrollmentResources = dynamic([\"Microsoft Intune Enrollment\", \"Device Registration Service\", \"Microsoft Intune\", \"Microsoft Device Directory Service\"]);\nunion isfuzzy=true\n    (SigninLogs | extend Dev = parse_json(tostring(DeviceDetail)), Country = tostring(parse_json(tostring(LocationDetails)).countryOrRegion)),\n    (AADNonInteractiveUserSignInLogs | extend Dev = parse_json(DeviceDetail), Country = tostring(parse_json(LocationDetails).countryOrRegion))\n| where ResultType == \"0\"\n| where AppId in (BypassClients)\n| where ResourceDisplayName !in~ (EnrollmentResources)\n| where isempty(tostring(Dev.deviceId)) or tostring(Dev.isCompliant) != \"true\"\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Tokens = count(),\n    Resources = make_set(ResourceDisplayName, 10),\n    IPs = make_set(IPAddress, 10),\n    Countries = make_set(Country, 5),\n    UAs = make_set(UserAgent, 5),\n    Os = make_set(tostring(Dev.operatingSystem), 5)\n    by UserPrincipalName, AppDisplayName\n| extend PrimaryIP = tostring(IPs[0]), ResourceList = strcat_array(Resources, \", \"), CountryList = strcat_array(Countries, \", \"),\n    UserAgentList = strcat_array(UAs, \" | \"), OsList = strcat_array(Os, \", \")\n| order by Tokens desc",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "CredentialAccess",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1528",
+          "T1550",
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1550.001",
+          "T1556.009"
+        ],
+        "customDetails": {
+          "Tokens": "Tokens",
+          "Resources": "ResourceList",
+          "Countries": "CountryList",
+          "UserAgents": "UserAgentList",
+          "OperatingSystems": "OsList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

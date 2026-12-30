@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "MFA Prompt Bombing Followed by an Approved Sign-In",
-        "description": "Detects a user who rejects or ignores several multi-factor authentication prompts and then completes a sign-in, which suggests a prompt was approved under pressure. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.",
+        "description": "Detects a user who rejects or ignores four or more multi-factor authentication prompts (result 500121) and then completes a sign-in within the two hour window, which suggests a prompt was approved under pressure. The two hour lookback catches prompt bombing that spans two hourly runs. Repeated MFA Prompts Denied or Ignored (soc_identity_mfa_fatigue) alerts on the prompts alone. Check whether the successful sign-in came from the same addresses and countries as the denied prompts; a success from a new address is a strong sign of compromise. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.",
         "severity": "High",
         "enabled": true,
-        "query": "SigninLogs\n| summarize Denied = countif(ResultType == \"500121\"), LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstDenied = minif(TimeGenerated, ResultType == \"500121\"), IPAddresses = make_set(IPAddress, 10) by UserPrincipalName\n| where Denied >= 4 and LastSuccess > FirstDenied\n| project TimeGenerated = LastSuccess, UserPrincipalName, Denied, FirstDenied, IPAddresses",
+        "query": "SigninLogs\n| where ResultType in (\"500121\", \"50074\", \"50076\", \"0\")\n| summarize Denied = countif(ResultType == \"500121\"), MfaPrompts = countif(ResultType in (\"500121\", \"50074\", \"50076\")),\n    LastSuccess = maxif(TimeGenerated, ResultType == \"0\"), FirstDenied = minif(TimeGenerated, ResultType == \"500121\"),\n    UserId = take_any(UserId), SuccessIPs = make_set_if(IPAddress, ResultType == \"0\", 5),\n    IPAddresses = make_set(IPAddress, 10), Countries = make_set(Location, 5), Apps = make_set(AppDisplayName, 5) by UserPrincipalName\n| where Denied >= 4 and LastSuccess > FirstDenied\n| extend SuccessIP = tostring(SuccessIPs[0]), IPList = strcat_array(IPAddresses, \", \"), CountryList = strcat_array(Countries, \", \"), AppList = strcat_array(Apps, \", \")\n| project TimeGenerated = LastSuccess, UserPrincipalName, UserId, SuccessIP, Denied, MfaPrompts, FirstDenied, IPList, CountryList, AppList",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "PT2H",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -54,6 +54,14 @@
         "subTechniques": [
           "T1078.004"
         ],
+        "customDetails": {
+          "Denied": "Denied",
+          "MfaPrompts": "MfaPrompts",
+          "FirstDenied": "FirstDenied",
+          "IPAddresses": "IPList",
+          "Countries": "CountryList",
+          "Apps": "AppList"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -61,6 +69,19 @@
               {
                 "identifier": "FullName",
                 "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SuccessIP"
               }
             ]
           }

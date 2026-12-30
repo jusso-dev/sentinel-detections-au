@@ -1,0 +1,84 @@
+id: 87377fb8-8db9-5e0a-a698-d60eef530f0d
+name: Conditional Access Block Followed by Success From Another IP Address or Client
+description: >-
+  Detects a user who was blocked by Conditional Access and then, within an hour, signed in
+  successfully from a different IP address or with a different user agent. The block codes
+  covered are 53000 (device not compliant), 53001 (device not domain joined), 53002 (application
+  not approved), 53003 (blocked by Conditional Access), 53004 (security information registration
+  blocked), 530032 (blocked by security policy) and 530034 (token protection). Attackers holding
+  a valid password retry with a spoofed user agent, another client or another resource until
+  they find one that no policy covers. Interactive and non-interactive sign-ins are both read.
+  Users who are blocked on a personal device and then succeed on a managed one will also match,
+  so check whether the successful sign-in came from a known device and network.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT2H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - DefenseEvasion
+  - InitialAccess
+techniques:
+  - T1556.009
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - SigninLogs
+  - AADNonInteractiveUserSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+      - AADNonInteractiveUserSignInLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIP
+custom_details:
+  BlockTime: BlockTime
+  BlockCodes: BlockCodeList
+  BlockedIPs: BlockedIPList
+  BlockedApps: BlockedAppList
+  SuccessApps: SuccessAppList
+  SuccessCAStatus: SuccessCAStatusList
+query: |
+  let Blocks = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
+  | where ResultType in ("53000", "53001", "53002", "53003", "53004", "530032", "530034")
+  | summarize BlockTime = min(TimeGenerated), BlockedIPs = make_set(IPAddress, 10), BlockedApps = make_set(AppDisplayName, 10),
+      BlockedUAs = make_set(UserAgent, 5), BlockCodes = make_set(ResultType, 5) by UserPrincipalName;
+  union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
+  | where ResultType == "0"
+  | join kind=inner Blocks on UserPrincipalName
+  | where TimeGenerated between (BlockTime .. (BlockTime + 1h))
+  | where not(set_has_element(BlockedIPs, IPAddress)) or not(set_has_element(BlockedUAs, UserAgent))
+  | summarize
+      SuccessTime = min(TimeGenerated),
+      SuccessIPs = make_set(IPAddress, 10),
+      SuccessApps = make_set(AppDisplayName, 10),
+      SuccessUAs = make_set(UserAgent, 5),
+      SuccessCAStatus = make_set(ConditionalAccessStatus, 3)
+      by UserPrincipalName, BlockTime, BlockedIPList = tostring(BlockedIPs), BlockedAppList = tostring(BlockedApps), BlockCodeList = tostring(BlockCodes)
+  | extend TimeGenerated = SuccessTime, PrimaryIP = tostring(SuccessIPs[0]), SuccessAppList = strcat_array(SuccessApps, ", "), SuccessCAStatusList = strcat_array(SuccessCAStatus, ", ")
+false_positives:
+  - A user blocked on a personal or unmanaged device who then signs in from a managed device or the office network.
+  - Mobile users whose IP address changes between a blocked attempt and a successful one.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/troubleshoot-conditional-access
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
+  - https://attack.mitre.org/techniques/T1078/004/
