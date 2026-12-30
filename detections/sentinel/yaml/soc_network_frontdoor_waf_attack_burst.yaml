@@ -1,0 +1,50 @@
+id: a4c2a5e1-d24e-582f-8f50-159f05a84946
+name: Azure Front Door Web Application Attack From One Address
+description: 'Detects one address triggering five or more different Azure Front Door web application firewall
+  rules across twenty or more requests in an hour. ISM controls: ISM-0580, ISM-1405, ISM-2185.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Reconnaissance
+relevantTechniques:
+- T1190
+- T1595.002
+query: 'AzureDiagnostics
+
+  | where Category in~ ("FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
+
+  | where action_s in~ ("Block", "Log", "AnomalyScoring", "LogAndScore", "Redirect")
+
+  | summarize BlockActions = countif(action_s in~ ("Block", "Redirect")), MatchedRules = make_set(ruleName_s,
+  50), RequestUri = take_any(requestUri_s), PolicyMode = take_any(policyMode_s), LastSeen = max(TimeGenerated)
+  by ClientIp = clientIP_s, Hostname = host_s, TrackingReference = trackingReference_s
+
+  | mv-expand RuleName = MatchedRules to typeof(string)
+
+  | summarize Rules = dcount(RuleName), Requests = dcount(TrackingReference), NotBlocked = dcountif(TrackingReference,
+  BlockActions == 0), RuleNames = make_set(RuleName, 15), Uris = make_set(RequestUri, 25), PolicyModes
+  = make_set(PolicyMode, 5), LastSeen = max(LastSeen) by ClientIp, Hostname
+
+  | where Rules >= 5 and Requests >= 20
+
+  | project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, PolicyModes, RuleNames,
+  Uris
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WAF
+  dataTypes:
+  - AzureDiagnostics
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientIp

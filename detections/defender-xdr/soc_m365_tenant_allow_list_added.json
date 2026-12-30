@@ -1,0 +1,46 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "4b949f0a-23bb-5b41-beba-012bf1c98c94",
+  "displayName": "Sender, Domain, URL or File Allowed in Defender Tenant Allow List",
+  "description": "Detects entries added to the Microsoft Defender for Office 365 Tenant Allow/Block List to allow domains, senders, URLs, files or spoofed senders. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "CloudAppEvents\n| where ActionType in (\"New-TenantAllowBlockListItems\", \"New-TenantAllowBlockListSpoofItems\")\n| extend Details = tostring(RawEventData)\n| where Details matches regex \"(?i)\\\"(?:Action|Value)\\\"\\\\s*:\\\\s*\\\"Allow\\\"\" or Details matches regex \"(?i)\\\"Name\\\"\\\\s*:\\\\s*\\\"Allow\\\"\\\\s*,\\\\s*\\\"Value\\\"\\\\s*:\\\\s*\\\"?true\\\"?\" or Details matches regex \"(?i)\\\"Value\\\"\\\\s*:\\\\s*\\\"?true\\\"?\\\\s*,\\\\s*\\\"Name\\\"\\\\s*:\\\\s*\\\"Allow\\\"\"\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Sender, Domain, URL or File Allowed in Defender Tenant Allow List",
+      "description": "Detects entries added to the Microsoft Defender for Office 365 Tenant Allow/Block List to allow domains, senders, URLs, files or spoofed senders. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+      "severity": "high",
+      "recommendedActions": "Verify the allow entry with the administrator who created it and remove unauthorised entries immediately (ISM controls: ISM-0580, ISM-1405, ISM-1228).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "ips": [
+          {
+            "addressColumn": "IPAddress"
+          }
+        ]
+      }
+    }
+  }
+}

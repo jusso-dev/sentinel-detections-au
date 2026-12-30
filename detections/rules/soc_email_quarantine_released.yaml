@@ -1,0 +1,55 @@
+id: 00a5c996-0a6a-5788-adca-24b5920138b2
+name: Quarantined Email or File Released in Defender for Office 365
+description: Detects an account releasing a quarantined email or file in Microsoft Defender for
+  Office 365 back to users.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - InitialAccess
+techniques:
+  - T1685
+  - T1566
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - CloudAppEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - CloudAppEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+defender_xdr:
+  recommended_actions: Confirm the released message or file was verified benign by the SOC and
+    remove it from mailboxes or SharePoint if it was released in error.
+query: |
+  CloudAppEvents
+  | where ActionType in ("Release-QuarantineMessage", "QuarantineReleaseMessage", "QuarantineReleaseFile")
+  | extend Details = tostring(RawEventData)
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
+false_positives:
+  - Approved service desk releases of false-positive spam quarantine items.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://learn.microsoft.com/en-us/defender-office-365/quarantine-admin-manage-messages-files
+  - https://attack.mitre.org/techniques/T1685/
+  - https://attack.mitre.org/techniques/T1566/

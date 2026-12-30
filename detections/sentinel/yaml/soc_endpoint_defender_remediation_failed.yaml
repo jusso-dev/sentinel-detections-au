@@ -1,0 +1,50 @@
+id: 46a1dfe4-b510-5cae-84f1-8df6c83d9cd2
+name: Microsoft Defender Failed to Remediate Detected Malware
+description: 'Detects Microsoft Defender Antivirus reporting a failed remediation action or a detection
+  that was not remediated. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- DefenseEvasion
+relevantTechniques:
+- T1204.002
+- T1562.001
+query: 'DeviceEvents
+
+  | where ActionType in ("AntivirusMalwareActionFailed", "AntivirusDetection")
+
+  | extend Fields = parse_json(AdditionalFields)
+
+  | extend ThreatName = tostring(Fields.ThreatName), WasRemediated = tostring(Fields.WasRemediated)
+
+  | where ActionType == "AntivirusMalwareActionFailed" or WasRemediated =~ "false"
+
+  | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
+  FileName, FolderPath, SHA256, ThreatName, WasRemediated, AdditionalFields, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName

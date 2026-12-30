@@ -1,0 +1,50 @@
+id: fbc2f110-2829-5c9b-912a-9e644df5a434
+name: Defender for Cloud JIT Access, Connector or Automation Changed
+description: Detects initiation or modification of Defender for Cloud Just-In-Time virtual machine
+  access policies, deletion of security automations or connectors, or changes to security settings.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - InitialAccess
+techniques:
+  - T1685
+  - T1133
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+query: |
+  AzureActivity
+  | where OperationNameValue in~ ("Microsoft.Security/locations/jitNetworkAccessPolicies/initiate/action", "Microsoft.Security/locations/jitNetworkAccessPolicies/write", "Microsoft.Security/locations/jitNetworkAccessPolicies/delete", "Microsoft.Security/automations/delete", "Microsoft.Security/securityConnectors/delete", "Microsoft.Security/settings/write")
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+false_positives:
+  - Approved administrator Just-In-Time access requests and planned security automation updates.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview
+  - https://attack.mitre.org/techniques/T1685/
+  - https://attack.mitre.org/techniques/T1133/

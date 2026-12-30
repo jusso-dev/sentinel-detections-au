@@ -1,0 +1,80 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/fbc2f110-2829-5c9b-912a-9e644df5a434')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/fbc2f110-2829-5c9b-912a-9e644df5a434')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Defender for Cloud JIT Access, Connector or Automation Changed",
+        "description": "Detects initiation or modification of Defender for Cloud Just-In-Time virtual machine access policies, deletion of security automations or connectors, or changes to security settings. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Security/locations/jitNetworkAccessPolicies/initiate/action\", \"Microsoft.Security/locations/jitNetworkAccessPolicies/write\", \"Microsoft.Security/locations/jitNetworkAccessPolicies/delete\", \"Microsoft.Security/automations/delete\", \"Microsoft.Security/securityConnectors/delete\", \"Microsoft.Security/settings/write\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1562",
+          "T1133"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1562.001"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

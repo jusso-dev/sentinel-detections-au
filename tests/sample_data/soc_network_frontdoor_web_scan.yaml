@@ -1,0 +1,34 @@
+rule: detections/rules/soc_network_frontdoor_web_scan.yaml
+table: AzureDiagnostics
+positive_cases:
+  - name: Sixty 404 responses across sixty distinct paths from one address
+    rows:
+      - _repeat: 60
+        TimeGenerated: '2026-12-01T03:15:00Z'
+        Category: FrontDoorAccessLog
+        clientIp_s: 198.51.100.77
+        backendHostname_s: web-origin.example.com.au
+        httpStatusCode_s: '404'
+        requestUri_s: https://www.example.com.au/probe-{i}.php
+        userAgent_s: Gobuster/3.6
+negative_cases:
+  - name: Repeated 404 on a single missing path with varying query strings
+    rows:
+      - _repeat: 60
+        TimeGenerated: '2026-12-01T03:15:00Z'
+        Category: FrontDoorAccessLog
+        clientIp_s: 198.51.100.77
+        backendHostname_s: web-origin.example.com.au
+        httpStatusCode_s: '404'
+        requestUri_s: https://www.example.com.au/favicon.ico?cache={i}
+        userAgent_s: Mozilla/5.0
+  - name: Normal browsing with HTTP 200 across many paths
+    rows:
+      - _repeat: 60
+        TimeGenerated: '2026-12-01T03:15:00Z'
+        Category: FrontDoorAccessLog
+        clientIp_s: 198.51.100.77
+        backendHostname_s: web-origin.example.com.au
+        httpStatusCode_s: '200'
+        requestUri_s: https://www.example.com.au/page-{i}
+        userAgent_s: Mozilla/5.0

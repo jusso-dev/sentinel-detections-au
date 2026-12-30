@@ -1,0 +1,56 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "a94b07d7-92ea-5a11-9b39-f90fae44a0a9",
+  "displayName": "Microsoft Defender Antivirus Exclusion Added Through the Registry",
+  "description": "Detects registry changes that add path, process, extension or address exclusions to Microsoft Defender Antivirus. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where RegistryKey contains \"\\\\Microsoft\\\\Windows Defender\\\\Exclusions\\\\\"\n| where isnotempty(RegistryValueName)\n| project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Microsoft Defender Antivirus Exclusion Added Through the Registry",
+      "description": "Detects registry changes that add path, process, extension or address exclusions to Microsoft Defender Antivirus. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Verify whether the exclusion was deployed through Intune or Group Policy, remove unauthorised exclusions, and scan the excluded path or process (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            },
+            {
+              "technique": "T1112"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "registryValues": [
+          {
+            "keyColumn": "RegistryKey",
+            "valueNameColumn": "RegistryValueName"
+          }
+        ]
+      }
+    }
+  }
+}

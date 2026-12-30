@@ -1,0 +1,68 @@
+id: faf2496e-3a6b-5f5e-9670-19ab5a0419df
+name: Azure Storage Account Firewall or Public Access Weakened
+description: 'Detects Azure Storage account or container updates that allow public blob access or set
+  the storage network firewall default action to Allow. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- Collection
+relevantTechniques:
+- T1562.007
+- T1530
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Storage/storageAccounts/write", "Microsoft.Storage/storageAccounts/blobServices/containers/write",
+  "Microsoft.Storage/storageAccounts/networkRuleSets/write")
+
+  | extend Details = todynamic(Properties)
+
+  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody),
+  tostring(Details.responsebody))
+
+  | extend ParsedBody = todynamic(RawBody)
+
+  | extend BodyProps = todynamic(coalesce(tostring(ParsedBody.properties), tostring(ParsedBody.Properties)))
+
+  | extend NetworkAcls = todynamic(coalesce(tostring(BodyProps.networkAcls), tostring(ParsedBody.networkAcls)))
+
+  | extend PublicBlobAccess = tostring(BodyProps.allowBlobPublicAccess), ContainerPublicAccess = tostring(BodyProps.publicAccess),
+  DefaultNetworkAction = tostring(NetworkAcls.defaultAction), Succeeded = ActivityStatusValue in~ ("Success",
+  "Succeeded")
+
+  | summarize CompletedAt = maxif(TimeGenerated, Succeeded), SucceededCount = countif(Succeeded), OperationNameValue
+  = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress,
+  isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup),
+  PublicBlobAccess = take_anyif(PublicBlobAccess, isnotempty(PublicBlobAccess)), ContainerPublicAccess
+  = take_anyif(ContainerPublicAccess, isnotempty(ContainerPublicAccess)), DefaultNetworkAction = take_anyif(DefaultNetworkAction,
+  isnotempty(DefaultNetworkAction)) by CorrelationId, ResourceId
+
+  | where SucceededCount > 0
+
+  | where PublicBlobAccess =~ "true" or ContainerPublicAccess in~ ("Blob", "Container") or DefaultNetworkAction
+  =~ "Allow"
+
+  | project TimeGenerated = CompletedAt, OperationNameValue, Caller, CallerIpAddress, SubscriptionId,
+  ResourceGroup, ResourceId, CorrelationId, PublicBlobAccess, ContainerPublicAccess, DefaultNetworkAction
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

@@ -1,0 +1,45 @@
+id: 089779a8-361f-5f0a-a2b0-16f3834eb0b6
+name: Web Reconnaissance or Path Probing Through Azure Front Door
+description: 'Detects one address generating fifty or more HTTP 401, 403 or 404 responses across thirty
+  or more distinct paths through Azure Front Door in an hour. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Reconnaissance
+relevantTechniques:
+- T1595.002
+- T1595.003
+query: 'AzureDiagnostics
+
+  | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
+
+  | where toint(httpStatusCode_s) in (401, 403, 404) and isnotempty(clientIp_s)
+
+  | extend RequestPath = extract("^(?:https?://[^/?]+)?([^?]*)", 1, requestUri_s)
+
+  | summarize ErrorRequests = count(), DistinctPaths = dcount(RequestPath), StatusCodes = make_set(httpStatusCode_s,
+  10), SampleUris = make_set(requestUri_s, 25), UserAgents = make_set(userAgent_s, 5), LastSeen = max(TimeGenerated)
+  by ClientIp = clientIp_s, BackendHostname = backendHostname_s
+
+  | where ErrorRequests >= 50 and DistinctPaths >= 30
+
+  | project TimeGenerated = LastSeen, ClientIp, BackendHostname, ErrorRequests, DistinctPaths, StatusCodes,
+  UserAgents, SampleUris
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WAF
+  dataTypes:
+  - AzureDiagnostics
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientIp

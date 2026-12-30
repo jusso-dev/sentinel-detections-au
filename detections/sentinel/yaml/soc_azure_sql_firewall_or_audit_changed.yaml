@@ -1,0 +1,43 @@
+id: 70505570-8533-5cc4-b722-a25ba53b7641
+name: Azure SQL Firewall Opened or Security Auditing Changed
+description: 'Detects changes to Azure SQL Server firewall rules, auditing policies, Defender for SQL
+  alert policies or server administrators. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.007
+- T1562.008
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Sql/servers/firewallRules/write", "Microsoft.Sql/servers/auditingSettings/write",
+  "Microsoft.Sql/servers/databases/auditingSettings/write", "Microsoft.Sql/servers/securityAlertPolicies/write",
+  "Microsoft.Sql/servers/administrators/write")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

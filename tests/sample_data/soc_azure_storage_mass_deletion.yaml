@@ -1,0 +1,46 @@
+rule: detections/rules/soc_azure_storage_mass_deletion.yaml
+table: StorageBlobLogs
+positive_cases:
+  - name: Sixty distinct blobs deleted across different source ports and user agents
+    rows:
+      - _repeat: 30
+        TimeGenerated: '2026-12-01T03:32:00Z'
+        AccountName: stprodau01
+        OperationName: DeleteBlob
+        StatusCode: '202'
+        CallerIpAddress: 203.0.113.45:51001
+        AuthenticationType: OAuth
+        UserAgentHeader: AzCopy/10.25.0
+        Uri: https://stprodau01.blob.core.windows.net/backups/a-{i}.bak
+      - _repeat: 30
+        TimeGenerated: '2026-12-01T03:33:00Z'
+        AccountName: stprodau01
+        OperationName: DeleteBlob
+        StatusCode: '202'
+        CallerIpAddress: 203.0.113.45:51002
+        AuthenticationType: AccountKey
+        UserAgentHeader: python-azure-storage/12.19
+        Uri: https://stprodau01.blob.core.windows.net/backups/b-{i}.bak
+negative_cases:
+  - name: Small number of blobs deleted
+    rows:
+      - _repeat: 5
+        TimeGenerated: '2026-12-01T03:32:00Z'
+        AccountName: stprodau01
+        OperationName: DeleteBlob
+        StatusCode: '202'
+        CallerIpAddress: 203.0.113.45:51001
+        AuthenticationType: OAuth
+        UserAgentHeader: AzCopy/10.25.0
+        Uri: https://stprodau01.blob.core.windows.net/backups/file-{i}.bak
+  - name: Mass failed deletions
+    rows:
+      - _repeat: 55
+        TimeGenerated: '2026-12-01T03:32:00Z'
+        AccountName: stprodau01
+        OperationName: DeleteBlob
+        StatusCode: '403'
+        CallerIpAddress: 203.0.113.45:51001
+        AuthenticationType: OAuth
+        UserAgentHeader: AzCopy/10.25.0
+        Uri: https://stprodau01.blob.core.windows.net/backups/file-{i}.bak

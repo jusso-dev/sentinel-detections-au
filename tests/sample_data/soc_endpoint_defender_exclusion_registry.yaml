@@ -1,0 +1,30 @@
+rule: detections/rules/soc_endpoint_defender_exclusion_registry.yaml
+table: DeviceRegistryEvents
+positive_cases:
+  - name: Path exclusion written to Windows Defender registry key
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: reg.exe
+        InitiatingProcessCommandLine: reg add "HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths" /v C:\Users\Public /t REG_DWORD /d 0 /f
+        ActionType: RegistryValueSet
+        RegistryKey: HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths
+        RegistryValueName: C:\Users\Public
+        RegistryValueData: '0'
+        ReportId: 5001
+negative_cases:
+  - name: Unrelated Defender registry value updated
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        InitiatingProcessAccountName: SYSTEM
+        InitiatingProcessFileName: MsMpEng.exe
+        InitiatingProcessCommandLine: MsMpEng.exe
+        ActionType: RegistryValueSet
+        RegistryKey: HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Defender\Signature Updates
+        RegistryValueName: AVSignatureVersion
+        RegistryValueData: '1.421.100.0'
+        ReportId: 5002

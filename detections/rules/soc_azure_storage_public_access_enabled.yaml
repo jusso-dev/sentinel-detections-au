@@ -1,0 +1,58 @@
+id: faf2496e-3a6b-5f5e-9670-19ab5a0419df
+name: Azure Storage Account Firewall or Public Access Weakened
+description: Detects Azure Storage account or container updates that allow public blob access or
+  set the storage network firewall default action to Allow.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - Collection
+techniques:
+  - T1686.001
+  - T1530
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+query: |
+  AzureActivity
+  | where OperationNameValue in~ ("Microsoft.Storage/storageAccounts/write", "Microsoft.Storage/storageAccounts/blobServices/containers/write", "Microsoft.Storage/storageAccounts/networkRuleSets/write")
+  | extend Details = todynamic(Properties)
+  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))
+  | extend ParsedBody = todynamic(RawBody)
+  | extend BodyProps = todynamic(coalesce(tostring(ParsedBody.properties), tostring(ParsedBody.Properties)))
+  | extend NetworkAcls = todynamic(coalesce(tostring(BodyProps.networkAcls), tostring(ParsedBody.networkAcls)))
+  | extend PublicBlobAccess = tostring(BodyProps.allowBlobPublicAccess), ContainerPublicAccess = tostring(BodyProps.publicAccess), DefaultNetworkAction = tostring(NetworkAcls.defaultAction), Succeeded = ActivityStatusValue in~ ("Success", "Succeeded")
+  | summarize CompletedAt = maxif(TimeGenerated, Succeeded), SucceededCount = countif(Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), PublicBlobAccess = take_anyif(PublicBlobAccess, isnotempty(PublicBlobAccess)), ContainerPublicAccess = take_anyif(ContainerPublicAccess, isnotempty(ContainerPublicAccess)), DefaultNetworkAction = take_anyif(DefaultNetworkAction, isnotempty(DefaultNetworkAction)) by CorrelationId, ResourceId
+  | where SucceededCount > 0
+  | where PublicBlobAccess =~ "true" or ContainerPublicAccess in~ ("Blob", "Container") or DefaultNetworkAction =~ "Allow"
+  | project TimeGenerated = CompletedAt, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, PublicBlobAccess, ContainerPublicAccess, DefaultNetworkAction
+false_positives:
+  - Provisioning storage accounts intended for public static website hosting.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent
+  - https://attack.mitre.org/techniques/T1686/001/
+  - https://attack.mitre.org/techniques/T1530/

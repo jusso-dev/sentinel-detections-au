@@ -1,0 +1,26 @@
+rule: detections/rules/soc_azure_defender_jit_or_automation_changed.yaml
+table: AzureActivity
+positive_cases:
+  - name: Defender for Cloud security automation deleted
+    rows:
+      - TimeGenerated: '2026-12-01T03:18:00Z'
+        OperationNameValue: Microsoft.Security/automations/delete
+        ActivityStatusValue: Succeeded
+        Caller: admin@example.com.au
+        CallerIpAddress: 198.51.100.44
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-sec
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sec/providers/Microsoft.Security/automations/export-to-sentinel
+        CorrelationId: 00000000-0000-0000-0000-000000000010
+negative_cases:
+  - name: Failed JIT access request
+    rows:
+      - TimeGenerated: '2026-12-01T03:18:00Z'
+        OperationNameValue: Microsoft.Security/locations/jitNetworkAccessPolicies/initiate/action
+        ActivityStatusValue: Failed
+        Caller: user@example.com.au
+        CallerIpAddress: 198.51.100.45
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-vm
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-vm/providers/Microsoft.Security/locations/australiaeast/jitNetworkAccessPolicies/default
+        CorrelationId: 00000000-0000-0000-0000-000000000011

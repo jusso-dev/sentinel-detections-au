@@ -1,0 +1,64 @@
+id: fa200119-a26b-5001-94f9-2fdca948bc41
+name: Application Gateway Traffic From a Known Malicious Address
+description: 'Detects a client address in threat intelligence receiving successful or redirect responses
+  from an Azure Application Gateway. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Reconnaissance
+relevantTechniques:
+- T1190
+- T1595.002
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated >= ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "network-traffic:src_ref.value", "network-traffic:dst_ref.value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by
+  Id
+
+  | where IsActive == true and IsDeleted != true and Confidence >= 50
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize Confidence = max(Confidence), IndicatorIds = make_set(Id, 10) by ClientIp = tolower(ObservableValue);
+
+  AGWAccessLogs
+
+  | where TimeGenerated >= ago(1h)
+
+  | where HttpStatus >= 200 and HttpStatus < 400 and isnotempty(ClientIp)
+
+  | extend ClientIp = tolower(ClientIp)
+
+  | join kind=inner Indicators on ClientIp
+
+  | summarize Requests = count(), StatusCodes = make_set(HttpStatus, 10), Uris = make_set(RequestUri,
+  20), UserAgents = make_set(UserAgent, 5), Confidence = max(Confidence), IndicatorIds = take_any(IndicatorIds),
+  LastSeen = max(TimeGenerated) by ClientIp, Host
+
+  | project TimeGenerated = LastSeen, ClientIp, Host, Requests, StatusCodes, Uris, UserAgents, Confidence,
+  IndicatorIds
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WAF
+  dataTypes:
+  - AGWAccessLogs
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientIp

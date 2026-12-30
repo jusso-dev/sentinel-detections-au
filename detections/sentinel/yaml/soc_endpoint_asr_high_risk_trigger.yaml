@@ -1,0 +1,49 @@
+id: 6acdb47c-cc5c-555a-9f77-f0bb7589387d
+name: High-Risk Attack Surface Reduction Rule Triggered
+description: 'Detects high-risk Microsoft Defender Attack Surface Reduction rules blocking or auditing
+  suspicious Office child processes, process injection, obfuscated scripts, vulnerable signed drivers,
+  WMI persistence or PsExec execution. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+relevantTechniques:
+- T1059
+- T1204
+query: 'DeviceEvents
+
+  | where ActionType in ("AsrOfficeChildProcessBlocked", "AsrOfficeChildProcessAudited", "AsrOfficeProcessInjectionBlocked",
+  "AsrOfficeProcessInjectionAudited", "AsrObfuscatedScriptBlocked", "AsrObfuscatedScriptAudited", "AsrPsexecWmiChildProcessBlocked",
+  "AsrPsexecWmiChildProcessAudited", "AsrVulnerableSignedDriverBlocked", "AsrVulnerableSignedDriverAudited",
+  "AsrPersistenceThroughWmiBlocked", "AsrPersistenceThroughWmiAudited", "AsrExecutableEmailContentBlocked",
+  "AsrExecutableEmailContentAudited", "AsrScriptExecutableDownloadBlocked", "AsrScriptExecutableDownloadAudited")
+
+  | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
+  InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields,
+  ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName

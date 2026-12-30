@@ -1,0 +1,53 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "6acdb47c-cc5c-555a-9f77-f0bb7589387d",
+  "displayName": "High-Risk Attack Surface Reduction Rule Triggered",
+  "description": "Detects high-risk Microsoft Defender Attack Surface Reduction rules blocking or auditing suspicious Office child processes, process injection, obfuscated scripts, vulnerable signed drivers, WMI persistence or PsExec execution. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceEvents\n| where ActionType in (\"AsrOfficeChildProcessBlocked\", \"AsrOfficeChildProcessAudited\", \"AsrOfficeProcessInjectionBlocked\", \"AsrOfficeProcessInjectionAudited\", \"AsrObfuscatedScriptBlocked\", \"AsrObfuscatedScriptAudited\", \"AsrPsexecWmiChildProcessBlocked\", \"AsrPsexecWmiChildProcessAudited\", \"AsrVulnerableSignedDriverBlocked\", \"AsrVulnerableSignedDriverAudited\", \"AsrPersistenceThroughWmiBlocked\", \"AsrPersistenceThroughWmiAudited\", \"AsrExecutableEmailContentBlocked\", \"AsrExecutableEmailContentAudited\", \"AsrScriptExecutableDownloadBlocked\", \"AsrScriptExecutableDownloadAudited\")\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "High-Risk Attack Surface Reduction Rule Triggered",
+      "description": "Detects high-risk Microsoft Defender Attack Surface Reduction rules blocking or auditing suspicious Office child processes, process injection, obfuscated scripts, vulnerable signed drivers, WMI persistence or PsExec execution. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Check whether the rule was in audit or block mode, inspect the initiating process and file, and isolate the device if execution was not blocked (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1059"
+            },
+            {
+              "technique": "T1204"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
+          }
+        ]
+      }
+    }
+  }
+}

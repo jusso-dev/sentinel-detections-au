@@ -1,0 +1,37 @@
+id: 530cd2bd-8e93-5ae5-8b1b-3f93eb3ad149
+name: High-Severity Microsoft Defender for Cloud Alert
+description: 'Detects active high-severity alerts raised by Microsoft Defender for Cloud across Azure
+  resources such as storage, Key Vault, App Service, SQL, Kubernetes and virtual machines. ISM controls:
+  ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1190
+- T1078.004
+query: 'SecurityAlert
+
+  | where ProductName in~ ("Azure Security Center", "Microsoft Defender for Cloud") or ProviderName =~
+  "Microsoft Defender for Cloud"
+
+  | summarize arg_max(TimeGenerated, DisplayName, AlertName, AlertSeverity, Status, ProductName, ProductComponentName,
+  CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink) by SystemAlertId
+
+  | where AlertSeverity =~ "High" and Status !in~ ("Dismissed", "Resolved")
+
+  | project TimeGenerated, SystemAlertId, DisplayName, AlertName, AlertSeverity, Status, ProductName,
+  ProductComponentName, CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureSecurityCenter
+  dataTypes:
+  - SecurityAlert

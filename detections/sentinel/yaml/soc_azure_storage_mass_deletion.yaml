@@ -1,0 +1,46 @@
+id: f6ea009b-0453-5519-bf2b-bae9b000af99
+name: Mass Deletion of Azure Storage Blobs
+description: 'Detects one address deleting fifty or more distinct blobs or containers from an Azure Storage
+  account within an hour. ISM controls: ISM-0580, ISM-1405, ISM-1511.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1485
+query: 'StorageBlobLogs
+
+  | where OperationName in ("DeleteBlob", "DeleteContainer")
+
+  | where StatusCode in ("200", "202")
+
+  | extend NormalizedIp = case(CallerIpAddress startswith "[", extract("^\\[([^\\]]+)\\]", 1, CallerIpAddress),
+  CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):",
+  1, CallerIpAddress), CallerIpAddress)
+
+  | summarize DeletedItems = dcount(Uri), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader,
+  5), SampleUris = make_set(Uri, 25), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress
+  = NormalizedIp
+
+  | where DeletedItems >= 50
+
+  | project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, AuthTypes, UserAgents, DeletedItems,
+  SampleUris
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureStorageAccount
+  dataTypes:
+  - StorageBlobLogs
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress
