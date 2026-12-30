@@ -1,0 +1,42 @@
+id: 4b949f0a-23bb-5b41-beba-012bf1c98c94
+name: Sender, Domain, URL or File Allowed in Defender Tenant Allow List
+description: 'Detects entries added to the Microsoft Defender for Office 365 Tenant Allow/Block List to
+  allow domains, senders, URLs, files or spoofed senders. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+query: 'CloudAppEvents
+
+  | where ActionType in ("New-TenantAllowBlockListItems", "New-TenantAllowBlockListSpoofItems")
+
+  | extend Details = tostring(RawEventData)
+
+  | where Details has "Allow" or ActionType == "New-TenantAllowBlockListSpoofItems"
+
+  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress,
+  CountryCode, ObjectName, Details
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

@@ -1,0 +1,42 @@
+id: 530cd2bd-8e93-5ae5-8b1b-3f93eb3ad149
+name: High-Severity Microsoft Defender for Cloud Alert
+description: Detects active high-severity alerts raised by Microsoft Defender for Cloud across
+  Azure resources such as storage, Key Vault, App Service, SQL, Kubernetes and virtual machines.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1190
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityAlert
+required_data_connectors:
+  - connector_id: AzureSecurityCenter
+    data_types:
+      - SecurityAlert
+query: |
+  SecurityAlert
+  | where ProductName in~ ("Azure Security Center", "Microsoft Defender for Cloud") or ProviderName in~ ("ASI Scheduled Alerts", "Microsoft Defender for Cloud")
+  | where AlertSeverity =~ "High" and Status !in~ ("Dismissed", "Resolved")
+  | summarize arg_max(TimeGenerated, DisplayName, AlertName, AlertSeverity, Status, ProductName, ProductComponentName, CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink) by SystemAlertId
+  | project TimeGenerated, SystemAlertId, DisplayName, AlertName, AlertSeverity, Status, ProductName, ProductComponentName, CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink
+false_positives:
+  - Authorised penetration tests and Defender for Cloud alert validation tests.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityalert
+  - https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1078/004/

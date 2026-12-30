@@ -1,0 +1,47 @@
+id: a94b07d7-92ea-5a11-9b39-f90fae44a0a9
+name: Microsoft Defender Antivirus Exclusion Added Through the Registry
+description: 'Detects registry changes that add path, process, extension or address exclusions to Microsoft
+  Defender Antivirus. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.001
+- T1112
+query: 'DeviceRegistryEvents
+
+  | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
+
+  | where RegistryKey contains "\\Microsoft\\Windows Defender\\Exclusions\\"
+
+  | where isnotempty(RegistryValueName)
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName,
+  InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceRegistryEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: RegistryKey
+  fieldMappings:
+  - identifier: Key
+    columnName: RegistryKey

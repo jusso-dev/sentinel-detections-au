@@ -1,0 +1,36 @@
+id: 68a02f6d-09d0-5265-a033-e901d3312fe0
+name: Azure DDoS Protection Mitigation Triggered
+description: 'Detects Azure DDoS Protection starting mitigation for a protected public IP address. ISM
+  controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1498
+query: 'AzureDiagnostics
+
+  | where Category == "DDoSProtectionNotifications"
+
+  | where type_s =~ "MitigationStarted" or Message has_any ("under DDoS attack", "mitigation started")
+
+  | project TimeGenerated, Resource, ResourceId, SubscriptionId, PublicIp = publicIpAddress_s, NotificationType
+  = type_s, Message
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureDDOS
+  dataTypes:
+  - AzureDiagnostics
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PublicIp

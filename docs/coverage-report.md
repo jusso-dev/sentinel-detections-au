@@ -14,9 +14,9 @@ hunting queries via `python -m pipeline.coverage`.
 | --- | ---: |
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 9 |
-| Canonical detection rules (Sentinel and/or Defender XDR) | 180 |
+| Canonical detection rules (Sentinel and/or Defender XDR) | 202 |
 | Threat hunting queries | 15 |
-| Unique MITRE ATT&CK Enterprise techniques covered | 130 |
+| Unique MITRE ATT&CK Enterprise techniques covered | 131 |
 | Unique ASD ISM controls referenced | 10 |
 
 ## MITRE ATT&CK Navigator layer
@@ -29,16 +29,16 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 195 |
-| `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 43 |
-| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 60 |
-| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 195 |
+| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 217 |
+| `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 46 |
+| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 70 |
+| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 217 |
 | `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 28 |
-| `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 8 |
+| `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 9 |
 | `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 7 |
 | `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 34 |
 | `ISM-1683` | Guidelines for System Access | Central logging of multi-factor authentication events | 2 |
-| `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 9 |
+| `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 13 |
 
 ### Detections and hunting queries by ISM control
 
@@ -68,15 +68,20 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Kubernetes Cluster Administrator Credentials Requested](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609`)
 - **Detection:** [Cluster Administrator Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
 - **Detection:** [Interactive Command Run in a Kubernetes Pod](../detections/rules/soc_azure_aks_pod_exec.yaml) (`T1609`)
+- **Detection:** [Azure App Service or Function App Secrets Retrieved](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001`)
 - **Detection:** [Automation Runbook or Webhook Created](../detections/rules/soc_azure_automation_runbook.yaml) (`T1546, T1651`)
 - **Detection:** [Azure Backup Security Settings Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
 - **Detection:** [Azure Backup Protection Removed](../detections/rules/soc_azure_backup_deleted.yaml) (`T1490`)
+- **Detection:** [Azure DDoS Protection Plan or Policy Deleted](../detections/rules/soc_azure_ddos_protection_removed.yaml) (`T1686.001`)
+- **Detection:** [High-Severity Microsoft Defender for Cloud Alert](../detections/rules/soc_azure_defender_for_cloud_high_alert.yaml) (`T1190, T1078.004`)
 - **Detection:** [Defender for Cloud Plan or Alerting Changed](../detections/rules/soc_azure_defender_for_cloud_weakened.yaml) (`T1685`)
+- **Detection:** [Defender for Cloud JIT Access, Connector or Automation Changed](../detections/rules/soc_azure_defender_jit_or_automation_changed.yaml) (`T1685, T1133`)
 - **Detection:** [Azure Diagnostic Settings Deleted](../detections/rules/soc_azure_diagnostic_settings_deleted.yaml) (`T1685.002`)
 - **Detection:** [Virtual Machine Disk or Snapshot Exported](../detections/rules/soc_azure_disk_export.yaml) (`T1537, T1578.001`)
 - **Detection:** [Credential Added to a Managed Identity](../detections/rules/soc_azure_federated_credential_added.yaml) (`T1098.001`)
 - **Detection:** [Key Vault Access Changed or Vault Deleted](../detections/rules/soc_azure_key_vault_access_changed.yaml) (`T1555.006`)
 - **Detection:** [Bulk Reading of Key Vault Secrets](../detections/rules/soc_azure_key_vault_bulk_read.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Secret, Key or Certificate Deleted or Purged](../detections/rules/soc_azure_key_vault_secret_deleted.yaml) (`T1485`)
 - **Detection:** [Azure Resource Lock or Policy Assignment Deleted](../detections/rules/soc_azure_lock_or_policy_deleted.yaml) (`T1685`)
 - **Detection:** [Log Analytics Workspace, Table or Data Purged](../detections/rules/soc_azure_log_workspace_deleted.yaml) (`T1685.002, T1485`)
 - **Detection:** [Mass Deletion of Azure Resources](../detections/rules/soc_azure_mass_resource_deletion.yaml) (`T1485`)
@@ -84,20 +89,26 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Network Security Rule or Firewall Changed](../detections/rules/soc_azure_nsg_or_firewall_changed.yaml) (`T1686.001`)
 - **Detection:** [Owner or Access Administrator Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
 - **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685`)
+- **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Anonymous Download of Many Storage Blobs](../detections/rules/soc_azure_storage_anonymous_read.yaml) (`T1530`)
 - **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
+- **Detection:** [Mass Deletion of Azure Storage Blobs](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485`)
+- **Detection:** [Azure Storage Account Firewall or Public Access Weakened](../detections/rules/soc_azure_storage_public_access_enabled.yaml) (`T1686.001, T1530`)
 - **Detection:** [Virtual Machine Extension Added](../detections/rules/soc_azure_vm_extension_added.yaml) (`T1651, T1098`)
 - **Detection:** [Command Run on a Virtual Machine Through Azure](../detections/rules/soc_azure_vm_run_command.yaml) (`T1651`)
+- **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
 - **Detection:** [Email Bombing of One Recipient](../detections/rules/soc_email_bombing.yaml) (`T1667`)
 - **Detection:** [Impersonation or Spoofed Email Delivered](../detections/rules/soc_email_impersonation_delivered.yaml) (`T1684.001, T1684.002, T1566`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
 - **Detection:** [Mailbox Sending an Unusual Volume of External Email](../detections/rules/soc_email_outbound_burst.yaml) (`T1534`)
 - **Detection:** [Phishing or Malware Email Delivered to an Inbox](../detections/rules/soc_email_phish_delivered.yaml) (`T1566.002, T1566.001`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
+- **Detection:** [Quarantined Email or File Released in Defender for Office 365](../detections/rules/soc_email_quarantine_released.yaml) (`T1685, T1566`)
 - **Detection:** [Risky Attachment Type Delivered From an External Sender](../detections/rules/soc_email_risky_attachment_delivered.yaml) (`T1566.001`)
 - **Detection:** [External Teams Message Posing as the Help Desk](../detections/rules/soc_email_teams_external_helpdesk.yaml) (`T1566.003, T1684.001`)
 - **Detection:** [Malicious Email Could Not Be Removed After Delivery](../detections/rules/soc_email_zap_failed.yaml) (`T1566`)
 - **Detection:** [Accessibility Tool Replaced With a Debugger](../detections/rules/soc_endpoint_accessibility_hijack.yaml) (`T1546.008, T1546.012`)
+- **Detection:** [High-Risk Attack Surface Reduction Rule Triggered](../detections/rules/soc_endpoint_asr_high_risk_trigger.yaml) (`T1059, T1204`)
 - **Detection:** [Browser Started With Remote Debugging to Steal Sessions](../detections/rules/soc_endpoint_browser_remote_debugging.yaml) (`T1539`)
 - **Detection:** [Named Pipe Used by a Command and Control Framework](../detections/rules/soc_endpoint_c2_named_pipe.yaml) (`T1071, T1559`)
 - **Detection:** [ClickFix: Command Pasted Into the Run Dialog](../detections/rules/soc_endpoint_clickfix_paste.yaml) (`T1204.004, T1059.001`)
@@ -106,7 +117,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Known Credential Theft Tool or Command](../detections/rules/soc_endpoint_credential_tool.yaml) (`T1003, T1558, T1649`)
 - **Detection:** [Cryptocurrency Miner Running](../detections/rules/soc_endpoint_cryptominer.yaml) (`T1496.001`)
 - **Detection:** [Microsoft Defender Antivirus Protection Turned Off by Command](../detections/rules/soc_endpoint_defender_disabled.yaml) (`T1685`)
+- **Detection:** [Microsoft Defender Antivirus Exclusion Added Through the Registry](../detections/rules/soc_endpoint_defender_exclusion_registry.yaml) (`T1685, T1112`)
+- **Detection:** [Exploit Guard or Controlled Folder Access Blocked Suspicious Activity](../detections/rules/soc_endpoint_defender_exploit_guard_blocked.yaml) (`T1204, T1486`)
 - **Detection:** [Microsoft Defender Disabled Through the Registry](../detections/rules/soc_endpoint_defender_policy_registry.yaml) (`T1685, T1112`)
+- **Detection:** [Microsoft Defender Failed to Remediate Detected Malware](../detections/rules/soc_endpoint_defender_remediation_failed.yaml) (`T1204.002, T1685`)
 - **Detection:** [Tampering With Microsoft Defender Attempted](../detections/rules/soc_endpoint_defender_tamper_attempt.yaml) (`T1685`)
 - **Detection:** [Burst of Reconnaissance Commands on One Device](../detections/rules/soc_endpoint_discovery_burst.yaml) (`T1087.002, T1069.002, T1482, T1033`)
 - **Detection:** [Kernel Driver Loaded From a User-Writable Folder](../detections/rules/soc_endpoint_driver_from_user_folder.yaml) (`T1068`)
@@ -198,15 +212,23 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Mass Download From SharePoint or OneDrive](../detections/rules/soc_m365_mass_download.yaml) (`T1530, T1213.002`)
 - **Detection:** [External Sharing Policy Changed in SharePoint](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
 - **Detection:** [SharePoint Site Collection Administrator Added](../detections/rules/soc_m365_site_admin_added.yaml) (`T1098.003`)
+- **Detection:** [Sender, Domain, URL or File Allowed in Defender Tenant Allow List](../detections/rules/soc_m365_tenant_allow_list_added.yaml) (`T1685`)
 - **Detection:** [Exchange Mail Flow Rule Created or Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
 - **Detection:** [Azure Firewall Intrusion Detection High-Severity Match](../detections/rules/soc_network_azure_firewall_idps.yaml) (`T1190, T1071`)
 - **Detection:** [Azure Firewall Matched Threat Intelligence](../detections/rules/soc_network_azure_firewall_threat_intel.yaml) (`T1071`)
+- **Detection:** [Azure DDoS Protection Mitigation Triggered](../detections/rules/soc_network_ddos_attack_detected.yaml) (`T1498`)
 - **Detection:** [Possible DNS Tunnelling](../detections/rules/soc_network_dns_tunnel.yaml) (`T1071.004, T1048`)
+- **Detection:** [Azure Front Door Traffic From a Known Malicious Address](../detections/rules/soc_network_frontdoor_ti_ip.yaml) (`T1190, T1595.002`)
+- **Detection:** [Azure Front Door Web Application Attack From One Address](../detections/rules/soc_network_frontdoor_waf_attack_burst.yaml) (`T1190, T1595.002`)
+- **Detection:** [Azure Front Door WAF Matched Critical Exploit Without Blocking](../detections/rules/soc_network_frontdoor_waf_unblocked_exploit.yaml) (`T1190`)
+- **Detection:** [Web Reconnaissance or Path Probing Through Azure Front Door](../detections/rules/soc_network_frontdoor_web_scan.yaml) (`T1595.002, T1595.003`)
 - **Detection:** [Linux User Created or Given Administrator Rights](../detections/rules/soc_network_linux_privileged_user.yaml) (`T1136.001, T1098.007`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [DNS Lookup of a Known Malicious Domain](../detections/rules/soc_network_ti_dns_domain.yaml) (`T1071.004`)
 - **Detection:** [Device Connected to a Known Malicious Address](../detections/rules/soc_network_ti_endpoint_ip.yaml) (`T1071`)
 - **Detection:** [Web Application Attack From One Address](../detections/rules/soc_network_waf_attack_burst.yaml) (`T1190, T1595.002`)
+- **Detection:** [Application Gateway Traffic From a Known Malicious Address](../detections/rules/soc_network_waf_ti_ip.yaml) (`T1190, T1595.002`)
+- **Detection:** [Application Gateway WAF Matched Critical Exploit Without Blocking](../detections/rules/soc_network_waf_unblocked_exploit.yaml) (`T1190`)
 - **Detection:** [Non-Browser Process Accessing Browser Credential Stores](../detections/rules/waterplum_browser_credential_access.yaml) (`T1555.003`)
 - **Detection:** [Suspicious Node.js or Python Developer Runtime Spawning Obfuscated Shell](../detections/rules/waterplum_dev_node_python_c2_spawn.yaml) (`T1059.007, T1059.006`)
 - **Detection:** [PHP Runtime Spawning Interactive Shell or Download Utility](../detections/rules/web_php_cgi_child_shell.yaml) (`T1190, T1059.004`)
@@ -248,6 +270,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Suspicious Scheduled Task Creation Invoking Script Engine](../detections/rules/lotl_schtasks_suspicious_persistence.yaml) (`T1053.005`)
 - **Detection:** [Remote Process Creation via WMIC](../detections/rules/lotl_wmic_remote_process_create.yaml) (`T1047`)
 - **Detection:** [Accessibility Tool Replaced With a Debugger](../detections/rules/soc_endpoint_accessibility_hijack.yaml) (`T1546.008, T1546.012`)
+- **Detection:** [High-Risk Attack Surface Reduction Rule Triggered](../detections/rules/soc_endpoint_asr_high_risk_trigger.yaml) (`T1059, T1204`)
 - **Detection:** [Browser Started With Remote Debugging to Steal Sessions](../detections/rules/soc_endpoint_browser_remote_debugging.yaml) (`T1539`)
 - **Detection:** [Named Pipe Used by a Command and Control Framework](../detections/rules/soc_endpoint_c2_named_pipe.yaml) (`T1071, T1559`)
 - **Detection:** [ClickFix: Command Pasted Into the Run Dialog](../detections/rules/soc_endpoint_clickfix_paste.yaml) (`T1204.004, T1059.001`)
@@ -255,6 +278,8 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Known Credential Theft Tool or Command](../detections/rules/soc_endpoint_credential_tool.yaml) (`T1003, T1558, T1649`)
 - **Detection:** [Cryptocurrency Miner Running](../detections/rules/soc_endpoint_cryptominer.yaml) (`T1496.001`)
 - **Detection:** [Microsoft Defender Antivirus Protection Turned Off by Command](../detections/rules/soc_endpoint_defender_disabled.yaml) (`T1685`)
+- **Detection:** [Microsoft Defender Antivirus Exclusion Added Through the Registry](../detections/rules/soc_endpoint_defender_exclusion_registry.yaml) (`T1685, T1112`)
+- **Detection:** [Exploit Guard or Controlled Folder Access Blocked Suspicious Activity](../detections/rules/soc_endpoint_defender_exploit_guard_blocked.yaml) (`T1204, T1486`)
 - **Detection:** [Microsoft Defender Disabled Through the Registry](../detections/rules/soc_endpoint_defender_policy_registry.yaml) (`T1685, T1112`)
 - **Detection:** [Tampering With Microsoft Defender Attempted](../detections/rules/soc_endpoint_defender_tamper_attempt.yaml) (`T1685`)
 - **Detection:** [Kernel Driver Loaded From a User-Writable Folder](../detections/rules/soc_endpoint_driver_from_user_folder.yaml) (`T1068`)
@@ -297,16 +322,22 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Remote Process Creation via WMIC](../detections/rules/lotl_wmic_remote_process_create.yaml) (`T1047`)
 - **Detection:** [High-Risk Cloud Sign-In Without Phishing-Resistant MFA](../detections/rules/phishing_signin_token_anomaly.yaml) (`T1078.004, T1528`)
 - **Detection:** [Kubernetes Cluster Administrator Credentials Requested](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609`)
+- **Detection:** [Azure App Service or Function App Secrets Retrieved](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001`)
+- **Detection:** [High-Severity Microsoft Defender for Cloud Alert](../detections/rules/soc_azure_defender_for_cloud_high_alert.yaml) (`T1190, T1078.004`)
 - **Detection:** [Virtual Machine Disk or Snapshot Exported](../detections/rules/soc_azure_disk_export.yaml) (`T1537, T1578.001`)
 - **Detection:** [Key Vault Access Changed or Vault Deleted](../detections/rules/soc_azure_key_vault_access_changed.yaml) (`T1555.006`)
 - **Detection:** [Bulk Reading of Key Vault Secrets](../detections/rules/soc_azure_key_vault_bulk_read.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Secret, Key or Certificate Deleted or Purged](../detections/rules/soc_azure_key_vault_secret_deleted.yaml) (`T1485`)
 - **Detection:** [Unusual Number of Virtual Machines Created](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
+- **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
+- **Detection:** [Quarantined Email or File Released in Defender for Office 365](../detections/rules/soc_email_quarantine_released.yaml) (`T1685, T1566`)
 - **Detection:** [Browser Started With Remote Debugging to Steal Sessions](../detections/rules/soc_endpoint_browser_remote_debugging.yaml) (`T1539`)
 - **Detection:** [Windows Credential Protection Weakened](../detections/rules/soc_endpoint_credential_protection_weakened.yaml) (`T1112`)
 - **Detection:** [Known Credential Theft Tool or Command](../detections/rules/soc_endpoint_credential_tool.yaml) (`T1003, T1558, T1649`)
+- **Detection:** [Microsoft Defender Failed to Remediate Detected Malware](../detections/rules/soc_endpoint_defender_remediation_failed.yaml) (`T1204.002, T1685`)
 - **Detection:** [Linux Password File Read by an Unusual Command](../detections/rules/soc_endpoint_linux_shadow_access.yaml) (`T1003.008`)
 - **Detection:** [Device Logon Brute Force Followed by Success](../detections/rules/soc_endpoint_logon_bruteforce_success.yaml) (`T1110.001`)
 - **Detection:** [Credential Theft From LSASS Blocked or Audited by Attack Surface Reduction](../detections/rules/soc_endpoint_lsass_asr_event.yaml) (`T1003.001`)
@@ -333,8 +364,12 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Email Threat Protection Policy Removed or Disabled](../detections/rules/soc_m365_email_protection_weakened.yaml) (`T1685`)
 - **Detection:** [Application Reading Many Mailboxes](../detections/rules/soc_m365_mail_items_accessed_app.yaml) (`T1114.002`)
 - **Detection:** [External Sharing Policy Changed in SharePoint](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
+- **Detection:** [Sender, Domain, URL or File Allowed in Defender Tenant Allow List](../detections/rules/soc_m365_tenant_allow_list_added.yaml) (`T1685`)
 - **Detection:** [Exchange Mail Flow Rule Created or Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
+- **Detection:** [Azure DDoS Protection Mitigation Triggered](../detections/rules/soc_network_ddos_attack_detected.yaml) (`T1498`)
+- **Detection:** [Azure Front Door Traffic From a Known Malicious Address](../detections/rules/soc_network_frontdoor_ti_ip.yaml) (`T1190, T1595.002`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
+- **Detection:** [Application Gateway Traffic From a Known Malicious Address](../detections/rules/soc_network_waf_ti_ip.yaml) (`T1190, T1595.002`)
 - **Detection:** [Non-Browser Process Accessing Browser Credential Stores](../detections/rules/waterplum_browser_credential_access.yaml) (`T1555.003`)
 - **Detection:** [Workload Identity Accessed a Sensitive Resource for the First Time](../detections/rules/workload_new_resource_access.yaml) (`T1078.004, T1550.001`)
 - **Detection:** [Service Principal Signed In From a New Network or Country](../detections/rules/workload_rare_signin_location.yaml) (`T1078.004`)
@@ -375,15 +410,20 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Kubernetes Cluster Administrator Credentials Requested](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609`)
 - **Detection:** [Cluster Administrator Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
 - **Detection:** [Interactive Command Run in a Kubernetes Pod](../detections/rules/soc_azure_aks_pod_exec.yaml) (`T1609`)
+- **Detection:** [Azure App Service or Function App Secrets Retrieved](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001`)
 - **Detection:** [Automation Runbook or Webhook Created](../detections/rules/soc_azure_automation_runbook.yaml) (`T1546, T1651`)
 - **Detection:** [Azure Backup Security Settings Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
 - **Detection:** [Azure Backup Protection Removed](../detections/rules/soc_azure_backup_deleted.yaml) (`T1490`)
+- **Detection:** [Azure DDoS Protection Plan or Policy Deleted](../detections/rules/soc_azure_ddos_protection_removed.yaml) (`T1686.001`)
+- **Detection:** [High-Severity Microsoft Defender for Cloud Alert](../detections/rules/soc_azure_defender_for_cloud_high_alert.yaml) (`T1190, T1078.004`)
 - **Detection:** [Defender for Cloud Plan or Alerting Changed](../detections/rules/soc_azure_defender_for_cloud_weakened.yaml) (`T1685`)
+- **Detection:** [Defender for Cloud JIT Access, Connector or Automation Changed](../detections/rules/soc_azure_defender_jit_or_automation_changed.yaml) (`T1685, T1133`)
 - **Detection:** [Azure Diagnostic Settings Deleted](../detections/rules/soc_azure_diagnostic_settings_deleted.yaml) (`T1685.002`)
 - **Detection:** [Virtual Machine Disk or Snapshot Exported](../detections/rules/soc_azure_disk_export.yaml) (`T1537, T1578.001`)
 - **Detection:** [Credential Added to a Managed Identity](../detections/rules/soc_azure_federated_credential_added.yaml) (`T1098.001`)
 - **Detection:** [Key Vault Access Changed or Vault Deleted](../detections/rules/soc_azure_key_vault_access_changed.yaml) (`T1555.006`)
 - **Detection:** [Bulk Reading of Key Vault Secrets](../detections/rules/soc_azure_key_vault_bulk_read.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Secret, Key or Certificate Deleted or Purged](../detections/rules/soc_azure_key_vault_secret_deleted.yaml) (`T1485`)
 - **Detection:** [Azure Resource Lock or Policy Assignment Deleted](../detections/rules/soc_azure_lock_or_policy_deleted.yaml) (`T1685`)
 - **Detection:** [Log Analytics Workspace, Table or Data Purged](../detections/rules/soc_azure_log_workspace_deleted.yaml) (`T1685.002, T1485`)
 - **Detection:** [Mass Deletion of Azure Resources](../detections/rules/soc_azure_mass_resource_deletion.yaml) (`T1485`)
@@ -391,20 +431,26 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Network Security Rule or Firewall Changed](../detections/rules/soc_azure_nsg_or_firewall_changed.yaml) (`T1686.001`)
 - **Detection:** [Owner or Access Administrator Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
 - **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685`)
+- **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Anonymous Download of Many Storage Blobs](../detections/rules/soc_azure_storage_anonymous_read.yaml) (`T1530`)
 - **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
+- **Detection:** [Mass Deletion of Azure Storage Blobs](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485`)
+- **Detection:** [Azure Storage Account Firewall or Public Access Weakened](../detections/rules/soc_azure_storage_public_access_enabled.yaml) (`T1686.001, T1530`)
 - **Detection:** [Virtual Machine Extension Added](../detections/rules/soc_azure_vm_extension_added.yaml) (`T1651, T1098`)
 - **Detection:** [Command Run on a Virtual Machine Through Azure](../detections/rules/soc_azure_vm_run_command.yaml) (`T1651`)
+- **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
 - **Detection:** [Email Bombing of One Recipient](../detections/rules/soc_email_bombing.yaml) (`T1667`)
 - **Detection:** [Impersonation or Spoofed Email Delivered](../detections/rules/soc_email_impersonation_delivered.yaml) (`T1684.001, T1684.002, T1566`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
 - **Detection:** [Mailbox Sending an Unusual Volume of External Email](../detections/rules/soc_email_outbound_burst.yaml) (`T1534`)
 - **Detection:** [Phishing or Malware Email Delivered to an Inbox](../detections/rules/soc_email_phish_delivered.yaml) (`T1566.002, T1566.001`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
+- **Detection:** [Quarantined Email or File Released in Defender for Office 365](../detections/rules/soc_email_quarantine_released.yaml) (`T1685, T1566`)
 - **Detection:** [Risky Attachment Type Delivered From an External Sender](../detections/rules/soc_email_risky_attachment_delivered.yaml) (`T1566.001`)
 - **Detection:** [External Teams Message Posing as the Help Desk](../detections/rules/soc_email_teams_external_helpdesk.yaml) (`T1566.003, T1684.001`)
 - **Detection:** [Malicious Email Could Not Be Removed After Delivery](../detections/rules/soc_email_zap_failed.yaml) (`T1566`)
 - **Detection:** [Accessibility Tool Replaced With a Debugger](../detections/rules/soc_endpoint_accessibility_hijack.yaml) (`T1546.008, T1546.012`)
+- **Detection:** [High-Risk Attack Surface Reduction Rule Triggered](../detections/rules/soc_endpoint_asr_high_risk_trigger.yaml) (`T1059, T1204`)
 - **Detection:** [Browser Started With Remote Debugging to Steal Sessions](../detections/rules/soc_endpoint_browser_remote_debugging.yaml) (`T1539`)
 - **Detection:** [Named Pipe Used by a Command and Control Framework](../detections/rules/soc_endpoint_c2_named_pipe.yaml) (`T1071, T1559`)
 - **Detection:** [ClickFix: Command Pasted Into the Run Dialog](../detections/rules/soc_endpoint_clickfix_paste.yaml) (`T1204.004, T1059.001`)
@@ -413,7 +459,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Known Credential Theft Tool or Command](../detections/rules/soc_endpoint_credential_tool.yaml) (`T1003, T1558, T1649`)
 - **Detection:** [Cryptocurrency Miner Running](../detections/rules/soc_endpoint_cryptominer.yaml) (`T1496.001`)
 - **Detection:** [Microsoft Defender Antivirus Protection Turned Off by Command](../detections/rules/soc_endpoint_defender_disabled.yaml) (`T1685`)
+- **Detection:** [Microsoft Defender Antivirus Exclusion Added Through the Registry](../detections/rules/soc_endpoint_defender_exclusion_registry.yaml) (`T1685, T1112`)
+- **Detection:** [Exploit Guard or Controlled Folder Access Blocked Suspicious Activity](../detections/rules/soc_endpoint_defender_exploit_guard_blocked.yaml) (`T1204, T1486`)
 - **Detection:** [Microsoft Defender Disabled Through the Registry](../detections/rules/soc_endpoint_defender_policy_registry.yaml) (`T1685, T1112`)
+- **Detection:** [Microsoft Defender Failed to Remediate Detected Malware](../detections/rules/soc_endpoint_defender_remediation_failed.yaml) (`T1204.002, T1685`)
 - **Detection:** [Tampering With Microsoft Defender Attempted](../detections/rules/soc_endpoint_defender_tamper_attempt.yaml) (`T1685`)
 - **Detection:** [Burst of Reconnaissance Commands on One Device](../detections/rules/soc_endpoint_discovery_burst.yaml) (`T1087.002, T1069.002, T1482, T1033`)
 - **Detection:** [Kernel Driver Loaded From a User-Writable Folder](../detections/rules/soc_endpoint_driver_from_user_folder.yaml) (`T1068`)
@@ -505,15 +554,23 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Mass Download From SharePoint or OneDrive](../detections/rules/soc_m365_mass_download.yaml) (`T1530, T1213.002`)
 - **Detection:** [External Sharing Policy Changed in SharePoint](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
 - **Detection:** [SharePoint Site Collection Administrator Added](../detections/rules/soc_m365_site_admin_added.yaml) (`T1098.003`)
+- **Detection:** [Sender, Domain, URL or File Allowed in Defender Tenant Allow List](../detections/rules/soc_m365_tenant_allow_list_added.yaml) (`T1685`)
 - **Detection:** [Exchange Mail Flow Rule Created or Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
 - **Detection:** [Azure Firewall Intrusion Detection High-Severity Match](../detections/rules/soc_network_azure_firewall_idps.yaml) (`T1190, T1071`)
 - **Detection:** [Azure Firewall Matched Threat Intelligence](../detections/rules/soc_network_azure_firewall_threat_intel.yaml) (`T1071`)
+- **Detection:** [Azure DDoS Protection Mitigation Triggered](../detections/rules/soc_network_ddos_attack_detected.yaml) (`T1498`)
 - **Detection:** [Possible DNS Tunnelling](../detections/rules/soc_network_dns_tunnel.yaml) (`T1071.004, T1048`)
+- **Detection:** [Azure Front Door Traffic From a Known Malicious Address](../detections/rules/soc_network_frontdoor_ti_ip.yaml) (`T1190, T1595.002`)
+- **Detection:** [Azure Front Door Web Application Attack From One Address](../detections/rules/soc_network_frontdoor_waf_attack_burst.yaml) (`T1190, T1595.002`)
+- **Detection:** [Azure Front Door WAF Matched Critical Exploit Without Blocking](../detections/rules/soc_network_frontdoor_waf_unblocked_exploit.yaml) (`T1190`)
+- **Detection:** [Web Reconnaissance or Path Probing Through Azure Front Door](../detections/rules/soc_network_frontdoor_web_scan.yaml) (`T1595.002, T1595.003`)
 - **Detection:** [Linux User Created or Given Administrator Rights](../detections/rules/soc_network_linux_privileged_user.yaml) (`T1136.001, T1098.007`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [DNS Lookup of a Known Malicious Domain](../detections/rules/soc_network_ti_dns_domain.yaml) (`T1071.004`)
 - **Detection:** [Device Connected to a Known Malicious Address](../detections/rules/soc_network_ti_endpoint_ip.yaml) (`T1071`)
 - **Detection:** [Web Application Attack From One Address](../detections/rules/soc_network_waf_attack_burst.yaml) (`T1190, T1595.002`)
+- **Detection:** [Application Gateway Traffic From a Known Malicious Address](../detections/rules/soc_network_waf_ti_ip.yaml) (`T1190, T1595.002`)
+- **Detection:** [Application Gateway WAF Matched Critical Exploit Without Blocking](../detections/rules/soc_network_waf_unblocked_exploit.yaml) (`T1190`)
 - **Detection:** [Non-Browser Process Accessing Browser Credential Stores](../detections/rules/waterplum_browser_credential_access.yaml) (`T1555.003`)
 - **Detection:** [Suspicious Node.js or Python Developer Runtime Spawning Obfuscated Shell](../detections/rules/waterplum_dev_node_python_c2_spawn.yaml) (`T1059.007, T1059.006`)
 - **Detection:** [PHP Runtime Spawning Interactive Shell or Download Utility](../detections/rules/web_php_cgi_child_shell.yaml) (`T1190, T1059.004`)
@@ -584,6 +641,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Backup Security Settings Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
 - **Detection:** [Azure Backup Protection Removed](../detections/rules/soc_azure_backup_deleted.yaml) (`T1490`)
 - **Detection:** [Mass Deletion of Azure Resources](../detections/rules/soc_azure_mass_resource_deletion.yaml) (`T1485`)
+- **Detection:** [Mass Deletion of Azure Storage Blobs](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485`)
 - **Detection:** [Ransom Note Written to Many Folders](../detections/rules/soc_endpoint_ransom_note.yaml) (`T1486`)
 - **Detection:** [Ransomware: Many Files Renamed by One Process](../detections/rules/soc_endpoint_ransomware_mass_rename.yaml) (`T1486`)
 - **Detection:** [System Recovery Disabled With Bcdedit or Wbadmin](../detections/rules/soc_endpoint_recovery_disabled.yaml) (`T1490`)
@@ -644,8 +702,12 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 #### `ISM-2185`: Rapid mitigation and remediation of exploited vulnerabilities in exposed assets
 
 - **Detection:** [Web Server Process Spawning Command Shell (Web Shell Follow-On)](../detections/rules/edge_citrix_webshell_followup.yaml) (`T1190, T1505.003`)
+- **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
 - **Detection:** [Azure Firewall Intrusion Detection High-Severity Match](../detections/rules/soc_network_azure_firewall_idps.yaml) (`T1190, T1071`)
+- **Detection:** [Azure Front Door Web Application Attack From One Address](../detections/rules/soc_network_frontdoor_waf_attack_burst.yaml) (`T1190, T1595.002`)
+- **Detection:** [Azure Front Door WAF Matched Critical Exploit Without Blocking](../detections/rules/soc_network_frontdoor_waf_unblocked_exploit.yaml) (`T1190`)
 - **Detection:** [Web Application Attack From One Address](../detections/rules/soc_network_waf_attack_burst.yaml) (`T1190, T1595.002`)
+- **Detection:** [Application Gateway WAF Matched Critical Exploit Without Blocking](../detections/rules/soc_network_waf_unblocked_exploit.yaml) (`T1190`)
 - **Detection:** [PHP Runtime Spawning Interactive Shell or Download Utility](../detections/rules/web_php_cgi_child_shell.yaml) (`T1190, T1059.004`)
 - **Detection:** [Suspicious PHP Web Shell Script Dropped into Webroot](../detections/rules/web_php_suspicious_file_drop.yaml) (`T1505.003`)
 - **Hunting:** [AI Threats Machine-Speed Web Request Bursts and ARTEX User Agents](../hunting/ai-threats/ai_hunt_web_request_bursts.yaml) (`T1595.002, T1595.003`)
@@ -689,7 +751,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1053.003` | Cron | execution, persistence, privilege-escalation | 1 |
 | `T1053.005` | Scheduled Task | execution, persistence, privilege-escalation | 1 |
 | `T1056.002` | GUI Input Capture | collection, credential-access | 1 |
-| `T1059` | Command and Scripting Interpreter | execution | 2 |
+| `T1059` | Command and Scripting Interpreter | execution | 3 |
 | `T1059.001` | PowerShell | execution | 4 |
 | `T1059.002` | AppleScript | execution | 1 |
 | `T1059.004` | Unix Shell | execution | 3 |
@@ -701,7 +763,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1071` | Application Layer Protocol | command-and-control | 4 |
 | `T1071.004` | DNS | command-and-control | 2 |
 | `T1078` | Valid Accounts | initial-access, persistence, privilege-escalation, stealth | 2 |
-| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 23 |
+| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 24 |
 | `T1080` | Taint Shared Content | lateral-movement | 1 |
 | `T1087.002` | Domain Account | discovery | 1 |
 | `T1087.004` | Cloud Account | discovery | 2 |
@@ -720,17 +782,17 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1110.001` | Password Guessing | credential-access | 4 |
 | `T1110.003` | Password Spraying | credential-access | 2 |
 | `T1110.004` | Credential Stuffing | credential-access | 2 |
-| `T1112` | Modify Registry | defense-impairment, persistence | 4 |
+| `T1112` | Modify Registry | defense-impairment, persistence | 5 |
 | `T1114.002` | Remote Email Collection | collection | 2 |
 | `T1114.003` | Email Forwarding Rule | collection | 2 |
-| `T1133` | External Remote Services | initial-access, persistence | 1 |
+| `T1133` | External Remote Services | initial-access, persistence | 2 |
 | `T1136.001` | Local Account | persistence | 1 |
 | `T1136.003` | Cloud Account | persistence | 1 |
-| `T1190` | Exploit Public-Facing Application | initial-access | 5 |
+| `T1190` | Exploit Public-Facing Application | initial-access | 11 |
 | `T1197` | BITS Jobs | execution, persistence, stealth | 1 |
-| `T1204` | User Execution | execution | 2 |
+| `T1204` | User Execution | execution | 4 |
 | `T1204.001` | Malicious Link | execution | 1 |
-| `T1204.002` | Malicious File | execution | 3 |
+| `T1204.002` | Malicious File | execution | 4 |
 | `T1204.004` | Malicious Copy and Paste | execution | 1 |
 | `T1213` | Data from Information Repositories | collection | 2 |
 | `T1213.002` | Sharepoint | collection | 1 |
@@ -741,15 +803,16 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1219` | Remote Access Tools | command-and-control | 1 |
 | `T1482` | Domain Trust Discovery | discovery | 1 |
 | `T1484.002` | Trust Modification | defense-impairment, privilege-escalation | 2 |
-| `T1485` | Data Destruction | impact | 3 |
-| `T1486` | Data Encrypted for Impact | impact | 2 |
+| `T1485` | Data Destruction | impact | 5 |
+| `T1486` | Data Encrypted for Impact | impact | 3 |
 | `T1489` | Service Stop | impact | 1 |
 | `T1490` | Inhibit System Recovery | impact | 4 |
 | `T1496.001` | Compute Hijacking | impact | 2 |
+| `T1498` | Network Denial of Service | impact | 1 |
 | `T1505.003` | Web Shell | persistence | 4 |
 | `T1526` | Cloud Service Discovery | discovery | 1 |
 | `T1528` | Steal Application Access Token | credential-access | 4 |
-| `T1530` | Data from Cloud Storage | collection | 2 |
+| `T1530` | Data from Cloud Storage | collection | 3 |
 | `T1531` | Account Access Removal | impact | 2 |
 | `T1534` | Internal Spearphishing | lateral-movement | 2 |
 | `T1537` | Transfer Data to Cloud Account | exfiltration | 1 |
@@ -764,7 +827,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1548.002` | Bypass User Account Control | privilege-escalation | 1 |
 | `T1550.001` | Application Access Token | lateral-movement | 2 |
 | `T1552` | Unsecured Credentials | credential-access | 2 |
-| `T1552.001` | Credentials In Files | credential-access | 1 |
+| `T1552.001` | Credentials In Files | credential-access | 2 |
 | `T1552.004` | Private Keys | credential-access | 1 |
 | `T1552.007` | Container API | credential-access | 1 |
 | `T1555.003` | Credentials from Web Browsers | credential-access | 1 |
@@ -776,7 +839,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1559` | Inter-Process Communication | execution | 1 |
 | `T1560.001` | Archive via Utility | collection | 1 |
 | `T1564.008` | Email Hiding Rules | stealth | 1 |
-| `T1566` | Phishing | initial-access | 2 |
+| `T1566` | Phishing | initial-access | 3 |
 | `T1566.001` | Spearphishing Attachment | initial-access | 3 |
 | `T1566.002` | Spearphishing Link | initial-access | 4 |
 | `T1566.003` | Spearphishing via Service | initial-access | 1 |
@@ -787,8 +850,8 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1572` | Protocol Tunneling | command-and-control | 2 |
 | `T1578.001` | Create Snapshot | defense-impairment | 1 |
 | `T1578.002` | Create Cloud Instance | defense-impairment | 1 |
-| `T1595.002` | Vulnerability Scanning | reconnaissance | 2 |
-| `T1595.003` | Wordlist Scanning | reconnaissance | 1 |
+| `T1595.002` | Vulnerability Scanning | reconnaissance | 6 |
+| `T1595.003` | Wordlist Scanning | reconnaissance | 2 |
 | `T1609` | Container Administration Command | execution | 2 |
 | `T1621` | Multi-Factor Authentication Request Generation | credential-access | 2 |
 | `T1649` | Steal or Forge Authentication Certificates | credential-access | 1 |
@@ -796,9 +859,9 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1667` | Email Bombing | impact | 1 |
 | `T1684.001` | Impersonation | stealth | 2 |
 | `T1684.002` | Email Spoofing | stealth | 1 |
-| `T1685` | Disable or Modify Tools | defense-impairment | 12 |
+| `T1685` | Disable or Modify Tools | defense-impairment | 17 |
 | `T1685.001` | Disable or Modify Windows Event Log | defense-impairment | 1 |
-| `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 7 |
+| `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 8 |
 | `T1685.005` | Clear Windows Event Logs | defense-impairment | 2 |
-| `T1686.001` | Cloud Firewall | defense-impairment | 1 |
+| `T1686.001` | Cloud Firewall | defense-impairment | 5 |
 | `T1686.003` | Windows Host Firewall | defense-impairment | 1 |

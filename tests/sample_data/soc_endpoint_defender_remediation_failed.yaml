@@ -1,0 +1,40 @@
+rule: detections/rules/soc_endpoint_defender_remediation_failed.yaml
+table: DeviceEvents
+positive_cases:
+  - name: Antivirus detection was not remediated
+    rows:
+      - Timestamp: '2026-12-01T03:05:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d2
+        DeviceName: srv-au-01.example.local
+        ActionType: AntivirusDetection
+        InitiatingProcessAccountName: svc-app
+        FileName: payload.dll
+        FolderPath: C:\ProgramData\App\payload.dll
+        SHA256: 0000000000000000000000000000000000000000000000000000000000000001
+        AdditionalFields: '{"ThreatName":"Trojan:Win32/Example","WasRemediated":false}'
+        ReportId: 5101
+  - name: Antivirus malware action failed event
+    rows:
+      - Timestamp: '2026-12-01T03:06:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d2
+        DeviceName: srv-au-01.example.local
+        ActionType: AntivirusMalwareActionFailed
+        InitiatingProcessAccountName: SYSTEM
+        FileName: payload.dll
+        FolderPath: C:\ProgramData\App\payload.dll
+        SHA256: 0000000000000000000000000000000000000000000000000000000000000001
+        AdditionalFields: '{"ThreatName":"Trojan:Win32/Example"}'
+        ReportId: 5102
+negative_cases:
+  - name: Antivirus detection was successfully remediated
+    rows:
+      - Timestamp: '2026-12-01T03:05:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d2
+        DeviceName: srv-au-01.example.local
+        ActionType: AntivirusDetection
+        InitiatingProcessAccountName: jcitizen
+        FileName: eicar.com
+        FolderPath: C:\Users\jcitizen\Downloads\eicar.com
+        SHA256: 0000000000000000000000000000000000000000000000000000000000000002
+        AdditionalFields: '{"ThreatName":"Virus:DOS/EICAR_Test_File","WasRemediated":true}'
+        ReportId: 5103

@@ -1,0 +1,54 @@
+id: 4b949f0a-23bb-5b41-beba-012bf1c98c94
+name: Sender, Domain, URL or File Allowed in Defender Tenant Allow List
+description: Detects entries added to the Microsoft Defender for Office 365 Tenant Allow/Block
+  List to allow domains, senders, URLs, files or spoofed senders.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - CloudAppEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - CloudAppEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: AccountObjectId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+defender_xdr:
+  recommended_actions: Verify the allow entry with the administrator who created it and remove
+    unauthorised entries immediately.
+query: |
+  CloudAppEvents
+  | where ActionType in ("New-TenantAllowBlockListItems", "New-TenantAllowBlockListSpoofItems")
+  | extend Details = tostring(RawEventData)
+  | where Details has "Allow" or ActionType == "New-TenantAllowBlockListSpoofItems"
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
+false_positives:
+  - Approved temporary allow entries for false-positive submissions or authorised phishing
+    simulations.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://learn.microsoft.com/en-us/defender-office-365/tenant-allow-block-list-about
+  - https://attack.mitre.org/techniques/T1685/

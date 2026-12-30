@@ -1,0 +1,59 @@
+rule: detections/rules/soc_network_frontdoor_ti_ip.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Active threat intelligence address received HTTP 200 through Front Door
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          Category: FrontDoorAccessLog
+          clientIP_s: 203.0.113.201
+          backendHostname_s: app-origin.example.com.au
+          httpStatusCode_s: '200'
+          requestUri_s: https://portal.example.com.au/admin
+          userAgent_s: curl/8.4.0
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-28T03:00:00Z'
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.201
+          IsActive: true
+          IsDeleted: false
+          Confidence: 85
+          Id: ti-fd-1
+negative_cases:
+  - name: Request from malicious address was blocked with HTTP 403
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          Category: FrontDoorAccessLog
+          clientIP_s: 203.0.113.201
+          backendHostname_s: app-origin.example.com.au
+          httpStatusCode_s: '403'
+          requestUri_s: https://portal.example.com.au/admin
+          userAgent_s: curl/8.4.0
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-28T03:00:00Z'
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.201
+          IsActive: true
+          IsDeleted: false
+          Confidence: 85
+          Id: ti-fd-1
+  - name: Indicator has expired
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          Category: FrontDoorAccessLog
+          clientIP_s: 203.0.113.201
+          backendHostname_s: app-origin.example.com.au
+          httpStatusCode_s: '200'
+          requestUri_s: https://portal.example.com.au/admin
+          userAgent_s: curl/8.4.0
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-28T03:00:00Z'
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.201
+          IsActive: true
+          IsDeleted: false
+          Confidence: 85
+          Id: ti-fd-1
+          ValidUntil: '2026-11-30T00:00:00Z'

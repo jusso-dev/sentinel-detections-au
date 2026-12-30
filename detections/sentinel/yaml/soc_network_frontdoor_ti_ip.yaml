@@ -1,0 +1,66 @@
+id: 797c1fb4-a015-5983-b464-5b868ce1837f
+name: Azure Front Door Traffic From a Known Malicious Address
+description: 'Detects a client address in threat intelligence receiving successful or redirect responses
+  through Azure Front Door. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Reconnaissance
+relevantTechniques:
+- T1190
+- T1595.002
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated >= ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "network-traffic:src_ref.value", "network-traffic:dst_ref.value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by
+  Id
+
+  | where IsActive == true and IsDeleted != true and Confidence >= 50
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize Confidence = max(Confidence), IndicatorIds = make_set(Id, 10) by ClientIp = tolower(ObservableValue);
+
+  AzureDiagnostics
+
+  | where TimeGenerated >= ago(1h)
+
+  | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
+
+  | where toint(httpStatusCode_s) >= 200 and toint(httpStatusCode_s) < 400 and isnotempty(clientIP_s)
+
+  | extend ClientIp = tolower(clientIP_s)
+
+  | join kind=inner Indicators on ClientIp
+
+  | summarize Requests = count(), StatusCodes = make_set(httpStatusCode_s, 10), Uris = make_set(requestUri_s,
+  20), UserAgents = make_set(userAgent_s, 5), Confidence = max(Confidence), IndicatorIds = take_any(IndicatorIds),
+  LastSeen = max(TimeGenerated) by ClientIp, BackendHostname = backendHostname_s
+
+  | project TimeGenerated = LastSeen, ClientIp, BackendHostname, Requests, StatusCodes, Uris, UserAgents,
+  Confidence, IndicatorIds
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WAF
+  dataTypes:
+  - AzureDiagnostics
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientIp

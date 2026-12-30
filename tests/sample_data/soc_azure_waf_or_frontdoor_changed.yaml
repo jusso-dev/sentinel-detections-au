@@ -1,0 +1,48 @@
+rule: detections/rules/soc_azure_waf_or_frontdoor_changed.yaml
+table: AzureActivity
+positive_cases:
+  - name: Front Door WAF policy modified successfully
+    rows:
+      - TimeGenerated: '2026-12-01T03:25:00Z'
+        OperationNameValue: Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write
+        ActivityStatusValue: Success
+        Caller: admin@example.com.au
+        CallerIpAddress: 198.51.100.40
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-edge
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/fd-waf-prod
+        CorrelationId: 00000000-0000-0000-0000-000000000001
+  - name: Front Door security policy deleted
+    rows:
+      - TimeGenerated: '2026-12-01T03:26:00Z'
+        OperationNameValue: Microsoft.Cdn/profiles/securityPolicies/delete
+        ActivityStatusValue: Succeeded
+        Caller: admin@example.com.au
+        CallerIpAddress: 198.51.100.40
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-edge
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod/securityPolicies/waf-link
+        CorrelationId: 00000000-0000-0000-0000-000000000002
+negative_cases:
+  - name: Failed WAF policy update
+    rows:
+      - TimeGenerated: '2026-12-01T03:25:00Z'
+        OperationNameValue: Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write
+        ActivityStatusValue: Failed
+        Caller: user@example.com.au
+        CallerIpAddress: 198.51.100.41
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-edge
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/fd-waf-prod
+        CorrelationId: 00000000-0000-0000-0000-000000000003
+  - name: Unrelated resource read
+    rows:
+      - TimeGenerated: '2026-12-01T03:25:00Z'
+        OperationNameValue: Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/read
+        ActivityStatusValue: Success
+        Caller: reader@example.com.au
+        CallerIpAddress: 198.51.100.42
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-edge
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/fd-waf-prod
+        CorrelationId: 00000000-0000-0000-0000-000000000004

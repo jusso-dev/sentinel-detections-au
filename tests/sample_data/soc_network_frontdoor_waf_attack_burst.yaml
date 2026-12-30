@@ -1,0 +1,115 @@
+rule: detections/rules/soc_network_frontdoor_waf_attack_burst.yaml
+table: AzureDiagnostics
+positive_cases:
+  - name: Five rules triggered across twenty-five Front Door requests
+    rows:
+      - _repeat: 5
+        TimeGenerated: '2026-12-01T03:00:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: Block
+        ruleName_s: DefaultRuleSet-1.0-SQLI-942100
+        requestUri_s: https://portal.example.com.au/login
+        trackingReference_s: ref-0-{i}
+        policyMode_s: Prevention
+      - _repeat: 5
+        TimeGenerated: '2026-12-01T03:01:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: Block
+        ruleName_s: DefaultRuleSet-1.0-SQLI-942110
+        requestUri_s: https://portal.example.com.au/login
+        trackingReference_s: ref-1-{i}
+        policyMode_s: Prevention
+      - _repeat: 5
+        TimeGenerated: '2026-12-01T03:02:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: Block
+        ruleName_s: DefaultRuleSet-1.0-XSS-941100
+        requestUri_s: https://portal.example.com.au/search
+        trackingReference_s: ref-2-{i}
+        policyMode_s: Prevention
+      - _repeat: 5
+        TimeGenerated: '2026-12-01T03:03:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: Block
+        ruleName_s: DefaultRuleSet-1.0-LFI-930100
+        requestUri_s: https://portal.example.com.au/files
+        trackingReference_s: ref-3-{i}
+        policyMode_s: Prevention
+      - _repeat: 5
+        TimeGenerated: '2026-12-01T03:04:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: Log
+        ruleName_s: DefaultRuleSet-1.0-RCE-932100
+        requestUri_s: https://portal.example.com.au/api
+        trackingReference_s: ref-4-{i}
+        policyMode_s: Detection
+negative_cases:
+  - name: Only one rule triggered
+    rows:
+      - _repeat: 25
+        TimeGenerated: '2026-12-01T03:00:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: Block
+        ruleName_s: DefaultRuleSet-1.0-SQLI-942100
+        requestUri_s: https://portal.example.com.au/login
+        trackingReference_s: ref-0-{i}
+        policyMode_s: Prevention
+  - name: Many rules triggered by one request
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: AnomalyScoring
+        ruleName_s: DefaultRuleSet-1.0-SQLI-942100
+        requestUri_s: https://portal.example.com.au/login
+        trackingReference_s: ref-single
+        policyMode_s: Prevention
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: AnomalyScoring
+        ruleName_s: DefaultRuleSet-1.0-SQLI-942110
+        requestUri_s: https://portal.example.com.au/login
+        trackingReference_s: ref-single
+        policyMode_s: Prevention
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: AnomalyScoring
+        ruleName_s: DefaultRuleSet-1.0-XSS-941100
+        requestUri_s: https://portal.example.com.au/login
+        trackingReference_s: ref-single
+        policyMode_s: Prevention
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: AnomalyScoring
+        ruleName_s: DefaultRuleSet-1.0-LFI-930100
+        requestUri_s: https://portal.example.com.au/login
+        trackingReference_s: ref-single
+        policyMode_s: Prevention
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Category: FrontDoorWebApplicationFirewallLog
+        clientIP_s: 203.0.113.81
+        host_s: portal.example.com.au
+        action_s: Block
+        ruleName_s: DefaultRuleSet-1.0-RCE-932100
+        requestUri_s: https://portal.example.com.au/login
+        trackingReference_s: ref-single
+        policyMode_s: Prevention

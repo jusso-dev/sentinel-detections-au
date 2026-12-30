@@ -1,0 +1,45 @@
+id: fbc2f110-2829-5c9b-912a-9e644df5a434
+name: Defender for Cloud JIT Access, Connector or Automation Changed
+description: 'Detects initiation or modification of Defender for Cloud Just-In-Time virtual machine access
+  policies, deletion of security automations or connectors, or changes to security settings. ISM controls:
+  ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- InitialAccess
+relevantTechniques:
+- T1562.001
+- T1133
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Security/locations/jitNetworkAccessPolicies/initiate/action",
+  "Microsoft.Security/locations/jitNetworkAccessPolicies/write", "Microsoft.Security/locations/jitNetworkAccessPolicies/delete",
+  "Microsoft.Security/automations/delete", "Microsoft.Security/securityConnectors/delete", "Microsoft.Security/settings/write")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

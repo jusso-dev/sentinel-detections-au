@@ -1,0 +1,42 @@
+id: 68a02f6d-09d0-5265-a033-e901d3312fe0
+name: Azure DDoS Protection Mitigation Triggered
+description: Detects Azure DDoS Protection starting mitigation for a protected public IP address.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: production
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1498
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AzureDiagnostics
+required_data_connectors:
+  - connector_id: AzureDDOS
+    data_types:
+      - AzureDiagnostics
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PublicIp
+query: |
+  AzureDiagnostics
+  | where Category == "DDoSProtectionNotifications"
+  | where type_s =~ "MitigationStarted" or Message has_any ("under DDoS attack", "mitigation started")
+  | project TimeGenerated, Resource, ResourceId, SubscriptionId, PublicIp = publicIpAddress_s, NotificationType = type_s, Message
+false_positives:
+  - Authorised DDoS simulation tests using an approved testing partner.
+references:
+  - https://learn.microsoft.com/en-us/azure/ddos-protection/diagnostic-logging
+  - https://attack.mitre.org/techniques/T1498/

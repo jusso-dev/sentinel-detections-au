@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/52e1ed32-f3db-550e-8d0e-ab1065765bae')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/52e1ed32-f3db-550e-8d0e-ab1065765bae')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure WAF Policy or Front Door Configuration Changed or Deleted",
+        "description": "Detects changes to or deletion of Azure Front Door profiles, security policies, routes, origins, Application Gateways or Web Application Firewall policies. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write\", \"Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/delete\", \"Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/write\", \"Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/delete\", \"Microsoft.Cdn/profiles/securityPolicies/write\", \"Microsoft.Cdn/profiles/securityPolicies/delete\", \"Microsoft.Cdn/profiles/afdEndpoints/routes/write\", \"Microsoft.Cdn/profiles/afdEndpoints/routes/delete\", \"Microsoft.Cdn/profiles/originGroups/origins/write\", \"Microsoft.Cdn/profiles/delete\", \"Microsoft.Network/frontDoors/write\", \"Microsoft.Network/frontDoors/delete\", \"Microsoft.Network/applicationGateways/write\", \"Microsoft.Network/applicationGateways/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1562.007"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

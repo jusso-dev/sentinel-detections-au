@@ -1,0 +1,71 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/a4c2a5e1-d24e-582f-8f50-159f05a84946')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/a4c2a5e1-d24e-582f-8f50-159f05a84946')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Front Door Web Application Attack From One Address",
+        "description": "Detects one address triggering five or more different Azure Front Door web application firewall rules across twenty or more requests in an hour. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "AzureDiagnostics\n| where Category in~ (\"FrontDoorWebApplicationFirewallLog\", \"FrontdoorWebApplicationFirewallLog\")\n| where action_s in~ (\"Block\", \"Log\", \"AnomalyScoring\", \"Redirect\")\n| summarize Rules = dcount(ruleName_s), Requests = dcount(trackingReference_s), NotBlocked = dcountif(trackingReference_s, action_s !in~ (\"Block\", \"Redirect\")), RuleNames = make_set(ruleName_s, 15), Uris = make_set(requestUri_s, 25), PolicyModes = make_set(policyMode_s, 5), LastSeen = max(TimeGenerated) by ClientIp = clientIP_s, Hostname = host_s\n| where Rules >= 5 and Requests >= 20\n| project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, PolicyModes, RuleNames, Uris",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Reconnaissance"
+        ],
+        "techniques": [
+          "T1190",
+          "T1595"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1595.002"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIp"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

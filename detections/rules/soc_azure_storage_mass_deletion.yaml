@@ -1,0 +1,45 @@
+id: f6ea009b-0453-5519-bf2b-bae9b000af99
+name: Mass Deletion of Azure Storage Blobs
+description: Detects one address deleting fifty or more distinct blobs or containers from an Azure
+  Storage account within an hour.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1485
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1511
+tables:
+  - StorageBlobLogs
+required_data_connectors:
+  - connector_id: AzureStorageAccount
+    data_types:
+      - StorageBlobLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+query: |
+  StorageBlobLogs
+  | where OperationName in ("DeleteBlob", "DeleteContainer")
+  | where StatusCode in ("200", "202")
+  | summarize DeletedItems = dcount(Uri), SampleUris = make_set(Uri, 25), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress, AuthenticationType, UserAgentHeader
+  | where DeletedItems >= 50
+  | project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, AuthenticationType, UserAgentHeader, DeletedItems, SampleUris
+false_positives:
+  - Lifecycle cleanup jobs and temporary build artefact pruning.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagebloblogs
+  - https://attack.mitre.org/techniques/T1485/

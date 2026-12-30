@@ -1,0 +1,42 @@
+id: 00a5c996-0a6a-5788-adca-24b5920138b2
+name: Quarantined Email or File Released in Defender for Office 365
+description: 'Detects an account releasing a quarantined email or file in Microsoft Defender for Office
+  365 back to users. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- InitialAccess
+relevantTechniques:
+- T1562.001
+- T1566
+query: 'CloudAppEvents
+
+  | where ActionType in ("Release-QuarantineMessage", "QuarantineReleaseMessage", "QuarantineReleaseFile")
+
+  | extend Details = tostring(RawEventData)
+
+  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress,
+  CountryCode, ObjectName, Details
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - CloudAppEvents
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: AccountObjectId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress

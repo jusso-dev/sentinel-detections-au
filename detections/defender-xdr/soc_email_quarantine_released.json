@@ -1,0 +1,54 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "00a5c996-0a6a-5788-adca-24b5920138b2",
+  "displayName": "Quarantined Email or File Released in Defender for Office 365",
+  "description": "Detects an account releasing a quarantined email or file in Microsoft Defender for Office 365 back to users. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "CloudAppEvents\n| where ActionType in (\"Release-QuarantineMessage\", \"QuarantineReleaseMessage\", \"QuarantineReleaseFile\")\n| extend Details = tostring(RawEventData)\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Quarantined Email or File Released in Defender for Office 365",
+      "description": "Detects an account releasing a quarantined email or file in Microsoft Defender for Office 365 back to users. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+      "severity": "medium",
+      "recommendedActions": "Confirm the released message or file was verified benign by the SOC and remove it from mailboxes or SharePoint if it was released in error (ISM controls: ISM-0580, ISM-1405, ISM-1228).",
+      "tactics": [
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "InitialAccess",
+          "techniques": [
+            {
+              "technique": "T1566"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId"
+          }
+        ],
+        "ips": [
+          {
+            "addressColumn": "IPAddress"
+          }
+        ]
+      }
+    }
+  }
+}

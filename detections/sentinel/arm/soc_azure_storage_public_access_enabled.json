@@ -1,0 +1,80 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/faf2496e-3a6b-5f5e-9670-19ab5a0419df')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/faf2496e-3a6b-5f5e-9670-19ab5a0419df')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Storage Account Firewall or Public Access Weakened",
+        "description": "Detects Azure Storage account or container updates that allow public blob access or set the storage network firewall default action to Allow. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Storage/storageAccounts/write\", \"Microsoft.Storage/storageAccounts/blobServices/containers/write\", \"Microsoft.Storage/storageAccounts/networkRuleSets/write\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| extend RequestBody = tostring(parse_json(Properties).requestbody), PropsText = tostring(Properties)\n| extend SearchText = iff(isnotempty(RequestBody), RequestBody, PropsText)\n| where SearchText matches regex \"(?i)\\\"allowBlobPublicAccess\\\"\\\\s*:\\\\s*true\" or SearchText matches regex \"(?i)\\\"publicAccess\\\"\\\\s*:\\\\s*\\\"(?:Blob|Container)\\\"\" or SearchText matches regex \"(?i)\\\"defaultAction\\\"\\\\s*:\\\\s*\\\"Allow\\\"\"\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Collection"
+        ],
+        "techniques": [
+          "T1562",
+          "T1530"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1562.007"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

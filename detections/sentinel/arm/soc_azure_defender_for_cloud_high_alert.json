@@ -1,0 +1,59 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/530cd2bd-8e93-5ae5-8b1b-3f93eb3ad149')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/530cd2bd-8e93-5ae5-8b1b-3f93eb3ad149')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "High-Severity Microsoft Defender for Cloud Alert",
+        "description": "Detects active high-severity alerts raised by Microsoft Defender for Cloud across Azure resources such as storage, Key Vault, App Service, SQL, Kubernetes and virtual machines. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": true,
+        "query": "SecurityAlert\n| where ProductName in~ (\"Azure Security Center\", \"Microsoft Defender for Cloud\") or ProviderName in~ (\"ASI Scheduled Alerts\", \"Microsoft Defender for Cloud\")\n| where AlertSeverity =~ \"High\" and Status !in~ (\"Dismissed\", \"Resolved\")\n| summarize arg_max(TimeGenerated, DisplayName, AlertName, AlertSeverity, Status, ProductName, ProductComponentName, CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink) by SystemAlertId\n| project TimeGenerated, SystemAlertId, DisplayName, AlertName, AlertSeverity, Status, ProductName, ProductComponentName, CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1190",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ]
+      }
+    }
+  ]
+}

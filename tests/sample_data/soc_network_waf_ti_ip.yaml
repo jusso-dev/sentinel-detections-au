@@ -1,0 +1,55 @@
+rule: detections/rules/soc_network_waf_ti_ip.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Active threat intelligence address received HTTP 200 from Application Gateway
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:35:00Z'
+          ClientIp: 203.0.113.202
+          Host: www.example.com.au
+          HttpStatus: 200
+          RequestUri: /api/v1/users
+          UserAgent: python-requests/2.31.0
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-29T03:00:00Z'
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.202
+          IsActive: true
+          IsDeleted: false
+          Confidence: 80
+          Id: ti-agw-1
+negative_cases:
+  - name: Request from malicious address was blocked with HTTP 403
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:35:00Z'
+          ClientIp: 203.0.113.202
+          Host: www.example.com.au
+          HttpStatus: 403
+          RequestUri: /api/v1/users
+          UserAgent: python-requests/2.31.0
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-29T03:00:00Z'
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.202
+          IsActive: true
+          IsDeleted: false
+          Confidence: 80
+          Id: ti-agw-1
+  - name: Low confidence indicator ignored
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:35:00Z'
+          ClientIp: 203.0.113.202
+          Host: www.example.com.au
+          HttpStatus: 200
+          RequestUri: /api/v1/users
+          UserAgent: python-requests/2.31.0
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-29T03:00:00Z'
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.202
+          IsActive: true
+          IsDeleted: false
+          Confidence: 20
+          Id: ti-agw-1

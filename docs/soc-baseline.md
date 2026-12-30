@@ -11,11 +11,11 @@ The file name prefix is the pack. Import only the packs whose data you collect, 
 | Pack | Platform | Data it needs | What it covers |
 | --- | --- | --- | --- |
 | `soc_identity_*` | Sentinel | Microsoft Entra ID sign-in, audit, service principal and risk logs, Microsoft Graph activity logs | Password spray, MFA fatigue, token theft, device code phishing, privileged roles, Conditional Access, federation, app permissions |
-| `soc_endpoint_*` | Both | Defender for Endpoint | Malicious documents, ClickFix, credential theft, tampering, lateral movement, remote access tools, ransomware, Linux and macOS |
-| `soc_email_*` | Both | Defender for Office 365 | Delivered phishing, link clicks, impersonation, internal phishing, email bombing, Teams help desk scams |
-| `soc_m365_*` | Both | Defender for Cloud Apps with the Microsoft 365 connector | Mail flow rules, delegation, audit and protection changes, mass download and deletion, sharing |
-| `soc_azure_*` | Sentinel | Azure activity, Key Vault, Storage and AKS audit logs | Role assignment, logging and backup removal, run command, key access, disk export, cryptocurrency mining |
-| `soc_network_*` | Sentinel | Azure Firewall, web application firewall, DNS, Syslog from Linux virtual machines, Defender for Endpoint, threat intelligence | Azure Firewall threat matches, web attacks, threat intelligence matches, DNS tunnelling, SSH brute force |
+| `soc_endpoint_*` | Both | Defender for Endpoint | Malicious documents, ClickFix, credential theft, Defender tampering and exclusions, ASR and Exploit Guard triggers, lateral movement, remote access tools, ransomware, Linux and macOS |
+| `soc_email_*` | Both | Defender for Office 365, Defender for Cloud Apps | Delivered phishing, link clicks, impersonation, internal phishing, email bombing, quarantine releases, Teams help desk scams |
+| `soc_m365_*` | Both | Defender for Cloud Apps with the Microsoft 365 connector | Mail flow rules, delegation, audit, protection and Tenant Allow List changes, mass download and deletion, sharing |
+| `soc_azure_*` | Sentinel | Azure activity, Defender for Cloud alerts, Key Vault, Storage and AKS audit logs | Role assignment, logging, DDoS and backup removal, WAF and Front Door changes, SQL and App Service secrets, Defender for Cloud alerts and JIT access, run command, key access and deletion, storage public access and mass deletion, disk export, cryptocurrency mining |
+| `soc_network_*` | Sentinel | Azure Firewall, Azure Front Door, Application Gateway WAF, Azure DDoS Protection, DNS, Syslog from Linux virtual machines, Defender for Endpoint, threat intelligence | Azure Firewall threat matches, Front Door and Application Gateway WAF attacks and unblocked exploits, web reconnaissance, DDoS mitigation, threat intelligence matches, DNS tunnelling, SSH brute force |
 | `soc_health_*` | Sentinel | [Sentinel health and audit](https://learn.microsoft.com/en-us/azure/sentinel/health-audit), Usage, Heartbeat, query audit logs | Failing rules and connectors, silent log sources, lost agents, changed rules, log theft |
 
 "Both" means the rule is rendered for Sentinel and Defender XDR. If your Sentinel workspace is connected to the Defender portal, import each rule on one platform only. Otherwise you get two alerts for each event.
@@ -28,11 +28,13 @@ Some of this data is off by default or needs a licence. Without it the rule impo
 | --- | --- |
 | `soc_identity_leaked_credentials`, `soc_identity_token_theft_risk`, `soc_identity_high_risk_user`, `soc_identity_anonymous_ip_success` | [Risk details need Microsoft Entra ID P2](https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks) |
 | `soc_identity_graph_*`, `soc_identity_spn_new_country` | Entra ID diagnostic settings send Microsoft Graph activity and service principal sign-in logs to the workspace |
-| `soc_azure_key_vault_bulk_read`, `soc_azure_storage_*`, `soc_azure_aks_*`, `soc_network_waf_*`, `soc_network_azure_firewall_*` | Diagnostic settings on each resource use resource-specific tables, not `AzureDiagnostics` |
+| `soc_azure_key_vault_bulk_read`, `soc_azure_key_vault_secret_deleted`, `soc_azure_storage_*`, `soc_azure_aks_*`, `soc_network_waf_*`, `soc_network_azure_firewall_*` | Diagnostic settings on each resource use resource-specific tables, not `AzureDiagnostics` |
+| `soc_network_frontdoor_*`, `soc_network_ddos_attack_detected` | [Azure Front Door](https://learn.microsoft.com/en-us/azure/frontdoor/standard-premium/how-to-logs) and [Azure DDoS Protection](https://learn.microsoft.com/en-us/azure/ddos-protection/diagnostic-logging) diagnostic settings send resource logs to `AzureDiagnostics` |
+| `soc_azure_defender_for_cloud_high_alert` | [Microsoft Defender for Cloud data connector](https://learn.microsoft.com/en-us/azure/sentinel/connect-defender-for-cloud) streams alerts into `SecurityAlert` |
 | `soc_health_rule_failing`, `soc_health_connector_failing`, `soc_health_sentinel_rule_changed` | [Health and audit monitoring](https://learn.microsoft.com/en-us/azure/sentinel/health-audit) is on for the workspace. Only some connectors report health. |
 | `soc_health_large_log_export` | Query auditing is on for the workspace |
 | `soc_network_dns_tunnel`, `soc_network_ti_dns_domain` | DNS logs arrive in `ASimDnsActivityLogs` |
-| `soc_network_ti_*` | A threat intelligence feed writes to `ThreatIntelIndicators` |
+| `soc_network_ti_*`, `soc_network_frontdoor_ti_ip`, `soc_network_waf_ti_ip` | A threat intelligence feed writes to `ThreatIntelIndicators` |
 
 ## Import in bulk
 

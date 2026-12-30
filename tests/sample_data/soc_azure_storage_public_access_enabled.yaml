@@ -1,0 +1,40 @@
+rule: detections/rules/soc_azure_storage_public_access_enabled.yaml
+table: AzureActivity
+positive_cases:
+  - name: Storage account updated with public blob access enabled
+    rows:
+      - TimeGenerated: '2026-12-01T03:35:00Z'
+        OperationNameValue: Microsoft.Storage/storageAccounts/write
+        ActivityStatusValue: Succeeded
+        Caller: admin@example.com.au
+        CallerIpAddress: 198.51.100.55
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-data
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+        CorrelationId: 00000000-0000-0000-0000-000000000050
+        Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
+  - name: Storage network ruleset set to default Allow
+    rows:
+      - TimeGenerated: '2026-12-01T03:36:00Z'
+        OperationNameValue: Microsoft.Storage/storageAccounts/networkRuleSets/write
+        ActivityStatusValue: Success
+        Caller: admin@example.com.au
+        CallerIpAddress: 198.51.100.55
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-data
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+        CorrelationId: 00000000-0000-0000-0000-000000000051
+        Properties: '{"requestbody":"{\"networkAcls\":{\"defaultAction\":\"Allow\"}}"}'
+negative_cases:
+  - name: Storage account hardened with public access disabled and firewall set to Deny
+    rows:
+      - TimeGenerated: '2026-12-01T03:35:00Z'
+        OperationNameValue: Microsoft.Storage/storageAccounts/write
+        ActivityStatusValue: Succeeded
+        Caller: admin@example.com.au
+        CallerIpAddress: 198.51.100.55
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-data
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+        CorrelationId: 00000000-0000-0000-0000-000000000052
+        Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":false,\"networkAcls\":{\"defaultAction\":\"Deny\"}}}"}'

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/fa200119-a26b-5001-94f9-2fdca948bc41')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/fa200119-a26b-5001-94f9-2fdca948bc41')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Application Gateway Traffic From a Known Malicious Address",
+        "description": "Detects a client address in threat intelligence receiving successful or redirect responses from an Azure Application Gateway. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"network-traffic:src_ref.value\", \"network-traffic:dst_ref.value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by Id\n| where IsActive == true and IsDeleted != true and Confidence >= 50\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize Confidence = max(Confidence), IndicatorIds = make_set(Id, 10) by ClientIp = tolower(ObservableValue);\nAGWAccessLogs\n| where TimeGenerated >= ago(1h)\n| where HttpStatus >= 200 and HttpStatus < 400 and isnotempty(ClientIp)\n| extend ClientIp = tolower(ClientIp)\n| join kind=inner Indicators on ClientIp\n| summarize Requests = count(), StatusCodes = make_set(HttpStatus, 10), Uris = make_set(RequestUri, 20), UserAgents = make_set(UserAgent, 5), Confidence = max(Confidence), IndicatorIds = take_any(IndicatorIds), LastSeen = max(TimeGenerated) by ClientIp, Host\n| project TimeGenerated = LastSeen, ClientIp, Host, Requests, StatusCodes, Uris, UserAgents, Confidence, IndicatorIds",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Reconnaissance"
+        ],
+        "techniques": [
+          "T1190",
+          "T1595"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1595.002"
+        ],
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIp"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

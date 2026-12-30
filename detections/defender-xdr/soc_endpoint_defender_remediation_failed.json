@@ -1,0 +1,64 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "46a1dfe4-b510-5cae-84f1-8df6c83d9cd2",
+  "displayName": "Microsoft Defender Failed to Remediate Detected Malware",
+  "description": "Detects Microsoft Defender Antivirus reporting a failed remediation action or a detection that was not remediated. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+  "status": "enabled",
+  "queryCondition": {
+    "queryText": "DeviceEvents\n| where ActionType in (\"AntivirusMalwareActionFailed\", \"AntivirusDetection\")\n| extend Fields = parse_json(AdditionalFields)\n| extend ThreatName = tostring(Fields.ThreatName), WasRemediated = tostring(Fields.WasRemediated)\n| where ActionType == \"AntivirusMalwareActionFailed\" or WasRemediated =~ \"false\"\n| project Timestamp, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName, FileName, FolderPath, SHA256, ThreatName, WasRemediated, AdditionalFields, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Microsoft Defender Failed to Remediate Detected Malware",
+      "description": "Detects Microsoft Defender Antivirus reporting a failed remediation action or a detection that was not remediated. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device, check why remediation failed, remove the malware, and review process and network activity after the detection (ISM controls: ISM-0580, ISM-1405, ISM-1228).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1204",
+              "subTechniques": [
+                "T1204.002"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
+          }
+        ]
+      }
+    }
+  }
+}

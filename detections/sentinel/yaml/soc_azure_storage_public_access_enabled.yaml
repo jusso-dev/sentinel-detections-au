@@ -1,0 +1,50 @@
+id: faf2496e-3a6b-5f5e-9670-19ab5a0419df
+name: Azure Storage Account Firewall or Public Access Weakened
+description: 'Detects Azure Storage account or container updates that allow public blob access or set
+  the storage network firewall default action to Allow. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- Collection
+relevantTechniques:
+- T1562.007
+- T1530
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Storage/storageAccounts/write", "Microsoft.Storage/storageAccounts/blobServices/containers/write",
+  "Microsoft.Storage/storageAccounts/networkRuleSets/write")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | extend RequestBody = tostring(parse_json(Properties).requestbody), PropsText = tostring(Properties)
+
+  | extend SearchText = iff(isnotempty(RequestBody), RequestBody, PropsText)
+
+  | where SearchText matches regex "(?i)\"allowBlobPublicAccess\"\\s*:\\s*true" or SearchText matches
+  regex "(?i)\"publicAccess\"\\s*:\\s*\"(?:Blob|Container)\"" or SearchText matches regex "(?i)\"defaultAction\"\\s*:\\s*\"Allow\""
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress

@@ -1,0 +1,40 @@
+id: c190bef2-b640-5eec-afd6-fbfe6a43271c
+name: Azure DDoS Protection Plan or Policy Deleted
+description: 'Detects deletion of an Azure DDoS Protection plan or custom DDoS policy. ISM controls: ISM-0580,
+  ISM-1405.'
+severity: High
+status: Available
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.007
+query: 'AzureActivity
+
+  | where OperationNameValue in~ ("Microsoft.Network/ddosProtectionPlans/delete", "Microsoft.Network/ddosCustomPolicies/delete")
+
+  | where ActivityStatusValue in~ ("Success", "Succeeded")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
+  ResourceId, CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress
