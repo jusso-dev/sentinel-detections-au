@@ -1,0 +1,101 @@
+id: 58007dc4-b663-5f88-8033-09d0e712aea9
+name: HTTP Flood From One Client or Front Door HTTP DDoS Ruleset Active
+description: Detects an application layer flood at the web edge, either one client sending 3,000 or
+  more requests in a five minute window through Azure Front Door or an Azure Application Gateway, or
+  the Azure Front Door WAF reporting through the HTTPDDoSRulesetIsActive metric that its HTTP DDoS
+  ruleset is mitigating an attack. Signal says which condition fired. This covers layer 7 floods that
+  network level protection does not see; Azure DDoS Protection Mitigation Triggered covers volumetric
+  attacks on public IP addresses. The rule runs every five minutes over the last fifteen minutes, so
+  a sustained flood can raise up to three alerts for the same window; alert grouping in the incident
+  settings keeps them together. If a threat intelligence feed writes to ThreatIntelIndicators, a
+  matching client indicator is added to ThreatIntelMatch; the rule fires either way. The metric
+  branch needs Front Door metrics sent to the workspace through a diagnostic setting.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT5M
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1499.002
+  - T1499.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureDiagnostics
+  - AGWAccessLogs
+  - AzureMetrics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AzureDiagnostics
+      - AGWAccessLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: PrimaryHost
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  Signal: Signal
+  Requests: Requests
+  DistinctPaths: Paths
+  DistinctUserAgents: UserAgents
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(1d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  union isfuzzy=true
+    (AzureDiagnostics
+    | where TimeGenerated > ago(15m)
+    | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
+    | extend Hostname = tolower(tostring(column_ifexists("hostName_s", ""))), UserAgent = tostring(column_ifexists("userAgent_s", ""))
+    | summarize Requests = count(), Paths = dcount(requestUri_s), UserAgents = dcount(UserAgent), Hosts = make_set_if(Hostname, isnotempty(Hostname), 5), Resource = take_any(_ResourceId) by Key = clientIp_s, TimeGenerated = bin(TimeGenerated, 5m)
+    | where Requests >= 3000
+    | extend Signal = "ClientRateFrontDoor"),
+    (AGWAccessLogs
+    | where TimeGenerated > ago(15m)
+    | summarize Requests = count(), Paths = dcount(RequestUri), UserAgents = dcount(UserAgent), Hosts = make_set_if(tolower(Host), isnotempty(Host), 5), Resource = take_any(_ResourceId) by Key = ClientIp, TimeGenerated = bin(TimeGenerated, 5m)
+    | where Requests >= 3000
+    | extend Signal = "ClientRateAppGateway"),
+    (AzureMetrics
+    | where TimeGenerated > ago(15m)
+    | where MetricName == "HTTPDDoSRulesetIsActive" and (Maximum > 0 or Average > 0)
+    | summarize Requests = toint(0), Paths = toint(0), UserAgents = toint(0), Hosts = make_set(Resource, 5), Resource = take_any(ResourceId) by Key = ResourceId, TimeGenerated = bin(TimeGenerated, 5m)
+    | extend Signal = "FrontDoorHttpDdosRulesetActive")
+  | extend IsClient = Signal != "FrontDoorHttpDdosRulesetActive"
+  | extend IpKey = iff(IsClient, tolower(Key), "")
+  | lookup kind=leftouter Indicators on IpKey
+  | extend PrimaryIp = iff(IsClient, Key, ""), PrimaryHost = iff(IsClient, tostring(Hosts[0]), ""), ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project TimeGenerated, Signal, PrimaryIp, PrimaryHost, Hosts, Resource, Requests, Paths, UserAgents, ThreatIntelMatch
+false_positives:
+  - Load tests, monitoring probes and partner integrations that call an API at high volume from one
+    address; exclude them by client address.
+references:
+  - https://learn.microsoft.com/en-us/azure/frontdoor/monitor-front-door-reference
+  - https://learn.microsoft.com/en-us/azure/frontdoor/monitor-front-door
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwaccesslogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1499/002/
+  - https://attack.mitre.org/techniques/T1499/003/

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e249f2ca-219d-5928-8280-f576607303ec')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e249f2ca-219d-5928-8280-f576607303ec')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Application Gateway Requests With an IP Literal or Unknown Host Header",
+        "description": "Detects requests to an Azure Application Gateway whose Host header is an IP address or a host name that has not received at least one hundred successful responses through that gateway in the past fourteen days. Scanners address the public IP directly, and host header injection and virtual host discovery use names the gateway was never configured for. ReachedBackend shows whether any of these requests were routed to a backend, which matters most because it means a default or catch-all listener is serving them. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client is added to ThreatIntelMatch and used as the primary address; the rule fires either way. A newly launched site appears here until it builds history. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Low",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nlet KnownHosts = AGWAccessLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where HttpStatus between (200 .. 399)\n| summarize Hits = count() by Host = tolower(OriginalHost)\n| where Hits >= 100\n| project Host;\nlet Results = materialize(AGWAccessLogs\n| where TimeGenerated > ago(1h)\n| extend Host = tolower(OriginalHost)\n| join kind=leftanti KnownHosts on Host\n| extend HostNoPort = tostring(split(Host, \":\")[0])\n| extend IpLiteral = Host matches regex @\"^\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?$\" or isnotnull(parse_ipv4(HostNoPort)) or isnotempty(parse_ipv6(Host))\n| summarize Requests = count(), Clients = dcount(ClientIp), SampleClients = make_set_if(ClientIp, isnotempty(ClientIp), 15), Uris = make_set(RequestUri, 10), Statuses = make_set(HttpStatus, 10), Backends = make_set_if(ServerRouted, isnotempty(ServerRouted), 5), LastSeen = max(TimeGenerated) by Host, HostNoPort, IpLiteral, Gateway = _ResourceId\n| extend ReachedBackend = array_length(Backends) > 0\n| serialize RowId = row_number());\nlet TiHits = Results\n| mv-expand IpKey = SampleClients to typeof(string)\n| extend IpKey = tolower(IpKey)\n| join kind=inner Indicators on IpKey\n| summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, \" \", strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend PrimaryClientIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0])), HostName = iff(IpLiteral, \"\", HostNoPort)\n| project TimeGenerated = LastSeen, Gateway, Host, HostName, IpLiteral, ReachedBackend, Requests, Clients, PrimaryClientIp, SampleClients, Statuses, Backends, Uris, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Reconnaissance",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1595",
+          "T1190"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1595.002"
+        ],
+        "customDetails": {
+          "HostHeader": "Host",
+          "IpLiteral": "IpLiteral",
+          "ReachedBackend": "ReachedBackend",
+          "Requests": "Requests",
+          "Clients": "Clients",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryClientIp"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "HostName"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Gateway"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

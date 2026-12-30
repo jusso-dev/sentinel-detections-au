@@ -1,0 +1,89 @@
+id: 04c50342-b27f-5cff-9275-05dcdefe6ee0
+name: Azure Firewall IDPS High or Medium Signatures Left in Alert-Only Mode
+description: Lists Azure Firewall Premium IDPS signatures of high or medium severity that fired in alert
+  mode against your workloads over the past seven days, one row per signature. Alert mode lets the
+  traffic through, so these signatures are candidates to switch to deny, either through IDPS mode or a
+  signature override, once you have confirmed they do not block legitimate traffic. This is a daily
+  tuning finding rather than an incident; Azure Firewall Intrusion Detection High-Severity Match alerts
+  on individual high-severity hits. If a threat intelligence feed writes to ThreatIntelIndicators, a
+  matching source or target is added to ThreatIntelMatch and used for the primary entities; the rule
+  fires either way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Low
+status: experimental
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1686.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-2185
+tables:
+  - AZFWIdpsSignature
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWIdpsSignature
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimarySourceIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryTargetIp
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  SignatureId: SignatureId
+  SignatureDescription: Description
+  Severity: Severity
+  Hits: Hits
+  DistinctSources: Sources
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  let Results = materialize(AZFWIdpsSignature
+  | where TimeGenerated > ago(7d)
+  | where Action =~ "Alert" and Severity <= 2
+  | summarize Hits = count(), Sources = dcount(SourceIp), SampleSources = make_set_if(SourceIp, isnotempty(SourceIp), 15), Targets = make_set_if(DestinationIp, isnotempty(DestinationIp), 10), Categories = make_set(Category, 3), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SignatureId, Description, Severity
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | extend Observables = array_concat(SampleSources, Targets)
+  | mv-expand IpKey = Observables to typeof(string)
+  | extend IpKey = tolower(IpKey)
+  | join kind=inner Indicators on IpKey
+  | summarize TiIps = make_set(IpKey, 10), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, TiIps, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend TiSources = set_intersect(SampleSources, TiIps), TiTargets = set_intersect(Targets, TiIps)
+  | extend PrimarySourceIp = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(SampleSources[0])), PrimaryTargetIp = iff(array_length(TiTargets) > 0, tostring(TiTargets[0]), tostring(Targets[0]))
+  | project TimeGenerated = LastSeen, Firewall, SignatureId, Description, Severity, Categories, Hits, Sources, PrimarySourceIp, PrimaryTargetIp, SampleSources, Targets, ThreatIntelMatch
+false_positives:
+  - Signatures that match legitimate application behaviour in your environment; record a signature
+    override with mode Off or Alert and a justification instead of ignoring the finding.
+references:
+  - https://learn.microsoft.com/en-us/azure/firewall/premium-features#idps
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwidpssignature
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1686/001/

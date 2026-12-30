@@ -1,0 +1,61 @@
+id: 67d1d9ab-7c41-5510-b8c0-54648ef051fc
+name: Azure Firewall Stopped Sending Rule or DNS Logs
+description: Detects an Azure Firewall that has stopped sending network rule, application rule or DNS
+  proxy logs. A firewall table is reported when it logged in at least twenty-four of the previous
+  forty-eight hours and its last record is between two and three hours old, so each gap alerts once
+  rather than every hour. A deleted diagnostic setting or a disabled log category leaves the SOC blind
+  to traffic through the firewall. Threat intelligence logs are left out because they are legitimately
+  quiet. See also the health pack rule for log sources that go silent.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P2D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AZFWNetworkRule
+  - AZFWApplicationRule
+  - AZFWDnsQuery
+required_data_connectors:
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWNetworkRule
+      - AZFWApplicationRule
+      - AZFWDnsQuery
+entity_mappings:
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  LogTable: Table
+  LastSeen: LastSeen
+  HoursSilent: HoursSilent
+  ActiveHours: ActiveHours
+event_grouping: AlertPerResult
+query: |
+  union isfuzzy=true
+      (AZFWNetworkRule | where TimeGenerated > ago(2d) | summarize LastSeen = max(TimeGenerated), ActiveHours = dcount(bin(TimeGenerated, 1h)) by Firewall = _ResourceId, Table = "AZFWNetworkRule"),
+      (AZFWApplicationRule | where TimeGenerated > ago(2d) | summarize LastSeen = max(TimeGenerated), ActiveHours = dcount(bin(TimeGenerated, 1h)) by Firewall = _ResourceId, Table = "AZFWApplicationRule"),
+      (AZFWDnsQuery | where TimeGenerated > ago(2d) | summarize LastSeen = max(TimeGenerated), ActiveHours = dcount(bin(TimeGenerated, 1h)) by Firewall = _ResourceId, Table = "AZFWDnsQuery")
+  | where ActiveHours >= 24
+  | where LastSeen between (ago(3h) .. ago(2h))
+  | extend HoursSilent = datetime_diff('hour', now(), LastSeen)
+  | project TimeGenerated = LastSeen, Firewall, Table, LastSeen, HoursSilent, ActiveHours
+false_positives:
+  - Firewalls decommissioned or moved to another workspace, and planned diagnostic setting changes.
+references:
+  - https://learn.microsoft.com/en-us/azure/firewall/monitor-firewall
+  - https://learn.microsoft.com/en-us/azure/firewall/firewall-structured-logs
+  - https://attack.mitre.org/techniques/T1685/002/

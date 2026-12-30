@@ -1,0 +1,96 @@
+id: 910df513-b343-54b6-870c-a911da8a6137
+name: Azure Front Door or Front Door WAF Configuration Weakened
+description: Detects Azure Resource Manager changes to Azure Front Door or its WAF policies whose
+  request body weakens the edge. These include removing the security policy that links a WAF policy,
+  disabling a WAF policy or setting it to detection mode, adding exclusions, rule group overrides or
+  custom Allow rules, pointing an origin at a host outside common Azure platform domains, turning off
+  origin certificate name checks, adding redirect or URL rewrite rules (useful for phishing
+  redirects), adding custom domains, disabling HTTPS redirects, caching that ignores query strings,
+  and deletions. Reasons lists every condition met. This is a narrower, reason-tagged view of the
+  Azure WAF Policy or Front Door Configuration Changed or Deleted rule, which fires on any such
+  change. The request body is only present on the Start event, so other statuses are ignored. If a
+  threat intelligence feed writes to ThreatIntelIndicators, a matching caller address is added to
+  ThreatIntelMatch; the rule fires either way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1686.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-2185
+tables:
+  - AzureActivity
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  Operation: OperationNameValue
+  Reasons: ReasonList
+  SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  AzureActivity
+  | where TimeGenerated > ago(1h)
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted")
+  | where OperationNameValue matches regex @"(?i)^Microsoft\.(Cdn/profiles/(securityPolicies|originGroups/origins|ruleSets/rules|customDomains|afdEndpoints/routes)/|Cdn/profiles/afdEndpoints/write$|Cdn/profiles/(write|delete)$|Cdn/cdnWebApplicationFirewallPolicies/|Network/frontdoors/|Network/FrontDoorWebApplicationFirewallPolicies/)"
+  | extend Body = tostring(Properties_d.requestbody), Op = tolower(OperationNameValue)
+  | extend Reasons = array_concat(
+      iff(Op contains "securitypolicies" and Op endswith "/delete", dynamic(["WafSecurityPolicyRemoved"]), dynamic([])),
+      iff(Body matches regex @'"enabledState"\s*:\s*"Disabled"' or Body matches regex @'"mode"\s*:\s*"Detection"', dynamic(["WafDisabledOrDetection"]), dynamic([])),
+      iff(Body matches regex @'"(exclusions|ruleGroupOverrides)"\s*:\s*\[\s*\{' or Body matches regex @'"action"\s*:\s*"Allow"', dynamic(["ExclusionsOrAllowRules"]), dynamic([])),
+      iff(Op contains "/origins/" and Body matches regex @'"hostName"\s*:' and not(Body matches regex @'(?i)\.(azurewebsites\.net|blob\.core\.windows\.net|cloudapp\.azure\.com|azurecontainerapps\.io|azurestaticapps\.net|trafficmanager\.net|web\.core\.windows\.net)|privateLink'), dynamic(["OriginExternalHost"]), dynamic([])),
+      iff(Op contains "/origins/" and Body matches regex @'"enforceCertificateNameCheck"\s*:\s*false', dynamic(["OriginCertCheckOff"]), dynamic([])),
+      iff(Op contains "rulesets/rules" and Body has_any ("UrlRedirect", "UrlRewrite", "RouteConfigurationOverride"), dynamic(["RedirectOrRewriteRule"]), dynamic([])),
+      iff(Op contains "customdomains" and Op endswith "/write", dynamic(["CustomDomainAddedOrChanged"]), dynamic([])),
+      iff(Op contains "/routes/" and Body matches regex @'"httpsRedirect"\s*:\s*"Disabled"', dynamic(["HttpsRedirectOff"]), dynamic([])),
+      iff(Op contains "/routes/" and Body matches regex @'"queryStringCachingBehavior"\s*:\s*"IgnoreQueryString"', dynamic(["CachingIgnoresQueryString"]), dynamic([])),
+      iff(Op endswith "/delete", dynamic(["Deleted"]), dynamic([])))
+  | where array_length(Reasons) > 0
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | extend ReasonList = strcat_array(Reasons, ", "), ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Resource = _ResourceId, OperationNameValue, ReasonList, RequestBody = substring(Body, 0, 2000), CorrelationId, ThreatIntelMatch
+false_positives:
+  - Planned changes deployed by infrastructure pipelines, such as onboarding a custom domain or tuning
+    a new WAF policy in detection mode; check the change record for the CorrelationId.
+  - Full policy updates that repeat existing exclusions or overrides unchanged.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/frontdoor/front-door-rules-engine-actions
+  - https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/waf-front-door-exclusion
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1686/001/

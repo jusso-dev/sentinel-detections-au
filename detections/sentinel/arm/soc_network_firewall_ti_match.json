@@ -1,0 +1,112 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6f4cf6bb-3b6f-5b4b-9714-cbdf498f248f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6f4cf6bb-3b6f-5b4b-9714-cbdf498f248f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Firewall Traffic Matching a Sentinel Threat Intelligence Indicator",
+        "description": "Detects Azure Firewall network, DNAT and application rule traffic whose remote address, domain or URL matches an active indicator in the Sentinel ThreatIntelIndicators table, such as indicators from Microsoft Defender Threat Intelligence, MISP, TAXII feeds or your own uploads. Inbound DNAT traffic is matched on the internet source; network and application traffic on the destination. Allowed is true when any matching connection was allowed or translated, which deserves faster triage than denied traffic. This complements Azure Firewall Matched Threat Intelligence, which relies on the firewall's built-in Microsoft feed in AZFWThreatIntel; this rule uses the indicators loaded into your workspace. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"domain-name:value\", \"url:value\")\n| summarize arg_max(TimeGenerated, ObservableKey, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil, Confidence) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5), Confidence = max(Confidence), ObservableKey = take_any(ObservableKey) by RemoteKey = tolower(ObservableValue);\nunion isfuzzy=true\n    (AZFWNetworkRule\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, Firewall = _ResourceId, LogType = \"NetworkRule\", InternalIp = SourceIp, Remote = DestinationIp, DestinationPort, Action, Rule),\n    (AZFWNatRule\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, Firewall = _ResourceId, LogType = \"NatRule\", InternalIp = TranslatedIp, Remote = SourceIp, DestinationPort, Action = \"DNAT\", Rule),\n    (AZFWApplicationRule\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, Firewall = _ResourceId, LogType = \"ApplicationRule\", InternalIp = SourceIp, Remote = Fqdn, DestinationPort, Action, Rule),\n    (AZFWApplicationRule\n    | where TimeGenerated > ago(1h)\n    | where isnotempty(TargetUrl)\n    | project TimeGenerated, Firewall = _ResourceId, LogType = \"ApplicationRuleUrl\", InternalIp = SourceIp, Remote = TargetUrl, DestinationPort, Action, Rule)\n| where isnotempty(Remote)\n| extend RemoteKey = tolower(trim_end(@\"\\.\", Remote))\n| join kind=inner Indicators on RemoteKey\n| summarize Hits = count(), Actions = make_set(Action, 5), Ports = make_set(DestinationPort, 10), InternalHosts = make_set(InternalIp, 20), Rules = make_set(Rule, 5), Firewall = take_any(Firewall), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), IndicatorIds = take_any(IndicatorIds), Confidence = max(Confidence), ObservableKey = take_any(ObservableKey) by Remote = RemoteKey, LogType\n| extend Allowed = tostring(Actions) has_any (\"Allow\", \"DNAT\")\n| extend IndicatorIp = iff(ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\"), Remote, \"\"), IndicatorDomain = iff(ObservableKey =~ \"domain-name:value\", Remote, \"\"), IndicatorUrl = iff(ObservableKey =~ \"url:value\", Remote, \"\"), InternalHostIp = tostring(InternalHosts[0]), ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project TimeGenerated = LastSeen, FirstSeen, Firewall, LogType, Remote, ObservableKey, Allowed, Hits, Actions, Ports, Rules, InternalHostIp, InternalHosts, IndicatorIp, IndicatorDomain, IndicatorUrl, Confidence, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1071",
+          "T1133"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "LogType": "LogType",
+          "ObservableKey": "ObservableKey",
+          "Allowed": "Allowed",
+          "Hits": "Hits",
+          "Confidence": "Confidence",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IndicatorIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "InternalHostIp"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "IndicatorDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "URL",
+            "fieldMappings": [
+              {
+                "identifier": "Url",
+                "columnName": "IndicatorUrl"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Firewall"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

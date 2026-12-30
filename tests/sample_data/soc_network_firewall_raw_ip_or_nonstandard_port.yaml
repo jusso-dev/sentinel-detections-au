@@ -1,0 +1,45 @@
+rule: detections/rules/soc_network_firewall_raw_ip_or_nonstandard_port.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: HTTPS to a bare IP address
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: 198.51.100.77
+          TargetUrl: ''
+          DestinationPort: 443
+          Protocol: HTTPS
+          Action: Allow
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: HTTP to a domain on port 8443 in threat intelligence
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: implant.example.net
+          TargetUrl: ''
+          DestinationPort: 8443
+          Protocol: HTTPS
+          Action: Deny
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--30
+          ObservableKey: domain-name:value
+          ObservableValue: implant.example.net
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+negative_cases:
+  - name: HTTPS to a domain on port 443
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: www.example.com
+          TargetUrl: ''
+          DestinationPort: 443
+          Protocol: HTTPS
+          Action: Allow
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub

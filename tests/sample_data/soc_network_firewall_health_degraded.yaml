@@ -1,0 +1,37 @@
+rule: detections/rules/soc_network_firewall_health_degraded.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: SNAT ports nearly exhausted
+    tables:
+      AzureMetrics:
+        - TimeGenerated: '2026-12-01T03:47:00Z'
+          ResourceProvider: MICROSOFT.NETWORK
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-HUB/PROVIDERS/MICROSOFT.NETWORK/AZUREFIREWALLS/FW-HUB
+          Resource: FW-HUB
+          MetricName: SNATPortUtilization
+          Minimum: 80
+          Maximum: 96
+          Average: 90
+negative_cases:
+  - name: Healthy firewall
+    tables:
+      AzureMetrics:
+        - TimeGenerated: '2026-12-01T03:47:00Z'
+          ResourceProvider: MICROSOFT.NETWORK
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-HUB/PROVIDERS/MICROSOFT.NETWORK/AZUREFIREWALLS/FW-HUB
+          Resource: FW-HUB
+          MetricName: FirewallHealth
+          Minimum: 100
+          Maximum: 100
+          Average: 100
+  - name: SNAT spike in a window already reported
+    tables:
+      AzureMetrics:
+        - TimeGenerated: '2026-12-01T03:53:00Z'
+          ResourceProvider: MICROSOFT.NETWORK
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-HUB/PROVIDERS/MICROSOFT.NETWORK/AZUREFIREWALLS/FW-HUB
+          Resource: FW-HUB
+          MetricName: SNATPortUtilization
+          Minimum: 80
+          Maximum: 96
+          Average: 90

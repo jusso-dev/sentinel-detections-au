@@ -1,0 +1,79 @@
+id: 910df513-b343-54b6-870c-a911da8a6137
+name: Azure Front Door or Front Door WAF Configuration Weakened
+description: 'Detects Azure Resource Manager changes to Azure Front Door or its WAF policies whose request
+  body weakens the edge. These include removing the security policy that links a WAF policy, disabling
+  a WAF policy or setting it to detection mode, adding exclusions, rule group overrides or custom Allow
+  rules, pointing an origin at a host outside common Azure platform domains, turning off origin certificate
+  name checks, adding redirect or URL rewrite rules (useful for phishing redirects), adding custom domains,
+  disabling HTTPS redirects, caching that ignores query strings, and deletions. Reasons lists every condition
+  met. This is a narrower, reason-tagged view of the Azure WAF Policy or Front Door Configuration Changed
+  or Deleted rule, which fires on any such change. The request body is only present on the Start event,
+  so other statuses are ignored. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405,
+  ISM-2185.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.007
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where ActivityStatusValue\
+  \ in~ (\"Start\", \"Started\", \"Accepted\")\n| where OperationNameValue matches regex @\"(?i)^Microsoft\\\
+  .(Cdn/profiles/(securityPolicies|originGroups/origins|ruleSets/rules|customDomains|afdEndpoints/routes)/|Cdn/profiles/afdEndpoints/write$|Cdn/profiles/(write|delete)$|Cdn/cdnWebApplicationFirewallPolicies/|Network/frontdoors/|Network/FrontDoorWebApplicationFirewallPolicies/)\"\
+  \n| extend Body = tostring(Properties_d.requestbody), Op = tolower(OperationNameValue)\n| extend Reasons\
+  \ = array_concat(\n    iff(Op contains \"securitypolicies\" and Op endswith \"/delete\", dynamic([\"\
+  WafSecurityPolicyRemoved\"]), dynamic([])),\n    iff(Body matches regex @'\"enabledState\"\\s*:\\s*\"\
+  Disabled\"' or Body matches regex @'\"mode\"\\s*:\\s*\"Detection\"', dynamic([\"WafDisabledOrDetection\"\
+  ]), dynamic([])),\n    iff(Body matches regex @'\"(exclusions|ruleGroupOverrides)\"\\s*:\\s*\\[\\s*\\\
+  {' or Body matches regex @'\"action\"\\s*:\\s*\"Allow\"', dynamic([\"ExclusionsOrAllowRules\"]), dynamic([])),\n\
+  \    iff(Op contains \"/origins/\" and Body matches regex @'\"hostName\"\\s*:' and not(Body matches\
+  \ regex @'(?i)\\.(azurewebsites\\.net|blob\\.core\\.windows\\.net|cloudapp\\.azure\\.com|azurecontainerapps\\\
+  .io|azurestaticapps\\.net|trafficmanager\\.net|web\\.core\\.windows\\.net)|privateLink'), dynamic([\"\
+  OriginExternalHost\"]), dynamic([])),\n    iff(Op contains \"/origins/\" and Body matches regex @'\"\
+  enforceCertificateNameCheck\"\\s*:\\s*false', dynamic([\"OriginCertCheckOff\"]), dynamic([])),\n   \
+  \ iff(Op contains \"rulesets/rules\" and Body has_any (\"UrlRedirect\", \"UrlRewrite\", \"RouteConfigurationOverride\"\
+  ), dynamic([\"RedirectOrRewriteRule\"]), dynamic([])),\n    iff(Op contains \"customdomains\" and Op\
+  \ endswith \"/write\", dynamic([\"CustomDomainAddedOrChanged\"]), dynamic([])),\n    iff(Op contains\
+  \ \"/routes/\" and Body matches regex @'\"httpsRedirect\"\\s*:\\s*\"Disabled\"', dynamic([\"HttpsRedirectOff\"\
+  ]), dynamic([])),\n    iff(Op contains \"/routes/\" and Body matches regex @'\"queryStringCachingBehavior\"\
+  \\s*:\\s*\"IgnoreQueryString\"', dynamic([\"CachingIgnoresQueryString\"]), dynamic([])),\n    iff(Op\
+  \ endswith \"/delete\", dynamic([\"Deleted\"]), dynamic([])))\n| where array_length(Reasons) > 0\n|\
+  \ extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| extend ReasonList\
+  \ = strcat_array(Reasons, \", \"), ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project\
+  \ TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Resource = _ResourceId, OperationNameValue,\
+  \ ReasonList, RequestBody = substring(Body, 0, 2000), CorrelationId, ThreatIntelMatch\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Resource
+customDetails:
+  Operation: OperationNameValue
+  Reasons: ReasonList
+  SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

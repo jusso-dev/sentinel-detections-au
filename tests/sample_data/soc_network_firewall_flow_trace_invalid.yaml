@@ -1,0 +1,28 @@
+rule: detections/rules/soc_network_firewall_flow_trace_invalid.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: SYN scan across many destinations
+    tables:
+      AZFWFlowTrace:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 198.51.100.50
+          DestinationIp: 10.1.0.{i}
+          DestinationPort: 22
+          Flag: SYN
+          Action: Deny
+          ActionReason: ''
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+          _repeat: 210
+negative_cases:
+  - name: Normal handshakes
+    tables:
+      AZFWFlowTrace:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 10.1.0.{i}
+          DestinationPort: 443
+          Flag: SYN-ACK
+          Action: Allow
+          ActionReason: ''
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+          _repeat: 210

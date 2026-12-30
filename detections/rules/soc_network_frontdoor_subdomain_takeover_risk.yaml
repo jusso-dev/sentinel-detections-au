@@ -1,0 +1,77 @@
+id: 42de3dfb-7ccb-5505-84e4-728d82822249
+name: Deletion of DNS-Addressable Edge Resources That Risks Subdomain Takeover
+description: Detects deletion of Azure resources that DNS records commonly point at, including Azure
+  Front Door and CDN profiles, endpoints and custom domains, public IP addresses, Traffic Manager
+  profiles, Application Gateways, App Service sites, static web apps, storage accounts, container
+  apps and API Management services. If a CNAME or A record still points at the deleted resource,
+  anyone can create a resource with the same name and serve content on your subdomain. Review DNS for
+  every resource listed and remove dangling records, or use the Defender for App Service dangling DNS
+  alerts. If a threat intelligence feed writes to ThreatIntelIndicators, a matching caller address is
+  added to ThreatIntelMatch; the rule fires either way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - ResourceDevelopment
+techniques:
+  - T1584.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureActivity
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: PrimaryResource
+custom_details:
+  Operation: OperationNameValue
+  Deletions: Ops
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  AzureActivity
+  | where TimeGenerated > ago(1h)
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+  | where OperationNameValue in~ ("Microsoft.Cdn/profiles/afdEndpoints/delete", "Microsoft.Cdn/profiles/customDomains/delete", "Microsoft.Cdn/profiles/endpoints/delete", "Microsoft.Cdn/profiles/delete", "Microsoft.Network/frontdoors/delete", "Microsoft.Network/publicIPAddresses/delete", "Microsoft.Network/trafficManagerProfiles/delete", "Microsoft.Network/applicationGateways/delete", "Microsoft.Web/sites/delete", "Microsoft.Web/staticSites/delete", "Microsoft.Storage/storageAccounts/delete", "Microsoft.App/containerApps/delete", "Microsoft.ApiManagement/service/delete")
+  | summarize Ops = dcount(_ResourceId), Resources = make_set(_ResourceId, 20), LastSeen = max(TimeGenerated) by Caller, CallerIpAddress, OperationNameValue, SubscriptionId
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | extend PrimaryResource = tostring(Resources[0]), ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project TimeGenerated = LastSeen, Caller, CallerIpAddress, SubscriptionId, OperationNameValue, Ops, PrimaryResource, Resources, ThreatIntelMatch
+false_positives:
+  - Routine decommissioning and ephemeral test environments; this is a review prompt for DNS hygiene
+    rather than evidence of an attack.
+references:
+  - https://learn.microsoft.com/en-us/azure/security/fundamentals/subdomain-takeover
+  - https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-app-service-introduction
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://attack.mitre.org/techniques/T1584/001/

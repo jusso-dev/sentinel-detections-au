@@ -1,0 +1,66 @@
+rule: detections/rules/soc_network_firewall_idps_then_outbound.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Exploit signature then the victim calls out to a domain
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          SourceIp: 198.51.100.60
+          DestinationIp: 10.1.0.8
+          DestinationPort: 443
+          SignatureId: '2034647'
+          Description: Apache Log4j RCE attempt
+          Severity: 1
+          Action: Alert
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:15:00Z'
+          SourceIp: 10.1.0.8
+          Fqdn: payload.example.net
+          DestinationPort: 443
+          Action: Allow
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--40
+          ObservableKey: domain-name:value
+          ObservableValue: payload.example.net
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+negative_cases:
+  - name: Outbound traffic happened before the alert
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          SourceIp: 198.51.100.60
+          DestinationIp: 10.1.0.8
+          DestinationPort: 443
+          SignatureId: '2034647'
+          Description: Apache Log4j RCE attempt
+          Severity: 1
+          Action: Alert
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      AZFWNetworkRule:
+        - TimeGenerated: '2026-12-01T03:05:00Z'
+          SourceIp: 10.1.0.8
+          DestinationIp: 198.51.100.200
+          DestinationPort: 443
+          Action: Allow
+  - name: Low severity signature only
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          SourceIp: 198.51.100.60
+          DestinationIp: 10.1.0.8
+          DestinationPort: 443
+          SignatureId: '2013028'
+          Description: curl user agent
+          Severity: 3
+          Action: Alert
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      AZFWNetworkRule:
+        - TimeGenerated: '2026-12-01T03:15:00Z'
+          SourceIp: 10.1.0.8
+          DestinationIp: 198.51.100.200
+          DestinationPort: 443
+          Action: Allow

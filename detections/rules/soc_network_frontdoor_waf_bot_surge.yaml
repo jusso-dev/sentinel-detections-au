@@ -1,0 +1,106 @@
+id: d5de3024-2e0f-5673-94ca-eacad9225d18
+name: Azure Front Door WAF Bot, Rate Limit or Challenge Activity Surge
+description: Detects an Azure Front Door web application firewall bot manager, rate limit, JavaScript
+  challenge or CAPTCHA rule firing two hundred or more times in the last hour and more than five times
+  its hourly average over the previous seven days. Surges mark bot campaigns such as credential
+  stuffing, scraping, inventory hoarding and application layer floods, and failed challenges show
+  automation that the WAF is fighting. Rate limit rules are custom rules, so their names must contain
+  RateLimit to be counted, or add your rule names to the filter. The clients behind the surge are
+  listed. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client is added to
+  ThreatIntelMatch and used as the primary address; the rule fires either way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+  - Reconnaissance
+techniques:
+  - T1499.003
+  - T1595
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureDiagnostics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AzureDiagnostics
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: PrimaryHost
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  Policy: Policy
+  Rule: Rule
+  Action: Action
+  Events: Events
+  BaselineAvg: BaselineAvg
+  Clients: Clients
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  let BotEvents = materialize(AzureDiagnostics
+  | where TimeGenerated > ago(8d)
+  | where Category in~ ("FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
+  | where ruleName_s contains "Bot" or ruleName_s contains "RateLimit" or ruleName_s contains "JSChallenge" or action_s contains "Challenge" or action_s contains "CAPTCHA"
+  | project TimeGenerated, Policy = policy_s, Rule = ruleName_s, Action = action_s, ClientIp = clientIP_s, Hostname = tolower(host_s), Resource = _ResourceId);
+  let Hourly = BotEvents
+  | summarize Events = count(), Clients = dcount(ClientIp) by Policy, Rule, Action, Hour = bin(TimeGenerated, 1h);
+  let Baseline = Hourly
+  | where Hour < ago(1h)
+  | summarize AvgEvents = avg(Events) by Policy, Rule, Action;
+  let SurgeContext = BotEvents
+  | where TimeGenerated > ago(1h)
+  | summarize SampleClients = make_set_if(ClientIp, isnotempty(ClientIp), 20), Hosts = make_set_if(Hostname, isnotempty(Hostname), 10), Resource = take_any(Resource) by Policy, Rule, Action, Hour = bin(TimeGenerated, 1h);
+  let Results = materialize(Hourly
+  | where Hour >= ago(1h)
+  | join kind=leftouter Baseline on Policy, Rule, Action
+  | extend AvgEvents = coalesce(AvgEvents, 0.0)
+  | where Events >= 200 and Events > 5 * AvgEvents
+  | join kind=leftouter SurgeContext on Policy, Rule, Action, Hour
+  | project Hour, Resource, Policy, Rule, Action, Events, Clients, BaselineAvg = round(AvgEvents, 0), SampleClients, Hosts
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | mv-expand IpKey = SampleClients to typeof(string)
+  | extend IpKey = tolower(IpKey)
+  | join kind=inner Indicators on IpKey
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0])), PrimaryHost = tostring(Hosts[0])
+  | project TimeGenerated = Hour, Resource, Policy, Rule, Action, Events, Clients, BaselineAvg, PrimaryIp, PrimaryHost, SampleClients, Hosts, ThreatIntelMatch
+false_positives:
+  - Marketing campaigns, product launches and search engine crawls that raise legitimate traffic.
+  - Newly enabled bot or rate limit rules, which have no baseline for the first week.
+references:
+  - https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/waf-front-door-monitor
+  - https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/waf-front-door-rate-limit
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1499/003/
+  - https://attack.mitre.org/techniques/T1595/

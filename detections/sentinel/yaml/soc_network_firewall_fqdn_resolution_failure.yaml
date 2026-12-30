@@ -1,0 +1,77 @@
+id: f6dac4f0-2835-5074-962e-3cc2ccdd4c47
+name: Azure Firewall Rule FQDN Failing to Resolve
+description: 'Detects Azure Firewall network rules whose FQDN destinations fail to resolve, recorded in
+  AZFWInternalFqdnResolutionFailure. A rule whose FQDN no longer resolves silently stops matching, so
+  traffic falls through to broader rules below it, and repeated failures can point to broken or hijacked
+  DNS servers. If a threat intelligence feed writes to ThreatIntelIndicators, a matching FQDN is added
+  to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.007
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("domain-name:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+
+  AZFWInternalFqdnResolutionFailure
+
+  | where TimeGenerated > ago(1h)
+
+  | summarize Failures = count(), Errors = make_set(Error, 5), DnsServers = make_set(strcat(ServerIp,
+  ":", tostring(ServerPort)), 5), DnsServerIps = make_set_if(ServerIp, isnotempty(ServerIp), 5), Firewall
+  = take_any(_ResourceId), LastSeen = max(TimeGenerated) by Fqdn, Policy, RuleCollectionGroup, RuleCollection,
+  Rule
+
+  | extend ObsKey = tolower(trim_end(@"\.", Fqdn))
+
+  | lookup kind=leftouter Indicators on ObsKey
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", "), PrimaryDnsServerIp = tostring(DnsServerIps[0])
+
+  | project TimeGenerated = LastSeen, Firewall, Policy, RuleCollectionGroup, RuleCollection, Rule, Fqdn,
+  Failures, Errors, PrimaryDnsServerIp, DnsServers, ThreatIntelMatch
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWInternalFqdnResolutionFailure
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryDnsServerIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: Fqdn
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  FirewallRule: Rule
+  RuleCollection: RuleCollection
+  Failures: Failures
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

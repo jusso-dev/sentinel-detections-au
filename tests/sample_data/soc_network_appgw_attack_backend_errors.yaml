@@ -1,0 +1,60 @@
+rule: detections/rules/soc_network_appgw_attack_backend_errors.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Five SQL injection requests each make the backend return 500
+    tables:
+      AGWFirewallLogs:
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          ClientIp: 203.0.113.60
+          Hostname: app.example.com.au
+          RequestUri: /api/items?id={i}'
+          TransactionId: tx-err-{i}
+          RuleId: '942100'
+          Message: SQL Injection Attack Detected via libinjection
+          Action: Matched
+          _repeat: 5
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          TransactionId: tx-err-{i}
+          Host: app.example.com.au
+          RequestUri: /api/items
+          HttpStatus: 500
+          ServerStatus: 500
+          ServerRouted: 10.0.2.4:443
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-web
+          _repeat: 5
+negative_cases:
+  - name: WAF matches answered normally by the backend
+    tables:
+      AGWFirewallLogs:
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          ClientIp: 203.0.113.60
+          Hostname: app.example.com.au
+          RequestUri: /api/items?id={i}'
+          TransactionId: tx-ok-{i}
+          RuleId: '942100'
+          Message: SQL Injection Attack Detected via libinjection
+          Action: Matched
+          _repeat: 5
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          TransactionId: tx-ok-{i}
+          Host: app.example.com.au
+          RequestUri: /api/items
+          HttpStatus: 200
+          ServerStatus: 200
+          ServerRouted: 10.0.2.4:443
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-web
+          _repeat: 5
+  - name: Backend outage with no WAF matches
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          TransactionId: tx-outage-{i}
+          Host: app.example.com.au
+          RequestUri: /api/items
+          HttpStatus: 502
+          ServerStatus: 502
+          ServerRouted: 10.0.2.4:443
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-web
+          _repeat: 10

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9da3e272-39c0-5489-953c-920852127aaa')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9da3e272-39c0-5489-953c-920852127aaa')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Sensitive File or Configuration Served Through Front Door or Application Gateway",
+        "description": "Detects Azure Front Door or Azure Application Gateway returning a 2xx response with more than 200 bytes for a path that should never be public, such as .env files, Git or Subversion metadata, cloud and SSH credentials, web.config or appsettings files, database dumps and backups, private keys, Spring Boot actuator endpoints, server-status, phpinfo and debug consoles. Unlike WAF logs, which show what was attempted, this shows what was actually served and so what may have leaked. Rotate any secret that a matching file contained. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client indicator is added to ThreatIntelMatch and used as the primary address; the rule fires either way. Front Door logs are read from AzureDiagnostics with column_ifexists for undocumented columns, and Application Gateway logs from AGWAccessLogs. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let SensitivePattern = @\"(?i)(/\\.env(\\.|$|\\?)|/\\.git/(config|HEAD)|/\\.svn/|/\\.aws/credentials|/\\.ssh/|/\\.docker/config\\.json|/web\\.config|/appsettings(\\.\\w+)?\\.json|/wp-config\\.php|/config\\.(php|json|yml|yaml)|/(backup|db|dump|database)\\.(sql|zip|tar|gz|bak|7z)|\\.(bak|old|swp|sql|pfx|pem|key|kdbx)(\\?|$)|/actuator(/env|/heapdump|/configprops)?(\\?|$)|/server-status|/phpinfo\\.php|/swagger\\.json|/openapi\\.json|/\\.DS_Store|/elmah\\.axd|/trace\\.axd|/_debugbar|/telescope)\";\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nlet Results = materialize(union isfuzzy=true\n  (AzureDiagnostics\n  | where TimeGenerated > ago(1h)\n  | where Category in~ (\"FrontDoorAccessLog\", \"FrontdoorAccessLog\")\n  | project TimeGenerated, Source = \"FrontDoor\", ClientIp = clientIp_s, Hostname = tolower(tostring(column_ifexists(\"hostName_s\", \"\"))), Uri = requestUri_s, Status = toint(httpStatusCode_s), Bytes = tolong(column_ifexists(\"responseBytes_s\", \"\")), UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\")), Resource = _ResourceId),\n  (AGWAccessLogs\n  | where TimeGenerated > ago(1h)\n  | project TimeGenerated, Source = \"AppGateway\", ClientIp, Hostname = tolower(Host), Uri = RequestUri, Status = toint(HttpStatus), Bytes = tolong(SentBytes), UserAgent, Resource = _ResourceId)\n| where Uri matches regex SensitivePattern\n| where Status between (200 .. 299) and Bytes > 200\n| summarize Requests = count(), Clients = make_set_if(ClientIp, isnotempty(ClientIp), 15), MaxBytes = max(Bytes), UserAgents = make_set(UserAgent, 5), Resource = take_any(Resource), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Source, Hostname, Uri\n| serialize RowId = row_number());\nlet TiHits = Results\n| mv-expand IpKey = Clients to typeof(string)\n| extend IpKey = tolower(IpKey)\n| join kind=inner Indicators on IpKey\n| summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, \" \", strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(Clients[0])), FullUrl = iff(Uri startswith \"http\", Uri, strcat(\"https://\", Hostname, Uri))\n| project TimeGenerated = LastSeen, FirstSeen, Source, Hostname, Uri, FullUrl, Resource, Requests, MaxBytes, PrimaryIp, Clients, UserAgents, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Collection"
+        ],
+        "techniques": [
+          "T1190",
+          "T1530"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Source": "Source",
+          "Requests": "Requests",
+          "MaxBytes": "MaxBytes",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIp"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "Hostname"
+              }
+            ]
+          },
+          {
+            "entityType": "URL",
+            "fieldMappings": [
+              {
+                "identifier": "Url",
+                "columnName": "FullUrl"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Resource"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

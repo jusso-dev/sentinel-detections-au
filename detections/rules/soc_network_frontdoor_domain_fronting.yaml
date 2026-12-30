@@ -1,0 +1,86 @@
+id: 89eb70fb-4999-53bd-8a9d-6813c1480664
+name: Domain Fronting Attempt Through Azure Front Door
+description: Detects Azure Front Door requests where the TLS server name indication (SNI) does not
+  match the HTTP host header, logged with the SSLMismatchedSNI result. Front Door rejects these
+  requests, but attempts show command and control tooling trying to hide behind your endpoint by
+  presenting one of your domains in the TLS handshake and a different host in the encrypted request.
+  One row is returned for each host and endpoint with up to fifteen client addresses and ten SNI
+  values. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client address or
+  SNI domain is added to ThreatIntelMatch and a matching client becomes the primary address; the rule
+  fires either way. Front Door logs reach the workspace only through AzureDiagnostics, so the Sni,
+  Result and HostName columns are read with column_ifexists.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1090.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureDiagnostics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AzureDiagnostics
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: Hostname
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  Endpoint: Endpoint
+  Requests: Requests
+  SniValues: SniList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  let Results = materialize(AzureDiagnostics
+  | where TimeGenerated > ago(1h)
+  | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
+  | extend Sni = tolower(tostring(column_ifexists("sni_s", ""))), Result = tostring(column_ifexists("result_s", "")), Hostname = tolower(tostring(column_ifexists("hostName_s", ""))), Endpoint = tostring(column_ifexists("endpoint_s", "")), UserAgent = tostring(column_ifexists("userAgent_s", ""))
+  | where Result =~ "SSLMismatchedSNI" or (isnotempty(Sni) and isnotempty(Hostname) and Sni != Hostname)
+  | summarize Requests = count(), Clients = make_set_if(clientIp_s, isnotempty(clientIp_s), 15), Snis = make_set_if(Sni, isnotempty(Sni), 10), UserAgents = make_set(UserAgent, 5), Statuses = make_set(httpStatusCode_s, 5), Resource = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Hostname, Endpoint
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | mv-expand ObsKey = array_concat(Clients, Snis) to typeof(string)
+  | extend ObsKey = tolower(ObsKey)
+  | join kind=inner Indicators on ObsKey
+  | summarize ThreatIntelIp = take_anyif(ObsKey, set_has_element(Clients, ObsKey)), Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(Clients[0])), SniList = strcat_array(Snis, ", ")
+  | project TimeGenerated = LastSeen, FirstSeen, Hostname, Endpoint, Resource, Requests, PrimaryIp, Clients, SniList, UserAgents, Statuses, ThreatIntelMatch
+false_positives:
+  - Misconfigured clients or test harnesses that reuse a TLS session for a different host on the same
+    endpoint.
+references:
+  - https://learn.microsoft.com/en-us/azure/frontdoor/monitor-front-door
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1090/004/

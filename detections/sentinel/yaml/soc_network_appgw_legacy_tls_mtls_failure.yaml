@@ -1,0 +1,102 @@
+id: 865a985a-8802-5303-aca7-fd7bfa0b74cc
+name: Application Gateway Legacy TLS or Mutual TLS Client Certificate Failure
+description: 'Detects Azure Application Gateway listeners accepting SSL 3.0, TLS 1.0 or TLS 1.1 connections,
+  and requests whose mutual TLS client certificate failed verification. Legacy protocols mean the listener''s
+  TLS policy allows weak encryption that attackers can downgrade or that old tooling uses. Client certificate
+  failures on an mTLS listener can be someone probing with a stolen, expired or self-signed certificate.
+  One row is returned for each host, listener and protocol. Raise the priority when VerifyResults shows
+  bursts of failures from few clients. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching client is added to ThreatIntelMatch and used as the primary address; the rule fires either
+  way. ISM controls: ISM-0580, ISM-1405.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1190
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+
+  let Results = materialize(AGWAccessLogs
+
+  | where TimeGenerated > ago(1h)
+
+  | where SslProtocol in~ ("TLSv1", "TLSv1.1", "SSLv3") or (isnotempty(SslClientVerify) and SslClientVerify
+  !in~ ("SUCCESS", "NONE"))
+
+  | summarize Requests = count(), CertificateFailures = countif(isnotempty(SslClientVerify) and SslClientVerify
+  !in~ ("SUCCESS", "NONE")), Clients = dcount(ClientIp), SampleClients = make_set_if(ClientIp, isnotempty(ClientIp),
+  15), Ciphers = make_set(SslCipher, 5), VerifyResults = make_set_if(SslClientVerify, isnotempty(SslClientVerify),
+  5), Issuers = make_set_if(SslClientCertificateIssuerName, isnotempty(SslClientCertificateIssuerName),
+  5), Gateway = take_anyif(_ResourceId, isnotempty(_ResourceId)), LastSeen = max(TimeGenerated) by Host,
+  Listener = ListenerName, SslProtocol
+
+  | serialize RowId = row_number());
+
+  let TiHits = Results
+
+  | mv-expand IpKey = SampleClients to typeof(string)
+
+  | extend IpKey = tolower(IpKey)
+
+  | join kind=inner Indicators on IpKey
+
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
+  ",")), 5) by RowId
+
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+
+  Results
+
+  | lookup kind=leftouter TiHits on RowId
+
+  | extend PrimaryClientIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0]))
+
+  | project TimeGenerated = LastSeen, Gateway, Host, Listener, SslProtocol, Requests, CertificateFailures,
+  Clients, PrimaryClientIp, SampleClients, Ciphers, VerifyResults, Issuers, ThreatIntelMatch
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WAF
+  dataTypes:
+  - AGWAccessLogs
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryClientIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: Host
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Gateway
+customDetails:
+  Listener: Listener
+  SslProtocol: SslProtocol
+  CertificateFailures: CertificateFailures
+  Requests: Requests
+  Clients: Clients
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

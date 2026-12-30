@@ -1,0 +1,26 @@
+rule: detections/rules/soc_network_firewall_outbound_scan.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Host tries 120 ports on one internet address
+    tables:
+      AZFWNetworkRule:
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 198.51.100.25
+          DestinationPort: '{i}'
+          Protocol: TCP
+          Action: Deny
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+          _repeat: 120
+negative_cases:
+  - name: Host reaches a few ports
+    tables:
+      AZFWNetworkRule:
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 198.51.100.25
+          DestinationPort: '{i}'
+          Protocol: TCP
+          Action: Allow
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+          _repeat: 20

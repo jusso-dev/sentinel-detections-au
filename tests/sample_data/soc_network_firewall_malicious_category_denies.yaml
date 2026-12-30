@@ -1,0 +1,33 @@
+rule: detections/rules/soc_network_firewall_malicious_category_denies.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Host keeps trying three malware domains
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: c2-{i}.example.net
+          WebCategory: Malware
+          Action: Deny
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+          _repeat: 3
+negative_cases:
+  - name: Single deny to a phishing domain
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: phish.example.net
+          WebCategory: Phishing
+          Action: Deny
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: Many denies to a social media category
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: social-{i}.example.com
+          WebCategory: Social Networking
+          Action: Deny
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+          _repeat: 12

@@ -1,0 +1,80 @@
+id: 2c1bae84-4036-51a8-baf7-a08d41bb4b0f
+name: Azure Front Door Origin Resolving to a New Address or Failing Health Probes
+description: 'Detects an Azure Front Door origin that served traffic in the last hour from an IP address
+  never seen for that origin in the previous seven days, or an origin failing health probes from two or
+  more Front Door points of presence or ten or more times. An origin host name that suddenly resolves
+  somewhere new can mean DNS hijacking, takeover of the origin''s domain or cloud resource, or an unannounced
+  migration; widespread probe failures mean an outage or tampering with the origin. Signal says which
+  condition fired. Only origins already seen before are checked for a new address, so brand-new origins
+  do not fire. If a threat intelligence feed writes to ThreatIntelIndicators, a matching origin address
+  or host name is added to ThreatIntelMatch; the rule fires either way. Front Door logs reach the workspace
+  only through AzureDiagnostics, so the origin columns are read with column_ifexists. ISM controls: ISM-0580,
+  ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- ResourceDevelopment
+- Impact
+relevantTechniques:
+- T1584.001
+- T1499.002
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"domain-name:value\")\n| summarize arg_max(TimeGenerated,\
+  \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked\
+  \ != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds\
+  \ = make_set(Id, 5) by ObsKey = tolower(ObservableValue);\nlet OriginTraffic = materialize(AzureDiagnostics\n\
+  | where TimeGenerated > ago(7d)\n| where Category in~ (\"FrontDoorAccessLog\", \"FrontdoorAccessLog\"\
+  )\n| extend OriginIp = tostring(split(tostring(column_ifexists(\"originIp_s\", \"\")), \":\")[0]), Origin\
+  \ = tolower(tostring(column_ifexists(\"originName_s\", \"\"))), Hostname = tolower(tostring(column_ifexists(\"\
+  hostName_s\", \"\")))\n| where isnotempty(OriginIp) and OriginIp != \"N/A\" and isnotempty(Origin) and\
+  \ Origin != \"n/a\"\n| project TimeGenerated, Origin, OriginIp, Hostname, Resource = _ResourceId);\n\
+  let Known = OriginTraffic\n| where TimeGenerated < ago(1h)\n| distinct Origin, OriginIp;\nlet KnownOrigins\
+  \ = Known\n| distinct Origin;\nunion\n  (OriginTraffic\n  | where TimeGenerated >= ago(1h)\n  | join\
+  \ kind=leftanti Known on Origin, OriginIp\n  | join kind=inner KnownOrigins on Origin\n  | summarize\
+  \ Requests = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Hosts = make_set(Hostname,\
+  \ 5), Resource = take_any(Resource) by Origin, OriginIp\n  | extend Signal = \"NewOriginIp\", Detail\
+  \ = strcat(\"Hosts: \", strcat_array(Hosts, \", \"))),\n  (AzureDiagnostics\n  | where TimeGenerated\
+  \ > ago(1h)\n  | where Category in~ (\"FrontDoorHealthProbeLog\")\n  | extend Origin = tolower(tostring(column_ifexists(\"\
+  originName_s\", \"\"))), OriginIp = tostring(split(tostring(column_ifexists(\"originIP_s\", \"\")),\
+  \ \":\")[0]), ProbeResult = tostring(column_ifexists(\"result_s\", \"\")), Pop = tostring(column_ifexists(\"\
+  POP_s\", \"\"))\n  | where ProbeResult !~ \"success\"\n  | summarize Requests = count(), FirstSeen =\
+  \ min(TimeGenerated), LastSeen = max(TimeGenerated), ProbeResults = make_set(ProbeResult, 5), Pops =\
+  \ dcount(Pop), Resource = take_any(_ResourceId) by Origin, OriginIp\n  | where Pops >= 2 or Requests\
+  \ >= 10\n  | extend Signal = \"HealthProbeFailures\", Detail = strcat(\"Results: \", strcat_array(ProbeResults,\
+  \ \", \"), \"; PoPs: \", tostring(Pops)))\n| extend IpKey = tolower(OriginIp)\n| lookup kind=leftouter\
+  \ (Indicators | project IpKey = ObsKey, IpIndicatorIds = IndicatorIds) on IpKey\n| extend DomainKey\
+  \ = tolower(Origin)\n| lookup kind=leftouter (Indicators | project DomainKey = ObsKey, DomainIndicatorIds\
+  \ = IndicatorIds) on DomainKey\n| extend ThreatIntelMatch = strcat_array(array_concat(IpIndicatorIds,\
+  \ DomainIndicatorIds), \", \")\n| project TimeGenerated = LastSeen, FirstSeen, Signal, Origin, OriginIp,\
+  \ Resource, Requests, Detail, ThreatIntelMatch\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WAF
+  dataTypes:
+  - AzureDiagnostics
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: OriginIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: Origin
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Resource
+customDetails:
+  Signal: Signal
+  Requests: Requests
+  Detail: Detail
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

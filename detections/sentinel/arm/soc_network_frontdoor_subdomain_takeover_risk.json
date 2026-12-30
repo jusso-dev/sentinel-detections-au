@@ -1,0 +1,92 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/42de3dfb-7ccb-5505-84e4-728d82822249')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/42de3dfb-7ccb-5505-84e4-728d82822249')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Deletion of DNS-Addressable Edge Resources That Risks Subdomain Takeover",
+        "description": "Detects deletion of Azure resources that DNS records commonly point at, including Azure Front Door and CDN profiles, endpoints and custom domains, public IP addresses, Traffic Manager profiles, Application Gateways, App Service sites, static web apps, storage accounts, container apps and API Management services. If a CNAME or A record still points at the deleted resource, anyone can create a resource with the same name and serve content on your subdomain. Review DNS for every resource listed and remove dangling records, or use the Defender for App Service dangling DNS alerts. If a threat intelligence feed writes to ThreatIntelIndicators, a matching caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\", \"Success\", \"Succeeded\")\n| where OperationNameValue in~ (\"Microsoft.Cdn/profiles/afdEndpoints/delete\", \"Microsoft.Cdn/profiles/customDomains/delete\", \"Microsoft.Cdn/profiles/endpoints/delete\", \"Microsoft.Cdn/profiles/delete\", \"Microsoft.Network/frontdoors/delete\", \"Microsoft.Network/publicIPAddresses/delete\", \"Microsoft.Network/trafficManagerProfiles/delete\", \"Microsoft.Network/applicationGateways/delete\", \"Microsoft.Web/sites/delete\", \"Microsoft.Web/staticSites/delete\", \"Microsoft.Storage/storageAccounts/delete\", \"Microsoft.App/containerApps/delete\", \"Microsoft.ApiManagement/service/delete\")\n| summarize Ops = dcount(_ResourceId), Resources = make_set(_ResourceId, 20), LastSeen = max(TimeGenerated) by Caller, CallerIpAddress, OperationNameValue, SubscriptionId\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| extend PrimaryResource = tostring(Resources[0]), ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project TimeGenerated = LastSeen, Caller, CallerIpAddress, SubscriptionId, OperationNameValue, Ops, PrimaryResource, Resources, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "ResourceDevelopment"
+        ],
+        "techniques": [
+          "T1584"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1584.001"
+        ],
+        "customDetails": {
+          "Operation": "OperationNameValue",
+          "Deletions": "Ops",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "PrimaryResource"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

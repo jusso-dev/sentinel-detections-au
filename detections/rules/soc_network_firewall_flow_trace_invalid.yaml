@@ -1,0 +1,84 @@
+id: cdb4fe70-cab5-5090-b082-e45a3c0f8797
+name: Azure Firewall Flow Trace Shows Many Invalid or SYN-Only Flows From One Address
+description: Detects an address that produced one hundred or more invalid TCP flows, or two hundred or
+  more SYN-only packets across fifty or more destinations, in an hour in Azure Firewall flow trace logs
+  (AZFWFlowTrace). This points to SYN scanning, spoofed traffic or broken asymmetric routing that can let
+  traffic bypass the firewall. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  source or destination is added to ThreatIntelMatch and used as the primary destination when it is one;
+  the rule fires either way. Flow trace logging is off by default and must be enabled on the firewall.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Low
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Discovery
+techniques:
+  - T1046
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AZFWFlowTrace
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWFlowTrace
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryDestinationIp
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  Invalid: Invalid
+  SynOnly: SynOnly
+  Rst: Rst
+  DistinctDestinations: DistinctDest
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  let Results = materialize(AZFWFlowTrace
+  | where TimeGenerated > ago(1h)
+  | summarize Records = count(), Invalid = countif(Flag has "INVALID"), SynOnly = countif(Flag =~ "SYN"), Rst = countif(Flag has "RST"), DistinctDest = dcount(strcat(DestinationIp, ":", tostring(DestinationPort))), SampleDest = make_set(strcat(DestinationIp, ":", tostring(DestinationPort)), 15), SampleDestIps = make_set(DestinationIp, 20), Reasons = make_set(ActionReason, 5), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp
+  | where Invalid >= 100 or (SynOnly >= 200 and DistinctDest >= 50)
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | extend Observables = array_concat(pack_array(SourceIp), SampleDestIps)
+  | mv-expand IpKey = Observables to typeof(string)
+  | extend IpKey = tolower(IpKey)
+  | join kind=inner Indicators on IpKey
+  | summarize ThreatIntelDestIp = take_anyif(IpKey, IpKey != tolower(SourceIp)), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelDestIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelDestIp), ThreatIntelDestIp, tostring(SampleDestIps[0]))
+  | project TimeGenerated = LastSeen, Firewall, SourceIp, Records, Invalid, SynOnly, Rst, DistinctDest, PrimaryDestinationIp, SampleDest, Reasons, ThreatIntelMatch
+false_positives:
+  - Asymmetric routing after network changes, and load balancer health probes; fix the routing or exclude
+    the probe sources.
+references:
+  - https://learn.microsoft.com/en-us/azure/firewall/enable-top-ten-and-flow-trace
+  - https://learn.microsoft.com/en-us/azure/firewall/monitor-firewall-reference
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1046/

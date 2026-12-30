@@ -1,0 +1,100 @@
+id: cdb4fe70-cab5-5090-b082-e45a3c0f8797
+name: Azure Firewall Flow Trace Shows Many Invalid or SYN-Only Flows From One Address
+description: 'Detects an address that produced one hundred or more invalid TCP flows, or two hundred or
+  more SYN-only packets across fifty or more destinations, in an hour in Azure Firewall flow trace logs
+  (AZFWFlowTrace). This points to SYN scanning, spoofed traffic or broken asymmetric routing that can
+  let traffic bypass the firewall. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  source or destination is added to ThreatIntelMatch and used as the primary destination when it is one;
+  the rule fires either way. Flow trace logging is off by default and must be enabled on the firewall.
+  ISM controls: ISM-0580, ISM-1405.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+relevantTechniques:
+- T1046
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+
+  let Results = materialize(AZFWFlowTrace
+
+  | where TimeGenerated > ago(1h)
+
+  | summarize Records = count(), Invalid = countif(Flag has "INVALID"), SynOnly = countif(Flag =~ "SYN"),
+  Rst = countif(Flag has "RST"), DistinctDest = dcount(strcat(DestinationIp, ":", tostring(DestinationPort))),
+  SampleDest = make_set(strcat(DestinationIp, ":", tostring(DestinationPort)), 15), SampleDestIps = make_set(DestinationIp,
+  20), Reasons = make_set(ActionReason, 5), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated)
+  by SourceIp
+
+  | where Invalid >= 100 or (SynOnly >= 200 and DistinctDest >= 50)
+
+  | serialize RowId = row_number());
+
+  let TiHits = Results
+
+  | extend Observables = array_concat(pack_array(SourceIp), SampleDestIps)
+
+  | mv-expand IpKey = Observables to typeof(string)
+
+  | extend IpKey = tolower(IpKey)
+
+  | join kind=inner Indicators on IpKey
+
+  | summarize ThreatIntelDestIp = take_anyif(IpKey, IpKey != tolower(SourceIp)), Matches = make_set(strcat(IpKey,
+  " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+
+  | project RowId, ThreatIntelDestIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+
+  Results
+
+  | lookup kind=leftouter TiHits on RowId
+
+  | extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelDestIp), ThreatIntelDestIp, tostring(SampleDestIps[0]))
+
+  | project TimeGenerated = LastSeen, Firewall, SourceIp, Records, Invalid, SynOnly, Rst, DistinctDest,
+  PrimaryDestinationIp, SampleDest, Reasons, ThreatIntelMatch
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWFlowTrace
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIp
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryDestinationIp
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  Invalid: Invalid
+  SynOnly: SynOnly
+  Rst: Rst
+  DistinctDestinations: DistinctDest
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

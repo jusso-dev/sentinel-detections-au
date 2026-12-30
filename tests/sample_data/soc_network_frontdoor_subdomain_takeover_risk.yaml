@@ -1,0 +1,34 @@
+rule: detections/rules/soc_network_frontdoor_subdomain_takeover_risk.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Front Door custom domain deleted
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          OperationNameValue: Microsoft.Cdn/profiles/customDomains/delete
+          ActivityStatusValue: Succeeded
+          Caller: admin@contoso.example
+          CallerIpAddress: 203.0.113.44
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod/customDomains/shop-contoso-example
+negative_cases:
+  - name: Virtual machine deleted
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          OperationNameValue: Microsoft.Compute/virtualMachines/delete
+          ActivityStatusValue: Succeeded
+          Caller: admin@contoso.example
+          CallerIpAddress: 203.0.113.44
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-old
+  - name: Custom domain delete failed
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          OperationNameValue: Microsoft.Cdn/profiles/customDomains/delete
+          ActivityStatusValue: Failure
+          Caller: admin@contoso.example
+          CallerIpAddress: 203.0.113.44
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod/customDomains/shop-contoso-example

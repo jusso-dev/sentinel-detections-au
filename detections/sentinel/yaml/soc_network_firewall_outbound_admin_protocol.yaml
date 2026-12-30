@@ -1,0 +1,110 @@
+id: ec4a10ff-17ae-5033-b8f2-75862b60c60a
+name: Azure Firewall Allowed Outbound Admin or File Transfer Protocol to the Internet
+description: 'Detects Azure Firewall network rules allowing a private address to reach a public address
+  on an administration, file transfer or database port such as SMB, RDP, SSH, LDAP, FTP, TFTP, Telnet,
+  SQL, VNC, WinRM or Tor relay ports. Workloads rarely need these protocols to the internet, so allowed
+  connections suggest exfiltration, a reverse tunnel or command and control over an admin protocol, or
+  an over-broad outbound rule. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  destination is added to ThreatIntelMatch and used as the primary destination; the rule fires either
+  way. Tune RiskyOutbound and exclude approved partner destinations. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- LateralMovement
+- CommandAndControl
+relevantTechniques:
+- T1021
+- T1572
+query: 'let RiskyOutbound = dynamic([20, 21, 22, 23, 69, 135, 139, 389, 445, 636, 1433, 1521, 3306, 3389,
+  5432, 5900, 5985, 5986, 6379, 9001, 9030, 27017]);
+
+  // Approved destinations for these protocols, for example a partner SFTP server. Left empty on purpose.
+
+  let ApprovedDestinations = dynamic([]);
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+
+  let Results = materialize(AZFWNetworkRule
+
+  | where TimeGenerated > ago(1h)
+
+  | where Action =~ "Allow"
+
+  | where DestinationPort in (RiskyOutbound)
+
+  | where ipv4_is_private(SourceIp) and not(ipv4_is_private(DestinationIp))
+
+  | where DestinationIp !in (ApprovedDestinations)
+
+  | summarize Connections = count(), DestinationCount = dcount(DestinationIp), Destinations = make_set(DestinationIp,
+  20), Ports = make_set(DestinationPort, 10), Rules = make_set(strcat(RuleCollection, "/", Rule), 5),
+  Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp, Protocol
+
+  | serialize RowId = row_number());
+
+  let TiHits = Results
+
+  | mv-expand IpKey = Destinations to typeof(string)
+
+  | extend IpKey = tolower(IpKey)
+
+  | join kind=inner Indicators on IpKey
+
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
+  ",")), 5) by RowId
+
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+
+  Results
+
+  | lookup kind=leftouter TiHits on RowId
+
+  | extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(Destinations[0]))
+
+  | project TimeGenerated = LastSeen, Firewall, SourceIp, Protocol, Connections, DestinationCount, PrimaryDestinationIp,
+  Destinations, Ports, Rules, ThreatIntelMatch
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWNetworkRule
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIp
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryDestinationIp
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  Protocol: Protocol
+  Connections: Connections
+  DestinationCount: DestinationCount
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

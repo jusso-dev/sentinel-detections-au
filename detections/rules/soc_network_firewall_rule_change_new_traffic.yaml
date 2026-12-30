@@ -1,0 +1,120 @@
+id: b166d451-3fb8-58aa-8b29-692519ad8fa7
+name: Azure Firewall Rule Change Followed by Traffic on a Newly Used Rule
+description: Detects an Azure Firewall policy rule collection group change followed within an hour by
+  traffic matching a rule named in that change that had not matched any traffic in the previous week.
+  This ties the person who changed the firewall to who benefits from the new rule, which helps spot an
+  attacker opening a path for their own access, command and control or exfiltration. The rule looks back
+  two hours and only reports rules first used in the last hour so each change alerts once. If a threat
+  intelligence feed writes to ThreatIntelIndicators, a matching caller, source or destination is added to
+  ThreatIntelMatch and used as the primary source when it is one; the rule fires either way. See also
+  Azure Firewall Policy Security Features Weakened.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - CommandAndControl
+techniques:
+  - T1686.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AzureActivity
+  - AZFWNetworkRule
+  - AZFWApplicationRule
+  - AZFWNatRule
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWNetworkRule
+      - AZFWApplicationRule
+      - AZFWNatRule
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimarySourceIp
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  FirewallRule: Rule
+  RuleKind: Kind
+  Hits: Hits
+  ChangeTime: ChangeTime
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  let Changes = AzureActivity
+  | where TimeGenerated > ago(2h)
+  | where OperationNameValue =~ "Microsoft.Network/firewallPolicies/ruleCollectionGroups/write"
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted")
+  | extend Body = tostring(Properties_d.requestbody)
+  | mv-expand RuleName = extract_all(@'"name"\s*:\s*"([^"]+)"', Body) to typeof(string)
+  | where isnotempty(RuleName)
+  | summarize ChangeTime = min(TimeGenerated) by Caller, CallerIpAddress, Resource = _ResourceId, RuleName;
+  let Before = union isfuzzy=true
+      (AZFWNetworkRule | where TimeGenerated between (ago(8d) .. ago(2h)) | distinct Rule),
+      (AZFWApplicationRule | where TimeGenerated between (ago(8d) .. ago(2h)) | distinct Rule),
+      (AZFWNatRule | where TimeGenerated between (ago(8d) .. ago(2h)) | distinct Rule);
+  let Results = materialize(union isfuzzy=true
+      (AZFWNetworkRule | where TimeGenerated > ago(2h) | project TimeGenerated, Rule, RuleCollectionGroup, SourceIp, Dest = strcat(DestinationIp, ":", tostring(DestinationPort)), DestObs = DestinationIp, Action, Kind = "Network"),
+      (AZFWApplicationRule | where TimeGenerated > ago(2h) | project TimeGenerated, Rule, RuleCollectionGroup, SourceIp, Dest = Fqdn, DestObs = Fqdn, Action, Kind = "Application"),
+      (AZFWNatRule | where TimeGenerated > ago(2h) | project TimeGenerated, Rule, RuleCollectionGroup, SourceIp, Dest = strcat(TranslatedIp, ":", tostring(TranslatedPort)), DestObs = TranslatedIp, Action = "DNAT", Kind = "NAT")
+  | where isnotempty(Rule)
+  | join kind=leftanti Before on Rule
+  | join kind=inner Changes on $left.Rule == $right.RuleName
+  | where TimeGenerated between (ChangeTime .. (ChangeTime + 1h))
+  | summarize Hits = count(), FirstUse = min(TimeGenerated), LastUse = max(TimeGenerated), Sources = make_set(SourceIp, 15), Destinations = make_set(Dest, 15), DestObservables = make_set_if(DestObs, isnotempty(DestObs), 15), Actions = make_set(Action, 3) by Rule, Kind, RuleCollectionGroup, ChangeTime, Caller, CallerIpAddress, Resource
+  | where FirstUse > ago(1h)
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | extend Observables = array_concat(pack_array(CallerIpAddress), Sources, DestObservables)
+  | mv-expand ObsKey = Observables to typeof(string)
+  | extend ObsKey = tolower(ObsKey)
+  | join kind=inner Indicators on ObsKey
+  | summarize TiObservables = make_set(ObsKey, 10), Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, TiObservables, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend TiSources = set_intersect(Sources, TiObservables)
+  | extend PrimarySourceIp = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(Sources[0]))
+  | project TimeGenerated = LastUse, ChangeTime, FirstUse, Caller, CallerIpAddress, Resource, RuleCollectionGroup, Rule, Kind, Hits, Actions, PrimarySourceIp, Sources, Destinations, ThreatIntelMatch
+false_positives:
+  - Planned firewall changes for new applications; confirm the change ticket and that the caller and the
+    traffic sources are expected.
+references:
+  - https://learn.microsoft.com/en-us/azure/firewall/policy-rule-sets
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwnetworkrule
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1686/001/

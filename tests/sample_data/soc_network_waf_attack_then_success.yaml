@@ -1,0 +1,109 @@
+rule: detections/rules/soc_network_waf_attack_then_success.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+- name: Blocked SQL injection then a successful variant on the same host
+  tables:
+    AzureDiagnostics:
+    - TimeGenerated: '2026-12-01T03:05:00Z'
+      Category: FrontDoorWebApplicationFirewallLog
+      clientIP_s: 203.0.113.90
+      host_s: api.contoso.example
+      requestUri_s: https://api.contoso.example/items?id=1%20OR%201=1
+      ruleName_s: Microsoft_DefaultRuleSet-2.1-SQLI-942100
+      action_s: Block
+    - TimeGenerated: '2026-12-01T03:12:00Z'
+      Category: FrontDoorAccessLog
+      clientIp_s: 203.0.113.90
+      hostName_s: api.contoso.example
+      requestUri_s: https://api.contoso.example/items?id=1/**/OR/**/1=1
+      httpStatusCode_s: '200'
+      httpMethod_s: GET
+      responseBytes_s: '48213'
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+- name: Application Gateway in detection mode serves the request after a SQL injection match
+  tables:
+    AGWFirewallLogs:
+    - TimeGenerated: '2026-12-01T03:05:00Z'
+      ClientIp: 198.51.100.70
+      Hostname: shop.contoso.example
+      RequestUri: /search?q=1' OR '1'='1
+      RuleId: '942100'
+      Message: SQL Injection Attack Detected via libinjection
+      Action: Detected
+      TransactionId: aaaa0001
+    - TimeGenerated: '2026-12-01T03:05:00Z'
+      ClientIp: 198.51.100.70
+      Hostname: shop.contoso.example
+      RequestUri: /search?q=1' OR '1'='1
+      RuleId: '949110'
+      Message: Mandatory rule. Cannot be disabled. Inbound Anomaly Score Exceeded
+      Action: Detected
+      TransactionId: aaaa0001
+    AGWAccessLogs:
+    - TimeGenerated: '2026-12-01T03:09:00Z'
+      ClientIp: 198.51.100.70
+      Host: shop.contoso.example
+      RequestUri: /search?q=1%27/**/OR/**/1=1
+      HttpMethod: GET
+      HttpStatus: 200
+      SentBytes: 30500
+      WafMode: Detection
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+negative_cases:
+- name: Successful requests happened before the block
+  tables:
+    AzureDiagnostics:
+    - TimeGenerated: '2026-12-01T03:05:00Z'
+      Category: FrontDoorAccessLog
+      clientIp_s: 203.0.113.90
+      hostName_s: api.contoso.example
+      requestUri_s: https://api.contoso.example/items?id=5
+      httpStatusCode_s: '200'
+      httpMethod_s: GET
+      responseBytes_s: '1200'
+    - TimeGenerated: '2026-12-01T03:12:00Z'
+      Category: FrontDoorWebApplicationFirewallLog
+      clientIP_s: 203.0.113.90
+      host_s: api.contoso.example
+      requestUri_s: https://api.contoso.example/items?id=1%20OR%201=1
+      ruleName_s: Microsoft_DefaultRuleSet-2.1-SQLI-942100
+      action_s: Block
+- name: Only the site root loads after the block
+  tables:
+    AzureDiagnostics:
+    - TimeGenerated: '2026-12-01T03:05:00Z'
+      Category: FrontDoorWebApplicationFirewallLog
+      clientIP_s: 203.0.113.90
+      host_s: www.contoso.example
+      requestUri_s: https://www.contoso.example/?q=%3Cscript%3E
+      ruleName_s: Microsoft_DefaultRuleSet-2.1-XSS-941100
+      action_s: Block
+    - TimeGenerated: '2026-12-01T03:12:00Z'
+      Category: FrontDoorAccessLog
+      clientIp_s: 203.0.113.90
+      hostName_s: www.contoso.example
+      requestUri_s: https://www.contoso.example/
+      httpStatusCode_s: '200'
+      httpMethod_s: GET
+      responseBytes_s: '5120'
+- name: Only the anomaly score summary rule fired on Application Gateway
+  tables:
+    AGWFirewallLogs:
+    - TimeGenerated: '2026-12-01T03:05:00Z'
+      ClientIp: 198.51.100.71
+      Hostname: shop.contoso.example
+      RequestUri: /search?q=test
+      RuleId: '949110'
+      Message: Inbound Anomaly Score Exceeded
+      Action: Blocked
+      TransactionId: aaaa0002
+    AGWAccessLogs:
+    - TimeGenerated: '2026-12-01T03:09:00Z'
+      ClientIp: 198.51.100.71
+      Host: shop.contoso.example
+      RequestUri: /products/42
+      HttpMethod: GET
+      HttpStatus: 200
+      SentBytes: 12000
+      WafMode: Prevention
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod

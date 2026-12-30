@@ -1,0 +1,95 @@
+id: 63acb051-f6ef-51f1-bd5f-d5c53603488d
+name: Application Gateway Reached Directly Instead of Through Azure Front Door
+description: 'Detects requests for hosts that should only be reached through Azure Front Door arriving
+  at an Azure Application Gateway from an address outside the AzureFrontDoor.Backend service tag. Such
+  requests mean someone found the origin and is bypassing the Front Door WAF, rate limits and bot protection.
+  The rule ships inert. Before enabling it, replace the placeholder in FrontDoorBackend with every prefix
+  of the AzureFrontDoor.Backend service tag from the Azure IP ranges and service tags download (or load
+  them from a watchlist), keep the list current, and list the protected host names in ProtectedHosts.
+  The lasting fix is to restrict the origin to Front Door with the service tag and the X-Azure-FDID header
+  or Private Link. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client indicator
+  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- DefenseEvasion
+relevantTechniques:
+- T1190
+- T1562.007
+query: '// Placeholder: replace with every prefix of the AzureFrontDoor.Backend service tag before enabling.
+
+  let FrontDoorBackend = dynamic(["192.0.2.0/24"]);
+
+  // Placeholder: replace with the host names that must only be reached through Front Door.
+
+  let ProtectedHosts = dynamic(["www.contoso.example"]);
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+
+  AGWAccessLogs
+
+  | where TimeGenerated > ago(1h)
+
+  | extend Hostname = tolower(tostring(split(iff(isnotempty(OriginalHost), OriginalHost, Host), ":")[0]))
+
+  | where Hostname in~ (ProtectedHosts)
+
+  | where isnotempty(ClientIp) and not(ipv4_is_in_any_range(ClientIp, FrontDoorBackend))
+
+  | summarize Requests = count(), Served = countif(HttpStatus between (200 .. 299)), Uris = make_set(RequestUri,
+  10), UserAgents = make_set(UserAgent, 5), Gateway = take_any(_ResourceId), FirstSeen = min(TimeGenerated),
+  LastSeen = max(TimeGenerated) by ClientIp, Hostname
+
+  | extend IpKey = tolower(ClientIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project TimeGenerated = LastSeen, FirstSeen, ClientIp, Hostname, Gateway, Requests, Served, Uris,
+  UserAgents, ThreatIntelMatch
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WAF
+  dataTypes:
+  - AGWAccessLogs
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: Hostname
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Gateway
+customDetails:
+  Requests: Requests
+  Served: Served
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

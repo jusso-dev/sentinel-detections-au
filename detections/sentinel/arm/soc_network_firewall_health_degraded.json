@@ -1,0 +1,72 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6b356b0f-4288-5548-9ac8-b914bc8333a0')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6b356b0f-4288-5548-9ac8-b914bc8333a0')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Firewall Health Degraded, SNAT Ports Exhausted or Latency High",
+        "description": "Detects Azure Firewall platform metrics showing health below 90 percent, SNAT port utilisation of 85 percent or more, or average latency probe results of 20 milliseconds or more in a five-minute window. These conditions follow availability attacks and floods, and they can also mean the firewall is silently dropping or failing traffic. The rule runs every five minutes and evaluates the five-minute window that ended ten minutes ago, which allows for metric ingestion delay and reports each window once. Firewall metrics must be sent to the workspace with a diagnostic setting. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "AzureMetrics\n| where TimeGenerated >= ago(15m)\n| where ResourceProvider =~ \"MICROSOFT.NETWORK\" and ResourceId has \"/AZUREFIREWALLS/\"\n| where MetricName in (\"FirewallHealth\", \"SNATPortUtilization\", \"FirewallLatencyPng\")\n| summarize Min = min(Minimum), Max = max(Maximum), Avg = round(avg(Average), 2) by ResourceId, Resource, MetricName, Window = bin(TimeGenerated, 5m)\n| where Window >= ago(15m) and Window < ago(10m)\n| where (MetricName == \"FirewallHealth\" and Min < 90) or (MetricName == \"SNATPortUtilization\" and Max >= 85) or (MetricName == \"FirewallLatencyPng\" and Avg >= 20)\n| project TimeGenerated = Window, ResourceId, Resource, MetricName, Min, Max, Avg",
+        "queryFrequency": "PT5M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact"
+        ],
+        "techniques": [
+          "T1498"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "MetricName": "MetricName",
+          "Minimum": "Min",
+          "Maximum": "Max",
+          "Average": "Avg"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

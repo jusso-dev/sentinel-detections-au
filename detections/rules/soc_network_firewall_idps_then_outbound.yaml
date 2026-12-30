@@ -1,0 +1,122 @@
+id: 2842afe8-54db-5726-a8d5-7829e7d4efd9
+name: Azure Firewall IDPS Alert Followed by Allowed Outbound Traffic From the Same Host
+description: Detects an internal host that was the target of a high or medium severity Azure Firewall
+  Premium IDPS signature and then made allowed outbound connections to a public address or domain within
+  the next hour. Inbound exploitation followed by the victim calling out is a typical post-exploitation
+  chain, for example a web shell or implant contacting its operator. The rule looks back two hours so
+  outbound traffic just after an alert near the end of the previous run is not missed, and only reports
+  outbound activity first seen in the last hour so each chain alerts once. If a threat intelligence feed
+  writes to ThreatIntelIndicators, a matching attacker, destination address or domain is added to
+  ThreatIntelMatch and used for the primary entities; the rule fires either way. See also Azure Firewall
+  Intrusion Detection High-Severity Match.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - CommandAndControl
+techniques:
+  - T1190
+  - T1071
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-2185
+tables:
+  - AZFWIdpsSignature
+  - AZFWNetworkRule
+  - AZFWApplicationRule
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWIdpsSignature
+      - AZFWNetworkRule
+      - AZFWApplicationRule
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: Victim
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryAttackerIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryOutboundIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: PrimaryOutboundDomain
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  Signatures: Sigs
+  IdpsActions: Idps
+  OutboundAfter: OutboundAfter
+  AlertTime: AlertTime
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  let Alerts = AZFWIdpsSignature
+  | where TimeGenerated > ago(2h)
+  | where Severity <= 2
+  | extend Victim = iff(ipv4_is_private(DestinationIp), DestinationIp, SourceIp), Attacker = iff(ipv4_is_private(DestinationIp), SourceIp, DestinationIp)
+  | summarize AlertTime = min(TimeGenerated), Signatures = make_set(strcat(SignatureId, " ", Description), 5), Attackers = make_set_if(Attacker, isnotempty(Attacker), 5), IdpsActions = make_set(Action, 3), Firewall = take_any(_ResourceId) by Victim;
+  let Results = materialize(union isfuzzy=true
+      (AZFWNetworkRule
+      | where TimeGenerated > ago(2h)
+      | where Action =~ "Allow"
+      | project TimeGenerated, SourceIp, Dest = strcat(DestinationIp, ":", tostring(DestinationPort)), DestIp = DestinationIp, DestFqdn = ""),
+      (AZFWApplicationRule
+      | where TimeGenerated > ago(2h)
+      | where Action =~ "Allow"
+      | extend IsIpLiteral = isnotnull(parse_ipv4(Fqdn)) or isnotempty(parse_ipv6(Fqdn))
+      | project TimeGenerated, SourceIp, Dest = strcat(Fqdn, ":", tostring(DestinationPort)), DestIp = iff(IsIpLiteral, Fqdn, ""), DestFqdn = iff(IsIpLiteral, "", Fqdn))
+  | where ipv4_is_private(SourceIp)
+  | join kind=inner Alerts on $left.SourceIp == $right.Victim
+  | where TimeGenerated between (AlertTime .. (AlertTime + 1h))
+  | where isempty(DestIp) or not(ipv4_is_private(DestIp))
+  | summarize OutboundAfter = count(), Destinations = make_set(Dest, 20), OutboundIps = make_set_if(DestIp, isnotempty(DestIp), 15), OutboundFqdns = make_set_if(DestFqdn, isnotempty(DestFqdn), 15), AttackerList = take_any(Attackers), Firewall = take_any(Firewall), FirstOutbound = min(TimeGenerated), LastOutbound = max(TimeGenerated) by Victim, AlertTime, Sigs = strcat_array(Signatures, "; "), Idps = strcat_array(IdpsActions, ", ")
+  | where FirstOutbound > ago(1h)
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | extend Observables = array_concat(AttackerList, OutboundIps, OutboundFqdns)
+  | mv-expand ObsKey = Observables to typeof(string)
+  | extend ObsKey = tolower(ObsKey)
+  | join kind=inner Indicators on ObsKey
+  | summarize TiObservables = make_set(ObsKey, 10), Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, TiObservables, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend TiAttackers = set_intersect(AttackerList, TiObservables), TiOutboundIps = set_intersect(OutboundIps, TiObservables), TiOutboundFqdns = set_intersect(OutboundFqdns, TiObservables)
+  | extend PrimaryAttackerIp = iff(array_length(TiAttackers) > 0, tostring(TiAttackers[0]), tostring(AttackerList[0])), PrimaryOutboundIp = iff(array_length(TiOutboundIps) > 0, tostring(TiOutboundIps[0]), tostring(OutboundIps[0])), PrimaryOutboundDomain = iff(array_length(TiOutboundFqdns) > 0, tostring(TiOutboundFqdns[0]), tostring(OutboundFqdns[0]))
+  | project TimeGenerated = LastOutbound, Firewall, Victim, AlertTime, Sigs, Idps, PrimaryAttackerIp, AttackerList, OutboundAfter, FirstOutbound, PrimaryOutboundIp, PrimaryOutboundDomain, Destinations, ThreatIntelMatch
+false_positives:
+  - Hosts that make routine outbound calls, such as update checks, shortly after a noisy signature fires.
+    Review the signature and the destinations together; tune signatures that fire on benign traffic.
+references:
+  - https://learn.microsoft.com/en-us/azure/firewall/premium-features#idps
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwidpssignature
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1071/

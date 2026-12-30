@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Web Application Attack From One Address",
-        "description": "Detects one address triggering five or more different web application firewall rules in an hour. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "description": "Detects one address triggering Application Gateway web application firewall rules in an hour at attack volume, either five or more different rules across twenty or more requests, ten or more different rules, or fifty or more matched requests. Both the resource-specific AGWFirewallLogs table and the legacy AzureDiagnostics ApplicationGatewayFirewallLog category are read, so gateways on either diagnostic setting mode are covered. NotBlocked counts requests that were not blocked. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client is added to ThreatIntelMatch; the rule fires either way. Azure Front Door Web Application Attack From One Address covers Front Door. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
         "severity": "Medium",
         "enabled": false,
-        "query": "AGWFirewallLogs\n| where Action in~ (\"Blocked\", \"Matched\", \"Detected\")\n| summarize Rules = dcount(RuleId), Requests = dcount(TransactionId), NotBlocked = dcountif(TransactionId, Action !~ \"Blocked\"), Messages = make_set(Message, 15), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by ClientIp, Hostname\n| where Rules >= 5 and Requests >= 20\n| project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, Messages, Uris",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nunion isfuzzy=true\n    (AGWFirewallLogs\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, ClientIp, Hostname, RuleId, Action, Message, RequestUri, TransactionId, Gateway = _ResourceId),\n    (AzureDiagnostics\n    | where TimeGenerated > ago(1h)\n    | where Category =~ \"ApplicationGatewayFirewallLog\"\n    | project TimeGenerated, ClientIp = clientIp_s, Hostname = tostring(column_ifexists(\"hostname_s\", \"\")), RuleId = tostring(column_ifexists(\"ruleId_s\", \"\")), Action = action_s, Message, RequestUri = requestUri_s, TransactionId = tostring(column_ifexists(\"transactionId_g\", \"\")), Gateway = _ResourceId)\n| where Action in~ (\"Blocked\", \"Matched\", \"Detected\")\n| summarize Rules = dcount(RuleId), Requests = dcount(TransactionId), NotBlocked = dcountif(TransactionId, Action !~ \"Blocked\"), Messages = make_set(Message, 15), Uris = make_set(RequestUri, 25), Gateway = take_any(Gateway), LastSeen = max(TimeGenerated) by ClientIp, Hostname\n| where (Rules >= 5 and Requests >= 20) or Rules >= 10 or Requests >= 50\n| extend IpKey = tolower(ClientIp)\n| lookup kind=leftouter Indicators on IpKey\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project TimeGenerated = LastSeen, ClientIp, Hostname, Gateway, Rules, Requests, NotBlocked, Messages, Uris, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -49,11 +49,17 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1595.002"
         ],
+        "customDetails": {
+          "Rules": "Rules",
+          "Requests": "Requests",
+          "NotBlocked": "NotBlocked",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
         "entityMappings": [
           {
             "entityType": "IP",
@@ -61,6 +67,24 @@
               {
                 "identifier": "Address",
                 "columnName": "ClientIp"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "Hostname"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Gateway"
               }
             ]
           }

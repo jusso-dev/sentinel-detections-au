@@ -1,0 +1,49 @@
+rule: detections/rules/soc_network_firewall_rare_fqdn.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: One host reaches a never-seen domain with a suspicious TLD
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-11-25T03:00:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: www.example.com
+          TargetUrl: ''
+          WebCategory: Business
+          Action: Allow
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: update-check.example.xyz
+          TargetUrl: ''
+          WebCategory: ''
+          Action: Allow
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+negative_cases:
+  - name: Domain already allowed last week
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-11-25T03:00:00Z'
+          SourceIp: 10.1.2.16
+          Fqdn: update-check.example.xyz
+          TargetUrl: ''
+          WebCategory: ''
+          Action: Allow
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: update-check.example.xyz
+          TargetUrl: ''
+          WebCategory: ''
+          Action: Allow
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: New domain reached by several hosts
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.{i}
+          Fqdn: new-saas.example.com
+          TargetUrl: ''
+          WebCategory: Business
+          Action: Allow
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+          _repeat: 3

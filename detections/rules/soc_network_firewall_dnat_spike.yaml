@@ -1,0 +1,103 @@
+id: 4ccbeedc-5ff6-575e-bf57-97375d8405be
+name: Azure Firewall DNAT Rule Connection or Source Spike
+description: Detects an Azure Firewall DNAT rule receiving far more connections or distinct source
+  addresses in the last hour than its normal hourly peak over the previous week, which points to brute
+  force, password spraying or a scanning campaign against a published service. A rule fires when it sees
+  at least 500 connections and more than five times its 95th percentile hourly connections, or at least
+  100 distinct sources and more than five times its 95th percentile hourly sources. Up to fifteen of the
+  busiest sources are listed. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  source is added to ThreatIntelMatch and used as the primary source address; the rule fires either way.
+  See also Azure Firewall DNAT Rule Publishing a Management or Database Port.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+  - InitialAccess
+techniques:
+  - T1110
+  - T1133
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AZFWNatRule
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWNatRule
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimarySourceIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: TranslatedIp
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  FirewallRule: Rule
+  TranslatedPort: TranslatedPort
+  Connections: Conns
+  BaselineP95: BaselineP95Conns
+  Sources: Sources
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  let Baseline = AZFWNatRule
+  | where TimeGenerated between (ago(8d) .. ago(1h))
+  | summarize HourConns = count(), HourSources = dcount(SourceIp) by Rule, TranslatedIp, TranslatedPort, Hour = bin(TimeGenerated, 1h)
+  | summarize P95Conns = percentile(HourConns, 95), P95Sources = percentile(HourSources, 95) by Rule, TranslatedIp, TranslatedPort;
+  let Recent = AZFWNatRule
+  | where TimeGenerated > ago(1h);
+  let TopSources = Recent
+  | summarize Hits = count() by Rule, TranslatedIp, TranslatedPort, SourceIp
+  | top-nested of Rule by RuleHits = sum(Hits), top-nested of TranslatedIp by IpHits = sum(Hits), top-nested of TranslatedPort by PortHits = sum(Hits), top-nested 15 of SourceIp by SrcHits = sum(Hits)
+  | summarize SampleSources = make_set(SourceIp, 15) by Rule, TranslatedIp, TranslatedPort;
+  let Results = materialize(Recent
+  | summarize Conns = count(), Sources = dcount(SourceIp), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by Rule, TranslatedIp, TranslatedPort
+  | lookup kind=leftouter Baseline on Rule, TranslatedIp, TranslatedPort
+  | extend P95Conns = coalesce(P95Conns, 0.0), P95Sources = coalesce(P95Sources, 0.0)
+  | where (Conns >= 500 and Conns > 5 * P95Conns) or (Sources >= 100 and Sources > 5 * P95Sources)
+  | lookup kind=leftouter TopSources on Rule, TranslatedIp, TranslatedPort
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | mv-expand IpKey = SampleSources to typeof(string)
+  | extend IpKey = tolower(IpKey)
+  | join kind=inner Indicators on IpKey
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimarySourceIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleSources[0]))
+  | project TimeGenerated = LastSeen, Firewall, Rule, TranslatedIp, TranslatedPort, Conns, BaselineP95Conns = round(P95Conns, 0), Sources, BaselineP95Sources = round(P95Sources, 0), PrimarySourceIp, SampleSources, ThreatIntelMatch
+false_positives:
+  - Marketing campaigns, product launches or new client deployments that legitimately raise traffic to a
+    published service.
+  - New DNAT rules with no baseline; they fire only once the absolute minimums are reached.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwnatrule
+  - https://learn.microsoft.com/en-us/azure/firewall/tutorial-firewall-dnat
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1110/
+  - https://attack.mitre.org/techniques/T1133/

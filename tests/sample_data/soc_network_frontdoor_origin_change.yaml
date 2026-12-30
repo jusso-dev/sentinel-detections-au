@@ -1,0 +1,61 @@
+rule: detections/rules/soc_network_frontdoor_origin_change.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Known origin now served from a new address
+    tables:
+      AzureDiagnostics:
+        - &known
+          TimeGenerated: '2026-11-28T10:00:00Z'
+          Category: FrontDoorAccessLog
+          originName_s: app-origin.contoso.example
+          originIp_s: 203.0.113.20:443
+          hostName_s: www.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          Category: FrontDoorAccessLog
+          originName_s: app-origin.contoso.example
+          originIp_s: 198.51.100.200:443
+          hostName_s: www.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+  - name: Health probes fail from several points of presence
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          Category: FrontDoorHealthProbeLog
+          originName_s: api-origin.contoso.example
+          originIP_s: 203.0.113.21:443
+          result_s: OriginError
+          POP_s: SYD
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          Category: FrontDoorHealthProbeLog
+          originName_s: api-origin.contoso.example
+          originIP_s: 203.0.113.21:443
+          result_s: OriginError
+          POP_s: MEL
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+negative_cases:
+  - name: Known origin on its usual address and one probe failure
+    tables:
+      AzureDiagnostics:
+        - *known
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          Category: FrontDoorAccessLog
+          originName_s: app-origin.contoso.example
+          originIp_s: 203.0.113.20:443
+          hostName_s: www.contoso.example
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          Category: FrontDoorHealthProbeLog
+          originName_s: api-origin.contoso.example
+          originIP_s: 203.0.113.21:443
+          result_s: OriginTimeout
+          POP_s: SYD
+  - name: Brand-new origin added in the last hour
+    tables:
+      AzureDiagnostics:
+        - *known
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          Category: FrontDoorAccessLog
+          originName_s: new-origin.contoso.example
+          originIp_s: 198.51.100.201:443
+          hostName_s: new.contoso.example

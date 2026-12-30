@@ -1,0 +1,46 @@
+rule: detections/rules/soc_network_frontdoor_rare_ja4.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: New fingerprint from rotating addresses probes many hosts
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          Category: FrontDoorAccessLog
+          sslJA4_s: t13d1516h2_8daaf6152771_e5627efa2ab1
+          clientIp_s: 198.51.100.{i}
+          hostName_s: host{i}.contoso.example
+          userAgent_s: Mozilla/5.0 variant {i}
+          httpStatusCode_s: '404'
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 6
+negative_cases:
+  - name: Common browser fingerprint seen widely before
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-11-28T10:00:00Z'
+          Category: FrontDoorAccessLog
+          sslJA4_s: t13d1517h2_8daaf6152771_b0da82dd1658
+          clientIp_s: 203.0.113.{i}
+          hostName_s: www.contoso.example
+          userAgent_s: Mozilla/5.0
+          httpStatusCode_s: '200'
+          _repeat: 10
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          Category: FrontDoorAccessLog
+          sslJA4_s: t13d1517h2_8daaf6152771_b0da82dd1658
+          clientIp_s: 198.51.100.{i}
+          hostName_s: host{i}.contoso.example
+          userAgent_s: Mozilla/5.0 variant {i}
+          httpStatusCode_s: '404'
+          _repeat: 6
+  - name: Rare fingerprint with successful requests to one host
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          Category: FrontDoorAccessLog
+          sslJA4_s: t13d1516h2_8daaf6152771_e5627efa2ab1
+          clientIp_s: 198.51.100.{i}
+          hostName_s: www.contoso.example
+          userAgent_s: ContosoApp/4.2
+          httpStatusCode_s: '200'
+          _repeat: 6

@@ -1,0 +1,91 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/cdb4fe70-cab5-5090-b082-e45a3c0f8797')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/cdb4fe70-cab5-5090-b082-e45a3c0f8797')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Firewall Flow Trace Shows Many Invalid or SYN-Only Flows From One Address",
+        "description": "Detects an address that produced one hundred or more invalid TCP flows, or two hundred or more SYN-only packets across fifty or more destinations, in an hour in Azure Firewall flow trace logs (AZFWFlowTrace). This points to SYN scanning, spoofed traffic or broken asymmetric routing that can let traffic bypass the firewall. If a threat intelligence feed writes to ThreatIntelIndicators, a matching source or destination is added to ThreatIntelMatch and used as the primary destination when it is one; the rule fires either way. Flow trace logging is off by default and must be enabled on the firewall. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Low",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nlet Results = materialize(AZFWFlowTrace\n| where TimeGenerated > ago(1h)\n| summarize Records = count(), Invalid = countif(Flag has \"INVALID\"), SynOnly = countif(Flag =~ \"SYN\"), Rst = countif(Flag has \"RST\"), DistinctDest = dcount(strcat(DestinationIp, \":\", tostring(DestinationPort))), SampleDest = make_set(strcat(DestinationIp, \":\", tostring(DestinationPort)), 15), SampleDestIps = make_set(DestinationIp, 20), Reasons = make_set(ActionReason, 5), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp\n| where Invalid >= 100 or (SynOnly >= 200 and DistinctDest >= 50)\n| serialize RowId = row_number());\nlet TiHits = Results\n| extend Observables = array_concat(pack_array(SourceIp), SampleDestIps)\n| mv-expand IpKey = Observables to typeof(string)\n| extend IpKey = tolower(IpKey)\n| join kind=inner Indicators on IpKey\n| summarize ThreatIntelDestIp = take_anyif(IpKey, IpKey != tolower(SourceIp)), Matches = make_set(strcat(IpKey, \" \", strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project RowId, ThreatIntelDestIp, ThreatIntelMatch = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelDestIp), ThreatIntelDestIp, tostring(SampleDestIps[0]))\n| project TimeGenerated = LastSeen, Firewall, SourceIp, Records, Invalid, SynOnly, Rst, DistinctDest, PrimaryDestinationIp, SampleDest, Reasons, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery"
+        ],
+        "techniques": [
+          "T1046"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Invalid": "Invalid",
+          "SynOnly": "SynOnly",
+          "Rst": "Rst",
+          "DistinctDestinations": "DistinctDest",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestinationIp"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Firewall"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

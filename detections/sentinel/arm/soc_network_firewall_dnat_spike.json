@@ -1,0 +1,94 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4ccbeedc-5ff6-575e-bf57-97375d8405be')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4ccbeedc-5ff6-575e-bf57-97375d8405be')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Firewall DNAT Rule Connection or Source Spike",
+        "description": "Detects an Azure Firewall DNAT rule receiving far more connections or distinct source addresses in the last hour than its normal hourly peak over the previous week, which points to brute force, password spraying or a scanning campaign against a published service. A rule fires when it sees at least 500 connections and more than five times its 95th percentile hourly connections, or at least 100 distinct sources and more than five times its 95th percentile hourly sources. Up to fifteen of the busiest sources are listed. If a threat intelligence feed writes to ThreatIntelIndicators, a matching source is added to ThreatIntelMatch and used as the primary source address; the rule fires either way. See also Azure Firewall DNAT Rule Publishing a Management or Database Port. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nlet Baseline = AZFWNatRule\n| where TimeGenerated between (ago(8d) .. ago(1h))\n| summarize HourConns = count(), HourSources = dcount(SourceIp) by Rule, TranslatedIp, TranslatedPort, Hour = bin(TimeGenerated, 1h)\n| summarize P95Conns = percentile(HourConns, 95), P95Sources = percentile(HourSources, 95) by Rule, TranslatedIp, TranslatedPort;\nlet Recent = AZFWNatRule\n| where TimeGenerated > ago(1h);\nlet TopSources = Recent\n| summarize Hits = count() by Rule, TranslatedIp, TranslatedPort, SourceIp\n| top-nested of Rule by RuleHits = sum(Hits), top-nested of TranslatedIp by IpHits = sum(Hits), top-nested of TranslatedPort by PortHits = sum(Hits), top-nested 15 of SourceIp by SrcHits = sum(Hits)\n| summarize SampleSources = make_set(SourceIp, 15) by Rule, TranslatedIp, TranslatedPort;\nlet Results = materialize(Recent\n| summarize Conns = count(), Sources = dcount(SourceIp), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by Rule, TranslatedIp, TranslatedPort\n| lookup kind=leftouter Baseline on Rule, TranslatedIp, TranslatedPort\n| extend P95Conns = coalesce(P95Conns, 0.0), P95Sources = coalesce(P95Sources, 0.0)\n| where (Conns >= 500 and Conns > 5 * P95Conns) or (Sources >= 100 and Sources > 5 * P95Sources)\n| lookup kind=leftouter TopSources on Rule, TranslatedIp, TranslatedPort\n| serialize RowId = row_number());\nlet TiHits = Results\n| mv-expand IpKey = SampleSources to typeof(string)\n| extend IpKey = tolower(IpKey)\n| join kind=inner Indicators on IpKey\n| summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, \" \", strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend PrimarySourceIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleSources[0]))\n| project TimeGenerated = LastSeen, Firewall, Rule, TranslatedIp, TranslatedPort, Conns, BaselineP95Conns = round(P95Conns, 0), Sources, BaselineP95Sources = round(P95Sources, 0), PrimarySourceIp, SampleSources, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1110",
+          "T1133"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "FirewallRule": "Rule",
+          "TranslatedPort": "TranslatedPort",
+          "Connections": "Conns",
+          "BaselineP95": "BaselineP95Conns",
+          "Sources": "Sources",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimarySourceIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "TranslatedIp"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Firewall"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

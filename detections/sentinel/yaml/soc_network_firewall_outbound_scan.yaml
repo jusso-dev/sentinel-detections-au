@@ -1,0 +1,98 @@
+id: e71c3e2b-1363-52fb-853b-f3648ae34899
+name: Internal Host Scanning Internet Addresses Through Azure Firewall
+description: 'Detects an internal host that, within fifteen minutes, tried one hundred or more destination
+  ports on the internet, or five hundred or more internet addresses with at least one hundred denied attempts,
+  through Azure Firewall network rules. This is typical of a compromised workload used for scanning, a
+  worm, or a cryptocurrency miner looking for pools. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a destination that matches is added to ThreatIntelMatch and used as the primary destination; the rule
+  fires either way. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+relevantTechniques:
+- T1046
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+
+  let Results = materialize(AZFWNetworkRule
+
+  | where TimeGenerated > ago(1h)
+
+  | where ipv4_is_private(SourceIp) and not(ipv4_is_private(DestinationIp))
+
+  | summarize Attempts = count(), DistinctDestIps = dcount(DestinationIp), DistinctPorts = dcount(DestinationPort),
+  Denied = countif(Action =~ "Deny"), SampleDestIps = make_set(DestinationIp, 25), SamplePorts = make_set(DestinationPort,
+  30), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp, Window = bin(TimeGenerated,
+  15m)
+
+  | where DistinctPorts >= 100 or (DistinctDestIps >= 500 and Denied >= 100)
+
+  | serialize RowId = row_number());
+
+  let TiHits = Results
+
+  | mv-expand IpKey = SampleDestIps to typeof(string)
+
+  | extend IpKey = tolower(IpKey)
+
+  | join kind=inner Indicators on IpKey
+
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
+  ",")), 5) by RowId
+
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+
+  Results
+
+  | lookup kind=leftouter TiHits on RowId
+
+  | extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleDestIps[0]))
+
+  | project TimeGenerated = LastSeen, Window, Firewall, SourceIp, Attempts, DistinctDestIps, DistinctPorts,
+  Denied, PrimaryDestinationIp, SampleDestIps, SamplePorts, ThreatIntelMatch
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWNetworkRule
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIp
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryDestinationIp
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  Attempts: Attempts
+  DistinctDestIps: DistinctDestIps
+  DistinctPorts: DistinctPorts
+  Denied: Denied
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

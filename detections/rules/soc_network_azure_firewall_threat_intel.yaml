@@ -1,19 +1,24 @@
 id: 10d6daef-906a-52e5-b7a1-7c7fe90f7981
 name: Azure Firewall Matched Threat Intelligence
 description: Detects Azure Firewall traffic to or from an address or domain that Microsoft lists
-  as malicious.
+  as malicious. Inbound internet traffic that the firewall already denied between two public addresses is
+  left out as scanning noise. Allowed is true when the firewall was in Alert mode or let the traffic
+  through, which needs faster triage than denied traffic. If a threat intelligence feed writes to
+  ThreatIntelIndicators, a source, destination, domain or URL that also matches one of your own
+  indicators is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
   - CommandAndControl
+  - InitialAccess
 techniques:
   - T1071
 ism_controls:
@@ -21,6 +26,7 @@ ism_controls:
   - ISM-1405
 tables:
   - AZFWThreatIntel
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: AzureFirewall
     data_types:
@@ -30,13 +36,58 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: SourceIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: DestinationIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: PrimaryDomain
+  - entity_type: URL
+    field_mappings:
+      - identifier: Url
+        column_name: PrimaryUrl
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  Action: Action
+  Allowed: Allowed
+  Hits: Hits
+  DestinationPort: DestinationPort
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
 query: |
-  AZFWThreatIntel
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value", "url:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  let Results = materialize(AZFWThreatIntel
+  | where TimeGenerated > ago(1h)
   | where not(ipv4_is_private(DestinationIp) == false and ipv4_is_private(SourceIp) == false and Action =~ "Deny")
-  | summarize Hits = count(), Descriptions = make_set(ThreatDescription, 10), Fqdns = make_set(Fqdn, 10), arg_max(TimeGenerated, Action) by SourceIp, DestinationIp, DestinationPort
-  | project TimeGenerated, SourceIp, DestinationIp, DestinationPort, Action, Hits, Descriptions, Fqdns
+  | summarize Hits = count(), Descriptions = make_set(ThreatDescription, 10), Fqdns = make_set_if(Fqdn, isnotempty(Fqdn) and isnull(parse_ipv4(Fqdn)) and isempty(parse_ipv6(Fqdn)), 10), Urls = make_set_if(TargetUrl, isnotempty(TargetUrl), 10), Actions = make_set(Action, 3), Firewall = take_any(_ResourceId), arg_max(TimeGenerated, Action) by SourceIp, DestinationIp, DestinationPort
+  | extend Allowed = set_has_element(Actions, "Alert") or set_has_element(Actions, "Allow")
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | extend Observables = array_concat(pack_array(SourceIp, DestinationIp), Fqdns, Urls)
+  | mv-expand ObsKey = Observables to typeof(string)
+  | extend ObsKey = tolower(ObsKey)
+  | join kind=inner Indicators on ObsKey
+  | summarize Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimaryDomain = tostring(Fqdns[0]), PrimaryUrl = iff(tostring(Urls[0]) startswith "http", tostring(Urls[0]), "")
+  | project TimeGenerated, Firewall, SourceIp, DestinationIp, DestinationPort, Action, Allowed, Actions, Hits, Descriptions, Fqdns, PrimaryDomain, PrimaryUrl, ThreatIntelMatch
 false_positives:
   - Inbound internet scanning that reaches a published service.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwthreatintel
+  - https://learn.microsoft.com/en-us/azure/firewall/threat-intel
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
   - https://attack.mitre.org/techniques/T1071/

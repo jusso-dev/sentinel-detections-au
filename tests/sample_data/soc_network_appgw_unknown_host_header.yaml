@@ -1,0 +1,44 @@
+rule: detections/rules/soc_network_appgw_unknown_host_header.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Scanner addresses the gateway by its public IP and reaches a backend
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-11-25T03:00:00Z'
+          ClientIp: 192.0.2.{i}
+          OriginalHost: www.example.com.au
+          Host: www.example.com.au
+          RequestUri: /
+          HttpStatus: 200
+          ServerRouted: 10.0.2.4:443
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-web
+          _repeat: 100
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          ClientIp: 198.51.100.120
+          OriginalHost: 203.0.113.10
+          Host: 203.0.113.10
+          RequestUri: /.env
+          HttpStatus: 404
+          ServerRouted: 10.0.2.4:443
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-web
+negative_cases:
+  - name: Requests for the established site name
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-11-25T03:00:00Z'
+          ClientIp: 192.0.2.{i}
+          OriginalHost: www.example.com.au
+          Host: www.example.com.au
+          RequestUri: /
+          HttpStatus: 200
+          ServerRouted: 10.0.2.4:443
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-web
+          _repeat: 100
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          ClientIp: 198.51.100.120
+          OriginalHost: WWW.example.com.au
+          Host: www.example.com.au
+          RequestUri: /products
+          HttpStatus: 200
+          ServerRouted: 10.0.2.4:443
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-web

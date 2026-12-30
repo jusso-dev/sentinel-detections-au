@@ -1,0 +1,40 @@
+rule: detections/rules/soc_network_firewall_outbound_admin_protocol.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Workload allowed outbound SSH to the internet
+    tables:
+      AZFWNetworkRule:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 198.51.100.25
+          DestinationPort: 22
+          Protocol: TCP
+          Action: Allow
+          RuleCollection: outbound
+          Rule: allow-any
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+negative_cases:
+  - name: Outbound SSH denied
+    tables:
+      AZFWNetworkRule:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 198.51.100.25
+          DestinationPort: 22
+          Protocol: TCP
+          Action: Deny
+          RuleCollection: outbound
+          Rule: default-deny
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: Allowed HTTPS to the internet
+    tables:
+      AZFWNetworkRule:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 198.51.100.25
+          DestinationPort: 443
+          Protocol: TCP
+          Action: Allow
+          RuleCollection: outbound
+          Rule: allow-https
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub

@@ -1,0 +1,35 @@
+rule: detections/rules/soc_network_appgw_origin_bypass.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Protected host reached from an address outside Front Door
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          ClientIp: 203.0.113.71
+          Host: www.contoso.example
+          OriginalHost: www.contoso.example
+          RequestUri: /admin
+          HttpStatus: 200
+          UserAgent: curl/8.4.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+negative_cases:
+  - name: Protected host reached through a Front Door backend address
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          ClientIp: 192.0.2.15
+          Host: www.contoso.example
+          OriginalHost: www.contoso.example
+          RequestUri: /admin
+          HttpStatus: 200
+          UserAgent: Mozilla/5.0
+  - name: Unprotected host reached directly
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          ClientIp: 203.0.113.71
+          Host: legacy.contoso.example
+          OriginalHost: legacy.contoso.example
+          RequestUri: /
+          HttpStatus: 200
+          UserAgent: Mozilla/5.0

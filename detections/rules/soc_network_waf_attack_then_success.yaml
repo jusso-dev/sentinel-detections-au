@@ -1,0 +1,120 @@
+id: 8b395b69-7d6b-5ab1-a801-2c6f90991367
+name: Web Application Firewall Attack Followed by Successful Requests From the Same Client
+description: Detects a client that triggered an Azure Front Door or Application Gateway web application
+  firewall rule and then received successful HTTP 2xx responses from the same host within the hour. For
+  Front Door the trigger is a Block action; for Application Gateway it is any Blocked, Detected or
+  Matched rule other than the anomaly scoring summary rules. Attackers tweak a payload until it passes
+  the WAF, or move to a route or host the policy does not cover, and a gateway in detection mode lets the
+  attack through, which DetectionOnly shows. Requests for the site root, favicon.ico and robots.txt are
+  ignored. Compare the attack and successful request URIs to decide whether the payload evolved. If a
+  threat intelligence feed writes to ThreatIntelIndicators, a matching client indicator is added to
+  ThreatIntelMatch; the rule fires either way. Front Door logs reach the workspace only through
+  AzureDiagnostics, so undocumented columns are read with column_ifexists.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1190
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+  - ISM-2185
+tables:
+  - AzureDiagnostics
+  - AGWFirewallLogs
+  - AGWAccessLogs
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AzureDiagnostics
+      - AGWFirewallLogs
+      - AGWAccessLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: Hostname
+  - entity_type: URL
+    field_mappings:
+      - identifier: Url
+        column_name: PrimaryUrl
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  Source: Source
+  Attacks: Blocks
+  Successes: Successes
+  AttackRules: BlockRuleList
+  DetectionOnly: DetectionOnly
+  ResponseBytes: ResponseBytes
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  let Attacks = union isfuzzy=true
+      (AzureDiagnostics
+      | where TimeGenerated > ago(1h)
+      | where Category in~ ("FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
+      | where action_s =~ "Block"
+      | summarize FirstBlock = min(TimeGenerated), Blocks = count(), BlockRules = make_set(ruleName_s, 10), BlockedUris = make_set(requestUri_s, 5) by ClientIp = clientIP_s, Hostname = tolower(host_s), Source = "FrontDoor"),
+      (AGWFirewallLogs
+      | where TimeGenerated > ago(1h)
+      | where Action in~ ("Blocked", "Detected", "Matched")
+      | where RuleId !in ("949110", "949100", "980130")
+      | summarize FirstBlock = min(TimeGenerated), Blocks = count(), BlockRules = make_set(strcat(RuleId, " ", Message), 10), BlockedUris = make_set(RequestUri, 5) by ClientIp, Hostname = tolower(Hostname), Source = "AppGateway");
+  union isfuzzy=true
+      (AzureDiagnostics
+      | where TimeGenerated > ago(1h)
+      | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
+      | extend Status = toint(httpStatusCode_s)
+      | where Status between (200 .. 299)
+      | project TimeGenerated, Source = "FrontDoor", ClientIp = clientIp_s, Hostname = tolower(tostring(column_ifexists("hostName_s", ""))), Uri = requestUri_s, Method = httpMethod_s, Bytes = tolong(column_ifexists("responseBytes_s", "")), Resource = _ResourceId, WafMode = ""),
+      (AGWAccessLogs
+      | where TimeGenerated > ago(1h)
+      | where HttpStatus between (200 .. 299)
+      | project TimeGenerated, Source = "AppGateway", ClientIp, Hostname = tolower(Host), Uri = RequestUri, Method = HttpMethod, Bytes = tolong(SentBytes), Resource = _ResourceId, WafMode)
+  | join kind=inner Attacks on ClientIp, Hostname, Source
+  | where TimeGenerated > FirstBlock
+  | extend Path = extract("^(?:https?://[^/?]+)?([^?]*)", 1, Uri)
+  | where Path !in ("", "/", "/favicon.ico", "/robots.txt")
+  | summarize Successes = count(), SuccessUris = make_set(Uri, 10), Methods = make_set(Method, 5), ResponseBytes = sum(Bytes), WafModes = make_set_if(WafMode, isnotempty(WafMode), 2), BlockRules = take_any(BlockRules), BlockedUris = take_any(BlockedUris), FirstBlock = min(FirstBlock), Resource = take_any(Resource), LastSeen = max(TimeGenerated) by Source, ClientIp, Hostname, Blocks
+  | extend DetectionOnly = set_has_element(WafModes, "Detection")
+  | extend IpKey = tolower(ClientIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | extend FirstUri = tostring(SuccessUris[0])
+  | extend PrimaryUrl = case(FirstUri startswith "http", FirstUri, isnotempty(Hostname) and FirstUri startswith "/", strcat("https://", Hostname, FirstUri), ""), BlockRuleList = strcat_array(BlockRules, ", "), ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project TimeGenerated = LastSeen, Source, ClientIp, Hostname, Resource, FirstBlock, Blocks, BlockRuleList, BlockedUris, Successes, SuccessUris, PrimaryUrl, Methods, ResponseBytes, DetectionOnly, ThreatIntelMatch
+false_positives:
+  - Legitimate users whose request tripped a false positive WAF rule and who then continued browsing;
+    tune the WAF rule or exclude the client if this repeats.
+  - Approved penetration tests and vulnerability scans.
+references:
+  - https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/waf-front-door-monitor
+  - https://learn.microsoft.com/en-us/azure/frontdoor/monitor-front-door
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwfirewalllogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwaccesslogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1190/

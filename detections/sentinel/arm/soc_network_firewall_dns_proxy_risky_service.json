@@ -1,0 +1,96 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/af74ef08-3a7a-5892-89fd-75c384252820')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/af74ef08-3a7a-5892-89fd-75c384252820')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Firewall DNS Proxy Lookup for Tunnelling, Remote Access, Mining or Callback Services",
+        "description": "Detects internal hosts resolving, through the Azure Firewall DNS proxy, domains that belong to tunnelling services such as ngrok and Cloudflare Tunnel, unmanaged remote access tools, cryptocurrency mining pools, public DNS over HTTPS resolvers, file drop sites and out-of-band callback services used to confirm exploitation. DNS lookups are caught even when the connection itself leaves through an allowed path. Service shows which group matched. If a threat intelligence feed writes to ThreatIntelIndicators, a matching domain or source is added to ThreatIntelMatch and used as the primary domain; the rule fires either way. Remove tools you have approved from the Watch list. The DNS proxy must be enabled on the firewall policy. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let Watch = dynamic([\"ngrok\", \"trycloudflare.com\", \"cfargotunnel.com\", \"serveo.net\", \"localtunnel.me\", \"loca.lt\", \"devtunnels.ms\", \"bore.pub\", \"playit.gg\",\n    \"tailscale.com\", \"zerotier.com\", \"anydesk.com\", \"teamviewer.com\", \"rustdesk.com\", \"screenconnect.com\", \"splashtop.com\", \"atera.com\", \"meshcentral\",\n    \"pool.minexmr.com\", \"supportxmr.com\", \"nanopool.org\", \"2miners.com\", \"f2pool.com\", \"moneroocean.stream\", \"hashvault.pro\", \"c3pool.com\",\n    \"dns.google\", \"cloudflare-dns.com\", \"doh.opendns.com\", \"dns.quad9.net\",\n    \"pastebin.com\", \"transfer.sh\", \"temp.sh\", \"file.io\", \"gofile.io\", \"webhook.site\", \"pipedream.net\", \"interact.sh\", \"oast.fun\", \"burpcollaborator.net\", \"canarytokens.com\"]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"domain-name:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);\nlet Results = materialize(AZFWDnsQuery\n| where TimeGenerated > ago(1h)\n| where QueryName has_any (Watch)\n| extend Service = case(\n    QueryName has_any (\"ngrok\", \"trycloudflare\", \"cfargotunnel\", \"serveo\", \"localtunnel\", \"loca.lt\", \"devtunnels\", \"bore.pub\", \"playit.gg\"), \"Tunnel\",\n    QueryName has_any (\"tailscale\", \"zerotier\", \"anydesk\", \"teamviewer\", \"rustdesk\", \"screenconnect\", \"splashtop\", \"atera\", \"meshcentral\"), \"RemoteAccess\",\n    QueryName has_any (\"minexmr\", \"supportxmr\", \"nanopool\", \"2miners\", \"f2pool\", \"moneroocean\", \"hashvault\", \"c3pool\"), \"CryptoMining\",\n    QueryName has_any (\"dns.google\", \"cloudflare-dns\", \"opendns\", \"quad9\"), \"DnsOverHttps\",\n    QueryName has_any (\"interact.sh\", \"oast.fun\", \"burpcollaborator\", \"canarytokens\", \"webhook.site\", \"pipedream\"), \"Callback\",\n    \"FileShare\")\n| summarize Queries = count(), Names = make_set(tolower(trim_end(@\"\\.\", QueryName)), 15), Firewall = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIp, Service\n| serialize RowId = row_number());\nlet TiHits = Results\n| extend Observables = array_concat(pack_array(SourceIp), Names)\n| mv-expand ObsKey = Observables to typeof(string)\n| extend ObsKey = tolower(ObsKey)\n| join kind=inner Indicators on ObsKey\n| summarize ThreatIntelDomain = take_anyif(ObsKey, isnull(parse_ipv4(ObsKey)) and isempty(parse_ipv6(ObsKey))), Matches = make_set(strcat(ObsKey, \" \", strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project RowId, ThreatIntelDomain, ThreatIntelMatch = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend PrimaryDomain = iff(isnotempty(ThreatIntelDomain), ThreatIntelDomain, tostring(Names[0]))\n| project TimeGenerated = LastSeen, FirstSeen, Firewall, SourceIp, Service, Queries, PrimaryDomain, Names, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "Impact"
+        ],
+        "techniques": [
+          "T1572",
+          "T1090",
+          "T1219",
+          "T1496"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1496.001"
+        ],
+        "customDetails": {
+          "Service": "Service",
+          "Queries": "Queries",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIp"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "PrimaryDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Firewall"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+id: 9da3e272-39c0-5489-953c-920852127aaa
+name: Sensitive File or Configuration Served Through Front Door or Application Gateway
+description: Detects Azure Front Door or Azure Application Gateway returning a 2xx response with more
+  than 200 bytes for a path that should never be public, such as .env files, Git or Subversion
+  metadata, cloud and SSH credentials, web.config or appsettings files, database dumps and backups,
+  private keys, Spring Boot actuator endpoints, server-status, phpinfo and debug consoles. Unlike WAF
+  logs, which show what was attempted, this shows what was actually served and so what may have
+  leaked. Rotate any secret that a matching file contained. If a threat intelligence feed writes to
+  ThreatIntelIndicators, a matching client indicator is added to ThreatIntelMatch and used as the
+  primary address; the rule fires either way. Front Door logs are read from AzureDiagnostics with
+  column_ifexists for undocumented columns, and Application Gateway logs from AGWAccessLogs.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - Collection
+techniques:
+  - T1190
+  - T1530
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-2185
+tables:
+  - AzureDiagnostics
+  - AGWAccessLogs
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AzureDiagnostics
+      - AGWAccessLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: Hostname
+  - entity_type: URL
+    field_mappings:
+      - identifier: Url
+        column_name: FullUrl
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  Source: Source
+  Requests: Requests
+  MaxBytes: MaxBytes
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let SensitivePattern = @"(?i)(/\.env(\.|$|\?)|/\.git/(config|HEAD)|/\.svn/|/\.aws/credentials|/\.ssh/|/\.docker/config\.json|/web\.config|/appsettings(\.\w+)?\.json|/wp-config\.php|/config\.(php|json|yml|yaml)|/(backup|db|dump|database)\.(sql|zip|tar|gz|bak|7z)|\.(bak|old|swp|sql|pfx|pem|key|kdbx)(\?|$)|/actuator(/env|/heapdump|/configprops)?(\?|$)|/server-status|/phpinfo\.php|/swagger\.json|/openapi\.json|/\.DS_Store|/elmah\.axd|/trace\.axd|/_debugbar|/telescope)";
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  let Results = materialize(union isfuzzy=true
+    (AzureDiagnostics
+    | where TimeGenerated > ago(1h)
+    | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
+    | project TimeGenerated, Source = "FrontDoor", ClientIp = clientIp_s, Hostname = tolower(tostring(column_ifexists("hostName_s", ""))), Uri = requestUri_s, Status = toint(httpStatusCode_s), Bytes = tolong(column_ifexists("responseBytes_s", "")), UserAgent = tostring(column_ifexists("userAgent_s", "")), Resource = _ResourceId),
+    (AGWAccessLogs
+    | where TimeGenerated > ago(1h)
+    | project TimeGenerated, Source = "AppGateway", ClientIp, Hostname = tolower(Host), Uri = RequestUri, Status = toint(HttpStatus), Bytes = tolong(SentBytes), UserAgent, Resource = _ResourceId)
+  | where Uri matches regex SensitivePattern
+  | where Status between (200 .. 299) and Bytes > 200
+  | summarize Requests = count(), Clients = make_set_if(ClientIp, isnotempty(ClientIp), 15), MaxBytes = max(Bytes), UserAgents = make_set(UserAgent, 5), Resource = take_any(Resource), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Source, Hostname, Uri
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | mv-expand IpKey = Clients to typeof(string)
+  | extend IpKey = tolower(IpKey)
+  | join kind=inner Indicators on IpKey
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(Clients[0])), FullUrl = iff(Uri startswith "http", Uri, strcat("https://", Hostname, Uri))
+  | project TimeGenerated = LastSeen, FirstSeen, Source, Hostname, Uri, FullUrl, Resource, Requests, MaxBytes, PrimaryIp, Clients, UserAgents, ThreatIntelMatch
+false_positives:
+  - API description documents such as swagger.json or openapi.json that are published on purpose.
+  - Custom error pages returned with a 200 status for missing files; check MaxBytes against the size of
+    the error page.
+references:
+  - https://learn.microsoft.com/en-us/azure/frontdoor/monitor-front-door
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwaccesslogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1530/

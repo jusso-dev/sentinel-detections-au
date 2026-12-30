@@ -1,0 +1,49 @@
+rule: detections/rules/soc_network_firewall_rule_change_new_traffic.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: New rule added and used straight away
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          OperationNameValue: Microsoft.Network/firewallPolicies/ruleCollectionGroups/write
+          ActivityStatusValue: Start
+          Caller: admin@contoso.example
+          CallerIpAddress: 198.51.100.30
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/firewallPolicies/fwpol-hub/ruleCollectionGroups/rcg-app
+          Properties_d:
+            requestbody: '{"properties":{"ruleCollections":[{"name":"temp","rules":[{"ruleType":"NetworkRule","name":"allow-temp-ssh"}]}]}}'
+      AZFWNetworkRule:
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 198.51.100.99
+          DestinationPort: 22
+          Action: Allow
+          Rule: allow-temp-ssh
+          RuleCollectionGroup: rcg-app
+negative_cases:
+  - name: Rule already carried traffic last week
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          OperationNameValue: Microsoft.Network/firewallPolicies/ruleCollectionGroups/write
+          ActivityStatusValue: Start
+          Caller: admin@contoso.example
+          CallerIpAddress: 198.51.100.30
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/firewallPolicies/fwpol-hub/ruleCollectionGroups/rcg-app
+          Properties_d:
+            requestbody: '{"properties":{"ruleCollections":[{"name":"web","rules":[{"ruleType":"NetworkRule","name":"allow-web"}]}]}}'
+      AZFWNetworkRule:
+        - TimeGenerated: '2026-11-28T03:20:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 203.0.113.10
+          DestinationPort: 443
+          Action: Allow
+          Rule: allow-web
+          RuleCollectionGroup: rcg-app
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 203.0.113.10
+          DestinationPort: 443
+          Action: Allow
+          Rule: allow-web
+          RuleCollectionGroup: rcg-app

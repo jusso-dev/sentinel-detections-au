@@ -1,0 +1,40 @@
+rule: detections/rules/soc_network_appgw_legacy_tls_mtls_failure.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: TLS 1.0 connection accepted by a listener
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          ClientIp: 203.0.113.70
+          Host: legacy.example.com.au
+          ListenerName: listener-legacy
+          SslProtocol: TLSv1
+          SslCipher: ECDHE-RSA-AES128-SHA
+          SslClientVerify: NONE
+          SslClientCertificateIssuerName: ''
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-web
+  - name: Client certificate failed mutual TLS verification
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:41:00Z'
+          ClientIp: 198.51.100.71
+          Host: api.example.com.au
+          ListenerName: listener-mtls
+          SslProtocol: TLSv1.2
+          SslCipher: ECDHE-RSA-AES256-GCM-SHA384
+          SslClientVerify: 'FAILED:unable to get local issuer certificate'
+          SslClientCertificateIssuerName: CN=Unknown CA
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-web
+negative_cases:
+  - name: TLS 1.2 with a valid client certificate
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:41:00Z'
+          ClientIp: 198.51.100.71
+          Host: api.example.com.au
+          ListenerName: listener-mtls
+          SslProtocol: TLSv1.2
+          SslCipher: ECDHE-RSA-AES256-GCM-SHA384
+          SslClientVerify: SUCCESS
+          SslClientCertificateIssuerName: CN=Contoso Issuing CA
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-web

@@ -1,0 +1,67 @@
+id: dd6458f3-535c-5333-b7f9-c17c761b267b
+name: Azure Front Door or Application Gateway Stopped Sending Access Logs
+description: Detects an Azure Front Door profile or Azure Application Gateway that sent access logs in
+  at least twenty-four of the last forty-eight hours and has now been silent for more than three
+  hours. A removed diagnostic setting, a disabled log category or a redirected workspace blinds every
+  edge detection, and attackers who can change diagnostic settings do this before they act. The rule
+  works per resource, so it catches one silent gateway among many, which the table-level Log Source
+  Silent or Ingestion Dropped Against Its Baseline rule cannot. WAF and firewall log categories are not
+  checked because they only record matches and are often legitimately quiet. The rule keeps firing
+  each hour until logs resume or two days pass; close the incident once the cause is known. Front
+  Door logs are read from AzureDiagnostics and Application Gateway logs from AGWAccessLogs.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P2D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureDiagnostics
+  - AGWAccessLogs
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AzureDiagnostics
+      - AGWAccessLogs
+entity_mappings:
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  Log: Log
+  HoursSilent: HoursSilent
+  ActiveHours: ActiveHours
+event_grouping: AlertPerResult
+query: |
+  union isfuzzy=true
+    (AzureDiagnostics
+    | where TimeGenerated > ago(2d)
+    | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
+    | summarize LastSeen = max(TimeGenerated), Records = count(), ActiveHours = dcount(bin(TimeGenerated, 1h)) by Resource = _ResourceId, Log = "FrontDoorAccessLog"),
+    (AGWAccessLogs
+    | where TimeGenerated > ago(2d)
+    | summarize LastSeen = max(TimeGenerated), Records = count(), ActiveHours = dcount(bin(TimeGenerated, 1h)) by Resource = _ResourceId, Log = "AGWAccessLogs")
+  | where isnotempty(Resource)
+  | where LastSeen < ago(3h) and ActiveHours >= 24
+  | extend HoursSilent = datetime_diff('hour', now(), LastSeen)
+  | project TimeGenerated = LastSeen, Resource, Log, LastSeen, HoursSilent, ActiveHours, Records
+false_positives:
+  - Resources being decommissioned or migrated, and sites with no traffic overnight; raise the
+    ActiveHours requirement for quiet sites.
+references:
+  - https://learn.microsoft.com/en-us/azure/frontdoor/standard-premium/how-to-logs
+  - https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-diagnostics
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwaccesslogs
+  - https://attack.mitre.org/techniques/T1685/002/

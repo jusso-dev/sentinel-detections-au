@@ -1,0 +1,110 @@
+id: c7f16152-eb43-5dc9-87ce-2515c19e4b4f
+name: Azure Front Door Origin Error or Latency Spike Against Baseline
+description: Detects a fifteen minute window in the last hour where an Azure Front Door host returned
+  at least fifty origin errors (HTTP 5xx, origin timeouts logged as status 0, or Origin* values in
+  ErrorInfo) and the error count is four or more standard deviations above the host's seven day
+  baseline, or where the 95th percentile response time is five times the host's normal value and at
+  least five seconds. Sudden origin failures follow application layer denial of service, payloads
+  that crash the application, and outages caused by a compromised or tampered origin. The clients
+  seen during the spike are listed, with error-producing clients first. If a threat intelligence feed
+  writes to ThreatIntelIndicators, a matching client is added to ThreatIntelMatch and used as the
+  primary address; the rule fires either way. Front Door logs reach the workspace only through
+  AzureDiagnostics, so undocumented columns are read with column_ifexists.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1499.003
+  - T1499.004
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - AzureDiagnostics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AzureDiagnostics
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: Hostname
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  Requests: Requests
+  Errors: Errors
+  BaselineAvgErrors: BaselineAvgErrors
+  ErrorZ: ErrorZ
+  P95LatencySeconds: P95Latency
+  BaselineLatency: BaseLatency
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  let Access = materialize(AzureDiagnostics
+  | where TimeGenerated > ago(8d)
+  | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
+  | extend Status = toint(httpStatusCode_s), ErrorInfo = tostring(column_ifexists("errorInfo_s", "")), Hostname = tolower(tostring(column_ifexists("hostName_s", ""))), TimeTaken = todouble(column_ifexists("timeTaken_s", ""))
+  | extend IsError = Status >= 500 or Status == 0 or ErrorInfo startswith "Origin"
+  | project TimeGenerated, Hostname, ClientIp = clientIp_s, IsError, TimeTaken, Resource = _ResourceId);
+  let Binned = Access
+  | summarize Requests = count(), Errors = countif(IsError), P95Latency = percentile(TimeTaken, 95) by Hostname, Bin = bin(TimeGenerated, 15m);
+  let Baseline = Binned
+  | where Bin < ago(1h)
+  | summarize AvgErrors = avg(Errors), StdErrors = stdev(Errors), BaseLatency = percentile(P95Latency, 50) by Hostname;
+  let SpikeContext = Access
+  | where TimeGenerated > ago(1h)
+  | summarize ErrorClients = make_set_if(ClientIp, isnotempty(ClientIp) and IsError, 20), AllClients = make_set_if(ClientIp, isnotempty(ClientIp), 20), Resource = take_any(Resource) by Hostname, Bin = bin(TimeGenerated, 15m)
+  | extend SampleClients = iff(array_length(ErrorClients) > 0, ErrorClients, AllClients)
+  | project Hostname, Bin, SampleClients, Resource;
+  let Results = materialize(Binned
+  | where Bin >= ago(1h)
+  | join kind=inner Baseline on Hostname
+  | extend ErrorZ = round((Errors - AvgErrors) / iff(StdErrors == 0, 1.0, StdErrors), 1)
+  | where (Errors >= 50 and ErrorZ >= 4) or (P95Latency > 5 * BaseLatency and P95Latency >= 5)
+  | join kind=leftouter SpikeContext on Hostname, Bin
+  | project Bin, Hostname, Resource, Requests, Errors, BaselineAvgErrors = round(AvgErrors, 1), ErrorZ, P95Latency, BaseLatency, SampleClients
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | mv-expand IpKey = SampleClients to typeof(string)
+  | extend IpKey = tolower(IpKey)
+  | join kind=inner Indicators on IpKey
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0]))
+  | project TimeGenerated = Bin, Hostname, Resource, Requests, Errors, BaselineAvgErrors, ErrorZ, P95Latency, BaseLatency, PrimaryIp, SampleClients, ThreatIntelMatch
+false_positives:
+  - Planned deployments, maintenance windows and origin outages unrelated to an attack.
+  - New hosts with little history, where the baseline is not yet meaningful.
+references:
+  - https://learn.microsoft.com/en-us/azure/frontdoor/monitor-front-door
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1499/003/
+  - https://attack.mitre.org/techniques/T1499/004/

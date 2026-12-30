@@ -1,0 +1,55 @@
+rule: detections/rules/soc_network_appgw_backend_health.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Metrics show unhealthy backend hosts
+    tables:
+      AzureMetrics:
+        - TimeGenerated: '2026-12-01T03:55:00Z'
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-WEB/PROVIDERS/MICROSOFT.NETWORK/APPLICATIONGATEWAYS/AGW-WEB
+          MetricName: UnhealthyHostCount
+          Maximum: 2
+          Minimum: 2
+          Total: 2
+        - TimeGenerated: '2026-12-01T03:55:00Z'
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-WEB/PROVIDERS/MICROSOFT.NETWORK/APPLICATIONGATEWAYS/AGW-WEB
+          MetricName: HealthyHostCount
+          Maximum: 1
+          Minimum: 1
+          Total: 1
+  - name: Performance log shows a high failure rate
+    tables:
+      AGWPerformanceLogs:
+        - TimeGenerated: '2026-12-01T03:56:00Z'
+          UnHealthyHostCount: 0
+          HealthyHostCount: 2
+          FailedRequestCount: 400
+          RequestCount: 1000
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Network/applicationGateways/agw-v1
+negative_cases:
+  - name: All backends healthy with few failures
+    tables:
+      AzureMetrics:
+        - TimeGenerated: '2026-12-01T03:55:00Z'
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-WEB/PROVIDERS/MICROSOFT.NETWORK/APPLICATIONGATEWAYS/AGW-WEB
+          MetricName: UnhealthyHostCount
+          Maximum: 0
+          Minimum: 0
+          Total: 0
+        - TimeGenerated: '2026-12-01T03:55:00Z'
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-WEB/PROVIDERS/MICROSOFT.NETWORK/APPLICATIONGATEWAYS/AGW-WEB
+          MetricName: HealthyHostCount
+          Maximum: 3
+          Minimum: 3
+          Total: 3
+        - TimeGenerated: '2026-12-01T03:55:00Z'
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-WEB/PROVIDERS/MICROSOFT.NETWORK/APPLICATIONGATEWAYS/AGW-WEB
+          MetricName: TotalRequests
+          Maximum: 500
+          Minimum: 500
+          Total: 5000
+        - TimeGenerated: '2026-12-01T03:55:00Z'
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-WEB/PROVIDERS/MICROSOFT.NETWORK/APPLICATIONGATEWAYS/AGW-WEB
+          MetricName: FailedRequests
+          Maximum: 2
+          Minimum: 2
+          Total: 10

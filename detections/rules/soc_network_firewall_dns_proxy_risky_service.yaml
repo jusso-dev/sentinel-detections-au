@@ -1,0 +1,102 @@
+id: af74ef08-3a7a-5892-89fd-75c384252820
+name: Azure Firewall DNS Proxy Lookup for Tunnelling, Remote Access, Mining or Callback Services
+description: Detects internal hosts resolving, through the Azure Firewall DNS proxy, domains that belong
+  to tunnelling services such as ngrok and Cloudflare Tunnel, unmanaged remote access tools, cryptocurrency
+  mining pools, public DNS over HTTPS resolvers, file drop sites and out-of-band callback services used to
+  confirm exploitation. DNS lookups are caught even when the connection itself leaves through an allowed
+  path. Service shows which group matched. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching domain or source is added to ThreatIntelMatch and used as the primary domain; the rule fires
+  either way. Remove tools you have approved from the Watch list. The DNS proxy must be enabled on the
+  firewall policy.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+  - Impact
+techniques:
+  - T1572
+  - T1090
+  - T1219
+  - T1496.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AZFWDnsQuery
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWDnsQuery
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: PrimaryDomain
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  Service: Service
+  Queries: Queries
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Watch = dynamic(["ngrok", "trycloudflare.com", "cfargotunnel.com", "serveo.net", "localtunnel.me", "loca.lt", "devtunnels.ms", "bore.pub", "playit.gg",
+      "tailscale.com", "zerotier.com", "anydesk.com", "teamviewer.com", "rustdesk.com", "screenconnect.com", "splashtop.com", "atera.com", "meshcentral",
+      "pool.minexmr.com", "supportxmr.com", "nanopool.org", "2miners.com", "f2pool.com", "moneroocean.stream", "hashvault.pro", "c3pool.com",
+      "dns.google", "cloudflare-dns.com", "doh.opendns.com", "dns.quad9.net",
+      "pastebin.com", "transfer.sh", "temp.sh", "file.io", "gofile.io", "webhook.site", "pipedream.net", "interact.sh", "oast.fun", "burpcollaborator.net", "canarytokens.com"]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  let Results = materialize(AZFWDnsQuery
+  | where TimeGenerated > ago(1h)
+  | where QueryName has_any (Watch)
+  | extend Service = case(
+      QueryName has_any ("ngrok", "trycloudflare", "cfargotunnel", "serveo", "localtunnel", "loca.lt", "devtunnels", "bore.pub", "playit.gg"), "Tunnel",
+      QueryName has_any ("tailscale", "zerotier", "anydesk", "teamviewer", "rustdesk", "screenconnect", "splashtop", "atera", "meshcentral"), "RemoteAccess",
+      QueryName has_any ("minexmr", "supportxmr", "nanopool", "2miners", "f2pool", "moneroocean", "hashvault", "c3pool"), "CryptoMining",
+      QueryName has_any ("dns.google", "cloudflare-dns", "opendns", "quad9"), "DnsOverHttps",
+      QueryName has_any ("interact.sh", "oast.fun", "burpcollaborator", "canarytokens", "webhook.site", "pipedream"), "Callback",
+      "FileShare")
+  | summarize Queries = count(), Names = make_set(tolower(trim_end(@"\.", QueryName)), 15), Firewall = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIp, Service
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | extend Observables = array_concat(pack_array(SourceIp), Names)
+  | mv-expand ObsKey = Observables to typeof(string)
+  | extend ObsKey = tolower(ObsKey)
+  | join kind=inner Indicators on ObsKey
+  | summarize ThreatIntelDomain = take_anyif(ObsKey, isnull(parse_ipv4(ObsKey)) and isempty(parse_ipv6(ObsKey))), Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelDomain, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimaryDomain = iff(isnotempty(ThreatIntelDomain), ThreatIntelDomain, tostring(Names[0]))
+  | project TimeGenerated = LastSeen, FirstSeen, Firewall, SourceIp, Service, Queries, PrimaryDomain, Names, ThreatIntelMatch
+false_positives:
+  - Approved remote support tools, developer tunnels and browsers using DNS over HTTPS; remove those
+    names from the Watch list or exclude the sources that use them.
+references:
+  - https://learn.microsoft.com/en-us/azure/firewall/dns-settings
+  - https://learn.microsoft.com/en-us/azure/firewall/monitor-firewall-reference
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1572/
+  - https://attack.mitre.org/techniques/T1219/
+  - https://attack.mitre.org/techniques/T1496/001/

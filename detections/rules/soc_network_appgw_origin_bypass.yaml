@@ -1,0 +1,88 @@
+id: 63acb051-f6ef-51f1-bd5f-d5c53603488d
+name: Application Gateway Reached Directly Instead of Through Azure Front Door
+description: Detects requests for hosts that should only be reached through Azure Front Door arriving
+  at an Azure Application Gateway from an address outside the AzureFrontDoor.Backend service tag. Such
+  requests mean someone found the origin and is bypassing the Front Door WAF, rate limits and bot
+  protection. The rule ships inert. Before enabling it, replace the placeholder in FrontDoorBackend
+  with every prefix of the AzureFrontDoor.Backend service tag from the Azure IP ranges and service
+  tags download (or load them from a watchlist), keep the list current, and list the protected host
+  names in ProtectedHosts. The lasting fix is to restrict the origin to Front Door with the service
+  tag and the X-Azure-FDID header or Private Link. If a threat intelligence feed writes to
+  ThreatIntelIndicators, a matching client indicator is added to ThreatIntelMatch; the rule fires
+  either way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - DefenseEvasion
+techniques:
+  - T1190
+  - T1686.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AGWAccessLogs
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AGWAccessLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: Hostname
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Gateway
+custom_details:
+  Requests: Requests
+  Served: Served
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  // Placeholder: replace with every prefix of the AzureFrontDoor.Backend service tag before enabling.
+  let FrontDoorBackend = dynamic(["192.0.2.0/24"]);
+  // Placeholder: replace with the host names that must only be reached through Front Door.
+  let ProtectedHosts = dynamic(["www.contoso.example"]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  AGWAccessLogs
+  | where TimeGenerated > ago(1h)
+  | extend Hostname = tolower(tostring(split(iff(isnotempty(OriginalHost), OriginalHost, Host), ":")[0]))
+  | where Hostname in~ (ProtectedHosts)
+  | where isnotempty(ClientIp) and not(ipv4_is_in_any_range(ClientIp, FrontDoorBackend))
+  | summarize Requests = count(), Served = countif(HttpStatus between (200 .. 299)), Uris = make_set(RequestUri, 10), UserAgents = make_set(UserAgent, 5), Gateway = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by ClientIp, Hostname
+  | extend IpKey = tolower(ClientIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project TimeGenerated = LastSeen, FirstSeen, ClientIp, Hostname, Gateway, Requests, Served, Uris, UserAgents, ThreatIntelMatch
+false_positives:
+  - An out-of-date FrontDoorBackend list after Microsoft adds prefixes to the service tag.
+  - Health probes and internal monitoring that call the gateway directly; add their addresses to the
+    allowed ranges.
+references:
+  - https://learn.microsoft.com/en-us/azure/virtual-network/service-tags-overview
+  - https://learn.microsoft.com/en-us/azure/frontdoor/origin-security
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwaccesslogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1190/

@@ -1,0 +1,41 @@
+rule: detections/rules/soc_network_firewall_fat_flow_new_destination.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: New top flow to an internet address
+    tables:
+      AZFWFatFlow:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 198.51.100.90
+          DestinationPort: 443
+          Protocol: TCP
+          FlowRate: 850.5
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+negative_cases:
+  - name: Same pair seen during the week
+    tables:
+      AZFWFatFlow:
+        - TimeGenerated: '2026-11-28T03:40:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 198.51.100.90
+          DestinationPort: 443
+          Protocol: TCP
+          FlowRate: 700.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 198.51.100.90
+          DestinationPort: 443
+          Protocol: TCP
+          FlowRate: 850.5
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: Internal flow between private networks
+    tables:
+      AZFWFatFlow:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.4.20
+          DestinationIp: 10.2.0.10
+          DestinationPort: 445
+          Protocol: TCP
+          FlowRate: 900.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub

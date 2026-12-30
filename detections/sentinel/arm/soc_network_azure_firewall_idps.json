@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Azure Firewall Intrusion Detection High-Severity Match",
-        "description": "Detects a high-severity Azure Firewall intrusion detection signature that was not blocked. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "description": "Detects a high-severity Azure Firewall intrusion detection signature that was not blocked. One row is returned for each source, destination and signature, with the signature category, ports and firewall. If a threat intelligence feed writes to ThreatIntelIndicators, a source or destination that matches is added to ThreatIntelMatch; the rule fires either way. See also Azure Firewall IDPS High or Medium Signatures Left in Alert-Only Mode for a daily tuning view. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
         "severity": "High",
         "enabled": false,
-        "query": "AZFWIdpsSignature\n| where Severity == 1 and Action !in~ (\"Deny\", \"Drop\")\n| summarize Hits = count(), arg_max(TimeGenerated, Action, Category, Description, DestinationPort) by SourceIp, DestinationIp, SignatureId\n| project TimeGenerated, SourceIp, DestinationIp, DestinationPort, SignatureId, Category, Description, Action, Hits",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nAZFWIdpsSignature\n| where TimeGenerated > ago(1h)\n| where Severity == 1 and Action !in~ (\"Deny\", \"Drop\")\n| summarize Hits = count(), Ports = make_set(DestinationPort, 10), Firewall = take_any(_ResourceId), arg_max(TimeGenerated, Action, Category, Description, DestinationPort, Protocol) by SourceIp, DestinationIp, SignatureId\n| extend IpKey = tolower(SourceIp)\n| lookup kind=leftouter Indicators on IpKey\n| extend SourceMatch = iff(array_length(IndicatorIds) > 0, strcat(SourceIp, \" \", strcat_array(IndicatorIds, \",\")), \"\")\n| project-away IndicatorIds\n| extend IpKey = tolower(DestinationIp)\n| lookup kind=leftouter Indicators on IpKey\n| extend DestinationMatch = iff(array_length(IndicatorIds) > 0, strcat(DestinationIp, \" \", strcat_array(IndicatorIds, \",\")), \"\")\n| extend ThreatIntelMatch = strcat_array(set_difference(pack_array(SourceMatch, DestinationMatch), dynamic([\"\"])), \"; \")\n| project TimeGenerated, Firewall, SourceIp, DestinationIp, DestinationPort, Ports, Protocol, SignatureId, Category, Description, Action, Hits, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -49,7 +49,15 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "SignatureId": "SignatureId",
+          "SignatureDescription": "Description",
+          "Category": "Category",
+          "Action": "Action",
+          "Hits": "Hits",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {
@@ -58,6 +66,24 @@
               {
                 "identifier": "Address",
                 "columnName": "SourceIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DestinationIp"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Firewall"
               }
             ]
           }

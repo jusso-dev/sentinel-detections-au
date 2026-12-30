@@ -1,22 +1,48 @@
 rule: detections/rules/soc_network_azure_firewall_threat_intel.yaml
-table: AZFWThreatIntel
+now: '2026-12-01T04:00:00Z'
 positive_cases:
   - name: Internal host contacts a malicious address
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        SourceIp: 10.1.1.5
-        DestinationIp: 203.0.113.200
-        DestinationPort: 443
-        Action: Alert
-        ThreatDescription: Botnet
-        Fqdn: ''
+    tables:
+      AZFWThreatIntel:
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          SourceIp: 10.1.1.5
+          DestinationIp: 203.0.113.200
+          DestinationPort: 443
+          Action: Alert
+          ThreatDescription: Botnet
+          Fqdn: ''
+          TargetUrl: ''
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: Denied lookup of a malicious domain also in the workspace threat intelligence
+    tables:
+      AZFWThreatIntel:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          SourceIp: 10.1.1.6
+          DestinationIp: 198.51.100.80
+          DestinationPort: 443
+          Action: Deny
+          ThreatDescription: Phishing
+          Fqdn: login-portal.example.net
+          TargetUrl: ''
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--50
+          ObservableKey: domain-name:value
+          ObservableValue: login-portal.example.net
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
 negative_cases:
   - name: Internet scanner denied at the edge
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        SourceIp: 45.0.0.1
-        DestinationIp: 52.0.0.1
-        DestinationPort: 22
-        Action: Deny
-        ThreatDescription: Scanner
-        Fqdn: ''
+    tables:
+      AZFWThreatIntel:
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          SourceIp: 198.51.100.1
+          DestinationIp: 203.0.113.5
+          DestinationPort: 22
+          Action: Deny
+          ThreatDescription: Scanner
+          Fqdn: ''
+          TargetUrl: ''
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub

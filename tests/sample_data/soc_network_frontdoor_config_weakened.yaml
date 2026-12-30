@@ -1,0 +1,55 @@
+rule: detections/rules/soc_network_frontdoor_config_weakened.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Front Door WAF policy switched to detection mode
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          OperationNameValue: Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write
+          ActivityStatusValue: Start
+          Caller: admin@contoso.example
+          CallerIpAddress: 203.0.113.44
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          CorrelationId: 11111111-1111-1111-1111-111111111111
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/fdwafprod
+          Properties_d:
+            requestbody: '{"properties":{"policySettings":{"enabledState":"Enabled","mode":"Detection"}}}'
+  - name: Security policy linking the WAF deleted
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:35:00Z'
+          OperationNameValue: Microsoft.Cdn/profiles/securityPolicies/delete
+          ActivityStatusValue: Start
+          Caller: admin@contoso.example
+          CallerIpAddress: 203.0.113.44
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          CorrelationId: 22222222-2222-2222-2222-222222222222
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod/securityPolicies/waf-link
+          Properties_d: {}
+negative_cases:
+  - name: WAF policy saved in prevention mode with no exclusions
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          OperationNameValue: Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write
+          ActivityStatusValue: Start
+          Caller: admin@contoso.example
+          CallerIpAddress: 203.0.113.44
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          CorrelationId: 33333333-3333-3333-3333-333333333333
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/fdwafprod
+          Properties_d:
+            requestbody: '{"properties":{"policySettings":{"enabledState":"Enabled","mode":"Prevention"},"managedRules":{"managedRuleSets":[{"ruleSetType":"Microsoft_DefaultRuleSet","ruleSetVersion":"2.1","exclusions":[]}]}}}'
+  - name: Successful completion event for the same change
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          OperationNameValue: Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/write
+          ActivityStatusValue: Success
+          Caller: admin@contoso.example
+          CallerIpAddress: 203.0.113.44
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          CorrelationId: 11111111-1111-1111-1111-111111111111
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/FrontDoorWebApplicationFirewallPolicies/fdwafprod
+          Properties_d:
+            statusCode: OK

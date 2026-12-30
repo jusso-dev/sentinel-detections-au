@@ -1,0 +1,40 @@
+rule: detections/rules/soc_network_waf_http_flood.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: One client floods Application Gateway
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:51:00Z'
+          ClientIp: 203.0.113.99
+          Host: www.contoso.example
+          RequestUri: /search?q={i}
+          UserAgent: Mozilla/5.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 3100
+  - name: Front Door HTTP DDoS ruleset reports active mitigation
+    tables:
+      AzureMetrics:
+        - TimeGenerated: '2026-12-01T03:52:00Z'
+          MetricName: HTTPDDoSRulesetIsActive
+          Maximum: 1
+          Average: 1
+          Resource: AFD-PROD
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-EDGE/PROVIDERS/MICROSOFT.CDN/PROFILES/AFD-PROD
+negative_cases:
+  - name: Busy but normal client and an idle ruleset
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-01T03:51:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 203.0.113.99
+          hostName_s: www.contoso.example
+          requestUri_s: https://www.contoso.example/search?q={i}
+          userAgent_s: Mozilla/5.0
+          _repeat: 400
+      AzureMetrics:
+        - TimeGenerated: '2026-12-01T03:52:00Z'
+          MetricName: HTTPDDoSRulesetIsActive
+          Maximum: 0
+          Average: 0
+          Resource: AFD-PROD
+          ResourceId: /SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/RESOURCEGROUPS/RG-EDGE/PROVIDERS/MICROSOFT.CDN/PROFILES/AFD-PROD
