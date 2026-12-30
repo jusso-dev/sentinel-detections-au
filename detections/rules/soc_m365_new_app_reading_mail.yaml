@@ -1,0 +1,95 @@
+id: e4171ee4-7274-5cc0-a522-e443c2273fdf
+name: Application Reading Mail for the First Time in 14 Days
+description: >-
+  Detects an application reading mailboxes for the first time in 14 days, either as a client
+  application in Exchange MailItemsAccessed audit records or as an app-only Microsoft Graph caller
+  on mail endpoints. A newly consented malicious app, or a stolen application credential used
+  against a different app, shows up here before any volume threshold is reached. Application
+  Reading Many Mailboxes covers known apps reading many mailboxes, and Third-Party OAuth App Mail
+  or File Reads Spike Against Its 14-Day Baseline covers sudden volume. The Exchange branch needs
+  MailItemsAccessed auditing on the mailboxes, and the Graph branch needs Microsoft Graph activity
+  logs sent to the workspace.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Collection
+techniques:
+  - T1114.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - OfficeActivity
+  - MicrosoftGraphActivityLogs
+required_data_connectors:
+  - connector_id: Office365
+    data_types:
+      - OfficeActivity
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - MicrosoftGraphActivityLogs
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIP
+  - entity_type: Mailbox
+    field_mappings:
+      - identifier: MailboxPrimaryAddress
+        column_name: PrimaryMailbox
+custom_details:
+  AppId: AppId
+  Source: Source
+  Mailboxes: Mailboxes
+  Events: Events
+event_grouping: AlertPerResult
+query: |
+  let MailUris = dynamic(["/messages", "/mailFolders", "/mailboxSettings", "/sendMail", "/attachments"]);
+  let KnownMailApps = OfficeActivity
+  | where TimeGenerated between (ago(14d) .. ago(1h))
+  | where Operation == "MailItemsAccessed" and isnotempty(ClientAppId)
+  | distinct AppId = tolower(ClientAppId);
+  let KnownGraphApps = MicrosoftGraphActivityLogs
+  | where TimeGenerated between (ago(14d) .. ago(1h))
+  | where isempty(UserId) and isnotempty(ServicePrincipalId)
+  | where RequestUri has_any (MailUris)
+  | distinct AppId = tolower(AppId);
+  union isfuzzy=true
+      (OfficeActivity
+      | where TimeGenerated > ago(1h)
+      | where Operation == "MailItemsAccessed" and isnotempty(ClientAppId)
+      | extend AppId = tolower(ClientAppId), Source = "OfficeActivity"
+      | where AppId !in (KnownMailApps)
+      | summarize Events = count(), Mailboxes = dcount(MailboxOwnerUPN), SampleMailboxes = make_set(MailboxOwnerUPN, 10), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated)
+          by AppId, Source),
+      (MicrosoftGraphActivityLogs
+      | where TimeGenerated > ago(1h)
+      | where isempty(UserId) and isnotempty(ServicePrincipalId)
+      | where RequestUri has_any (MailUris)
+      | extend AppId = tolower(AppId), Source = "Graph", Mailbox = extract(@"(?i)/users/([^/]+)/", 1, RequestUri)
+      | where AppId !in (KnownGraphApps)
+      | summarize Events = count(), Mailboxes = dcount(Mailbox), SampleMailboxes = make_set(Mailbox, 10), IPs = make_set(IPAddress, 5), LastSeen = max(TimeGenerated)
+          by AppId, Source)
+  | extend PrimaryIP = tostring(IPs[0]), PrimaryMailbox = tostring(SampleMailboxes[0])
+  | project TimeGenerated = LastSeen, AppId, Source, Events, Mailboxes, SampleMailboxes, PrimaryIP, PrimaryMailbox, IPs
+false_positives:
+  - Newly approved mail integrations, such as a CRM, signature or archiving product, on their first
+    day.
+references:
+  - https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts
+  - https://learn.microsoft.com/en-us/graph/microsoft-graph-activity-logs-overview
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/officeactivity
+  - https://attack.mitre.org/techniques/T1114/002/

@@ -1,0 +1,137 @@
+id: 4ed01cc7-72b0-528f-adeb-6e43e451d13b
+name: Third-Party OAuth App Mail or File Reads Spike Against Its 14-Day Baseline
+description: >-
+  Detects an already consented application that Microsoft does not own suddenly reading far more
+  mail or files than usual. In one hour, measured two to three hours ago so that late Exchange audit
+  records have arrived, it accessed at least 500 items (mail items accessed, files downloaded, or
+  successful Microsoft Graph reads of messages, attachments, drives and sites) and at least five
+  times its average busy hour over the previous 14 days. This is how a compromised software
+  supplier or a malicious app with granted consent takes data from a tenant, and it never shows up
+  as a risky sign-in. It reads CloudAppEvents (Defender XDR connector) and
+  MicrosoftGraphActivityLogs (Entra ID diagnostic setting), whichever exist. Ownership comes from
+  AppOwnerTenantId in the sign-in logs. An app with no sign-in in 14 days is usually a Microsoft
+  first-party service and is skipped; set IncludeUnknownOwner to true to keep those. Apps
+  registered in your own tenant are kept and flagged. Add approved backup, archiving and eDiscovery
+  apps to ExcludedApps. Application Reading Mail for the First Time in 14 Days covers new apps, and
+  Application Reading Many Mailboxes covers breadth.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Collection
+  - InitialAccess
+techniques:
+  - T1530
+  - T1114.002
+  - T1199
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - CloudAppEvents
+  - MicrosoftGraphActivityLogs
+  - AADServicePrincipalSignInLogs
+  - AADNonInteractiveUserSignInLogs
+  - SigninLogs
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - CloudAppEvents
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - MicrosoftGraphActivityLogs
+      - AADServicePrincipalSignInLogs
+      - AADNonInteractiveUserSignInLogs
+      - SigninLogs
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIP
+custom_details:
+  AppId: AppId
+  Owner: Owner
+  RecentItems: RecentItems
+  AvgBusyHour: AvgBusyHour
+  SpikeRatio: SpikeRatio
+  MailItems: MailItems
+  FileItems: FileItems
+  GraphReads: GraphReads
+  UsersOrMailboxes: Targets
+event_grouping: AlertPerResult
+query: |
+  let ExcludedApps = dynamic([]);  // approved backup, archiving and eDiscovery app ids, lower case
+  let IncludeUnknownOwner = false;
+  // Microsoft Services and Microsoft corporate tenants, which own first-party apps
+  let MicrosoftOwnerTenants = dynamic(["f8cdef31-a31e-4b4a-93e4-5f571e91255a", "72f988bf-86f1-41af-91ab-2d7cd011db47"]);
+  let Floor = 500;
+  let Multiplier = 5.0;
+  let SpikeStart = ago(3h);
+  let SpikeEnd = ago(2h);
+  let Hourly = materialize(union isfuzzy=true
+      (CloudAppEvents
+      | where TimeGenerated > ago(14d)
+      | where ActionType in ("MailItemsAccessed", "FileDownloaded", "FileSyncDownloadedFull") and isnotempty(OAuthAppId)
+      | summarize Items = sum(coalesce(toint(RawEventData.OperationCount), 1)) by AppId = tolower(OAuthAppId), Kind = ActionType, Hour = bin(TimeGenerated, 1h)),
+      (MicrosoftGraphActivityLogs
+      | where TimeGenerated > ago(14d)
+      | where RequestMethod == "GET" and ResponseStatusCode between (200 .. 299) and isnotempty(AppId)
+      | where RequestUri has_any ("/messages", "/mailFolders", "/attachments", "/drive", "/drives", "/sites", "/content")
+      | summarize Items = count() by AppId = tolower(AppId), Kind = "GraphRead", Hour = bin(TimeGenerated, 1h))
+  | where AppId !in (ExcludedApps));
+  let Recent = Hourly
+  | where Hour >= SpikeStart and Hour < SpikeEnd
+  | summarize RecentItems = sum(Items), MailItems = sumif(Items, Kind == "MailItemsAccessed"), FileItems = sumif(Items, Kind startswith "File"), GraphReads = sumif(Items, Kind == "GraphRead") by AppId
+  | where RecentItems >= Floor;
+  let Baseline = Hourly
+  | where Hour < SpikeStart and AppId in ((Recent | project AppId))
+  | summarize HourItems = sum(Items) by AppId, Hour
+  | summarize AvgBusyHour = avg(HourItems), MaxHour = max(HourItems), ActiveHours = count() by AppId;
+  let Candidates = Recent
+  | lookup kind=leftouter Baseline on AppId
+  | extend AvgBusyHour = coalesce(AvgBusyHour, 0.0), MaxHour = coalesce(MaxHour, 0), ActiveHours = coalesce(ActiveHours, 0)
+  | where RecentItems >= Multiplier * AvgBusyHour;
+  let CandidateIds = Candidates | project AppId;
+  let Owners = union isfuzzy=true
+      (AADServicePrincipalSignInLogs | where TimeGenerated > ago(14d) | where tolower(AppId) in (CandidateIds) | project AppId = tolower(AppId), AppOwnerTenantId, HomeTenantId = AADTenantId, AppName = ServicePrincipalName),
+      (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(14d) | where tolower(AppId) in (CandidateIds) | project AppId = tolower(AppId), AppOwnerTenantId, HomeTenantId = AADTenantId, AppName = AppDisplayName),
+      (SigninLogs | where TimeGenerated > ago(14d) | where tolower(AppId) in (CandidateIds) | project AppId = tolower(AppId), AppOwnerTenantId, HomeTenantId = AADTenantId, AppName = AppDisplayName)
+  | summarize AppOwnerTenantId = take_anyif(AppOwnerTenantId, isnotempty(AppOwnerTenantId)), HomeTenantId = take_any(HomeTenantId), AppName = take_anyif(AppName, isnotempty(AppName)) by AppId;
+  let Detail = union isfuzzy=true
+      (CloudAppEvents | where TimeGenerated >= SpikeStart and TimeGenerated < SpikeEnd | where tolower(OAuthAppId) in (CandidateIds)
+      | project AppId = tolower(OAuthAppId), Target = AccountObjectId, IPAddress),
+      (MicrosoftGraphActivityLogs | where TimeGenerated >= SpikeStart and TimeGenerated < SpikeEnd | where tolower(AppId) in (CandidateIds)
+      | project AppId = tolower(AppId), Target = coalesce(UserId, extract(@"(?i)/users/([^/?]+)", 1, RequestUri)), IPAddress)
+  | summarize Targets = dcount(Target), IPs = make_set(IPAddress, 5) by AppId;
+  Candidates
+  | lookup kind=leftouter Owners on AppId
+  | lookup kind=leftouter Detail on AppId
+  | where AppOwnerTenantId !in (MicrosoftOwnerTenants)
+  | where IncludeUnknownOwner or isnotempty(AppOwnerTenantId)
+  | extend Owner = case(isempty(AppOwnerTenantId), "Unknown (no sign-in in 14 days)", AppOwnerTenantId == HomeTenantId, "This tenant", "Third party"),
+      AppName = coalesce(AppName, AppId), SpikeRatio = iff(AvgBusyHour > 0, round(RecentItems / AvgBusyHour, 1), real(null)), PrimaryIP = tostring(IPs[0]),
+      AvgBusyHour = round(AvgBusyHour, 1), Targets = coalesce(Targets, 0)
+  | project TimeGenerated = SpikeEnd, AppId, AppName, Owner, AppOwnerTenantId, RecentItems, AvgBusyHour, MaxHour, SpikeRatio, ActiveHours, MailItems, FileItems, GraphReads, Targets, PrimaryIP
+false_positives:
+  - Backup, archiving, migration and eDiscovery products running a full pass or catching up after an
+    outage. Add their application ids to ExcludedApps.
+  - A newly onboarded integration whose first large sync falls inside the spike window.
+references:
+  - https://learn.microsoft.com/en-us/graph/microsoft-graph-activity-logs-overview
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts
+  - https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions
+  - https://attack.mitre.org/techniques/T1530/
+  - https://attack.mitre.org/techniques/T1199/

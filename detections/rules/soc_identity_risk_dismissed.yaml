@@ -1,0 +1,70 @@
+id: 81569640-d189-5101-b46a-b35dfb92b029
+name: User Risk Dismissed or Confirmed Safe by an Administrator
+description: >-
+  Detects an administrator or application dismissing a user's risk, confirming a sign-in or user
+  safe, or confirming a user compromised in Microsoft Entra ID Protection. An attacker who holds
+  an administrator role can clear risk on an account they control so that risk-based Conditional
+  Access stops challenging it, and triage mistakes hide real compromise. Check that each action
+  matches a ticket and that the actor is a member of the security operations team.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+      - identifier: AadUserId
+        column_name: ActorId
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: TargetUser
+      - identifier: AadUserId
+        column_name: TargetUserId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ActorIP
+custom_details:
+  Operation: OperationName
+  Result: Result
+query: |
+  AuditLogs
+  | where LoggedByService =~ "Identity Protection" or Category =~ "IdentityProtection"
+  | where OperationName has_any ("Dismiss", "confirmSafe", "Confirm safe", "ConfirmSafe", "dismissUserRisk", "confirmCompromised")
+  | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
+  | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))
+  | extend ActorIP = tostring(InitiatedBy.user.ipAddress)
+  | mv-expand Target = TargetResources
+  | extend TargetUser = coalesce(tostring(Target.userPrincipalName), tostring(Target.displayName)), TargetUserId = tostring(Target.id)
+  | project TimeGenerated, OperationName, Result, Actor, ActorId, ActorIP, TargetUser, TargetUserId, CorrelationId
+false_positives:
+  - Security analysts closing investigated risk detections as part of normal triage.
+  - Automation such as a SOAR playbook that dismisses risk after a verified password reset.
+references:
+  - https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-investigate-risk
+  - https://learn.microsoft.com/en-us/entra/id-protection/howto-identity-protection-remediate-unblock
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs

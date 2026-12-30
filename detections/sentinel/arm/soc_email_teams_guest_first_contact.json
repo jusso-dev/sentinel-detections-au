@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/b345fabf-7edd-5dad-8dad-743636334519')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/b345fabf-7edd-5dad-8dad-743636334519')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "First Teams Chat Activity Involving a Guest Account",
+        "description": "Detects Microsoft Teams chat activity, including links and files, by or with a guest (#ext#) account when the acting account has not been active in Teams chats in the previous 14 days. Attackers who pose as IT support or a supplier start with a first chat, often followed by a link or file. External Teams Message Posing as the Help Desk covers federated senders seen in MessageEvents; this rule uses the Office 365 audit log so it also works without Defender for Office 365. Review the chat with the internal participant before they act on it. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let KnownActors = OfficeActivity\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where OfficeWorkload =~ \"MicrosoftTeams\" and Operation in~ (\"ChatCreated\", \"MessageSent\")\n| where CommunicationType has_any (\"OneOnOne\", \"GroupChat\")\n| distinct UserId;\nOfficeActivity\n| where TimeGenerated > ago(1h)\n| where OfficeWorkload =~ \"MicrosoftTeams\"\n| where Operation in~ (\"ChatCreated\", \"MessageSent\", \"MessageCreatedHasLink\", \"MessageCreatedHasFile\", \"MemberAdded\")\n| where UserId contains \"#ext#\" or tostring(Members) contains \"#ext#\"\n| where UserId !in (KnownActors)\n| summarize Events = count(), Chats = dcount(ChatThreadId), Operations = make_set(Operation, 10), MemberList = make_set(tostring(Members), 5), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated)\n    by ExternalSender = UserId, ChatName\n| extend PrimaryIP = tostring(IPs[0]), OperationList = strcat_array(Operations, \", \")\n| project TimeGenerated = LastSeen, ExternalSender, ChatName, Chats, Events, OperationList, MemberList, PrimaryIP, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1566"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1566.003"
+        ],
+        "customDetails": {
+          "ChatName": "ChatName",
+          "Chats": "Chats",
+          "Events": "Events",
+          "Operations": "OperationList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "ExternalSender"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+rule: detections/rules/soc_identity_unbound_token_or_cae.yaml
+table: AADNonInteractiveUserSignInLogs
+positive_cases:
+  - name: Unbound token used from two countries
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        AppDisplayName: Microsoft Office
+        IPAddress: 203.0.113.10
+        ResultType: '0'
+        SignInEventTypes: '["nonInteractiveUser"]'
+        TokenProtectionStatusDetails: '{"signInSessionStatus":"unbound","signInSessionStatusCode":1002}'
+        LocationDetails: '{"countryOrRegion":"AU"}'
+      - TimeGenerated: '2026-12-20T03:20:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        AppDisplayName: Microsoft Office
+        IPAddress: 198.51.100.100
+        ResultType: '0'
+        SignInEventTypes: '["nonInteractiveUser"]'
+        TokenProtectionStatusDetails: '{"signInSessionStatus":"unbound","signInSessionStatusCode":1002}'
+        LocationDetails: '{"countryOrRegion":"RU"}'
+  - name: Continuous access evaluation check fails
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        AppDisplayName: Office 365 Exchange Online
+        IPAddress: 198.51.100.101
+        ResultType: '50173'
+        SignInEventTypes: '["nonInteractiveUser","continuousAccessEvaluation"]'
+        TokenProtectionStatusDetails: '{"signInSessionStatus":"bound","signInSessionStatusCode":0}'
+        LocationDetails: '{"countryOrRegion":"AU"}'
+negative_cases:
+  - name: Unbound token used successfully from one country
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        AppDisplayName: Microsoft Office
+        IPAddress: 203.0.113.10
+        ResultType: '0'
+        SignInEventTypes: '["nonInteractiveUser"]'
+        TokenProtectionStatusDetails: '{"signInSessionStatus":"unbound","signInSessionStatusCode":1002}'
+        LocationDetails: '{"countryOrRegion":"AU"}'
+      - TimeGenerated: '2026-12-20T03:30:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        AppDisplayName: Microsoft Teams
+        IPAddress: 203.0.113.11
+        ResultType: '0'
+        SignInEventTypes: '["nonInteractiveUser"]'
+        TokenProtectionStatusDetails: '{"signInSessionStatus":"unbound","signInSessionStatusCode":1002}'
+        LocationDetails: '{"countryOrRegion":"AU"}'
+  - name: Bound token failure without continuous access evaluation
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        AppDisplayName: Microsoft Office
+        IPAddress: 203.0.113.10
+        ResultType: '50126'
+        SignInEventTypes: '["nonInteractiveUser"]'
+        TokenProtectionStatusDetails: '{"signInSessionStatus":"bound","signInSessionStatusCode":0}'
+        LocationDetails: '{"countryOrRegion":"AU"}'

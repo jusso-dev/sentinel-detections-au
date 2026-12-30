@@ -1,0 +1,73 @@
+rule: detections/rules/soc_email_teams_external_then_remote_tool.yaml
+now: '2026-12-15T04:00:00Z'
+positive_cases:
+  - name: External help desk chat then Quick Assist
+    tables:
+      MessageEvents:
+        - Timestamp: '2026-12-15T03:00:00Z'
+          TeamsMessageId: t-1
+          ThreadId: '19:thread-1@unq.gbl.spaces'
+          IsExternalThread: true
+          SenderEmailAddress: helpdesk@support-desk.example
+          SenderDisplayName: IT Help Desk
+          SenderObjectId: 00000000-0000-0000-0000-0000000000f9
+          RecipientDetails:
+            - RecipientSmtpAddress: jcitizen@contoso.example
+              RecipientObjectId: 00000000-0000-0000-0000-0000000000c1
+          ReportId: m-1
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-15T03:20:00Z'
+          ReportId: 101
+          DeviceId: dev-0001
+          DeviceName: laptop-01.contoso.example
+          AccountName: jcitizen
+          AccountUpn: jcitizen@contoso.example
+          AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+          FileName: QuickAssist.exe
+negative_cases:
+  - name: Quick Assist started with no external contact
+    tables:
+      MessageEvents:
+        - Timestamp: '2026-12-15T03:00:00Z'
+          TeamsMessageId: t-1
+          ThreadId: '19:thread-1@unq.gbl.spaces'
+          IsExternalThread: false
+          SenderEmailAddress: servicedesk@contoso.example
+          SenderDisplayName: Service Desk
+          SenderObjectId: 00000000-0000-0000-0000-0000000000c9
+          RecipientDetails:
+            - RecipientSmtpAddress: jcitizen@contoso.example
+              RecipientObjectId: 00000000-0000-0000-0000-0000000000c1
+          ReportId: m-1
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-15T03:20:00Z'
+          ReportId: 101
+          DeviceId: dev-0001
+          DeviceName: laptop-01.contoso.example
+          AccountName: jcitizen
+          AccountUpn: jcitizen@contoso.example
+          AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+          FileName: QuickAssist.exe
+  - name: Remote tool started two hours after the external message
+    tables:
+      MessageEvents:
+        - Timestamp: '2026-12-15T01:15:00Z'
+          TeamsMessageId: t-1
+          ThreadId: '19:thread-1@unq.gbl.spaces'
+          IsExternalThread: true
+          SenderEmailAddress: alex@partner.example
+          SenderDisplayName: Alex Partner
+          SenderObjectId: 00000000-0000-0000-0000-0000000000f9
+          RecipientDetails:
+            - RecipientSmtpAddress: jcitizen@contoso.example
+              RecipientObjectId: 00000000-0000-0000-0000-0000000000c1
+          ReportId: m-1
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-15T03:20:00Z'
+          ReportId: 101
+          DeviceId: dev-0001
+          DeviceName: laptop-01.contoso.example
+          AccountName: jcitizen
+          AccountUpn: jcitizen@contoso.example
+          AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+          FileName: QuickAssist.exe

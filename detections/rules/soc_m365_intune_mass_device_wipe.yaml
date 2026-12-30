@@ -1,0 +1,60 @@
+id: 2061bf75-a9a5-5995-bb9d-56e26396231a
+name: Several Intune Devices Wiped, Retired or Deleted by One Administrator
+description: >-
+  Detects one identity issuing five or more wipe, retire, clean or delete actions against Intune
+  managed devices within 45 minutes. An attacker who takes over an Intune administrator account can
+  wipe the organisation's own fleet in minutes. Disable the account first, then cancel any pending
+  device actions. Turn on Intune Multi Admin Approval for device wipe and retire so that one stolen
+  account cannot do this alone. Raise the threshold if your service desk routinely retires devices
+  in bulk.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT15M
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1561
+  - T1485
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - IntuneAuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+custom_details:
+  Actions: Actions
+  Devices: Devices
+  StartTime: StartTime
+  EndTime: EndTime
+event_grouping: AlertPerResult
+query: |
+  let Threshold = 5;
+  IntuneAuditLogs
+  | where TimeGenerated > ago(45m)
+  | where OperationName has "ManagedDevice" and OperationName has_any ("wipe", "retire", "delete", "cleanWindowsDevice")
+  | extend Details = todynamic(Properties)
+  | extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity), DeviceNames = tostring(Details.TargetDisplayNames), DeviceIds = tostring(Details.TargetObjectIds)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Actions = dcount(CorrelationId), Devices = dcount(DeviceIds), Operations = make_set(OperationName, 5), DeviceNames = make_set(DeviceNames, 50)
+      by Actor
+  | where max_of(Actions, Devices) >= Threshold
+false_positives:
+  - Planned bulk retirement of devices during a hardware refresh or a leaver process. Check the
+    change record before you treat the alert as malicious.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/intuneauditlogs
+  - https://learn.microsoft.com/en-us/intune/intune-service/fundamentals/multi-admin-approval
+  - https://learn.microsoft.com/en-us/intune/intune-service/remote-actions/devices-wipe
+  - https://attack.mitre.org/techniques/T1561/
+  - https://attack.mitre.org/techniques/T1485/

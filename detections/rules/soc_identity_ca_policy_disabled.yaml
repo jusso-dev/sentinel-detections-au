@@ -1,0 +1,78 @@
+id: f5bc4816-97a3-53f9-99bd-423a106ef9bc
+name: Conditional Access Policy Disabled, Deleted or Switched to Report-Only
+description: >-
+  Detects a Conditional Access policy that was enforced being turned off, switched to report-only
+  mode, or deleted. Each of these silently removes a sign-in control, and attackers with
+  administrator access use them to stop multi-factor authentication or device requirements from
+  applying to their sessions. The old and new policy state are read from the audit record, so
+  ordinary edits to an enabled policy do not alert here. Conditional Access Policy Changed or
+  Deleted (soc_identity_ca_policy_changed) is the broad rule that alerts on every change; this
+  rule is the narrower, higher-confidence version. Expect alerts during planned policy
+  retirement or troubleshooting, and confirm each one against a change record.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT15M
+query_period: PT15M
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - DefenseEvasion
+  - Persistence
+techniques:
+  - T1556.009
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1650
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+      - identifier: AadUserId
+        column_name: ActorId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ActorIP
+custom_details:
+  PolicyName: PolicyName
+  Operation: OperationName
+  OldState: OldState
+  NewState: NewState
+query: |
+  AuditLogs
+  | where OperationName in~ ("Update conditional access policy", "Delete conditional access policy")
+  | where Result =~ "success"
+  | mv-expand Target = TargetResources
+  | mv-expand Prop = Target.modifiedProperties
+  | where tostring(Prop.displayName) =~ "ConditionalAccessPolicy"
+  | extend OldPolicy = parse_json(tostring(Prop.oldValue)), NewPolicy = parse_json(tostring(Prop.newValue))
+  | extend OldState = tostring(OldPolicy.state), NewState = tostring(NewPolicy.state)
+  | extend PolicyName = coalesce(tostring(NewPolicy.displayName), tostring(OldPolicy.displayName), tostring(Target.displayName))
+  | where OperationName =~ "Delete conditional access policy"
+      or (OldState =~ "enabled" and NewState in~ ("disabled", "enabledForReportingButNotEnforced"))
+  | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
+  | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))
+  | extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
+  | project TimeGenerated, OperationName, Actor, ActorId, ActorIP, PolicyName, OldState, NewState, CorrelationId
+false_positives:
+  - Planned retirement of a policy, or an administrator temporarily switching a policy to report-only while troubleshooting a sign-in problem.
+  - Infrastructure as code or Microsoft Graph automation that redeploys policies by deleting and recreating them.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview
+  - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://attack.mitre.org/techniques/T1556/009/

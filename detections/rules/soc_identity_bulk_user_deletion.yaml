@@ -1,9 +1,14 @@
 id: b8d9ea8b-04b3-5966-bab8-0cc2851190d9
-name: Bulk Deletion of Entra ID Users
-description: Detects one identity deleting ten or more users in an hour, which can lock staff out
-  or hide activity.
+name: Bulk Deletion or Disabling of Entra ID Users, Groups, Roles or Applications
+description: >-
+  Detects one identity deleting or disabling ten or more distinct users, groups, role
+  memberships, applications, service principals or Conditional Access policies in an hour.
+  Destructive attackers do this to lock staff and administrators out, remove other
+  administrators before they can respond, or hide their activity. Offboarding scripts and
+  directory clean-up can do the same, so exclude known automation accounts by name once they are
+  documented, and check whether the changes were planned.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
@@ -31,16 +36,31 @@ entity_mappings:
     field_mappings:
       - identifier: FullName
         column_name: InitiatingUser
+      - identifier: AadUserId
+        column_name: InitiatingUserId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+custom_details:
+  InitiatingApp: InitiatingApp
+  Targets: Targets
+  Operations: OperationList
+  TargetList: TargetSample
 query: |
   AuditLogs
-  | where OperationName in~ ("Delete user", "Hard Delete user")
+  | where OperationName in~ ("Delete user", "Hard Delete user", "Disable account", "Remove member from role", "Delete group",
+      "Remove service principal", "Delete application", "Delete conditional access policy")
   | where Result =~ "success"
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))
-  | summarize Targets = dcount(Target), TargetList = make_set(Target, 50), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))
+  | summarize Targets = dcount(Target), TargetList = make_set(Target, 50), Operations = make_set(OperationName, 10), InitiatingUserId = take_any(InitiatingUserId), IPAddress = take_any(IPAddress), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp
   | where Targets >= 10
-  | project TimeGenerated = LastSeen, InitiatingUser, InitiatingApp, Targets, TargetList
+  | extend OperationList = strcat_array(Operations, ", "), TargetSample = substring(strcat_array(TargetList, ", "), 0, 1000)
+  | project TimeGenerated = LastSeen, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Targets, OperationList, TargetSample, TargetList
 false_positives:
   - Offboarding scripts and directory synchronisation changes.
+  - Planned clean-up of stale groups, applications or role memberships.
 references:
+  - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
   - https://attack.mitre.org/techniques/T1531/

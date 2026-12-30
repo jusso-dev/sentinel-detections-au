@@ -9,8 +9,53 @@ positive_cases:
         ActionType: "New-InboxRule"
         IPAddress: "203.0.113.88"
         CountryCode: "RU"
-        RawEventData: "{\"Parameters\":[{\"Name\":\"ForwardTo\",\"Value\":\"drop@external.example\"},{\"Name\":\"MarkAsRead\",\"Value\":\"True\"}]}"
+        RawEventData:
+          UserId: jane.citizen@contoso.example
+          ResultStatus: "True"
+          Parameters:
+            - Name: Name
+              Value: Sync
+            - Name: ForwardTo
+              Value: drop@external.example
+            - Name: MarkAsRead
+              Value: "True"
         ReportId: "rep-16001"
+  - name: Rule that deletes payment emails and has a meaningless name
+    rows:
+      - Timestamp: "2026-10-15T16:10:00Z"
+        AccountObjectId: "00000000-0000-0000-0000-000000000016"
+        AccountDisplayName: "Jane Citizen"
+        ActionType: "New-InboxRule"
+        IPAddress: "203.0.113.88"
+        CountryCode: "RU"
+        RawEventData:
+          UserId: jane.citizen@contoso.example
+          ResultStatus: "True"
+          Parameters:
+            - Name: Name
+              Value: ".."
+            - Name: SubjectOrBodyContainsWords
+              Value: invoice;remittance
+            - Name: DeleteMessage
+              Value: "True"
+        ReportId: "rep-16003"
+  - name: Mailbox forwarding set to an outside address
+    rows:
+      - Timestamp: "2026-10-15T16:20:00Z"
+        AccountObjectId: "00000000-0000-0000-0000-000000000016"
+        AccountDisplayName: "Jane Citizen"
+        ActionType: "Set-Mailbox"
+        IPAddress: "203.0.113.88"
+        CountryCode: "RU"
+        RawEventData:
+          UserId: jane.citizen@contoso.example
+          ResultStatus: "True"
+          Parameters:
+            - Name: Identity
+              Value: jane.citizen@contoso.example
+            - Name: ForwardingSmtpAddress
+              Value: smtp:drop@external.example
+        ReportId: "rep-16004"
 negative_cases:
   - name: Benign inbox rule filing newsletters into a project folder
     rows:
@@ -20,5 +65,48 @@ negative_cases:
         ActionType: "New-InboxRule"
         IPAddress: "198.51.100.20"
         CountryCode: "AU"
-        RawEventData: "{\"Parameters\":[{\"Name\":\"MoveToFolder\",\"Value\":\"Newsletters\"}]}"
+        RawEventData:
+          UserId: jane.citizen@contoso.example
+          ResultStatus: "True"
+          Parameters:
+            - Name: Name
+              Value: Newsletters
+            - Name: MoveToFolder
+              Value: Newsletters
         ReportId: "rep-16002"
+  - name: Rule that deletes mail from one noisy sender
+    rows:
+      - Timestamp: "2026-10-15T16:05:00Z"
+        AccountObjectId: "00000000-0000-0000-0000-000000000016"
+        AccountDisplayName: "Jane Citizen"
+        ActionType: "New-InboxRule"
+        IPAddress: "198.51.100.20"
+        CountryCode: "AU"
+        RawEventData:
+          UserId: jane.citizen@contoso.example
+          ResultStatus: "True"
+          Parameters:
+            - Name: Name
+              Value: Vendor promotions
+            - Name: From
+              Value: promo@vendor.example
+            - Name: DeleteMessage
+              Value: "True"
+        ReportId: "rep-16005"
+  - name: Mailbox forwarding cleared
+    rows:
+      - Timestamp: "2026-10-15T16:25:00Z"
+        AccountObjectId: "00000000-0000-0000-0000-000000000016"
+        AccountDisplayName: "Jane Citizen"
+        ActionType: "Set-Mailbox"
+        IPAddress: "198.51.100.20"
+        CountryCode: "AU"
+        RawEventData:
+          UserId: admin@contoso.example
+          ResultStatus: "True"
+          Parameters:
+            - Name: Identity
+              Value: jane.citizen@contoso.example
+            - Name: ForwardingSmtpAddress
+              Value: ""
+        ReportId: "rep-16006"

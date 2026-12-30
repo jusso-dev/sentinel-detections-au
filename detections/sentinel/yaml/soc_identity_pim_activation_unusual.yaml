@@ -1,0 +1,91 @@
+id: 290a8399-f410-587d-b454-4221c0584ca8
+name: PIM Role Activation Outside Business Hours or From a New IP Address
+description: 'Detects a Privileged Identity Management role activation that happened outside business
+  hours, or came from an IP address the same user has not activated a role from in the previous 14 days.
+  An attacker who takes over an eligible administrator activates the role from their own infrastructure,
+  often at night in the victim''s time zone. Business hours default to 07:00 to 19:00 Monday to Friday
+  in Australian Eastern Standard Time (UTC+10). Change TzOffset, BusinessStart and BusinessEnd at the
+  top of the query to suit, for example 8h for Western Australia. Users activating a role for the first
+  time in 14 days always alert. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+relevantTechniques:
+- T1078.004
+- T1098.003
+query: '// Local time zone offset from UTC and business hours (24 hour clock).
+
+  let TzOffset = 10h;
+
+  let BusinessStart = 7;
+
+  let BusinessEnd = 19;
+
+  let Activations = AuditLogs
+
+  | where LoggedByService =~ "PIM"
+
+  | where OperationName has "Add member to role completed (PIM activation)" or OperationName has "PIM
+  activation"
+
+  | where Result =~ "success"
+
+  | extend Actor = tostring(InitiatedBy.user.userPrincipalName), ActorId = tostring(InitiatedBy.user.id),
+  ActorIP = tostring(InitiatedBy.user.ipAddress)
+
+  | extend Role = tostring(TargetResources[0].displayName);
+
+  let Known = Activations
+
+  | where TimeGenerated < ago(1h)
+
+  | summarize KnownIPs = make_set(ActorIP, 200) by Actor;
+
+  Activations
+
+  | where TimeGenerated > ago(1h)
+
+  | join kind=leftouter Known on Actor
+
+  | extend LocalHour = hourofday(TimeGenerated + TzOffset), LocalDay = dayofweek(TimeGenerated + TzOffset)
+
+  | extend OffHours = LocalHour < BusinessStart or LocalHour >= BusinessEnd or LocalDay in (0d, 6d)
+
+  | extend NewIP = isnull(KnownIPs) or not(set_has_element(KnownIPs, ActorIP))
+
+  | where OffHours or NewIP
+
+  | project TimeGenerated, Actor, ActorId, ActorIP, Role, OffHours, NewIP, Justification = coalesce(ResultReason,
+  tostring(AdditionalDetails)), CorrelationId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AuditLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+  - identifier: AadUserId
+    columnName: ActorId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ActorIP
+customDetails:
+  Role: Role
+  OffHours: OffHours
+  NewIP: NewIP
+  Justification: Justification
+eventGroupingSettings:
+  aggregationKind: SingleAlert

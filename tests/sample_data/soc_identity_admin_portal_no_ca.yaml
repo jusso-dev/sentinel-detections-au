@@ -1,0 +1,68 @@
+rule: detections/rules/soc_identity_admin_portal_no_ca.yaml
+table: SigninLogs
+positive_cases:
+  - name: Azure portal sign-in with only a report-only policy failing
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: admin@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000201
+        AppId: c44b4083-3bb0-49c1-b47d-974e53cbdf3c
+        AppDisplayName: Azure Portal
+        ResourceIdentity: 797f4846-ba00-4fd7-ba43-dac1f8f63013
+        ResourceDisplayName: Windows Azure Service Management API
+        IPAddress: 203.0.113.50
+        ResultType: '0'
+        AuthenticationRequirement: singleFactorAuthentication
+        ConditionalAccessStatus: notApplied
+        RiskLevelDuringSignIn: none
+        UserAgent: Mozilla/5.0
+        LocationDetails:
+          countryOrRegion: AU
+        DeviceDetail:
+          isCompliant: false
+          trustType: ''
+        ConditionalAccessPolicies:
+          - displayName: Require MFA for admins
+            result: reportOnlyFailure
+            enforcedGrantControls:
+              - Mfa
+negative_cases:
+  - name: Azure portal sign-in with MFA enforced
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: admin@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000201
+        AppId: c44b4083-3bb0-49c1-b47d-974e53cbdf3c
+        AppDisplayName: Azure Portal
+        ResourceIdentity: 797f4846-ba00-4fd7-ba43-dac1f8f63013
+        ResourceDisplayName: Windows Azure Service Management API
+        IPAddress: 203.0.113.50
+        ResultType: '0'
+        AuthenticationRequirement: multiFactorAuthentication
+        ConditionalAccessStatus: success
+        RiskLevelDuringSignIn: none
+        UserAgent: Mozilla/5.0
+        LocationDetails:
+          countryOrRegion: AU
+        DeviceDetail:
+          isCompliant: true
+          trustType: Azure AD joined
+        ConditionalAccessPolicies:
+          - displayName: Require MFA for admins
+            result: success
+            enforcedGrantControls:
+              - Mfa
+  - name: Single-factor sign-in to an ordinary application
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000000101
+        AppId: 33333333-0000-0000-0000-000000000001
+        AppDisplayName: Contoso Expenses
+        ResourceIdentity: 33333333-0000-0000-0000-000000000001
+        ResourceDisplayName: Contoso Expenses
+        IPAddress: 203.0.113.51
+        ResultType: '0'
+        AuthenticationRequirement: singleFactorAuthentication
+        ConditionalAccessStatus: notApplied
+        ConditionalAccessPolicies: []

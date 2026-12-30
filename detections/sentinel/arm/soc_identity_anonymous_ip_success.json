@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Successful Sign-In From an Anonymising Network",
-        "description": "Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy, Tor or a known malicious address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy, Tor, a known malicious or malware-infected address, a suspicious address or a nation-state address. The sign-in succeeded, so the password (and any MFA) was satisfied from that network. Check the autonomous system number and user agent, and whether the user normally uses a privacy VPN. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "Medium",
         "enabled": true,
-        "query": "SigninLogs\n| where ResultType == \"0\"\n| extend RiskEvents = strcat(tostring(column_ifexists(\"RiskEventTypes_V2\", \"\")), \" \", RiskEventTypes)\n| where RiskEvents has_any (\"anonymizedIPAddress\", \"maliciousIPAddress\", \"nationStateIP\")\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEvents, RiskLevelDuringSignIn",
+        "query": "SigninLogs\n| where ResultType == \"0\"\n| extend RiskEvents = strcat(tostring(column_ifexists(\"RiskEventTypes_V2\", \"\")), \" \", RiskEventTypes)\n| where RiskEvents has_any (\"anonymizedIPAddress\", \"maliciousIPAddress\", \"malwareInfectedIPAddress\", \"suspiciousIPAddress\", \"nationStateIP\")\n| extend Asn = tostring(AutonomousSystemNumber)\n| project TimeGenerated, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, RiskEvents, RiskLevelDuringSignIn, ConditionalAccessStatus, AuthenticationRequirement, UserAgent",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -55,6 +55,14 @@
           "T1078.004",
           "T1090.003"
         ],
+        "customDetails": {
+          "RiskEvents": "RiskEvents",
+          "RiskLevel": "RiskLevelDuringSignIn",
+          "Country": "Location",
+          "Asn": "Asn",
+          "CAStatus": "ConditionalAccessStatus",
+          "AuthRequirement": "AuthenticationRequirement"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -62,6 +70,10 @@
               {
                 "identifier": "FullName",
                 "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
               }
             ]
           },
@@ -71,6 +83,15 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
               }
             ]
           }

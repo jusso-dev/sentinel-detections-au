@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c2a08486-1373-5d15-bc71-0105715345c8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c2a08486-1373-5d15-bc71-0105715345c8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Conditional Access Policy Weakened by New Exclusions or Removed Controls",
+        "description": "Detects a Conditional Access policy update that weakens the policy, found by comparing the old and new policy in the audit record. It reports newly excluded users, groups, roles, applications or locations, removed grant controls such as multi-factor authentication or a compliant device, a removed authentication strength, the grant operator changed from AND to OR, the user or application scope narrowed from All, and fewer client app types covered. Attackers exclude their own account or location so that the policy stops applying to them while it still looks enabled. Conditional Access Policy Changed or Deleted (soc_identity_ca_policy_changed) alerts on every change; this rule lists what was weakened. Confirm each change against a change record, and expect alerts when emergency access accounts or service accounts are excluded on purpose. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AuditLogs\n| where OperationName =~ \"Update conditional access policy\"\n| where Result =~ \"success\"\n| mv-expand Target = TargetResources\n| mv-expand Prop = Target.modifiedProperties\n| where tostring(Prop.displayName) =~ \"ConditionalAccessPolicy\"\n| extend O = parse_json(tostring(Prop.oldValue)), N = parse_json(tostring(Prop.newValue))\n| extend PolicyName = coalesce(tostring(N.displayName), tostring(Target.displayName))\n| extend\n    AddedExcludedUsers  = set_difference(todynamic(coalesce(N.conditions.users.excludeUsers, dynamic([]))),  todynamic(coalesce(O.conditions.users.excludeUsers, dynamic([])))),\n    AddedExcludedGroups = set_difference(todynamic(coalesce(N.conditions.users.excludeGroups, dynamic([]))), todynamic(coalesce(O.conditions.users.excludeGroups, dynamic([])))),\n    AddedExcludedRoles  = set_difference(todynamic(coalesce(N.conditions.users.excludeRoles, dynamic([]))),  todynamic(coalesce(O.conditions.users.excludeRoles, dynamic([])))),\n    AddedExcludedApps   = set_difference(todynamic(coalesce(N.conditions.applications.excludeApplications, dynamic([]))), todynamic(coalesce(O.conditions.applications.excludeApplications, dynamic([])))),\n    AddedExcludedLocs   = set_difference(todynamic(coalesce(N.conditions.locations.excludeLocations, dynamic([]))), todynamic(coalesce(O.conditions.locations.excludeLocations, dynamic([])))),\n    RemovedControls     = set_difference(todynamic(coalesce(O.grantControls.builtInControls, dynamic([]))), todynamic(coalesce(N.grantControls.builtInControls, dynamic([])))),\n    RemovedClientTypes  = set_difference(todynamic(coalesce(O.conditions.clientAppTypes, dynamic([]))), todynamic(coalesce(N.conditions.clientAppTypes, dynamic([])))),\n    OldIncludeUsers = tostring(O.conditions.users.includeUsers), NewIncludeUsers = tostring(N.conditions.users.includeUsers),\n    OldIncludeApps  = tostring(O.conditions.applications.includeApplications), NewIncludeApps = tostring(N.conditions.applications.includeApplications),\n    AuthStrengthRemoved = isnotempty(tostring(O.grantControls.authenticationStrength.id)) and isempty(tostring(N.grantControls.authenticationStrength.id)),\n    OperatorLoosened = tostring(O.grantControls.operator) =~ \"AND\" and tostring(N.grantControls.operator) =~ \"OR\"\n| extend IncludeScopeNarrowed = (OldIncludeUsers has \"All\" and NewIncludeUsers !has \"All\") or (OldIncludeApps has \"All\" and NewIncludeApps !has \"All\")\n| extend WeakeningReasons = array_concat(\n    iff(array_length(AddedExcludedUsers) > 0,  dynamic([\"ExcludedUsersAdded\"]), dynamic([])),\n    iff(array_length(AddedExcludedGroups) > 0, dynamic([\"ExcludedGroupsAdded\"]), dynamic([])),\n    iff(array_length(AddedExcludedRoles) > 0,  dynamic([\"ExcludedRolesAdded\"]), dynamic([])),\n    iff(array_length(AddedExcludedApps) > 0,   dynamic([\"ExcludedAppsAdded\"]), dynamic([])),\n    iff(array_length(AddedExcludedLocs) > 0,   dynamic([\"ExcludedLocationsAdded\"]), dynamic([])),\n    iff(array_length(RemovedControls) > 0,     dynamic([\"GrantControlsRemoved\"]), dynamic([])),\n    iff(array_length(RemovedClientTypes) > 0,  dynamic([\"ClientAppTypesReduced\"]), dynamic([])),\n    iff(AuthStrengthRemoved,                   dynamic([\"AuthStrengthRemoved\"]), dynamic([])),\n    iff(OperatorLoosened,                      dynamic([\"GrantOperatorAndToOr\"]), dynamic([])),\n    iff(IncludeScopeNarrowed,                  dynamic([\"IncludeScopeNarrowedFromAll\"]), dynamic([])))\n| where array_length(WeakeningReasons) > 0\n| extend Weakening = strcat_array(WeakeningReasons, \", \")\n| extend AddedExclusions = substring(strcat_array(array_concat(AddedExcludedUsers, AddedExcludedGroups, AddedExcludedRoles, AddedExcludedApps, AddedExcludedLocs), \", \"), 0, 1000)\n| extend RemovedItems = strcat_array(array_concat(RemovedControls, RemovedClientTypes), \", \")\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| project TimeGenerated, Actor, ActorId, ActorIP, PolicyName, Weakening, AddedExclusions, RemovedItems, WeakeningReasons,\n    AddedExcludedUsers, AddedExcludedGroups, AddedExcludedRoles, AddedExcludedApps, AddedExcludedLocs,\n    RemovedControls, RemovedClientTypes, CorrelationId",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1556"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1556.009"
+        ],
+        "customDetails": {
+          "PolicyName": "PolicyName",
+          "Weakening": "Weakening",
+          "AddedExclusions": "AddedExclusions",
+          "RemovedItems": "RemovedItems"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

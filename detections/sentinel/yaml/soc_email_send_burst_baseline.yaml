@@ -1,0 +1,69 @@
+id: 187b2002-8f3d-5657-9c2c-512605f262c2
+name: Mailbox Sending Far More Mail Than Its Own Baseline
+description: 'Detects a mailbox sending 50 or more messages in an hour when that is more than five times
+  its 95th percentile hourly send count over the previous week. A compromised mailbox used for internal
+  phishing usually shows a burst like this before any message gets a phishing verdict. Internal Account
+  Sending Phishing or Malware covers messages that Defender has already classed, and Mailbox Sending an
+  Unusual Volume of External Email covers external recipients. It needs mailbox auditing of the Send,
+  SendAs and SendOnBehalf actions. Raise the floor for mailboxes that send notifications. ISM controls:
+  ISM-0580, ISM-1405, ISM-1228.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P8D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- LateralMovement
+relevantTechniques:
+- T1534
+query: 'let Floor = 50;
+
+  let Multiplier = 5;
+
+  let CurrentHour = bin(ago(1h), 1h);
+
+  let Hourly = OfficeActivity
+
+  | where TimeGenerated > ago(8d)
+
+  | where OfficeWorkload =~ "Exchange" and Operation in~ ("Send", "SendAs", "SendOnBehalf")
+
+  | summarize Sends = count() by UserId, Hour = bin(TimeGenerated, 1h);
+
+  let Baseline = Hourly
+
+  | where Hour < CurrentHour
+
+  | summarize P95 = percentile(Sends, 95) by UserId;
+
+  Hourly
+
+  | where Hour >= CurrentHour
+
+  | join kind=leftouter Baseline on UserId
+
+  | extend P95 = coalesce(P95, 0.0)
+
+  | where Sends >= Floor and Sends > Multiplier * P95
+
+  | project TimeGenerated = Hour, UserId, Sends, BaselineP95 = P95
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: Office365
+  dataTypes:
+  - OfficeActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserId
+customDetails:
+  Sends: Sends
+  BaselineP95: BaselineP95
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

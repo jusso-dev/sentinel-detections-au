@@ -1,0 +1,93 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e4171ee4-7274-5cc0-a522-e443c2273fdf')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e4171ee4-7274-5cc0-a522-e443c2273fdf')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Application Reading Mail for the First Time in 14 Days",
+        "description": "Detects an application reading mailboxes for the first time in 14 days, either as a client application in Exchange MailItemsAccessed audit records or as an app-only Microsoft Graph caller on mail endpoints. A newly consented malicious app, or a stolen application credential used against a different app, shows up here before any volume threshold is reached. Application Reading Many Mailboxes covers known apps reading many mailboxes, and Third-Party OAuth App Mail or File Reads Spike Against Its 14-Day Baseline covers sudden volume. The Exchange branch needs MailItemsAccessed auditing on the mailboxes, and the Graph branch needs Microsoft Graph activity logs sent to the workspace. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let MailUris = dynamic([\"/messages\", \"/mailFolders\", \"/mailboxSettings\", \"/sendMail\", \"/attachments\"]);\nlet KnownMailApps = OfficeActivity\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where Operation == \"MailItemsAccessed\" and isnotempty(ClientAppId)\n| distinct AppId = tolower(ClientAppId);\nlet KnownGraphApps = MicrosoftGraphActivityLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where isempty(UserId) and isnotempty(ServicePrincipalId)\n| where RequestUri has_any (MailUris)\n| distinct AppId = tolower(AppId);\nunion isfuzzy=true\n    (OfficeActivity\n    | where TimeGenerated > ago(1h)\n    | where Operation == \"MailItemsAccessed\" and isnotempty(ClientAppId)\n    | extend AppId = tolower(ClientAppId), Source = \"OfficeActivity\"\n    | where AppId !in (KnownMailApps)\n    | summarize Events = count(), Mailboxes = dcount(MailboxOwnerUPN), SampleMailboxes = make_set(MailboxOwnerUPN, 10), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated)\n        by AppId, Source),\n    (MicrosoftGraphActivityLogs\n    | where TimeGenerated > ago(1h)\n    | where isempty(UserId) and isnotempty(ServicePrincipalId)\n    | where RequestUri has_any (MailUris)\n    | extend AppId = tolower(AppId), Source = \"Graph\", Mailbox = extract(@\"(?i)/users/([^/]+)/\", 1, RequestUri)\n    | where AppId !in (KnownGraphApps)\n    | summarize Events = count(), Mailboxes = dcount(Mailbox), SampleMailboxes = make_set(Mailbox, 10), IPs = make_set(IPAddress, 5), LastSeen = max(TimeGenerated)\n        by AppId, Source)\n| extend PrimaryIP = tostring(IPs[0]), PrimaryMailbox = tostring(SampleMailboxes[0])\n| project TimeGenerated = LastSeen, AppId, Source, Events, Mailboxes, SampleMailboxes, PrimaryIP, PrimaryMailbox, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Collection"
+        ],
+        "techniques": [
+          "T1114"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1114.002"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "Source": "Source",
+          "Mailboxes": "Mailboxes",
+          "Events": "Events"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Mailbox",
+            "fieldMappings": [
+              {
+                "identifier": "MailboxPrimaryAddress",
+                "columnName": "PrimaryMailbox"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

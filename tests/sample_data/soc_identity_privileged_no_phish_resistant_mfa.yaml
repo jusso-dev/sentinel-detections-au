@@ -1,0 +1,40 @@
+rule: detections/rules/soc_identity_privileged_no_phish_resistant_mfa.yaml
+table: SigninLogs
+positive_cases:
+  - name: Administrator signs in with password and push notification
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: adm-jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000001001
+        ResultType: '0'
+        IPAddress: 203.0.113.10
+        AppDisplayName: Azure Portal
+        CorrelationId: 00000000-0000-0000-0000-000000001002
+        LocationDetails:
+          countryOrRegion: AU
+        AuthenticationDetails: '[{"authenticationMethod":"Password","succeeded":true},{"authenticationMethod":"Mobile app notification","succeeded":true}]'
+negative_cases:
+  - name: Administrator signs in with a FIDO2 security key
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: adm-jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000001001
+        ResultType: '0'
+        IPAddress: 203.0.113.10
+        AppDisplayName: Azure Portal
+        CorrelationId: 00000000-0000-0000-0000-000000001003
+        LocationDetails:
+          countryOrRegion: AU
+        AuthenticationDetails: '[{"authenticationMethod":"FIDO2 security key","succeeded":true}]'
+  - name: Standard user signs in with password and push notification
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        UserPrincipalName: jcitizen@contoso.example
+        UserId: 00000000-0000-0000-0000-000000001004
+        ResultType: '0'
+        IPAddress: 203.0.113.10
+        AppDisplayName: OfficeHome
+        CorrelationId: 00000000-0000-0000-0000-000000001005
+        LocationDetails:
+          countryOrRegion: AU
+        AuthenticationDetails: '[{"authenticationMethod":"Password","succeeded":true},{"authenticationMethod":"Mobile app notification","succeeded":true}]'

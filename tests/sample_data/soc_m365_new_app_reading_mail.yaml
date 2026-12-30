@@ -1,0 +1,52 @@
+rule: detections/rules/soc_m365_new_app_reading_mail.yaml
+now: '2026-12-15T03:30:00Z'
+positive_cases:
+  - name: Unseen client app reads a mailbox
+    tables:
+      OfficeActivity:
+        - TimeGenerated: '2026-12-10T01:00:00Z'
+          Operation: MailItemsAccessed
+          ClientAppId: aaaaaaaa-0000-0000-0000-000000000010
+          MailboxOwnerUPN: jcitizen@contoso.example
+          ClientIP: 198.51.100.20
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          Operation: MailItemsAccessed
+          ClientAppId: aaaaaaaa-0000-0000-0000-000000000099
+          MailboxOwnerUPN: ceo@contoso.example
+          ClientIP: 203.0.113.80
+      MicrosoftGraphActivityLogs: []
+  - name: Unseen app-only Graph caller reads messages
+    tables:
+      OfficeActivity: []
+      MicrosoftGraphActivityLogs:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          AppId: aaaaaaaa-0000-0000-0000-000000000098
+          UserId: ''
+          ServicePrincipalId: 00000000-0000-0000-0000-0000000000f1
+          RequestUri: https://graph.microsoft.com/v1.0/users/ceo@contoso.example/messages?$top=50
+          IPAddress: 203.0.113.81
+negative_cases:
+  - name: Known client app reads a mailbox
+    tables:
+      OfficeActivity:
+        - TimeGenerated: '2026-12-10T01:00:00Z'
+          Operation: MailItemsAccessed
+          ClientAppId: aaaaaaaa-0000-0000-0000-000000000010
+          MailboxOwnerUPN: jcitizen@contoso.example
+          ClientIP: 198.51.100.20
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          Operation: MailItemsAccessed
+          ClientAppId: AAAAAAAA-0000-0000-0000-000000000010
+          MailboxOwnerUPN: jcitizen@contoso.example
+          ClientIP: 198.51.100.20
+      MicrosoftGraphActivityLogs: []
+  - name: Delegated Graph call by a signed-in user
+    tables:
+      OfficeActivity: []
+      MicrosoftGraphActivityLogs:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          AppId: aaaaaaaa-0000-0000-0000-000000000098
+          UserId: 00000000-0000-0000-0000-0000000000c1
+          ServicePrincipalId: 00000000-0000-0000-0000-0000000000f1
+          RequestUri: https://graph.microsoft.com/v1.0/me/messages
+          IPAddress: 198.51.100.20

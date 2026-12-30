@@ -1,0 +1,113 @@
+rule: detections/rules/soc_identity_syncjacking_source_anchor.yaml
+table: AuditLogs
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+  - name: Administrator sets the source anchor of a cloud administrator
+    rows:
+      - TimeGenerated: '2026-12-20T11:30:00Z'
+        OperationName: Update user
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: helpdesk@contoso.example
+            ipAddress: 198.51.100.90
+        TargetResources:
+          - displayName: Cloud Admin
+            userPrincipalName: cloudadmin@contoso.example
+            id: 00000000-0000-0000-0000-000000000401
+            type: User
+            modifiedProperties:
+              - displayName: SourceAnchor
+                oldValue: '[]'
+                newValue: '["AAAAAAAAAAAAAAAAAAAAAA=="]'
+  - name: Sync identity changes the anchor, then the password is reset
+    rows:
+      - TimeGenerated: '2026-12-20T10:00:00Z'
+        OperationName: Update user
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: Sync_DC01_0000000000@contoso.example
+            ipAddress: 203.0.113.5
+        TargetResources:
+          - displayName: Cloud Admin
+            userPrincipalName: cloudadmin@contoso.example
+            id: 00000000-0000-0000-0000-000000000401
+            type: User
+            modifiedProperties:
+              - displayName: SourceAnchor
+                oldValue: '[]'
+                newValue: '["AAAAAAAAAAAAAAAAAAAAAA=="]'
+      - TimeGenerated: '2026-12-20T11:15:00Z'
+        OperationName: Reset user password
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: Sync_DC01_0000000000@contoso.example
+            ipAddress: 203.0.113.5
+        TargetResources:
+          - displayName: Cloud Admin
+            userPrincipalName: cloudadmin@contoso.example
+            id: 00000000-0000-0000-0000-000000000401
+            type: User
+            modifiedProperties: []
+  - name: Hard match takeover protection turned off
+    rows:
+      - TimeGenerated: '2026-12-20T11:45:00Z'
+        OperationName: Set DirSync feature
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            ipAddress: 198.51.100.91
+        TargetResources:
+          - displayName: Contoso
+            id: 55555555-0000-0000-0000-000000000001
+            type: Company
+            modifiedProperties:
+              - displayName: DirSyncFeatures
+                oldValue: '["BlockCloudObjectTakeoverThroughHardMatch"]'
+                newValue: '[]'
+negative_cases:
+  - name: Sync identity anchors a newly synchronised user with no follow-on change
+    rows:
+      - TimeGenerated: '2026-12-20T11:30:00Z'
+        OperationName: Update user
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: Sync_DC01_0000000000@contoso.example
+            ipAddress: 203.0.113.5
+        TargetResources:
+          - displayName: New Starter
+            userPrincipalName: newstarter@contoso.example
+            id: 00000000-0000-0000-0000-000000000402
+            type: User
+            modifiedProperties:
+              - displayName: SourceAnchor
+                oldValue: '[]'
+                newValue: '["BBBBBBBBBBBBBBBBBBBBBB=="]'
+  - name: Administrator updates a user's department
+    rows:
+      - TimeGenerated: '2026-12-20T11:30:00Z'
+        OperationName: Update user
+        Result: success
+        ResultReason: ''
+        InitiatedBy:
+          user:
+            userPrincipalName: helpdesk@contoso.example
+            ipAddress: 198.51.100.90
+        TargetResources:
+          - displayName: Jane Citizen
+            userPrincipalName: jcitizen@contoso.example
+            id: 00000000-0000-0000-0000-000000000101
+            type: User
+            modifiedProperties:
+              - displayName: Department
+                oldValue: '["Finance"]'
+                newValue: '["Payroll"]'

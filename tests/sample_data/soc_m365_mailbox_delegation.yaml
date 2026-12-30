@@ -11,11 +11,54 @@ positive_cases:
         CountryCode: AU
         ObjectName: ''
         RawEventData:
+          ResultStatus: 'True'
           Parameters:
+            - Name: Identity
+              Value: 'ceo@contoso.example'
+            - Name: User
+              Value: 'attacker@contoso.example'
             - Name: AccessRights
-              Value: FullAccess
+              Value: 'FullAccess'
         ReportId: x-1
         ActionType: Add-MailboxPermission
+  - name: Send as granted through Active Directory permissions
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: ''
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: 'CEO'
+            - Name: User
+              Value: 'attacker@contoso.example'
+            - Name: ExtendedRights
+              Value: 'Send-As'
+        ReportId: x-1
+        ActionType: Add-ADPermission
+  - name: Send on behalf granted
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: ''
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: 'cfo@contoso.example'
+            - Name: GrantSendOnBehalfTo
+              Value: 'attacker@contoso.example'
+        ReportId: x-1
+        ActionType: Set-Mailbox
 negative_cases:
   - name: Calendar reader added
     rows:
@@ -27,8 +70,51 @@ negative_cases:
         CountryCode: AU
         ObjectName: ''
         RawEventData:
+          ResultStatus: 'True'
           Parameters:
+            - Name: Identity
+              Value: 'jcitizen@contoso.example:\Calendar'
+            - Name: User
+              Value: 'colleague@contoso.example'
             - Name: AccessRights
-              Value: Reviewer
+              Value: 'Reviewer'
         ReportId: x-1
         ActionType: Add-MailboxFolderPermission
+  - name: Self permission added by the system
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: ''
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: 'jcitizen@contoso.example'
+            - Name: User
+              Value: 'NT AUTHORITY\SELF'
+            - Name: AccessRights
+              Value: 'FullAccess'
+        ReportId: x-1
+        ActionType: Add-MailboxPermission
+  - name: Mailbox quota changed
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: ''
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: 'jcitizen@contoso.example'
+            - Name: ProhibitSendQuota
+              Value: '50GB'
+        ReportId: x-1
+        ActionType: Set-Mailbox

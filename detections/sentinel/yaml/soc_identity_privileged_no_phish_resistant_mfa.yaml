@@ -1,0 +1,60 @@
+id: 9ee8d530-1b55-5a42-a00d-19f30a84c89b
+name: Privileged Account Sign-In Without Phishing-Resistant MFA
+description: 'Detects a successful interactive sign-in by a privileged account where none of the authentication
+  steps used a phishing-resistant method (FIDO2 security key, passkey, Windows Hello for Business, platform
+  credential or certificate-based authentication). Administrators should only be able to sign in with
+  phishing-resistant MFA, so a password and push or SMS sign-in means a Conditional Access authentication
+  strength policy is missing, excludes the account, or was satisfied some other way. Privileged accounts
+  are those listed in PrivilegedUsers plus any account whose name starts with adm- or admin. Fill PrivilegedUsers
+  from your administrator list or a watchlist, and change the prefixes to match your naming standard.
+  Sign-ins that reuse an earlier MFA claim ("Previously satisfied") also alert, which shows where a session
+  was not established with a phishing-resistant method. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1683.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- DefenseEvasion
+relevantTechniques:
+- T1078.004
+query: "// Privileged accounts by user principal name, for example from _GetWatchlist(\"PrivilegedUsers\"\
+  ).\nlet PrivilegedUsers = dynamic([]);\nlet PhishingResistantMethods = dynamic([\"FIDO2 security key\"\
+  , \"Windows Hello for Business\", \"Passkey\", \"X.509 Certificate\",\n    \"Certificate-based authentication\"\
+  , \"Passkey (device-bound)\", \"Platform Credential\"]);\nSigninLogs\n| where ResultType == \"0\"\n\
+  | where UserPrincipalName in~ (PrivilegedUsers) or UserPrincipalName startswith \"adm-\" or UserPrincipalName\
+  \ startswith \"admin\"\n| mv-expand Step = todynamic(AuthenticationDetails)\n| summarize Methods = make_set(tostring(Step.authenticationMethod),\
+  \ 10)\n    by TimeGenerated, UserPrincipalName, UserId, IPAddress, AppDisplayName, CorrelationId, Country\
+  \ = tostring(LocationDetails.countryOrRegion)\n| where not(Methods has_any (PhishingResistantMethods))\n\
+  | extend MethodList = strcat_array(Methods, \", \")\n| project TimeGenerated, UserPrincipalName, UserId,\
+  \ IPAddress, AppDisplayName, Country, MethodList, CorrelationId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+  - identifier: AadUserId
+    columnName: UserId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppDisplayName
+customDetails:
+  Methods: MethodList
+  Country: Country
+  CorrelationId: CorrelationId
+eventGroupingSettings:
+  aggregationKind: SingleAlert

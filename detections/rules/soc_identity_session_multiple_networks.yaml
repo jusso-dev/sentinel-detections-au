@@ -1,0 +1,87 @@
+id: 84fbc1df-23cf-5f20-b239-46f67f704500
+name: Sign-In Session Used From Different Networks and Countries
+description: >-
+  Detects one sign-in session (SessionId) that succeeded from two or more networks (autonomous
+  system numbers) in two or more countries within an hour, across interactive and
+  non-interactive sign-ins. Stolen session cookies and refresh tokens are replayed from attacker
+  infrastructure while the victim keeps using the original session, so the same session shows up
+  in two places at once. This rule reads the raw sign-in logs; Session Token Theft or
+  Adversary-in-the-Middle Risk Detected (soc_identity_token_theft_risk) is the Microsoft Entra ID
+  Protection counterpart and needs Entra ID P2. Private addresses are ignored. Mobile users who
+  roam between a home network and a mobile carrier near a border, and split-tunnel VPNs, can
+  trigger it; exclude known corporate egress networks if needed.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - CredentialAccess
+  - LateralMovement
+techniques:
+  - T1539
+  - T1550.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - SigninLogs
+  - AADNonInteractiveUserSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+      - AADNonInteractiveUserSignInLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIP
+custom_details:
+  SessionId: SessionId
+  NetworkCount: AsnCount
+  Networks: AsnList
+  Countries: CountryList
+  IPAddresses: IPList
+  Apps: AppList
+  FirstSeen: FirstSeen
+query: |
+  union isfuzzy=true
+      (SigninLogs | extend Country = tostring(LocationDetails.countryOrRegion)),
+      (AADNonInteractiveUserSignInLogs | extend Country = tostring(parse_json(LocationDetails).countryOrRegion))
+  | where ResultType == "0" and isnotempty(SessionId) and isnotempty(AutonomousSystemNumber)
+  // ipv4_is_private() returns null for IPv6 addresses, so keep those rather than dropping them.
+  | where not(coalesce(ipv4_is_private(IPAddress), false))
+  | summarize
+      AsnCount = dcount(AutonomousSystemNumber),
+      Asns = make_set(AutonomousSystemNumber, 10),
+      IPs = make_set(IPAddress, 10),
+      Countries = make_set(Country, 10),
+      UserAgents = make_set(UserAgent, 5),
+      Apps = make_set(AppDisplayName, 10),
+      FirstSeen = min(TimeGenerated),
+      LastSeen = max(TimeGenerated)
+      by UserPrincipalName, SessionId
+  | where AsnCount >= 2 and array_length(Countries) >= 2
+  | extend PrimaryIP = tostring(IPs[0]), AsnList = strcat_array(Asns, ", "), CountryList = strcat_array(Countries, ", "), IPList = strcat_array(IPs, ", "), AppList = strcat_array(Apps, ", ")
+  | project TimeGenerated = LastSeen, UserPrincipalName, SessionId, PrimaryIP, AsnCount, AsnList, CountryList, IPList, AppList, UserAgents, FirstSeen
+false_positives:
+  - Users on a VPN that switches exit countries, or devices roaming between home broadband and a mobile network abroad.
+  - Microsoft or partner services that refresh tokens on the user's behalf from their own cloud networks.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/devices/protecting-tokens-microsoft-entra-id
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
+  - https://attack.mitre.org/techniques/T1539/

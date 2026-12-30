@@ -1,0 +1,64 @@
+id: a43be702-e183-587f-994a-c6a93ab72052
+name: External Teams Contact Followed by a Remote Access Tool
+description: 'Detects a user receiving a Microsoft Teams message in an external thread and then starting
+  Quick Assist or another remote access tool on their device within an hour. This is the fake help desk
+  pattern: the attacker messages as IT support and talks the user into giving them remote control, and
+  data can be lost within minutes. External Teams Message Posing as the Help Desk alerts on the message
+  alone; this rule fires when the user has acted on it. Call the user and isolate the device. Add your
+  real external support providers to ApprovedSenderDomains. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT4H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- CommandAndControl
+relevantTechniques:
+- T1566.003
+- T1219
+query: "let ApprovedSenderDomains = dynamic([]);  // your real external support providers\nlet RemoteTools\
+  \ = dynamic([\"quickassist.exe\", \"anydesk.exe\", \"teamviewer.exe\", \"rustdesk.exe\", \"screenconnect.windowsclient.exe\"\
+  , \"ultraviewer_desktop.exe\", \"supremo.exe\"]);\nlet Contacts = MessageEvents\n| where TimeGenerated\
+  \ > ago(3h)\n| where IsExternalThread == true\n| extend SenderDomain = tolower(tostring(split(SenderEmailAddress,\
+  \ \"@\")[1]))\n| where SenderDomain !in (ApprovedSenderDomains)\n| mv-expand Recipient = RecipientDetails\n\
+  | extend RecipientId = tostring(Recipient.RecipientObjectId)\n| where isnotempty(RecipientId) and RecipientId\
+  \ != SenderObjectId\n| project MessageTime = TimeGenerated, RecipientId, SenderEmailAddress, SenderDisplayName,\
+  \ SenderDomain, ThreadId;\nDeviceProcessEvents\n| where TimeGenerated > ago(75m)\n| where FileName in~\
+  \ (RemoteTools) and isnotempty(AccountObjectId)\n| project ToolTime = TimeGenerated, ReportId, DeviceId,\
+  \ DeviceName, AccountName, AccountUpn, RecipientId = AccountObjectId, RemoteTool = FileName\n| join\
+  \ kind=inner Contacts on RecipientId\n| where ToolTime between (MessageTime .. (MessageTime + 1h))\n\
+  | summarize MessageTime = min(MessageTime), Messages = count(), SenderNames = make_set(SenderDisplayName,\
+  \ 5), arg_min(ToolTime, ReportId)\n    by DeviceId, DeviceName, AccountUpn, AccountName, AccountObjectId\
+  \ = RecipientId, RemoteTool, SenderEmailAddress, SenderDomain, ThreadId\n| project TimeGenerated = ToolTime,\
+  \ ToolTime, ReportId, DeviceId, DeviceName, AccountUpn, AccountName, AccountObjectId, RemoteTool, SenderEmailAddress,\
+  \ SenderDomain, SenderNames, ThreadId, MessageTime, Messages\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - MessageEvents
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: AccountUpn
+  - identifier: AadUserId
+    columnName: AccountObjectId
+customDetails:
+  RemoteTool: RemoteTool
+  SenderAddress: SenderEmailAddress
+  SenderDomain: SenderDomain
+  MessageTime: MessageTime
+  ToolTime: ToolTime
+  ThreadId: ThreadId
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

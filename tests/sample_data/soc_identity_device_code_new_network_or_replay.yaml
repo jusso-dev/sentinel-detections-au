@@ -1,0 +1,110 @@
+rule: detections/rules/soc_identity_device_code_new_network_or_replay.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+  - name: Device code session refreshed from a hosting provider within minutes
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-15T02:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000101
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          AuthenticationProtocol: none
+          SessionId: aaaaaaaa-0000-0000-0000-000000000001
+        - TimeGenerated: '2026-12-20T11:00:00Z'
+          UserPrincipalName: JCitizen@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000101
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          Location: AU
+          AuthenticationProtocol: deviceCode
+          OriginalTransferMethod: deviceCodeFlow
+          SessionId: bbbbbbbb-0000-0000-0000-000000000001
+          AppDisplayName: Microsoft Office
+          ResourceDisplayName: Microsoft Graph
+          UserAgent: Mozilla/5.0
+          RiskLevelDuringSignIn: none
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T11:10:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.77
+          AutonomousSystemNumber: 64999
+          SessionId: bbbbbbbb-0000-0000-0000-000000000001
+  - name: Device code sign-in from a network the user has never used
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-15T02:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          AuthenticationProtocol: none
+        - TimeGenerated: '2026-12-20T11:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000101
+          ResultType: '0'
+          IPAddress: 198.51.100.20
+          AutonomousSystemNumber: 64777
+          Location: US
+          AuthenticationProtocol: deviceCode
+          SessionId: bbbbbbbb-0000-0000-0000-000000000002
+          AppDisplayName: Microsoft Office
+          ResourceDisplayName: Microsoft Graph
+      AADNonInteractiveUserSignInLogs: []
+negative_cases:
+  - name: Device code from the usual network and refreshed from the same network
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-15T02:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          AuthenticationProtocol: none
+        - TimeGenerated: '2026-12-20T11:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000101
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AutonomousSystemNumber: 64500
+          Location: AU
+          AuthenticationProtocol: deviceCode
+          SessionId: bbbbbbbb-0000-0000-0000-000000000003
+          AppDisplayName: Microsoft Office
+          ResourceDisplayName: Microsoft Graph
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T11:10:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.11
+          AutonomousSystemNumber: 64500
+          SessionId: bbbbbbbb-0000-0000-0000-000000000003
+  - name: Azure CLI device code from Cloud Shell refreshed from Microsoft's network
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-15T02:00:00Z'
+          UserPrincipalName: dev@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.30
+          AutonomousSystemNumber: 64500
+          AuthenticationProtocol: none
+        - TimeGenerated: '2026-12-20T11:00:00Z'
+          UserPrincipalName: dev@contoso.example
+          UserId: 00000000-0000-0000-0000-000000000102
+          ResultType: '0'
+          IPAddress: 203.0.113.30
+          AutonomousSystemNumber: 64500
+          AuthenticationProtocol: deviceCode
+          SessionId: bbbbbbbb-0000-0000-0000-000000000004
+          AppDisplayName: Microsoft Azure CLI
+          ResourceDisplayName: Azure Resource Manager
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T11:05:00Z'
+          UserPrincipalName: dev@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.5
+          AutonomousSystemNumber: 8075
+          SessionId: bbbbbbbb-0000-0000-0000-000000000004

@@ -1,9 +1,14 @@
 id: 1a76bcaa-8c5e-59f9-aa3c-040bcc55cf68
 name: Break-Glass Account Used
-description: Detects any sign-in attempt by an emergency access account. Replace the placeholder
-  accounts with your own before enabling this rule.
+description: >-
+  Detects any sign-in attempt, successful or not, by an emergency access account in interactive
+  or non-interactive sign-in logs. Emergency access accounts are excluded from Conditional Access
+  by design, so every use must be explained, and failed attempts show someone is trying the
+  account. Replace the placeholder accounts with your own before enabling this rule, or load them
+  from a watchlist. Microsoft recommends alerting on every use of these accounts; shorten the
+  query frequency if you need a faster response.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
@@ -15,34 +20,56 @@ trigger_threshold: 0
 tactics:
   - InitialAccess
   - Persistence
+  - PrivilegeEscalation
 techniques:
   - T1078.004
 ism_controls:
   - ISM-0580
   - ISM-1405
   - ISM-1228
+  - ISM-1650
 tables:
   - SigninLogs
+  - AADNonInteractiveUserSignInLogs
 required_data_connectors:
   - connector_id: AzureActiveDirectory
     data_types:
       - SigninLogs
+      - AADNonInteractiveUserSignInLogs
 entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
         column_name: UserPrincipalName
+      - identifier: AadUserId
+        column_name: UserId
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: IPAddress
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppDisplayName
+custom_details:
+  SignInType: SignInType
+  ResultType: ResultType
+  Result: ResultDescription
+  Country: Location
+  Resource: ResourceDisplayName
+  CAStatus: ConditionalAccessStatus
 query: |
+  // Replace with your emergency access accounts, or read them from a watchlist.
   let BreakGlassAccounts = dynamic(["breakglass1@example.com.au", "breakglass2@example.com.au"]);
-  SigninLogs
+  union isfuzzy=true
+      (SigninLogs | extend SignInType = "Interactive"),
+      (AADNonInteractiveUserSignInLogs | extend SignInType = "NonInteractive")
   | where UserPrincipalName in~ (BreakGlassAccounts)
-  | project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType
+  | project TimeGenerated, SignInType, UserPrincipalName, UserId, ResultType, ResultDescription, IPAddress, Location, AppDisplayName, ResourceDisplayName, UserAgent, ConditionalAccessStatus
 false_positives:
   - Scheduled tests of the emergency access accounts.
 references:
+  - https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs
   - https://attack.mitre.org/techniques/T1078/004/

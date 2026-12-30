@@ -1,9 +1,13 @@
 id: d6226c6e-d85e-548e-b0e3-c2959d5beed5
 name: Successful Sign-In From an Anonymising Network
-description: Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous
-  proxy, Tor or a known malicious address.
+description: >-
+  Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy,
+  Tor, a known malicious or malware-infected address, a suspicious address or a nation-state
+  address. The sign-in succeeded, so the password (and any MFA) was satisfied from that network.
+  Check the autonomous system number and user agent, and whether the user normally uses a
+  privacy VPN.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: production
 targets:
@@ -34,19 +38,35 @@ entity_mappings:
     field_mappings:
       - identifier: FullName
         column_name: UserPrincipalName
+      - identifier: AadUserId
+        column_name: UserId
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: IPAddress
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppDisplayName
+custom_details:
+  RiskEvents: RiskEvents
+  RiskLevel: RiskLevelDuringSignIn
+  Country: Location
+  Asn: Asn
+  CAStatus: ConditionalAccessStatus
+  AuthRequirement: AuthenticationRequirement
 query: |
   SigninLogs
   | where ResultType == "0"
   | extend RiskEvents = strcat(tostring(column_ifexists("RiskEventTypes_V2", "")), " ", RiskEventTypes)
-  | where RiskEvents has_any ("anonymizedIPAddress", "maliciousIPAddress", "nationStateIP")
-  | project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEvents, RiskLevelDuringSignIn
+  | where RiskEvents has_any ("anonymizedIPAddress", "maliciousIPAddress", "malwareInfectedIPAddress", "suspiciousIPAddress", "nationStateIP")
+  | extend Asn = tostring(AutonomousSystemNumber)
+  | project TimeGenerated, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, RiskEvents, RiskLevelDuringSignIn, ConditionalAccessStatus, AuthenticationRequirement, UserAgent
 false_positives:
   - Users of privacy VPN services on personal devices.
+  - Staff travelling through networks that threat intelligence lists as suspicious.
 references:
+  - https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
   - https://attack.mitre.org/techniques/T1078/004/
   - https://attack.mitre.org/techniques/T1090/003/

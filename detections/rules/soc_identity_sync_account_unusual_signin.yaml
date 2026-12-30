@@ -1,0 +1,81 @@
+id: 5ba54942-e769-5b87-8c21-0a32030729b7
+name: Directory Synchronisation Account Signed In From a New IP Address or Application
+description: >-
+  Detects the Microsoft Entra Connect directory synchronisation account (Sync_* or
+  ADToAADSyncServiceAccount) signing in from an IP address or to an application it has not used
+  successfully in the previous 14 days, across interactive and non-interactive sign-ins. This
+  account should only ever sign in from the Entra Connect server to the synchronisation
+  endpoints, and it has rights to change users and reset passwords, so its credentials are a
+  common target once an attacker reaches the server or its configuration database. Both successes
+  and failures from a new IP address or application are returned. A sync account with no
+  successful sign-ins in the past 14 days alerts on every sign-in. Expect alerts after an Entra
+  Connect server is rebuilt or its public IP address changes.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - InitialAccess
+  - PrivilegeEscalation
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+  - ISM-1228
+tables:
+  - SigninLogs
+  - AADNonInteractiveUserSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+      - AADNonInteractiveUserSignInLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserPrincipalName
+      - identifier: AadUserId
+        column_name: UserId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppDisplayName
+custom_details:
+  ResultType: ResultType
+  Resource: ResourceDisplayName
+  UserAgent: UserAgent
+query: |
+  let SyncAccounts = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
+  | where TimeGenerated > ago(1h)
+  | where UserPrincipalName startswith "sync_" or UserPrincipalName startswith "adtoaadsyncserviceaccount"
+      or UserDisplayName has "On-Premises Directory Synchronization Service Account";
+  let Known = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
+  | where TimeGenerated between (ago(14d) .. ago(1h))
+  | where UserPrincipalName startswith "sync_" or UserPrincipalName startswith "adtoaadsyncserviceaccount"
+  | where ResultType == "0"
+  | summarize KnownIPs = make_set(IPAddress, 50), KnownApps = make_set(AppDisplayName, 20) by UserPrincipalName;
+  SyncAccounts
+  | join kind=leftouter Known on UserPrincipalName
+  | where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress)) or not(set_has_element(KnownApps, AppDisplayName))
+  | project TimeGenerated, UserPrincipalName, UserId, ResultType, IPAddress, AppDisplayName, ResourceDisplayName, UserAgent
+false_positives:
+  - A rebuilt or migrated Entra Connect server, or a change to its outbound proxy or public IP address.
+  - A new Entra Connect version that signs in to a different application.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/reference-connect-accounts-permissions
+  - https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/how-to-connect-install-prerequisites
+  - https://attack.mitre.org/techniques/T1078/004/

@@ -1,7 +1,10 @@
 id: d6226c6e-d85e-548e-b0e3-c2959d5beed5
 name: Successful Sign-In From an Anonymising Network
 description: 'Detects a successful sign-in that Microsoft Entra ID Protection linked to an anonymous proxy,
-  Tor or a known malicious address. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+  Tor, a known malicious or malware-infected address, a suspicious address or a nation-state address.
+  The sign-in succeeded, so the password (and any MFA) was satisfied from that network. Check the autonomous
+  system number and user agent, and whether the user normally uses a privacy VPN. ISM controls: ISM-0580,
+  ISM-1405, ISM-1504, ISM-1228.'
 severity: Medium
 status: Available
 kind: Scheduled
@@ -22,12 +25,16 @@ query: 'SigninLogs
 
   | extend RiskEvents = strcat(tostring(column_ifexists("RiskEventTypes_V2", "")), " ", RiskEventTypes)
 
-  | where RiskEvents has_any ("anonymizedIPAddress", "maliciousIPAddress", "nationStateIP")
+  | where RiskEvents has_any ("anonymizedIPAddress", "maliciousIPAddress", "malwareInfectedIPAddress",
+  "suspiciousIPAddress", "nationStateIP")
 
-  | project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, RiskEvents, RiskLevelDuringSignIn
+  | extend Asn = tostring(AutonomousSystemNumber)
+
+  | project TimeGenerated, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, RiskEvents,
+  RiskLevelDuringSignIn, ConditionalAccessStatus, AuthenticationRequirement, UserAgent
 
   '
-version: 1.0.0
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -37,7 +44,20 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: UserPrincipalName
+  - identifier: AadUserId
+    columnName: UserId
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppDisplayName
+customDetails:
+  RiskEvents: RiskEvents
+  RiskLevel: RiskLevelDuringSignIn
+  Country: Location
+  Asn: Asn
+  CAStatus: ConditionalAccessStatus
+  AuthRequirement: AuthenticationRequirement

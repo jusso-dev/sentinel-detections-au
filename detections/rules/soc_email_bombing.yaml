@@ -1,9 +1,13 @@
 id: 28761c31-f19e-58c4-a857-d31c542b3610
 name: Email Bombing of One Recipient
-description: Detects one mailbox receiving messages from an unusually large number of senders. Attackers
-  follow this with a fake help desk call.
+description: >-
+  Detects one mailbox being flooded with inbound mail: 100 or more messages from 40 or more sender
+  domains, or messages from 150 or more different senders. Attackers sign a user up to hundreds of
+  mailing lists, then phone or message them on Teams posing as IT support offering to fix it.
+  Contact the user straight away and warn them about fake support calls. Add busy shared mailboxes
+  that receive public enquiries to SharedMailboxes.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
@@ -31,21 +35,34 @@ entity_mappings:
     field_mappings:
       - identifier: AadUserId
         column_name: AccountObjectId
+  - entity_type: Mailbox
+    field_mappings:
+      - identifier: MailboxPrimaryAddress
+        column_name: RecipientEmailAddress
   - entity_type: MailMessage
     field_mappings:
       - identifier: NetworkMessageId
         column_name: NetworkMessageId
+custom_details:
+  Messages: Messages
+  Senders: Senders
+  SenderDomains: SenderDomains
+  FirstMessage: StartTime
+event_grouping: AlertPerResult
 defender_xdr:
   recommended_actions: Call the user, warn them about fake support calls, and check for new remote
     access tools on their device.
 query: |
+  let SharedMailboxes = dynamic([]);  // busy shared mailboxes that receive public enquiries
   EmailEvents
-  | where EmailDirection == "Inbound"
-  | summarize Senders = dcount(SenderFromAddress), Messages = count(), Subjects = make_set(Subject, 10), arg_max(Timestamp, ReportId, NetworkMessageId) by RecipientEmailAddress, RecipientObjectId
-  | where Senders >= 150
-  | project Timestamp, ReportId, AccountObjectId = RecipientObjectId, RecipientEmailAddress, NetworkMessageId, Senders, Messages, Subjects
+  | where EmailDirection == "Inbound" and RecipientEmailAddress !in~ (SharedMailboxes)
+  | summarize StartTime = min(Timestamp), Messages = dcount(NetworkMessageId), Senders = dcount(SenderFromAddress), SenderDomains = dcount(SenderFromDomain), Subjects = make_set(Subject, 10), arg_max(Timestamp, ReportId, NetworkMessageId)
+      by RecipientEmailAddress, RecipientObjectId
+  | where (Messages >= 100 and SenderDomains >= 40) or Senders >= 150
+  | project Timestamp, ReportId, AccountObjectId = RecipientObjectId, RecipientEmailAddress, NetworkMessageId, StartTime, Messages, Senders, SenderDomains, Subjects
 false_positives:
-  - Shared mailboxes that receive public enquiries.
+  - Shared mailboxes that receive public enquiries. Add them to SharedMailboxes.
 references:
   - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailevents-table
+  - https://www.microsoft.com/en-us/security/blog/2024/05/15/threat-actors-misusing-quick-assist-in-social-engineering-attacks-leading-to-ransomware/
   - https://attack.mitre.org/techniques/T1667/

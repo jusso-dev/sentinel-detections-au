@@ -1,9 +1,15 @@
 id: de156468-4322-5ee6-804a-a826df8885c5
-name: Exchange Mail Flow Rule Created or Changed
-description: Detects a new or changed Exchange mail flow rule. A malicious rule can copy mail out
-  of the organisation or bypass filtering.
+name: Exchange Mail Flow Rule, Connector or Forwarding Setting Changed
+description: >-
+  Detects organisation-wide Exchange Online mail flow changes: mail flow (transport) rules, inbound
+  and outbound connectors and journal rules being created, changed or enabled, and remote domain or
+  outbound spam policy changes that turn on automatic forwarding. A malicious rule or connector can
+  copy all mail out of the organisation, route it through an attacker's server, or bypass filtering.
+  HighRisk is true when the change copies, redirects or deletes mail, sets the spam confidence
+  level, or allows automatic forwarding. Changes to protection policies, the Tenant Allow List and
+  audit settings are covered by their own rules.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
@@ -38,17 +44,33 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: IPAddress
+custom_details:
+  Operation: ActionType
+  RuleOrConnector: ObjectName
+  HighRisk: HighRisk
+event_grouping: AlertPerResult
 defender_xdr:
   recommended_actions: Confirm the change with the account owner by phone. If they did not make it,
     undo it, disable the account and revoke its sessions.
 query: |
+  let ForwardingPolicyOps = dynamic(["New-RemoteDomain", "Set-RemoteDomain", "New-HostedOutboundSpamFilterPolicy", "Set-HostedOutboundSpamFilterPolicy"]);
+  let RiskyParameters = dynamic(["RedirectMessageTo", "BlindCopyTo", "CopyTo", "AddToRecipients", "AddManagerAsRecipientType", "SetSCL", "DeleteMessage", "TreatMessagesAsInternal", "SmartHosts", "RouteAllMessagesViaOnPremises"]);
   CloudAppEvents
-  | where ActionType in ("New-TransportRule", "Set-TransportRule", "Enable-TransportRule", "New-InboundConnector", "New-OutboundConnector")
-  | extend Details = tostring(RawEventData)
-  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
+  | where ActionType in ("New-TransportRule", "Set-TransportRule", "Enable-TransportRule", "New-InboundConnector", "Set-InboundConnector", "New-OutboundConnector", "Set-OutboundConnector", "New-JournalRule", "Set-JournalRule", "Enable-JournalRule")
+      or ActionType in (ForwardingPolicyOps)
+  | where tostring(RawEventData.ResultStatus) !in~ ("False", "Failed")
+  | mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Params = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))
+  | extend AllowsAutoForward = tostring(Params.AutoForwardEnabled) =~ "True" or tostring(Params.AutoForwardingMode) =~ "On"
+  | where ActionType !in (ForwardingPolicyOps) or AllowsAutoForward
+  | extend Details = tostring(Params)
+  | extend HighRisk = AllowsAutoForward or Details has_any (RiskyParameters)
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, HighRisk, Details
 false_positives:
-  - Approved mail flow changes.
+  - Approved mail flow changes, such as disclaimers, journalling for archiving products, and
+    connectors for email security gateways.
 references:
   - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://learn.microsoft.com/en-us/exchange/security-and-compliance/mail-flow-rules/mail-flow-rules
+  - https://learn.microsoft.com/en-us/defender-office-365/outbound-spam-policies-external-email-forwarding
   - https://attack.mitre.org/techniques/T1114/003/
   - https://attack.mitre.org/techniques/T1564/008/

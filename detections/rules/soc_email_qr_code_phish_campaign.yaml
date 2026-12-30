@@ -1,0 +1,75 @@
+id: f7621062-65f3-5980-aa8c-bf50ae96abc4
+name: QR Code Phishing Delivered to Several Users
+description: >-
+  Detects inbound email whose link is carried in a QR code, delivered to three or more users from a
+  sender who is a first contact for them. The QR code moves the victim to a personal phone, outside
+  the organisation's web filtering and device controls. Phishing or Malware Email Delivered to an
+  Inbox relies on a Defender verdict; this rule fires on the delivery pattern even when no verdict
+  was reached. Review the link, purge the messages, and warn the recipients.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1566.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - EmailEvents
+  - EmailUrlInfo
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - EmailEvents
+      - EmailUrlInfo
+entity_mappings:
+  - entity_type: MailMessage
+    field_mappings:
+      - identifier: NetworkMessageId
+        column_name: NetworkMessageId
+      - identifier: Sender
+        column_name: SenderFromAddress
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SenderIPv4
+  - entity_type: URL
+    field_mappings:
+      - identifier: Url
+        column_name: Url
+custom_details:
+  Recipients: Recipients
+  UrlDomain: UrlDomain
+  FirstDelivery: StartTime
+event_grouping: AlertPerResult
+defender_xdr:
+  recommended_actions: Check the QR code link, soft delete the messages, block the sender, and warn
+    the recipients not to scan it.
+query: |
+  let QrLinks = EmailUrlInfo
+  | where UrlLocation =~ "QRCode"
+  | project NetworkMessageId, Url, UrlDomain;
+  EmailEvents
+  | where EmailDirection == "Inbound" and DeliveryAction == "Delivered" and IsFirstContact == true
+  | join kind=inner QrLinks on NetworkMessageId
+  | summarize StartTime = min(Timestamp), Recipients = dcount(RecipientEmailAddress), RecipientList = make_set(RecipientEmailAddress, 50), Subjects = make_set(Subject, 5), arg_max(Timestamp, ReportId, NetworkMessageId, Url)
+      by SenderFromAddress, SenderIPv4, UrlDomain
+  | where Recipients >= 3
+  | project Timestamp, ReportId, NetworkMessageId, SenderFromAddress, SenderIPv4, Url, UrlDomain, StartTime, Recipients, RecipientList, Subjects
+false_positives:
+  - A new supplier or event organiser sending a legitimate QR code to several staff.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailurlinfo-table
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-emailevents-table
+  - https://attack.mitre.org/techniques/T1566/002/

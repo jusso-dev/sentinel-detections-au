@@ -1,0 +1,79 @@
+id: e837e7d7-9c3e-548d-8be8-392d5b7c2fb7
+name: Named Location or Trusted IP Range Added, Changed or Deleted
+description: >-
+  Detects a Conditional Access named location being added, changed or deleted, and reports
+  whether the location is marked as trusted, the IP ranges that were added and the countries it
+  covers. Attackers add their own egress range as a trusted location so that location-based
+  Conditional Access, and multi-factor authentication on untrusted networks, stop applying to
+  them. Conditional Access Policy Changed or Deleted (soc_identity_ca_policy_changed) also alerts
+  on named location updates and deletions; this rule adds new locations and the trust and range
+  detail needed to triage them. Check any newly trusted range against the organisation's known
+  office and VPN egress addresses.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT15M
+query_period: PT15M
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - DefenseEvasion
+  - Persistence
+techniques:
+  - T1556.009
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1650
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+      - identifier: AadUserId
+        column_name: ActorId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ActorIP
+custom_details:
+  Operation: OperationName
+  NamedLocation: Location
+  IsTrusted: IsTrusted
+  NewRanges: NewRangeList
+  Countries: CountryList
+query: |
+  AuditLogs
+  | where OperationName in~ ("Add named location", "Update named location", "Delete named location")
+  | where Result =~ "success"
+  | mv-expand Target = TargetResources
+  | mv-expand Prop = Target.modifiedProperties
+  | extend N = parse_json(tostring(Prop.newValue)), O = parse_json(tostring(Prop.oldValue))
+  | extend IsTrusted = tobool(N.isTrusted)
+  | extend NewRanges = set_difference(
+      todynamic(coalesce(N.ipRanges, dynamic([]))),
+      todynamic(coalesce(O.ipRanges, dynamic([]))))
+  | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
+  | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))
+  | extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
+  | extend NewRangeList = substring(tostring(NewRanges), 0, 1000), CountryList = tostring(N.countriesAndRegions)
+  | project TimeGenerated, OperationName, Actor, ActorId, ActorIP, Location = coalesce(tostring(N.displayName), tostring(Target.displayName)),
+      IsTrusted, NewRangeList, CountryList, NewRanges, Countries = N.countriesAndRegions, CorrelationId
+false_positives:
+  - Planned changes to office, VPN or cloud proxy egress ranges.
+  - Country-based named locations updated as travel or business needs change.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-assignment-network
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://attack.mitre.org/techniques/T1556/009/

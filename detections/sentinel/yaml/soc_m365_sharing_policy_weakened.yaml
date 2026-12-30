@@ -1,7 +1,10 @@
 id: 54a60094-a0bf-51c5-b2bf-48edf4ae145b
-name: External Sharing Policy Changed in SharePoint
-description: 'Detects changes to tenant or site sharing settings, which can open files to anonymous or
-  external users. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+name: External Sharing or Access Policy Changed in SharePoint or Teams
+description: 'Detects tenant-level changes to SharePoint and OneDrive sharing settings, and to Microsoft
+  Teams external access, federation, client and app permission policies. These settings decide whether
+  anonymous users, guests and outside organisations can reach your files and users, so an attacker who
+  loosens them can take data out or open a channel for fake help desk chats. Confirm the change is approved
+  and check for sharing links or external chats created after it. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Available
 kind: Scheduled
@@ -18,15 +21,23 @@ relevantTechniques:
 - T1567
 query: 'CloudAppEvents
 
-  | where ActionType == "SharingPolicyChanged"
+  | where ActionType in ("SharingPolicyChanged", "Set-SPOTenant", "TenantSettingChanged", "TeamsTenantSettingChanged",
+  "Set-CsTenantFederationConfiguration", "Set-CsExternalAccessPolicy", "Set-CsTeamsClientConfiguration",
+  "Set-CsTeamsAppPermissionPolicy")
+
+  | extend Setting = tostring(RawEventData.ModifiedProperties[0].Name), OldValue = tostring(RawEventData.ModifiedProperties[0].OldValue),
+  NewValue = tostring(RawEventData.ModifiedProperties[0].NewValue)
+
+  | extend Setting = coalesce(Setting, tostring(RawEventData.Name)), OldValue = coalesce(OldValue, tostring(RawEventData.OldValue)),
+  NewValue = coalesce(NewValue, tostring(RawEventData.NewValue))
 
   | extend Details = tostring(RawEventData)
 
   | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress,
-  CountryCode, ObjectName, Details
+  CountryCode, ObjectName, Setting, OldValue, NewValue, Details
 
   '
-version: 1.0.0
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -40,3 +51,10 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  Operation: ActionType
+  Setting: Setting
+  OldValue: OldValue
+  NewValue: NewValue
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

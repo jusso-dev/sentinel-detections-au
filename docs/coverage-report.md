@@ -14,9 +14,9 @@ hunting queries via `python -m pipeline.coverage`.
 | --- | ---: |
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 9 |
-| Canonical detection rules (Sentinel and/or Defender XDR) | 230 |
+| Canonical detection rules (Sentinel and/or Defender XDR) | 267 |
 | Threat hunting queries | 15 |
-| Unique MITRE ATT&CK Enterprise techniques covered | 161 |
+| Unique MITRE ATT&CK Enterprise techniques covered | 167 |
 | Unique ASD ISM controls referenced | 10 |
 
 ## MITRE ATT&CK Navigator layer
@@ -29,15 +29,15 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 245 |
+| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 282 |
 | `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 50 |
-| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 98 |
-| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 245 |
-| `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 28 |
+| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 127 |
+| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 282 |
+| `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 48 |
 | `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 10 |
 | `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 8 |
-| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 40 |
-| `ISM-1683` | Guidelines for System Access | Central logging of multi-factor authentication events | 2 |
+| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 53 |
+| `ISM-1683` | Guidelines for System Access | Central logging of multi-factor authentication events | 5 |
 | `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 13 |
 
 ### Detections and hunting queries by ISM control
@@ -63,7 +63,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Suspicious Scheduled Task Creation Invoking Script Engine](../detections/rules/lotl_schtasks_suspicious_persistence.yaml) (`T1053.005`)
 - **Detection:** [Volume Shadow Copy Deletion via Native Utilities](../detections/rules/lotl_vssadmin_shadow_delete.yaml) (`T1490`)
 - **Detection:** [Remote Process Creation via WMIC](../detections/rules/lotl_wmic_remote_process_create.yaml) (`T1047`)
-- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002`)
+- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002, T1564.008`)
 - **Detection:** [High-Risk Cloud Sign-In Without Phishing-Resistant MFA](../detections/rules/phishing_signin_token_anomaly.yaml) (`T1078.004, T1528`)
 - **Detection:** [AD CS: Requester-Supplied Subject Alternative Name or Certificate Template Change](../detections/rules/soc_ad_adcs_san_or_template_change.yaml) (`T1649`)
 - **Detection:** [AD FS Token Signing Key Container Read by a New Account](../detections/rules/soc_ad_adfs_dkm_key_read.yaml) (`T1552, T1552.004, T1606, T1606.002`)
@@ -118,11 +118,16 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Impersonation or Spoofed Email Delivered](../detections/rules/soc_email_impersonation_delivered.yaml) (`T1684.001, T1684.002, T1566`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
 - **Detection:** [Mailbox Sending an Unusual Volume of External Email](../detections/rules/soc_email_outbound_burst.yaml) (`T1534`)
+- **Detection:** [Phishing Link Click Followed by a Sign-In From a New Network](../detections/rules/soc_email_phish_click_new_network_signin.yaml) (`T1566.002, T1557, T1539`)
 - **Detection:** [Phishing or Malware Email Delivered to an Inbox](../detections/rules/soc_email_phish_delivered.yaml) (`T1566.002, T1566.001`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
+- **Detection:** [QR Code Phishing Delivered to Several Users](../detections/rules/soc_email_qr_code_phish_campaign.yaml) (`T1566.002`)
 - **Detection:** [Quarantined Email or File Released in Defender for Office 365](../detections/rules/soc_email_quarantine_released.yaml) (`T1685, T1566`)
 - **Detection:** [Risky Attachment Type Delivered From an External Sender](../detections/rules/soc_email_risky_attachment_delivered.yaml) (`T1566.001`)
+- **Detection:** [Mailbox Sending Far More Mail Than Its Own Baseline](../detections/rules/soc_email_send_burst_baseline.yaml) (`T1534`)
 - **Detection:** [External Teams Message Posing as the Help Desk](../detections/rules/soc_email_teams_external_helpdesk.yaml) (`T1566.003, T1684.001`)
+- **Detection:** [External Teams Contact Followed by a Remote Access Tool](../detections/rules/soc_email_teams_external_then_remote_tool.yaml) (`T1566.003, T1219`)
+- **Detection:** [First Teams Chat Activity Involving a Guest Account](../detections/rules/soc_email_teams_guest_first_contact.yaml) (`T1566.003`)
 - **Detection:** [Malicious Email Could Not Be Removed After Delivery](../detections/rules/soc_email_zap_failed.yaml) (`T1566`)
 - **Detection:** [Accessibility Tool Replaced With a Debugger](../detections/rules/soc_endpoint_accessibility_hijack.yaml) (`T1546.008, T1546.012`)
 - **Detection:** [High-Risk Attack Surface Reduction Rule Triggered](../detections/rules/soc_endpoint_asr_high_risk_trigger.yaml) (`T1059, T1204`)
@@ -195,53 +200,85 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Same Entity Alerted by Several Security Products](../detections/rules/soc_health_multi_product_alerts.yaml) (`T1204, T1078`)
 - **Detection:** [Microsoft Sentinel Analytics Rule Failing](../detections/rules/soc_health_rule_failing.yaml) (`T1685.002`)
 - **Detection:** [Microsoft Sentinel Analytics Rule Changed or Deleted](../detections/rules/soc_health_sentinel_rule_changed.yaml) (`T1685`)
+- **Detection:** [Administrator Changed Another User's Authentication Methods, Password or Sessions](../detections/rules/soc_identity_admin_changed_user_auth.yaml) (`T1098, T1556.006`)
+- **Detection:** [Admin Portal or Management Tool Sign-In Without Conditional Access Enforcement](../detections/rules/soc_identity_admin_portal_no_ca.yaml) (`T1078.004, T1556.009`)
 - **Detection:** [Successful Sign-In From an Anonymising Network](../detections/rules/soc_identity_anonymous_ip_success.yaml) (`T1078.004, T1090.003`)
 - **Detection:** [Owner Added to an Application or Service Principal](../detections/rules/soc_identity_app_owner_added.yaml) (`T1098.003`)
-- **Detection:** [Tenant Authentication Methods Policy Changed](../detections/rules/soc_identity_auth_methods_policy_changed.yaml) (`T1556.006`)
+- **Detection:** [Tenant Authentication Methods, Security Defaults or External User Policy Changed](../detections/rules/soc_identity_auth_methods_policy_changed.yaml) (`T1556.006, T1484`)
 - **Detection:** [Break-Glass Account Used](../detections/rules/soc_identity_break_glass_signin.yaml) (`T1078.004`)
 - **Detection:** [Entra ID Brute Force Followed by a Successful Sign-In](../detections/rules/soc_identity_bruteforce_success.yaml) (`T1110.001, T1078.004`)
 - **Detection:** [Bulk Reading of BitLocker Recovery Keys](../detections/rules/soc_identity_bulk_bitlocker_key_read.yaml) (`T1552`)
 - **Detection:** [Many Devices Registered by One Account](../detections/rules/soc_identity_bulk_device_registration.yaml) (`T1098.005`)
 - **Detection:** [Bulk Guest User Invitations](../detections/rules/soc_identity_bulk_guest_invites.yaml) (`T1136.003`)
 - **Detection:** [Bulk Password Resets by One Administrator](../detections/rules/soc_identity_bulk_password_reset.yaml) (`T1531, T1098`)
-- **Detection:** [Bulk Deletion of Entra ID Users](../detections/rules/soc_identity_bulk_user_deletion.yaml) (`T1531`)
+- **Detection:** [Bulk Deletion or Disabling of Entra ID Users, Groups, Roles or Applications](../detections/rules/soc_identity_bulk_user_deletion.yaml) (`T1531`)
+- **Detection:** [Conditional Access Block Followed by Success From Another IP Address or Client](../detections/rules/soc_identity_ca_block_then_success.yaml) (`T1556.009, T1078.004`)
+- **Detection:** [Device Enrolment Client Used From an Unmanaged Device for Other Resources](../detections/rules/soc_identity_ca_bypass_client_ids.yaml) (`T1528, T1550.001, T1556.009`)
+- **Detection:** [Conditional Access Changed by a New Administrator or From a New IP Address](../detections/rules/soc_identity_ca_change_new_actor_or_ip.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Changed or Deleted](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
-- **Detection:** [Cross-Tenant Access or Synchronisation Partner Added](../detections/rules/soc_identity_cross_tenant_access_changed.yaml) (`T1484.002`)
+- **Detection:** [Conditional Access Policy Disabled, Deleted or Switched to Report-Only](../detections/rules/soc_identity_ca_policy_disabled.yaml) (`T1556.009`)
+- **Detection:** [Conditional Access Policy Weakened by New Exclusions or Removed Controls](../detections/rules/soc_identity_ca_policy_weakened.yaml) (`T1556.009`)
+- **Detection:** [Cross-Tenant Access, Synchronisation or Multitenant Organisation Trust Changed](../detections/rules/soc_identity_cross_tenant_access_changed.yaml) (`T1484.002, T1199, T1556`)
+- **Detection:** [Device Code Sign-In From a New Network or Replayed From Another Network](../detections/rules/soc_identity_device_code_new_network_or_replay.yaml) (`T1528, T1550.001`)
 - **Detection:** [Device Code Flow Sign-In](../detections/rules/soc_identity_device_code_signin.yaml) (`T1566.002, T1528`)
 - **Detection:** [Sign-In Attempts to Disabled Entra ID Accounts](../detections/rules/soc_identity_disabled_account_signin.yaml) (`T1078.004`)
 - **Detection:** [Domain Federation or Authentication Settings Changed](../detections/rules/soc_identity_domain_federation_changed.yaml) (`T1484.002`)
 - **Detection:** [Global Administrator Elevated Access to All Azure Subscriptions](../detections/rules/soc_identity_elevated_access_azure.yaml) (`T1098.003`)
 - **Detection:** [Broad Microsoft Graph Directory Enumeration](../detections/rules/soc_identity_graph_directory_enumeration.yaml) (`T1087.004, T1069.003`)
 - **Detection:** [Directory Reconnaissance Tool Calling Microsoft Graph](../detections/rules/soc_identity_graph_recon_tool.yaml) (`T1087.004, T1069.003`)
+- **Detection:** [Guest User Granted a Role, Group Membership or Ownership](../detections/rules/soc_identity_guest_granted_privilege.yaml) (`T1098.003, T1098`)
 - **Detection:** [High-Privilege Application Permission Granted](../detections/rules/soc_identity_high_privilege_app_role.yaml) (`T1098.003`)
-- **Detection:** [High-Risk User Detected by Entra ID Protection](../detections/rules/soc_identity_high_risk_user.yaml) (`T1078.004`)
+- **Detection:** [High-Risk or High-Signal User Risk Detected by Entra ID Protection](../detections/rules/soc_identity_high_risk_user.yaml) (`T1078.004, T1557, T1539`)
 - **Detection:** [Leaked Credentials Reported for a User](../detections/rules/soc_identity_leaked_credentials.yaml) (`T1110.004`)
-- **Detection:** [Successful Legacy Authentication Sign-In](../detections/rules/soc_identity_legacy_auth_success.yaml) (`T1078.004`)
+- **Detection:** [Successful Legacy Authentication Sign-In](../detections/rules/soc_identity_legacy_auth_success.yaml) (`T1078.004, T1110`)
+- **Detection:** [Low and Slow Password Spray Across Interactive and Non-Interactive Sign-Ins](../detections/rules/soc_identity_low_slow_password_spray.yaml) (`T1110.003`)
 - **Detection:** [Account Signed In From Three or More Countries in a Day](../detections/rules/soc_identity_many_countries.yaml) (`T1078.004`)
 - **Detection:** [Strong Authentication Disabled or Removed for a User](../detections/rules/soc_identity_mfa_disabled_for_user.yaml) (`T1556.006`)
 - **Detection:** [Repeated MFA Prompts Denied or Ignored](../detections/rules/soc_identity_mfa_fatigue.yaml) (`T1621`)
 - **Detection:** [MFA Prompt Bombing Followed by an Approved Sign-In](../detections/rules/soc_identity_mfa_fatigue_success.yaml) (`T1621, T1078.004`)
+- **Detection:** [MFA Method or Device Registered From a New Network or After a Risky Sign-In](../detections/rules/soc_identity_mfa_or_device_registered_new_network.yaml) (`T1556.006, T1098.005`)
+- **Detection:** [Named Location or Trusted IP Range Added, Changed or Deleted](../detections/rules/soc_identity_named_location_changed.yaml) (`T1556.009`)
+- **Detection:** [Member User Signed In to a Previously Unseen External Tenant](../detections/rules/soc_identity_new_external_tenant_signin.yaml) (`T1078.004, T1537`)
 - **Detection:** [Password Spray Against Microsoft Entra ID](../detections/rules/soc_identity_password_spray.yaml) (`T1110.003`)
+- **Detection:** [PIM Role Activation Outside Business Hours or From a New IP Address](../detections/rules/soc_identity_pim_activation_unusual.yaml) (`T1078.004, T1098.003`)
 - **Detection:** [Privileged Identity Management Alert Disabled](../detections/rules/soc_identity_pim_alert_disabled.yaml) (`T1685`)
 - **Detection:** [Permanent Privileged Role Assignment in PIM](../detections/rules/soc_identity_pim_permanent_assignment.yaml) (`T1098.003`)
+- **Detection:** [PIM Role Settings Changed](../detections/rules/soc_identity_pim_role_settings_changed.yaml) (`T1484, T1098.003`)
+- **Detection:** [Privileged Account Sign-In Without Phishing-Resistant MFA](../detections/rules/soc_identity_privileged_no_phish_resistant_mfa.yaml) (`T1078.004`)
 - **Detection:** [Privileged Entra ID Role Assigned Outside PIM](../detections/rules/soc_identity_privileged_role_outside_pim.yaml) (`T1098.003`)
+- **Detection:** [Report-Only Conditional Access Policy Would Have Blocked a Successful Sign-In](../detections/rules/soc_identity_report_only_would_block.yaml) (`T1556.009, T1078.004`)
+- **Detection:** [Credential Reset by an Administrator Followed by Sign-In From a New IP Address](../detections/rules/soc_identity_reset_then_new_ip_signin.yaml) (`T1098, T1078.004`)
+- **Detection:** [User Risk Dismissed or Confirmed Safe by an Administrator](../detections/rules/soc_identity_risk_dismissed.yaml) (`T1685`)
+- **Detection:** [Risky User Still Signing In Successfully](../detections/rules/soc_identity_risky_user_still_signing_in.yaml) (`T1078.004`)
+- **Detection:** [Sign-In Session Used From Different Networks and Countries](../detections/rules/soc_identity_session_multiple_networks.yaml) (`T1539, T1550.004`)
+- **Detection:** [Successful Sign-Ins With No Conditional Access Policy Applied](../detections/rules/soc_identity_signin_no_ca_applied.yaml) (`T1556.009, T1078.004`)
 - **Detection:** [Successful Sign-In From Outside Expected Countries](../detections/rules/soc_identity_signin_outside_au_nz.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Signed In From a New Country](../detections/rules/soc_identity_spn_new_country.yaml) (`T1078.004`)
+- **Detection:** [Directory Synchronisation Account Signed In From a New IP Address or Application](../detections/rules/soc_identity_sync_account_unusual_signin.yaml) (`T1078.004`)
+- **Detection:** [Source Anchor Changed Outside Directory Sync, Hard Match Blocked or Sync Takeover Protection Changed](../detections/rules/soc_identity_syncjacking_source_anchor.yaml) (`T1078.004, T1098, T1556.007, T1484`)
 - **Detection:** [Temporary Access Pass Created for a User](../detections/rules/soc_identity_temporary_access_pass.yaml) (`T1556.006`)
 - **Detection:** [Session Token Theft or Adversary-in-the-Middle Risk Detected](../detections/rules/soc_identity_token_theft_risk.yaml) (`T1539, T1557`)
-- **Detection:** [Many Anonymous Sharing Links Created](../detections/rules/soc_m365_anonymous_links.yaml) (`T1567`)
+- **Detection:** [Unbound Tokens or Continuous Access Evaluation Failures for a User](../detections/rules/soc_identity_unbound_token_or_cae.yaml) (`T1528, T1550.001`)
+- **Detection:** [Unmanaged Device Signed In to Sensitive Applications](../detections/rules/soc_identity_unmanaged_device_sensitive_app.yaml) (`T1078.004`)
+- **Detection:** [Burst of Anonymous Links or External Sharing in SharePoint or OneDrive](../detections/rules/soc_m365_anonymous_links.yaml) (`T1567`)
 - **Detection:** [Microsoft 365 Audit Logging Disabled](../detections/rules/soc_m365_audit_disabled.yaml) (`T1685.002`)
-- **Detection:** [eDiscovery Search Started or Exported](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213`)
+- **Detection:** [SharePoint or OneDrive Download Spike Against the User's Own Baseline](../detections/rules/soc_m365_download_spike_baseline.yaml) (`T1213.002, T1530, T1567`)
+- **Detection:** [eDiscovery Search, Case or Export Activity](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213, T1119`)
 - **Detection:** [Email Threat Protection Policy Removed or Disabled](../detections/rules/soc_m365_email_protection_weakened.yaml) (`T1685`)
+- **Detection:** [Intune Approval Policy, Administrator Role or Security Policy Changed](../detections/rules/soc_m365_intune_guardrail_removed.yaml) (`T1484, T1098`)
+- **Detection:** [Several Intune Devices Wiped, Retired or Deleted by One Administrator](../detections/rules/soc_m365_intune_mass_device_wipe.yaml) (`T1561, T1485`)
+- **Detection:** [Intune Script, Remediation or App Pushed by an Identity New to It](../detections/rules/soc_m365_intune_script_new_admin.yaml) (`T1072, T1059.001`)
 - **Detection:** [Application Reading Many Mailboxes](../detections/rules/soc_m365_mail_items_accessed_app.yaml) (`T1114.002`)
-- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002`)
+- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002, T1114.002`)
 - **Detection:** [Malware Detected in SharePoint, OneDrive or Teams](../detections/rules/soc_m365_malware_file_uploaded.yaml) (`T1080`)
 - **Detection:** [Mass Deletion in SharePoint or OneDrive](../detections/rules/soc_m365_mass_deletion.yaml) (`T1485`)
 - **Detection:** [Mass Download From SharePoint or OneDrive](../detections/rules/soc_m365_mass_download.yaml) (`T1530, T1213.002`)
-- **Detection:** [External Sharing Policy Changed in SharePoint](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
+- **Detection:** [Application Reading Mail for the First Time in 14 Days](../detections/rules/soc_m365_new_app_reading_mail.yaml) (`T1114.002`)
+- **Detection:** [Third-Party OAuth App Mail or File Reads Spike Against Its 14-Day Baseline](../detections/rules/soc_m365_oauth_app_read_spike.yaml) (`T1530, T1114.002, T1199`)
+- **Detection:** [External Sharing or Access Policy Changed in SharePoint or Teams](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
 - **Detection:** [SharePoint Site Collection Administrator Added](../detections/rules/soc_m365_site_admin_added.yaml) (`T1098.003`)
 - **Detection:** [Sender, Domain, URL or File Allowed in Defender Tenant Allow List](../detections/rules/soc_m365_tenant_allow_list_added.yaml) (`T1685`)
-- **Detection:** [Exchange Mail Flow Rule Created or Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
+- **Detection:** [Exchange Mail Flow Rule, Connector or Forwarding Setting Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
 - **Detection:** [Azure Firewall Intrusion Detection High-Severity Match](../detections/rules/soc_network_azure_firewall_idps.yaml) (`T1190, T1071`)
 - **Detection:** [Azure Firewall Matched Threat Intelligence](../detections/rules/soc_network_azure_firewall_threat_intel.yaml) (`T1071`)
 - **Detection:** [Azure DDoS Protection Mitigation Triggered](../detections/rules/soc_network_ddos_attack_detected.yaml) (`T1498`)
@@ -381,8 +418,13 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
+- **Detection:** [Phishing Link Click Followed by a Sign-In From a New Network](../detections/rules/soc_email_phish_click_new_network_signin.yaml) (`T1566.002, T1557, T1539`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
+- **Detection:** [QR Code Phishing Delivered to Several Users](../detections/rules/soc_email_qr_code_phish_campaign.yaml) (`T1566.002`)
 - **Detection:** [Quarantined Email or File Released in Defender for Office 365](../detections/rules/soc_email_quarantine_released.yaml) (`T1685, T1566`)
+- **Detection:** [Mailbox Sending Far More Mail Than Its Own Baseline](../detections/rules/soc_email_send_burst_baseline.yaml) (`T1534`)
+- **Detection:** [External Teams Contact Followed by a Remote Access Tool](../detections/rules/soc_email_teams_external_then_remote_tool.yaml) (`T1566.003, T1219`)
+- **Detection:** [First Teams Chat Activity Involving a Guest Account](../detections/rules/soc_email_teams_guest_first_contact.yaml) (`T1566.003`)
 - **Detection:** [Non-Browser Process Touching Browser Password, Cookie or Key Stores](../detections/rules/soc_endpoint_browser_credential_store_access.yaml) (`T1555, T1555.003, T1539`)
 - **Detection:** [Browser Started With Remote Debugging to Steal Sessions](../detections/rules/soc_endpoint_browser_remote_debugging.yaml) (`T1539`)
 - **Detection:** [Windows Credential Protection Weakened](../detections/rules/soc_endpoint_credential_protection_weakened.yaml) (`T1112`)
@@ -404,28 +446,52 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Registry Hive Saved to Steal Password Hashes](../detections/rules/soc_endpoint_sam_hive_dump.yaml) (`T1003.002, T1003.004`)
 - **Detection:** [Driver Abused to Kill Security Tools Loaded or Registered as a Service](../detections/rules/soc_endpoint_vulnerable_driver.yaml) (`T1068, T1685, T1543, T1543.003`)
 - **Detection:** [Device Starts Using WinRM Against Several Hosts for the First Time](../detections/rules/soc_endpoint_winrm_new_source.yaml) (`T1021, T1021.006`)
+- **Detection:** [Admin Portal or Management Tool Sign-In Without Conditional Access Enforcement](../detections/rules/soc_identity_admin_portal_no_ca.yaml) (`T1078.004, T1556.009`)
 - **Detection:** [Successful Sign-In From an Anonymising Network](../detections/rules/soc_identity_anonymous_ip_success.yaml) (`T1078.004, T1090.003`)
 - **Detection:** [Break-Glass Account Used](../detections/rules/soc_identity_break_glass_signin.yaml) (`T1078.004`)
 - **Detection:** [Entra ID Brute Force Followed by a Successful Sign-In](../detections/rules/soc_identity_bruteforce_success.yaml) (`T1110.001, T1078.004`)
 - **Detection:** [Bulk Reading of BitLocker Recovery Keys](../detections/rules/soc_identity_bulk_bitlocker_key_read.yaml) (`T1552`)
+- **Detection:** [Conditional Access Block Followed by Success From Another IP Address or Client](../detections/rules/soc_identity_ca_block_then_success.yaml) (`T1556.009, T1078.004`)
+- **Detection:** [Device Enrolment Client Used From an Unmanaged Device for Other Resources](../detections/rules/soc_identity_ca_bypass_client_ids.yaml) (`T1528, T1550.001, T1556.009`)
+- **Detection:** [Device Code Sign-In From a New Network or Replayed From Another Network](../detections/rules/soc_identity_device_code_new_network_or_replay.yaml) (`T1528, T1550.001`)
 - **Detection:** [Device Code Flow Sign-In](../detections/rules/soc_identity_device_code_signin.yaml) (`T1566.002, T1528`)
 - **Detection:** [Sign-In Attempts to Disabled Entra ID Accounts](../detections/rules/soc_identity_disabled_account_signin.yaml) (`T1078.004`)
 - **Detection:** [Broad Microsoft Graph Directory Enumeration](../detections/rules/soc_identity_graph_directory_enumeration.yaml) (`T1087.004, T1069.003`)
 - **Detection:** [Directory Reconnaissance Tool Calling Microsoft Graph](../detections/rules/soc_identity_graph_recon_tool.yaml) (`T1087.004, T1069.003`)
-- **Detection:** [High-Risk User Detected by Entra ID Protection](../detections/rules/soc_identity_high_risk_user.yaml) (`T1078.004`)
+- **Detection:** [Guest User Granted a Role, Group Membership or Ownership](../detections/rules/soc_identity_guest_granted_privilege.yaml) (`T1098.003, T1098`)
+- **Detection:** [High-Risk or High-Signal User Risk Detected by Entra ID Protection](../detections/rules/soc_identity_high_risk_user.yaml) (`T1078.004, T1557, T1539`)
 - **Detection:** [Leaked Credentials Reported for a User](../detections/rules/soc_identity_leaked_credentials.yaml) (`T1110.004`)
+- **Detection:** [Low and Slow Password Spray Across Interactive and Non-Interactive Sign-Ins](../detections/rules/soc_identity_low_slow_password_spray.yaml) (`T1110.003`)
 - **Detection:** [Account Signed In From Three or More Countries in a Day](../detections/rules/soc_identity_many_countries.yaml) (`T1078.004`)
+- **Detection:** [MFA Method or Device Registered From a New Network or After a Risky Sign-In](../detections/rules/soc_identity_mfa_or_device_registered_new_network.yaml) (`T1556.006, T1098.005`)
+- **Detection:** [Member User Signed In to a Previously Unseen External Tenant](../detections/rules/soc_identity_new_external_tenant_signin.yaml) (`T1078.004, T1537`)
 - **Detection:** [Password Spray Against Microsoft Entra ID](../detections/rules/soc_identity_password_spray.yaml) (`T1110.003`)
+- **Detection:** [PIM Role Activation Outside Business Hours or From a New IP Address](../detections/rules/soc_identity_pim_activation_unusual.yaml) (`T1078.004, T1098.003`)
 - **Detection:** [Privileged Identity Management Alert Disabled](../detections/rules/soc_identity_pim_alert_disabled.yaml) (`T1685`)
+- **Detection:** [PIM Role Settings Changed](../detections/rules/soc_identity_pim_role_settings_changed.yaml) (`T1484, T1098.003`)
+- **Detection:** [Report-Only Conditional Access Policy Would Have Blocked a Successful Sign-In](../detections/rules/soc_identity_report_only_would_block.yaml) (`T1556.009, T1078.004`)
+- **Detection:** [Credential Reset by an Administrator Followed by Sign-In From a New IP Address](../detections/rules/soc_identity_reset_then_new_ip_signin.yaml) (`T1098, T1078.004`)
+- **Detection:** [User Risk Dismissed or Confirmed Safe by an Administrator](../detections/rules/soc_identity_risk_dismissed.yaml) (`T1685`)
+- **Detection:** [Risky User Still Signing In Successfully](../detections/rules/soc_identity_risky_user_still_signing_in.yaml) (`T1078.004`)
+- **Detection:** [Sign-In Session Used From Different Networks and Countries](../detections/rules/soc_identity_session_multiple_networks.yaml) (`T1539, T1550.004`)
 - **Detection:** [Service Principal Signed In From a New Country](../detections/rules/soc_identity_spn_new_country.yaml) (`T1078.004`)
+- **Detection:** [Directory Synchronisation Account Signed In From a New IP Address or Application](../detections/rules/soc_identity_sync_account_unusual_signin.yaml) (`T1078.004`)
+- **Detection:** [Source Anchor Changed Outside Directory Sync, Hard Match Blocked or Sync Takeover Protection Changed](../detections/rules/soc_identity_syncjacking_source_anchor.yaml) (`T1078.004, T1098, T1556.007, T1484`)
 - **Detection:** [Session Token Theft or Adversary-in-the-Middle Risk Detected](../detections/rules/soc_identity_token_theft_risk.yaml) (`T1539, T1557`)
+- **Detection:** [Unbound Tokens or Continuous Access Evaluation Failures for a User](../detections/rules/soc_identity_unbound_token_or_cae.yaml) (`T1528, T1550.001`)
+- **Detection:** [Unmanaged Device Signed In to Sensitive Applications](../detections/rules/soc_identity_unmanaged_device_sensitive_app.yaml) (`T1078.004`)
 - **Detection:** [Microsoft 365 Audit Logging Disabled](../detections/rules/soc_m365_audit_disabled.yaml) (`T1685.002`)
-- **Detection:** [eDiscovery Search Started or Exported](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213`)
+- **Detection:** [SharePoint or OneDrive Download Spike Against the User's Own Baseline](../detections/rules/soc_m365_download_spike_baseline.yaml) (`T1213.002, T1530, T1567`)
+- **Detection:** [eDiscovery Search, Case or Export Activity](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213, T1119`)
 - **Detection:** [Email Threat Protection Policy Removed or Disabled](../detections/rules/soc_m365_email_protection_weakened.yaml) (`T1685`)
+- **Detection:** [Several Intune Devices Wiped, Retired or Deleted by One Administrator](../detections/rules/soc_m365_intune_mass_device_wipe.yaml) (`T1561, T1485`)
+- **Detection:** [Intune Script, Remediation or App Pushed by an Identity New to It](../detections/rules/soc_m365_intune_script_new_admin.yaml) (`T1072, T1059.001`)
 - **Detection:** [Application Reading Many Mailboxes](../detections/rules/soc_m365_mail_items_accessed_app.yaml) (`T1114.002`)
-- **Detection:** [External Sharing Policy Changed in SharePoint](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
+- **Detection:** [Application Reading Mail for the First Time in 14 Days](../detections/rules/soc_m365_new_app_reading_mail.yaml) (`T1114.002`)
+- **Detection:** [Third-Party OAuth App Mail or File Reads Spike Against Its 14-Day Baseline](../detections/rules/soc_m365_oauth_app_read_spike.yaml) (`T1530, T1114.002, T1199`)
+- **Detection:** [External Sharing or Access Policy Changed in SharePoint or Teams](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
 - **Detection:** [Sender, Domain, URL or File Allowed in Defender Tenant Allow List](../detections/rules/soc_m365_tenant_allow_list_added.yaml) (`T1685`)
-- **Detection:** [Exchange Mail Flow Rule Created or Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
+- **Detection:** [Exchange Mail Flow Rule, Connector or Forwarding Setting Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
 - **Detection:** [Azure DDoS Protection Mitigation Triggered](../detections/rules/soc_network_ddos_attack_detected.yaml) (`T1498`)
 - **Detection:** [Azure Front Door Traffic From a Known Malicious Address](../detections/rules/soc_network_frontdoor_ti_ip.yaml) (`T1190, T1595.002`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
@@ -465,7 +531,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Suspicious Scheduled Task Creation Invoking Script Engine](../detections/rules/lotl_schtasks_suspicious_persistence.yaml) (`T1053.005`)
 - **Detection:** [Volume Shadow Copy Deletion via Native Utilities](../detections/rules/lotl_vssadmin_shadow_delete.yaml) (`T1490`)
 - **Detection:** [Remote Process Creation via WMIC](../detections/rules/lotl_wmic_remote_process_create.yaml) (`T1047`)
-- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002`)
+- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002, T1564.008`)
 - **Detection:** [High-Risk Cloud Sign-In Without Phishing-Resistant MFA](../detections/rules/phishing_signin_token_anomaly.yaml) (`T1078.004, T1528`)
 - **Detection:** [AD CS: Requester-Supplied Subject Alternative Name or Certificate Template Change](../detections/rules/soc_ad_adcs_san_or_template_change.yaml) (`T1649`)
 - **Detection:** [AD FS Token Signing Key Container Read by a New Account](../detections/rules/soc_ad_adfs_dkm_key_read.yaml) (`T1552, T1552.004, T1606, T1606.002`)
@@ -520,11 +586,16 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Impersonation or Spoofed Email Delivered](../detections/rules/soc_email_impersonation_delivered.yaml) (`T1684.001, T1684.002, T1566`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
 - **Detection:** [Mailbox Sending an Unusual Volume of External Email](../detections/rules/soc_email_outbound_burst.yaml) (`T1534`)
+- **Detection:** [Phishing Link Click Followed by a Sign-In From a New Network](../detections/rules/soc_email_phish_click_new_network_signin.yaml) (`T1566.002, T1557, T1539`)
 - **Detection:** [Phishing or Malware Email Delivered to an Inbox](../detections/rules/soc_email_phish_delivered.yaml) (`T1566.002, T1566.001`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
+- **Detection:** [QR Code Phishing Delivered to Several Users](../detections/rules/soc_email_qr_code_phish_campaign.yaml) (`T1566.002`)
 - **Detection:** [Quarantined Email or File Released in Defender for Office 365](../detections/rules/soc_email_quarantine_released.yaml) (`T1685, T1566`)
 - **Detection:** [Risky Attachment Type Delivered From an External Sender](../detections/rules/soc_email_risky_attachment_delivered.yaml) (`T1566.001`)
+- **Detection:** [Mailbox Sending Far More Mail Than Its Own Baseline](../detections/rules/soc_email_send_burst_baseline.yaml) (`T1534`)
 - **Detection:** [External Teams Message Posing as the Help Desk](../detections/rules/soc_email_teams_external_helpdesk.yaml) (`T1566.003, T1684.001`)
+- **Detection:** [External Teams Contact Followed by a Remote Access Tool](../detections/rules/soc_email_teams_external_then_remote_tool.yaml) (`T1566.003, T1219`)
+- **Detection:** [First Teams Chat Activity Involving a Guest Account](../detections/rules/soc_email_teams_guest_first_contact.yaml) (`T1566.003`)
 - **Detection:** [Malicious Email Could Not Be Removed After Delivery](../detections/rules/soc_email_zap_failed.yaml) (`T1566`)
 - **Detection:** [Accessibility Tool Replaced With a Debugger](../detections/rules/soc_endpoint_accessibility_hijack.yaml) (`T1546.008, T1546.012`)
 - **Detection:** [High-Risk Attack Surface Reduction Rule Triggered](../detections/rules/soc_endpoint_asr_high_risk_trigger.yaml) (`T1059, T1204`)
@@ -597,53 +668,85 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Same Entity Alerted by Several Security Products](../detections/rules/soc_health_multi_product_alerts.yaml) (`T1204, T1078`)
 - **Detection:** [Microsoft Sentinel Analytics Rule Failing](../detections/rules/soc_health_rule_failing.yaml) (`T1685.002`)
 - **Detection:** [Microsoft Sentinel Analytics Rule Changed or Deleted](../detections/rules/soc_health_sentinel_rule_changed.yaml) (`T1685`)
+- **Detection:** [Administrator Changed Another User's Authentication Methods, Password or Sessions](../detections/rules/soc_identity_admin_changed_user_auth.yaml) (`T1098, T1556.006`)
+- **Detection:** [Admin Portal or Management Tool Sign-In Without Conditional Access Enforcement](../detections/rules/soc_identity_admin_portal_no_ca.yaml) (`T1078.004, T1556.009`)
 - **Detection:** [Successful Sign-In From an Anonymising Network](../detections/rules/soc_identity_anonymous_ip_success.yaml) (`T1078.004, T1090.003`)
 - **Detection:** [Owner Added to an Application or Service Principal](../detections/rules/soc_identity_app_owner_added.yaml) (`T1098.003`)
-- **Detection:** [Tenant Authentication Methods Policy Changed](../detections/rules/soc_identity_auth_methods_policy_changed.yaml) (`T1556.006`)
+- **Detection:** [Tenant Authentication Methods, Security Defaults or External User Policy Changed](../detections/rules/soc_identity_auth_methods_policy_changed.yaml) (`T1556.006, T1484`)
 - **Detection:** [Break-Glass Account Used](../detections/rules/soc_identity_break_glass_signin.yaml) (`T1078.004`)
 - **Detection:** [Entra ID Brute Force Followed by a Successful Sign-In](../detections/rules/soc_identity_bruteforce_success.yaml) (`T1110.001, T1078.004`)
 - **Detection:** [Bulk Reading of BitLocker Recovery Keys](../detections/rules/soc_identity_bulk_bitlocker_key_read.yaml) (`T1552`)
 - **Detection:** [Many Devices Registered by One Account](../detections/rules/soc_identity_bulk_device_registration.yaml) (`T1098.005`)
 - **Detection:** [Bulk Guest User Invitations](../detections/rules/soc_identity_bulk_guest_invites.yaml) (`T1136.003`)
 - **Detection:** [Bulk Password Resets by One Administrator](../detections/rules/soc_identity_bulk_password_reset.yaml) (`T1531, T1098`)
-- **Detection:** [Bulk Deletion of Entra ID Users](../detections/rules/soc_identity_bulk_user_deletion.yaml) (`T1531`)
+- **Detection:** [Bulk Deletion or Disabling of Entra ID Users, Groups, Roles or Applications](../detections/rules/soc_identity_bulk_user_deletion.yaml) (`T1531`)
+- **Detection:** [Conditional Access Block Followed by Success From Another IP Address or Client](../detections/rules/soc_identity_ca_block_then_success.yaml) (`T1556.009, T1078.004`)
+- **Detection:** [Device Enrolment Client Used From an Unmanaged Device for Other Resources](../detections/rules/soc_identity_ca_bypass_client_ids.yaml) (`T1528, T1550.001, T1556.009`)
+- **Detection:** [Conditional Access Changed by a New Administrator or From a New IP Address](../detections/rules/soc_identity_ca_change_new_actor_or_ip.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Changed or Deleted](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
-- **Detection:** [Cross-Tenant Access or Synchronisation Partner Added](../detections/rules/soc_identity_cross_tenant_access_changed.yaml) (`T1484.002`)
+- **Detection:** [Conditional Access Policy Disabled, Deleted or Switched to Report-Only](../detections/rules/soc_identity_ca_policy_disabled.yaml) (`T1556.009`)
+- **Detection:** [Conditional Access Policy Weakened by New Exclusions or Removed Controls](../detections/rules/soc_identity_ca_policy_weakened.yaml) (`T1556.009`)
+- **Detection:** [Cross-Tenant Access, Synchronisation or Multitenant Organisation Trust Changed](../detections/rules/soc_identity_cross_tenant_access_changed.yaml) (`T1484.002, T1199, T1556`)
+- **Detection:** [Device Code Sign-In From a New Network or Replayed From Another Network](../detections/rules/soc_identity_device_code_new_network_or_replay.yaml) (`T1528, T1550.001`)
 - **Detection:** [Device Code Flow Sign-In](../detections/rules/soc_identity_device_code_signin.yaml) (`T1566.002, T1528`)
 - **Detection:** [Sign-In Attempts to Disabled Entra ID Accounts](../detections/rules/soc_identity_disabled_account_signin.yaml) (`T1078.004`)
 - **Detection:** [Domain Federation or Authentication Settings Changed](../detections/rules/soc_identity_domain_federation_changed.yaml) (`T1484.002`)
 - **Detection:** [Global Administrator Elevated Access to All Azure Subscriptions](../detections/rules/soc_identity_elevated_access_azure.yaml) (`T1098.003`)
 - **Detection:** [Broad Microsoft Graph Directory Enumeration](../detections/rules/soc_identity_graph_directory_enumeration.yaml) (`T1087.004, T1069.003`)
 - **Detection:** [Directory Reconnaissance Tool Calling Microsoft Graph](../detections/rules/soc_identity_graph_recon_tool.yaml) (`T1087.004, T1069.003`)
+- **Detection:** [Guest User Granted a Role, Group Membership or Ownership](../detections/rules/soc_identity_guest_granted_privilege.yaml) (`T1098.003, T1098`)
 - **Detection:** [High-Privilege Application Permission Granted](../detections/rules/soc_identity_high_privilege_app_role.yaml) (`T1098.003`)
-- **Detection:** [High-Risk User Detected by Entra ID Protection](../detections/rules/soc_identity_high_risk_user.yaml) (`T1078.004`)
+- **Detection:** [High-Risk or High-Signal User Risk Detected by Entra ID Protection](../detections/rules/soc_identity_high_risk_user.yaml) (`T1078.004, T1557, T1539`)
 - **Detection:** [Leaked Credentials Reported for a User](../detections/rules/soc_identity_leaked_credentials.yaml) (`T1110.004`)
-- **Detection:** [Successful Legacy Authentication Sign-In](../detections/rules/soc_identity_legacy_auth_success.yaml) (`T1078.004`)
+- **Detection:** [Successful Legacy Authentication Sign-In](../detections/rules/soc_identity_legacy_auth_success.yaml) (`T1078.004, T1110`)
+- **Detection:** [Low and Slow Password Spray Across Interactive and Non-Interactive Sign-Ins](../detections/rules/soc_identity_low_slow_password_spray.yaml) (`T1110.003`)
 - **Detection:** [Account Signed In From Three or More Countries in a Day](../detections/rules/soc_identity_many_countries.yaml) (`T1078.004`)
 - **Detection:** [Strong Authentication Disabled or Removed for a User](../detections/rules/soc_identity_mfa_disabled_for_user.yaml) (`T1556.006`)
 - **Detection:** [Repeated MFA Prompts Denied or Ignored](../detections/rules/soc_identity_mfa_fatigue.yaml) (`T1621`)
 - **Detection:** [MFA Prompt Bombing Followed by an Approved Sign-In](../detections/rules/soc_identity_mfa_fatigue_success.yaml) (`T1621, T1078.004`)
+- **Detection:** [MFA Method or Device Registered From a New Network or After a Risky Sign-In](../detections/rules/soc_identity_mfa_or_device_registered_new_network.yaml) (`T1556.006, T1098.005`)
+- **Detection:** [Named Location or Trusted IP Range Added, Changed or Deleted](../detections/rules/soc_identity_named_location_changed.yaml) (`T1556.009`)
+- **Detection:** [Member User Signed In to a Previously Unseen External Tenant](../detections/rules/soc_identity_new_external_tenant_signin.yaml) (`T1078.004, T1537`)
 - **Detection:** [Password Spray Against Microsoft Entra ID](../detections/rules/soc_identity_password_spray.yaml) (`T1110.003`)
+- **Detection:** [PIM Role Activation Outside Business Hours or From a New IP Address](../detections/rules/soc_identity_pim_activation_unusual.yaml) (`T1078.004, T1098.003`)
 - **Detection:** [Privileged Identity Management Alert Disabled](../detections/rules/soc_identity_pim_alert_disabled.yaml) (`T1685`)
 - **Detection:** [Permanent Privileged Role Assignment in PIM](../detections/rules/soc_identity_pim_permanent_assignment.yaml) (`T1098.003`)
+- **Detection:** [PIM Role Settings Changed](../detections/rules/soc_identity_pim_role_settings_changed.yaml) (`T1484, T1098.003`)
+- **Detection:** [Privileged Account Sign-In Without Phishing-Resistant MFA](../detections/rules/soc_identity_privileged_no_phish_resistant_mfa.yaml) (`T1078.004`)
 - **Detection:** [Privileged Entra ID Role Assigned Outside PIM](../detections/rules/soc_identity_privileged_role_outside_pim.yaml) (`T1098.003`)
+- **Detection:** [Report-Only Conditional Access Policy Would Have Blocked a Successful Sign-In](../detections/rules/soc_identity_report_only_would_block.yaml) (`T1556.009, T1078.004`)
+- **Detection:** [Credential Reset by an Administrator Followed by Sign-In From a New IP Address](../detections/rules/soc_identity_reset_then_new_ip_signin.yaml) (`T1098, T1078.004`)
+- **Detection:** [User Risk Dismissed or Confirmed Safe by an Administrator](../detections/rules/soc_identity_risk_dismissed.yaml) (`T1685`)
+- **Detection:** [Risky User Still Signing In Successfully](../detections/rules/soc_identity_risky_user_still_signing_in.yaml) (`T1078.004`)
+- **Detection:** [Sign-In Session Used From Different Networks and Countries](../detections/rules/soc_identity_session_multiple_networks.yaml) (`T1539, T1550.004`)
+- **Detection:** [Successful Sign-Ins With No Conditional Access Policy Applied](../detections/rules/soc_identity_signin_no_ca_applied.yaml) (`T1556.009, T1078.004`)
 - **Detection:** [Successful Sign-In From Outside Expected Countries](../detections/rules/soc_identity_signin_outside_au_nz.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Signed In From a New Country](../detections/rules/soc_identity_spn_new_country.yaml) (`T1078.004`)
+- **Detection:** [Directory Synchronisation Account Signed In From a New IP Address or Application](../detections/rules/soc_identity_sync_account_unusual_signin.yaml) (`T1078.004`)
+- **Detection:** [Source Anchor Changed Outside Directory Sync, Hard Match Blocked or Sync Takeover Protection Changed](../detections/rules/soc_identity_syncjacking_source_anchor.yaml) (`T1078.004, T1098, T1556.007, T1484`)
 - **Detection:** [Temporary Access Pass Created for a User](../detections/rules/soc_identity_temporary_access_pass.yaml) (`T1556.006`)
 - **Detection:** [Session Token Theft or Adversary-in-the-Middle Risk Detected](../detections/rules/soc_identity_token_theft_risk.yaml) (`T1539, T1557`)
-- **Detection:** [Many Anonymous Sharing Links Created](../detections/rules/soc_m365_anonymous_links.yaml) (`T1567`)
+- **Detection:** [Unbound Tokens or Continuous Access Evaluation Failures for a User](../detections/rules/soc_identity_unbound_token_or_cae.yaml) (`T1528, T1550.001`)
+- **Detection:** [Unmanaged Device Signed In to Sensitive Applications](../detections/rules/soc_identity_unmanaged_device_sensitive_app.yaml) (`T1078.004`)
+- **Detection:** [Burst of Anonymous Links or External Sharing in SharePoint or OneDrive](../detections/rules/soc_m365_anonymous_links.yaml) (`T1567`)
 - **Detection:** [Microsoft 365 Audit Logging Disabled](../detections/rules/soc_m365_audit_disabled.yaml) (`T1685.002`)
-- **Detection:** [eDiscovery Search Started or Exported](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213`)
+- **Detection:** [SharePoint or OneDrive Download Spike Against the User's Own Baseline](../detections/rules/soc_m365_download_spike_baseline.yaml) (`T1213.002, T1530, T1567`)
+- **Detection:** [eDiscovery Search, Case or Export Activity](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213, T1119`)
 - **Detection:** [Email Threat Protection Policy Removed or Disabled](../detections/rules/soc_m365_email_protection_weakened.yaml) (`T1685`)
+- **Detection:** [Intune Approval Policy, Administrator Role or Security Policy Changed](../detections/rules/soc_m365_intune_guardrail_removed.yaml) (`T1484, T1098`)
+- **Detection:** [Several Intune Devices Wiped, Retired or Deleted by One Administrator](../detections/rules/soc_m365_intune_mass_device_wipe.yaml) (`T1561, T1485`)
+- **Detection:** [Intune Script, Remediation or App Pushed by an Identity New to It](../detections/rules/soc_m365_intune_script_new_admin.yaml) (`T1072, T1059.001`)
 - **Detection:** [Application Reading Many Mailboxes](../detections/rules/soc_m365_mail_items_accessed_app.yaml) (`T1114.002`)
-- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002`)
+- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002, T1114.002`)
 - **Detection:** [Malware Detected in SharePoint, OneDrive or Teams](../detections/rules/soc_m365_malware_file_uploaded.yaml) (`T1080`)
 - **Detection:** [Mass Deletion in SharePoint or OneDrive](../detections/rules/soc_m365_mass_deletion.yaml) (`T1485`)
 - **Detection:** [Mass Download From SharePoint or OneDrive](../detections/rules/soc_m365_mass_download.yaml) (`T1530, T1213.002`)
-- **Detection:** [External Sharing Policy Changed in SharePoint](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
+- **Detection:** [Application Reading Mail for the First Time in 14 Days](../detections/rules/soc_m365_new_app_reading_mail.yaml) (`T1114.002`)
+- **Detection:** [Third-Party OAuth App Mail or File Reads Spike Against Its 14-Day Baseline](../detections/rules/soc_m365_oauth_app_read_spike.yaml) (`T1530, T1114.002, T1199`)
+- **Detection:** [External Sharing or Access Policy Changed in SharePoint or Teams](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
 - **Detection:** [SharePoint Site Collection Administrator Added](../detections/rules/soc_m365_site_admin_added.yaml) (`T1098.003`)
 - **Detection:** [Sender, Domain, URL or File Allowed in Defender Tenant Allow List](../detections/rules/soc_m365_tenant_allow_list_added.yaml) (`T1685`)
-- **Detection:** [Exchange Mail Flow Rule Created or Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
+- **Detection:** [Exchange Mail Flow Rule, Connector or Forwarding Setting Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
 - **Detection:** [Azure Firewall Intrusion Detection High-Severity Match](../detections/rules/soc_network_azure_firewall_idps.yaml) (`T1190, T1071`)
 - **Detection:** [Azure Firewall Matched Threat Intelligence](../detections/rules/soc_network_azure_firewall_threat_intel.yaml) (`T1071`)
 - **Detection:** [Azure DDoS Protection Mitigation Triggered](../detections/rules/soc_network_ddos_attack_detected.yaml) (`T1498`)
@@ -696,28 +799,48 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 - **Detection:** [High-Risk OAuth Permission Consent Granted in Microsoft Entra ID](../detections/rules/identity_ai_high_risk_oauth_consent.yaml) (`T1528, T1550.001`)
 - **Detection:** [Credential Added to Microsoft Entra ID Application or Service Principal](../detections/rules/identity_ai_service_app_credential_add.yaml) (`T1098.001`)
-- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002`)
+- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002, T1564.008`)
 - **Detection:** [High-Risk Cloud Sign-In Without Phishing-Resistant MFA](../detections/rules/phishing_signin_token_anomaly.yaml) (`T1078.004, T1528`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
 - **Detection:** [Mailbox Sending an Unusual Volume of External Email](../detections/rules/soc_email_outbound_burst.yaml) (`T1534`)
+- **Detection:** [Phishing Link Click Followed by a Sign-In From a New Network](../detections/rules/soc_email_phish_click_new_network_signin.yaml) (`T1566.002, T1557, T1539`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
 - **Detection:** [Device Logon Brute Force Followed by Success](../detections/rules/soc_endpoint_logon_bruteforce_success.yaml) (`T1110.001`)
 - **Detection:** [Remote Desktop Logon From a Public Address](../detections/rules/soc_endpoint_rdp_from_internet.yaml) (`T1133, T1021.001`)
+- **Detection:** [Administrator Changed Another User's Authentication Methods, Password or Sessions](../detections/rules/soc_identity_admin_changed_user_auth.yaml) (`T1098, T1556.006`)
+- **Detection:** [Admin Portal or Management Tool Sign-In Without Conditional Access Enforcement](../detections/rules/soc_identity_admin_portal_no_ca.yaml) (`T1078.004, T1556.009`)
 - **Detection:** [Successful Sign-In From an Anonymising Network](../detections/rules/soc_identity_anonymous_ip_success.yaml) (`T1078.004, T1090.003`)
-- **Detection:** [Tenant Authentication Methods Policy Changed](../detections/rules/soc_identity_auth_methods_policy_changed.yaml) (`T1556.006`)
+- **Detection:** [Tenant Authentication Methods, Security Defaults or External User Policy Changed](../detections/rules/soc_identity_auth_methods_policy_changed.yaml) (`T1556.006, T1484`)
 - **Detection:** [Entra ID Brute Force Followed by a Successful Sign-In](../detections/rules/soc_identity_bruteforce_success.yaml) (`T1110.001, T1078.004`)
+- **Detection:** [Conditional Access Block Followed by Success From Another IP Address or Client](../detections/rules/soc_identity_ca_block_then_success.yaml) (`T1556.009, T1078.004`)
+- **Detection:** [Device Enrolment Client Used From an Unmanaged Device for Other Resources](../detections/rules/soc_identity_ca_bypass_client_ids.yaml) (`T1528, T1550.001, T1556.009`)
+- **Detection:** [Conditional Access Changed by a New Administrator or From a New IP Address](../detections/rules/soc_identity_ca_change_new_actor_or_ip.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Changed or Deleted](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
+- **Detection:** [Conditional Access Policy Disabled, Deleted or Switched to Report-Only](../detections/rules/soc_identity_ca_policy_disabled.yaml) (`T1556.009`)
+- **Detection:** [Conditional Access Policy Weakened by New Exclusions or Removed Controls](../detections/rules/soc_identity_ca_policy_weakened.yaml) (`T1556.009`)
+- **Detection:** [Device Code Sign-In From a New Network or Replayed From Another Network](../detections/rules/soc_identity_device_code_new_network_or_replay.yaml) (`T1528, T1550.001`)
 - **Detection:** [Device Code Flow Sign-In](../detections/rules/soc_identity_device_code_signin.yaml) (`T1566.002, T1528`)
-- **Detection:** [High-Risk User Detected by Entra ID Protection](../detections/rules/soc_identity_high_risk_user.yaml) (`T1078.004`)
-- **Detection:** [Successful Legacy Authentication Sign-In](../detections/rules/soc_identity_legacy_auth_success.yaml) (`T1078.004`)
+- **Detection:** [High-Risk or High-Signal User Risk Detected by Entra ID Protection](../detections/rules/soc_identity_high_risk_user.yaml) (`T1078.004, T1557, T1539`)
+- **Detection:** [Successful Legacy Authentication Sign-In](../detections/rules/soc_identity_legacy_auth_success.yaml) (`T1078.004, T1110`)
+- **Detection:** [Low and Slow Password Spray Across Interactive and Non-Interactive Sign-Ins](../detections/rules/soc_identity_low_slow_password_spray.yaml) (`T1110.003`)
 - **Detection:** [Account Signed In From Three or More Countries in a Day](../detections/rules/soc_identity_many_countries.yaml) (`T1078.004`)
 - **Detection:** [Strong Authentication Disabled or Removed for a User](../detections/rules/soc_identity_mfa_disabled_for_user.yaml) (`T1556.006`)
 - **Detection:** [Repeated MFA Prompts Denied or Ignored](../detections/rules/soc_identity_mfa_fatigue.yaml) (`T1621`)
 - **Detection:** [MFA Prompt Bombing Followed by an Approved Sign-In](../detections/rules/soc_identity_mfa_fatigue_success.yaml) (`T1621, T1078.004`)
+- **Detection:** [MFA Method or Device Registered From a New Network or After a Risky Sign-In](../detections/rules/soc_identity_mfa_or_device_registered_new_network.yaml) (`T1556.006, T1098.005`)
+- **Detection:** [Named Location or Trusted IP Range Added, Changed or Deleted](../detections/rules/soc_identity_named_location_changed.yaml) (`T1556.009`)
 - **Detection:** [Password Spray Against Microsoft Entra ID](../detections/rules/soc_identity_password_spray.yaml) (`T1110.003`)
+- **Detection:** [Privileged Account Sign-In Without Phishing-Resistant MFA](../detections/rules/soc_identity_privileged_no_phish_resistant_mfa.yaml) (`T1078.004`)
+- **Detection:** [Report-Only Conditional Access Policy Would Have Blocked a Successful Sign-In](../detections/rules/soc_identity_report_only_would_block.yaml) (`T1556.009, T1078.004`)
+- **Detection:** [Credential Reset by an Administrator Followed by Sign-In From a New IP Address](../detections/rules/soc_identity_reset_then_new_ip_signin.yaml) (`T1098, T1078.004`)
+- **Detection:** [Risky User Still Signing In Successfully](../detections/rules/soc_identity_risky_user_still_signing_in.yaml) (`T1078.004`)
+- **Detection:** [Sign-In Session Used From Different Networks and Countries](../detections/rules/soc_identity_session_multiple_networks.yaml) (`T1539, T1550.004`)
+- **Detection:** [Successful Sign-Ins With No Conditional Access Policy Applied](../detections/rules/soc_identity_signin_no_ca_applied.yaml) (`T1556.009, T1078.004`)
 - **Detection:** [Successful Sign-In From Outside Expected Countries](../detections/rules/soc_identity_signin_outside_au_nz.yaml) (`T1078.004`)
 - **Detection:** [Temporary Access Pass Created for a User](../detections/rules/soc_identity_temporary_access_pass.yaml) (`T1556.006`)
 - **Detection:** [Session Token Theft or Adversary-in-the-Middle Risk Detected](../detections/rules/soc_identity_token_theft_risk.yaml) (`T1539, T1557`)
+- **Detection:** [Unbound Tokens or Continuous Access Evaluation Failures for a User](../detections/rules/soc_identity_unbound_token_or_cae.yaml) (`T1528, T1550.001`)
+- **Detection:** [Unmanaged Device Signed In to Sensitive Applications](../detections/rules/soc_identity_unmanaged_device_sensitive_app.yaml) (`T1078.004`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [Suspicious Credential Added to an Application or Service Principal](../detections/rules/workload_credential_added.yaml) (`T1098.001`)
 - **Detection:** [Service Principal Signed In From a New Address After Repeated Bad Credentials](../detections/rules/workload_secret_bruteforce_success.yaml) (`T1110.001, T1078.004`)
@@ -764,22 +887,35 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Owner or Access Administrator Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
 - **Detection:** [Account Added to the Local Administrators Group](../detections/rules/soc_endpoint_local_admin_added.yaml) (`T1098.007`)
 - **Detection:** [SSH Authorised Keys File Changed](../detections/rules/soc_endpoint_ssh_authorized_keys.yaml) (`T1098.004`)
+- **Detection:** [Administrator Changed Another User's Authentication Methods, Password or Sessions](../detections/rules/soc_identity_admin_changed_user_auth.yaml) (`T1098, T1556.006`)
 - **Detection:** [Owner Added to an Application or Service Principal](../detections/rules/soc_identity_app_owner_added.yaml) (`T1098.003`)
-- **Detection:** [Tenant Authentication Methods Policy Changed](../detections/rules/soc_identity_auth_methods_policy_changed.yaml) (`T1556.006`)
+- **Detection:** [Tenant Authentication Methods, Security Defaults or External User Policy Changed](../detections/rules/soc_identity_auth_methods_policy_changed.yaml) (`T1556.006, T1484`)
+- **Detection:** [Break-Glass Account Used](../detections/rules/soc_identity_break_glass_signin.yaml) (`T1078.004`)
 - **Detection:** [Many Devices Registered by One Account](../detections/rules/soc_identity_bulk_device_registration.yaml) (`T1098.005`)
 - **Detection:** [Bulk Guest User Invitations](../detections/rules/soc_identity_bulk_guest_invites.yaml) (`T1136.003`)
 - **Detection:** [Bulk Password Resets by One Administrator](../detections/rules/soc_identity_bulk_password_reset.yaml) (`T1531, T1098`)
-- **Detection:** [Bulk Deletion of Entra ID Users](../detections/rules/soc_identity_bulk_user_deletion.yaml) (`T1531`)
+- **Detection:** [Bulk Deletion or Disabling of Entra ID Users, Groups, Roles or Applications](../detections/rules/soc_identity_bulk_user_deletion.yaml) (`T1531`)
+- **Detection:** [Conditional Access Changed by a New Administrator or From a New IP Address](../detections/rules/soc_identity_ca_change_new_actor_or_ip.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Changed or Deleted](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
-- **Detection:** [Cross-Tenant Access or Synchronisation Partner Added](../detections/rules/soc_identity_cross_tenant_access_changed.yaml) (`T1484.002`)
+- **Detection:** [Conditional Access Policy Disabled, Deleted or Switched to Report-Only](../detections/rules/soc_identity_ca_policy_disabled.yaml) (`T1556.009`)
+- **Detection:** [Conditional Access Policy Weakened by New Exclusions or Removed Controls](../detections/rules/soc_identity_ca_policy_weakened.yaml) (`T1556.009`)
+- **Detection:** [Cross-Tenant Access, Synchronisation or Multitenant Organisation Trust Changed](../detections/rules/soc_identity_cross_tenant_access_changed.yaml) (`T1484.002, T1199, T1556`)
 - **Detection:** [Domain Federation or Authentication Settings Changed](../detections/rules/soc_identity_domain_federation_changed.yaml) (`T1484.002`)
 - **Detection:** [Global Administrator Elevated Access to All Azure Subscriptions](../detections/rules/soc_identity_elevated_access_azure.yaml) (`T1098.003`)
+- **Detection:** [Guest User Granted a Role, Group Membership or Ownership](../detections/rules/soc_identity_guest_granted_privilege.yaml) (`T1098.003, T1098`)
 - **Detection:** [High-Privilege Application Permission Granted](../detections/rules/soc_identity_high_privilege_app_role.yaml) (`T1098.003`)
 - **Detection:** [Strong Authentication Disabled or Removed for a User](../detections/rules/soc_identity_mfa_disabled_for_user.yaml) (`T1556.006`)
+- **Detection:** [Named Location or Trusted IP Range Added, Changed or Deleted](../detections/rules/soc_identity_named_location_changed.yaml) (`T1556.009`)
+- **Detection:** [PIM Role Activation Outside Business Hours or From a New IP Address](../detections/rules/soc_identity_pim_activation_unusual.yaml) (`T1078.004, T1098.003`)
 - **Detection:** [Permanent Privileged Role Assignment in PIM](../detections/rules/soc_identity_pim_permanent_assignment.yaml) (`T1098.003`)
+- **Detection:** [PIM Role Settings Changed](../detections/rules/soc_identity_pim_role_settings_changed.yaml) (`T1484, T1098.003`)
 - **Detection:** [Privileged Entra ID Role Assigned Outside PIM](../detections/rules/soc_identity_privileged_role_outside_pim.yaml) (`T1098.003`)
+- **Detection:** [Credential Reset by an Administrator Followed by Sign-In From a New IP Address](../detections/rules/soc_identity_reset_then_new_ip_signin.yaml) (`T1098, T1078.004`)
+- **Detection:** [Directory Synchronisation Account Signed In From a New IP Address or Application](../detections/rules/soc_identity_sync_account_unusual_signin.yaml) (`T1078.004`)
+- **Detection:** [Source Anchor Changed Outside Directory Sync, Hard Match Blocked or Sync Takeover Protection Changed](../detections/rules/soc_identity_syncjacking_source_anchor.yaml) (`T1078.004, T1098, T1556.007, T1484`)
 - **Detection:** [Temporary Access Pass Created for a User](../detections/rules/soc_identity_temporary_access_pass.yaml) (`T1556.006`)
-- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002`)
+- **Detection:** [Intune Approval Policy, Administrator Role or Security Policy Changed](../detections/rules/soc_m365_intune_guardrail_removed.yaml) (`T1484, T1098`)
+- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002, T1114.002`)
 - **Detection:** [SharePoint Site Collection Administrator Added](../detections/rules/soc_m365_site_admin_added.yaml) (`T1098.003`)
 - **Detection:** [Linux User Created or Given Administrator Rights](../detections/rules/soc_network_linux_privileged_user.yaml) (`T1136.001, T1098.007`)
 - **Detection:** [High-Privilege Azure Role Assigned to a Service Principal at Broad Scope](../detections/rules/workload_azure_role_assigned.yaml) (`T1098.003`)
@@ -792,8 +928,11 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 #### `ISM-1683`: Central logging of multi-factor authentication events
 
+- **Detection:** [Administrator Changed Another User's Authentication Methods, Password or Sessions](../detections/rules/soc_identity_admin_changed_user_auth.yaml) (`T1098, T1556.006`)
 - **Detection:** [Repeated MFA Prompts Denied or Ignored](../detections/rules/soc_identity_mfa_fatigue.yaml) (`T1621`)
 - **Detection:** [MFA Prompt Bombing Followed by an Approved Sign-In](../detections/rules/soc_identity_mfa_fatigue_success.yaml) (`T1621, T1078.004`)
+- **Detection:** [MFA Method or Device Registered From a New Network or After a Risky Sign-In](../detections/rules/soc_identity_mfa_or_device_registered_new_network.yaml) (`T1556.006, T1098.005`)
+- **Detection:** [Privileged Account Sign-In Without Phishing-Resistant MFA](../detections/rules/soc_identity_privileged_no_phish_resistant_mfa.yaml) (`T1078.004`)
 
 #### `ISM-2185`: Rapid mitigation and remediation of exploited vulnerabilities in exposed assets
 
@@ -854,7 +993,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1053.005` | Scheduled Task | execution, persistence, privilege-escalation | 2 |
 | `T1056.002` | GUI Input Capture | collection, credential-access | 1 |
 | `T1059` | Command and Scripting Interpreter | execution | 4 |
-| `T1059.001` | PowerShell | execution | 4 |
+| `T1059.001` | PowerShell | execution | 5 |
 | `T1059.002` | AppleScript | execution | 1 |
 | `T1059.004` | Unix Shell | execution | 3 |
 | `T1059.006` | Python | execution | 2 |
@@ -867,9 +1006,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1070.004` | File Deletion | stealth | 1 |
 | `T1071` | Application Layer Protocol | command-and-control | 4 |
 | `T1071.004` | DNS | command-and-control | 2 |
+| `T1072` | Software Deployment Tools | execution, lateral-movement | 1 |
 | `T1078` | Valid Accounts | initial-access, persistence, privilege-escalation, stealth | 3 |
 | `T1078.002` | Domain Accounts | initial-access, persistence, privilege-escalation, stealth | 1 |
-| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 24 |
+| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 36 |
 | `T1080` | Taint Shared Content | lateral-movement | 1 |
 | `T1082` | System Information Discovery | discovery | 1 |
 | `T1087.002` | Domain Account | discovery | 1 |
@@ -877,22 +1017,23 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1090` | Proxy | command-and-control | 1 |
 | `T1090.001` | Internal Proxy | command-and-control | 1 |
 | `T1090.003` | Multi-hop Proxy | command-and-control | 1 |
-| `T1098` | Account Manipulation | persistence, privilege-escalation | 7 |
+| `T1098` | Account Manipulation | persistence, privilege-escalation | 12 |
 | `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 6 |
 | `T1098.002` | Additional Email Delegate Permissions | persistence, privilege-escalation | 1 |
-| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 11 |
+| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 14 |
 | `T1098.004` | SSH Authorized Keys | persistence, privilege-escalation | 1 |
-| `T1098.005` | Device Registration | persistence, privilege-escalation | 1 |
+| `T1098.005` | Device Registration | persistence, privilege-escalation | 2 |
 | `T1098.006` | Additional Container Cluster Roles | persistence, privilege-escalation | 1 |
 | `T1098.007` | Additional Local or Domain Groups | persistence, privilege-escalation | 2 |
 | `T1105` | Ingress Tool Transfer | command-and-control | 6 |
-| `T1110` | Brute Force | credential-access | 1 |
+| `T1110` | Brute Force | credential-access | 2 |
 | `T1110.001` | Password Guessing | credential-access | 4 |
-| `T1110.003` | Password Spraying | credential-access | 3 |
+| `T1110.003` | Password Spraying | credential-access | 4 |
 | `T1110.004` | Credential Stuffing | credential-access | 2 |
 | `T1112` | Modify Registry | defense-impairment, persistence | 5 |
-| `T1114.002` | Remote Email Collection | collection | 2 |
+| `T1114.002` | Remote Email Collection | collection | 5 |
 | `T1114.003` | Email Forwarding Rule | collection | 2 |
+| `T1119` | Automated Collection | collection | 1 |
 | `T1133` | External Remote Services | initial-access, persistence | 2 |
 | `T1134` | Access Token Manipulation | privilege-escalation, stealth | 2 |
 | `T1134.001` | Token Impersonation/Theft | privilege-escalation, stealth | 1 |
@@ -903,24 +1044,25 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1136.003` | Cloud Account | persistence | 1 |
 | `T1190` | Exploit Public-Facing Application | initial-access | 11 |
 | `T1197` | BITS Jobs | execution, persistence, stealth | 1 |
+| `T1199` | Trusted Relationship | initial-access | 2 |
 | `T1204` | User Execution | execution | 4 |
 | `T1204.001` | Malicious Link | execution | 1 |
 | `T1204.002` | Malicious File | execution | 4 |
 | `T1204.004` | Malicious Copy and Paste | execution | 1 |
 | `T1213` | Data from Information Repositories | collection | 2 |
-| `T1213.002` | Sharepoint | collection | 1 |
+| `T1213.002` | Sharepoint | collection | 2 |
 | `T1218` | System Binary Proxy Execution | stealth | 1 |
 | `T1218.005` | Mshta | stealth | 2 |
 | `T1218.010` | Regsvr32 | stealth | 1 |
 | `T1218.011` | Rundll32 | stealth | 1 |
-| `T1219` | Remote Access Tools | command-and-control | 3 |
+| `T1219` | Remote Access Tools | command-and-control | 4 |
 | `T1222` | File and Directory Permissions Modification | defense-impairment | 1 |
 | `T1222.001` | Windows Permissions | defense-impairment | 1 |
 | `T1482` | Domain Trust Discovery | discovery | 1 |
-| `T1484` | Domain or Tenant Policy Modification | defense-impairment, privilege-escalation | 1 |
+| `T1484` | Domain or Tenant Policy Modification | defense-impairment, privilege-escalation | 5 |
 | `T1484.001` | Group Policy Modification | defense-impairment, privilege-escalation | 1 |
 | `T1484.002` | Trust Modification | defense-impairment, privilege-escalation | 2 |
-| `T1485` | Data Destruction | impact | 5 |
+| `T1485` | Data Destruction | impact | 6 |
 | `T1486` | Data Encrypted for Impact | impact | 3 |
 | `T1489` | Service Stop | impact | 3 |
 | `T1490` | Inhibit System Recovery | impact | 5 |
@@ -928,12 +1070,12 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1498` | Network Denial of Service | impact | 1 |
 | `T1505.003` | Web Shell | persistence | 4 |
 | `T1526` | Cloud Service Discovery | discovery | 1 |
-| `T1528` | Steal Application Access Token | credential-access | 4 |
-| `T1530` | Data from Cloud Storage | collection | 3 |
+| `T1528` | Steal Application Access Token | credential-access | 7 |
+| `T1530` | Data from Cloud Storage | collection | 5 |
 | `T1531` | Account Access Removal | impact | 2 |
-| `T1534` | Internal Spearphishing | lateral-movement | 2 |
-| `T1537` | Transfer Data to Cloud Account | exfiltration | 1 |
-| `T1539` | Steal Web Session Cookie | credential-access | 3 |
+| `T1534` | Internal Spearphishing | lateral-movement | 3 |
+| `T1537` | Transfer Data to Cloud Account | exfiltration | 2 |
+| `T1539` | Steal Web Session Cookie | credential-access | 6 |
 | `T1543` | Create or Modify System Process | persistence, privilege-escalation | 1 |
 | `T1543.003` | Windows Service | persistence, privilege-escalation | 2 |
 | `T1546` | Event Triggered Execution | persistence, privilege-escalation | 1 |
@@ -943,7 +1085,8 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1547` | Boot or Logon Autostart Execution | persistence, privilege-escalation | 2 |
 | `T1547.001` | Registry Run Keys / Startup Folder | persistence, privilege-escalation | 2 |
 | `T1548.002` | Bypass User Account Control | privilege-escalation | 1 |
-| `T1550.001` | Application Access Token | lateral-movement | 2 |
+| `T1550.001` | Application Access Token | lateral-movement | 5 |
+| `T1550.004` | Web Session Cookie | lateral-movement | 1 |
 | `T1552` | Unsecured Credentials | credential-access | 3 |
 | `T1552.001` | Credentials In Files | credential-access | 2 |
 | `T1552.004` | Private Keys | credential-access | 2 |
@@ -951,22 +1094,24 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1555` | Credentials from Password Stores | credential-access | 1 |
 | `T1555.003` | Credentials from Web Browsers | credential-access | 2 |
 | `T1555.006` | Cloud Secrets Management Stores | credential-access | 3 |
-| `T1556` | Modify Authentication Process | credential-access, defense-impairment, persistence | 1 |
-| `T1556.006` | Multi-Factor Authentication | credential-access, defense-impairment, persistence | 3 |
-| `T1556.009` | Conditional Access Policies | credential-access, defense-impairment, persistence | 1 |
-| `T1557` | Adversary-in-the-Middle | collection, credential-access | 1 |
+| `T1556` | Modify Authentication Process | credential-access, defense-impairment, persistence | 2 |
+| `T1556.006` | Multi-Factor Authentication | credential-access, defense-impairment, persistence | 5 |
+| `T1556.007` | Hybrid Identity | credential-access, defense-impairment, persistence | 1 |
+| `T1556.009` | Conditional Access Policies | credential-access, defense-impairment, persistence | 10 |
+| `T1557` | Adversary-in-the-Middle | collection, credential-access | 3 |
 | `T1558` | Steal or Forge Kerberos Tickets | credential-access | 5 |
 | `T1558.003` | Kerberoasting | credential-access | 1 |
 | `T1558.004` | AS-REP Roasting | credential-access | 1 |
 | `T1559` | Inter-Process Communication | execution | 1 |
 | `T1560.001` | Archive via Utility | collection | 1 |
-| `T1564.008` | Email Hiding Rules | stealth | 1 |
+| `T1561` | Disk Wipe | impact | 1 |
+| `T1564.008` | Email Hiding Rules | stealth | 2 |
 | `T1566` | Phishing | initial-access | 4 |
 | `T1566.001` | Spearphishing Attachment | initial-access | 3 |
-| `T1566.002` | Spearphishing Link | initial-access | 4 |
-| `T1566.003` | Spearphishing via Service | initial-access | 1 |
+| `T1566.002` | Spearphishing Link | initial-access | 6 |
+| `T1566.003` | Spearphishing via Service | initial-access | 3 |
 | `T1566.004` | Spearphishing Voice | initial-access | 1 |
-| `T1567` | Exfiltration Over Web Service | exfiltration | 2 |
+| `T1567` | Exfiltration Over Web Service | exfiltration | 3 |
 | `T1567.002` | Exfiltration to Cloud Storage | exfiltration | 1 |
 | `T1569` | System Services | execution | 1 |
 | `T1569.002` | Service Execution | execution | 2 |
@@ -985,7 +1130,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1667` | Email Bombing | impact | 1 |
 | `T1684.001` | Impersonation | stealth | 2 |
 | `T1684.002` | Email Spoofing | stealth | 1 |
-| `T1685` | Disable or Modify Tools | defense-impairment | 21 |
+| `T1685` | Disable or Modify Tools | defense-impairment | 22 |
 | `T1685.001` | Disable or Modify Windows Event Log | defense-impairment | 2 |
 | `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 8 |
 | `T1685.005` | Clear Windows Event Logs | defense-impairment | 3 |
