@@ -1,0 +1,37 @@
+rule: detections/rules/soc_network_perimeter_dns_nxdomain_storm.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Host gets 250 failed lookups for random names through the firewall
+    tables:
+      AZFWDnsQuery:
+        - _repeat: 250
+          TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.20.1.4
+          QueryName: 'qx{i}zkvbn.malicious.example.'
+          QueryType: A
+          ResponseCode: NXDOMAIN
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net/providers/Microsoft.Network/azureFirewalls/afw-hub
+  - name: DNS server log with the same burst
+    tables:
+      ASimDnsActivityLogs:
+        - _repeat: 250
+          TimeGenerated: '2026-12-01T03:30:00Z'
+          SrcIpAddr: 192.0.2.15
+          DnsQuery: 'qx{i}zkvbn.malicious.example'
+          EventResultDetails: NXDOMAIN
+negative_cases:
+  - name: Busy host with mostly successful lookups
+    tables:
+      AZFWDnsQuery:
+        - _repeat: 300
+          TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.20.1.4
+          QueryName: 'api{i}.contoso.example.'
+          QueryType: A
+          ResponseCode: NOERROR
+        - _repeat: 50
+          TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.20.1.4
+          QueryName: 'old{i}.contoso.example.'
+          QueryType: A
+          ResponseCode: NXDOMAIN

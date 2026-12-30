@@ -1,0 +1,62 @@
+id: 152176d3-895c-5fe3-a3a3-0487940ed03a
+name: Internal Host Scanning Many Azure Hosts or Ports
+description: 'Detects one private address in Azure, or connected over VPN or ExpressRoute, reaching 50
+  or more internal hosts, 100 or more ports, or causing 200 or more denied flows across at least 10 hosts
+  in an hour. This east-west sweep is how attackers and worms map a network after the first foothold.
+  Add approved vulnerability scanners and monitoring servers to ApprovedScanners. Related rule One Device
+  Connecting to Many Hosts Over Administrative Ports detects similar behaviour from Defender for Endpoint
+  data. ISM controls: ISM-0580, ISM-1228, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+relevantTechniques:
+- T1046
+- T1018
+query: "// Addresses of approved vulnerability scanners and monitoring servers, for example \"10.1.2.3\"\
+  .\nlet ApprovedScanners = dynamic([]);\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType\
+  \ == \"FlowLog\"\n| where FlowType in (\"IntraVNet\", \"InterVNet\", \"S2S\", \"P2S\", \"UnknownPrivate\"\
+  , \"Unknown Private\")\n| where isnotempty(SrcIp) and not(SrcIp in (ApprovedScanners))\n| summarize\n\
+  \    TimeGenerated = max(TimeGenerated),\n    DistinctDestHosts = dcount(DestIp),\n    DistinctDestPorts\
+  \ = dcount(DestPort),\n    DeniedFlows = sum(DeniedOutFlows + DeniedInFlows),\n    AllowedFlows = sum(AllowedOutFlows\
+  \ + AllowedInFlows),\n    SamplePorts = make_set(tostring(DestPort), 30),\n    SampleHosts = make_set_if(DestIp,\
+  \ isnotempty(DestIp), 30),\n    SampleDestVms = make_set_if(DestVm, isnotempty(DestVm), 15),\n    FlowTypes\
+  \ = make_set(FlowType, 5)\n    by SrcIp, SrcVm, SrcSubnet\n| where DistinctDestHosts >= 50 or DistinctDestPorts\
+  \ >= 100 or (DeniedFlows >= 200 and DistinctDestHosts >= 10)\n| extend\n    SrcHost = tostring(split(SrcVm,\
+  \ \"/\")[1]),\n    PrimaryDestIP = tostring(SampleHosts[0]),\n    PrimaryDestHost = tostring(split(tostring(SampleDestVms[0]),\
+  \ \"/\")[1]),\n    PortList = strcat_array(SamplePorts, \", \"),\n    FlowTypeList = strcat_array(FlowTypes,\
+  \ \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, DistinctDestHosts, DistinctDestPorts,\
+  \ DeniedFlows, AllowedFlows,\n    PortList, SampleHosts, PrimaryDestIP, PrimaryDestHost, FlowTypeList\n"
+version: 1.0.0
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryDestIP
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: SrcHost
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: PrimaryDestHost
+customDetails:
+  DistinctHosts: DistinctDestHosts
+  DistinctPorts: DistinctDestPorts
+  DeniedFlows: DeniedFlows
+  AllowedFlows: AllowedFlows
+  SamplePorts: PortList
+  FlowTypes: FlowTypeList
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

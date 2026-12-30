@@ -1,0 +1,76 @@
+id: 9682019a-ef85-5fcd-b841-98ee63c5d612
+name: Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service
+description: 'Detects Azure Firewall application rules allowing an internal host to reach a risky web
+  category, such as anonymisers, newly registered or parked domains, hacking, phishing, dynamic DNS, peer-to-peer
+  or personal storage, or a known tunnelling, paste or file drop service such as ngrok, Cloudflare quick
+  tunnels, Dev Tunnels, pastebin or transfer.sh. Attackers use these services to run command and control
+  through a trusted-looking channel, to reach their tools, and to move stolen data out. Results are grouped
+  per source host with the domains, categories and firewall rules involved. If a threat intelligence feed
+  writes to ThreatIntelIndicators, domains that match an indicator are added to ThreatIntelMatch; the
+  rule fires either way. Web categories need Azure Firewall Premium or Standard with web categories configured.
+  Remove Uncategorized from RiskyCategories if it is too noisy. ISM controls: ISM-0580, ISM-1228, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+- Exfiltration
+relevantTechniques:
+- T1572
+- T1090
+- T1567
+query: "let RiskyCategories = dynamic([\"Anonymizers\", \"Cryptocurrency\", \"Dynamic DNS\", \"Hacking\"\
+  , \"Malicious\", \"Newly Registered Domains\",\n    \"Parked Domains\", \"Peer-to-Peer\", \"Personal\
+  \ Storage\", \"Phishing\", \"Spam URLs\", \"Uncategorized\"]);\nlet TunnelDomains = dynamic([\"anonfiles\"\
+  , \"bore.pub\", \"ddns.net\", \"devtunnels.ms\", \"duckdns.org\", \"file.io\", \"gofile.io\", \"loca.lt\"\
+  ,\n    \"localtunnel.me\", \"mega.nz\", \"ngrok\", \"no-ip\", \"pagekite\", \"pastebin.com\", \"playit.gg\"\
+  , \"portmap.io\", \"requestbin\", \"serveo.net\",\n    \"temp.sh\", \"transfer.sh\", \"trycloudflare.com\"\
+  , \"tunnelmole\", \"webhook.site\"]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated\
+  \ > ago(14d)\n| where ObservableKey in~ (\"domain-name:value\")\n| summarize arg_max(TimeGenerated,\
+  \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked)\
+  \ and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct DomainKey = tolower(ObservableValue);\n\
+  let TiDomains = toscalar(Indicators | summarize make_set(DomainKey));\nAZFWApplicationRule\n| where\
+  \ TimeGenerated > ago(1h)\n| where Action =~ \"Allow\"\n| where WebCategory in~ (RiskyCategories) or\
+  \ Fqdn has_any (TunnelDomains)\n| extend Domain = tolower(Fqdn)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n\
+  \    Requests = count(),\n    Fqdns = make_set_if(Domain, isnotempty(Domain) and isnull(parse_ipv4(Domain)),\
+  \ 20),\n    Categories = make_set_if(WebCategory, isnotempty(WebCategory), 10),\n    Rules = make_set(strcat(RuleCollection,\
+  \ \"/\", Rule), 5),\n    Firewall = take_anyif(_ResourceId, isnotempty(_ResourceId)),\n    FirstSeen\
+  \ = min(TimeGenerated)\n    by SourceIp\n| extend TiHits = set_intersect(Fqdns, TiDomains)\n| extend\n\
+  \    PrimaryDomain = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Fqdns[0])),\n    ThreatIntelMatch\
+  \ = strcat_array(TiHits, \", \"),\n    DomainList = strcat_array(Fqdns, \", \"),\n    CategoryList =\
+  \ strcat_array(Categories, \", \"),\n    RuleList = strcat_array(Rules, \", \")\n| project TimeGenerated,\
+  \ FirstSeen, SourceIp, Requests, PrimaryDomain, DomainList, CategoryList, RuleList, Firewall, ThreatIntelMatch\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWApplicationRule
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: PrimaryDomain
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  Requests: Requests
+  Domains: DomainList
+  Categories: CategoryList
+  FirewallRules: RuleList
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

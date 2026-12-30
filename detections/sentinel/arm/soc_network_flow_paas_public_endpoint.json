@@ -1,0 +1,94 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/14c35a7e-fda4-577b-bfd6-b8cc1f0f303c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/14c35a7e-fda4-577b-bfd6-b8cc1f0f303c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Host Reaching Storage, SQL or Key Vault Over Public Endpoints",
+        "description": "Detects Azure hosts sending traffic to the public endpoints of Azure Storage, SQL, Key Vault, Cosmos DB, Event Hubs or Service Bus in the last day, rather than through private endpoints. Where the organisation uses Private Link, these flows show a workload bypassing it. Because public endpoints serve every tenant, the same traffic is also how data is copied to an attacker's own storage account, so review the destination addresses and the amount sent. If a threat intelligence feed writes to ThreatIntelIndicators, destinations that match an indicator are added to ThreatIntelMatch; the rule fires either way. Scope the rule to subnets that are meant to use Private Link. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Low",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct IpKey = tolower(ObservableValue);\nlet TiIps = toscalar(Indicators | summarize make_set(IpKey));\nNTANetAnalytics\n| where TimeGenerated > ago(1d) and SubType == \"FlowLog\"\n| where FlowType == \"AzurePublic\" and FlowDirection == \"O\" and FlowStatus == \"A\"\n| where DestServiceTags has_any (\"Storage\", \"Sql\", \"AzureKeyVault\", \"AzureCosmosDB\", \"EventHub\", \"ServiceBus\")\n| extend TagFromList = extract(@\"\\|([A-Za-z0-9\\.]+)$\", 1, DestServiceTags)\n| extend ServiceTag = iff(isnotempty(TagFromList), TagFromList, DestServiceTags)\n| extend DestPublicIp = tostring(split(tostring(split(DestPublicIps, \" \")[0]), \"|\")[0])\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Bytes = sum(BytesSrcToDest),\n    Flows = sum(AllowedOutFlows),\n    SampleDestIPs = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 15),\n    Regions = make_set_if(AzureRegion, isnotempty(AzureRegion), 10)\n    by SrcIp, SrcVm, SrcSubnet, ServiceTag, DestPort\n| extend TiHits = set_intersect(SampleDestIPs, TiIps)\n| extend\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryDestIP = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(SampleDestIPs[0])),\n    ThreatIntelMatch = strcat_array(TiHits, \", \"),\n    RegionList = strcat_array(Regions, \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, ServiceTag, DestPort, Bytes, Flows, PrimaryDestIP, SampleDestIPs,\n    RegionList, ThreatIntelMatch",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Exfiltration",
+          "Collection"
+        ],
+        "techniques": [
+          "T1537",
+          "T1530"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "ServiceTag": "ServiceTag",
+          "DestPort": "DestPort",
+          "BytesSent": "Bytes",
+          "Flows": "Flows",
+          "Regions": "RegionList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

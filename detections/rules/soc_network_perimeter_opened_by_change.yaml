@@ -1,0 +1,121 @@
+id: 7931811d-9fa7-5cdf-bdb7-ea32b791eb1b
+name: Azure Network Change That Opens the Perimeter or Removes a Control
+description: Detects Azure Resource Manager changes that weaken the network perimeter. It reports
+  network security group rules that allow inbound traffic from the internet or any source, route tables
+  that send the default route straight to the internet and so bypass the firewall, public IP addresses
+  attached to network interfaces, peerings that allow forwarded traffic, flow logs being disabled or
+  deleted, and deletion of firewall policy rule collections, Azure Firewall, Azure Bastion or DDoS
+  protection plans. Attackers with Azure access make these changes to reach workloads directly or to
+  hide their traffic. Each operation is reported once with the reasons and the start of the request body.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching caller address is added to
+  ThreatIntelMatch; the rule fires either way. Related rule Azure Network Security Rule or Firewall
+  Changed reports every such change, while this rule only reports the risky ones.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1686.001
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - AzureActivity
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Operation: OperationNameValue
+  Reasons: ReasonList
+  SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
+  AzureActivity
+  | where TimeGenerated > ago(1h)
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+  | where OperationNameValue in~ (
+      "Microsoft.Network/networkSecurityGroups/securityRules/write",
+      "Microsoft.Network/networkSecurityGroups/write",
+      "Microsoft.Network/routeTables/routes/write",
+      "Microsoft.Network/routeTables/write",
+      "Microsoft.Network/firewallPolicies/ruleCollectionGroups/delete",
+      "Microsoft.Network/azureFirewalls/delete",
+      "Microsoft.Network/networkInterfaces/write",
+      "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/write",
+      "Microsoft.Network/ddosProtectionPlans/delete",
+      "Microsoft.Network/bastionHosts/delete",
+      "Microsoft.Network/networkWatchers/flowLogs/delete",
+      "Microsoft.Network/networkWatchers/flowLogs/write")
+  // The request body is only logged on the Start event of a write.
+  | extend Body = tostring(Properties_d.requestbody), Op = tolower(OperationNameValue)
+  | extend Reasons = array_concat(
+      iff((Body matches regex @'"sourceAddressPrefix"\s*:\s*"(\*|Internet|0\.0\.0\.0/0|Any)"' or Body matches regex @'"sourceAddressPrefixes"\s*:\s*\[[^\]]*"(\*|Internet|0\.0\.0\.0/0|Any)"')
+          and Body matches regex @'"access"\s*:\s*"Allow"' and Body matches regex @'"direction"\s*:\s*"Inbound"',
+          dynamic(["InboundAllowFromInternet"]), dynamic([])),
+      iff(Body matches regex @'"addressPrefix"\s*:\s*"0\.0\.0\.0/0"' and Body matches regex @'"nextHopType"\s*:\s*"Internet"',
+          dynamic(["DefaultRouteToInternet"]), dynamic([])),
+      iff(Op endswith "/delete", dynamic(["ControlDeleted"]), dynamic([])),
+      iff(Op has "flowlogs" and (Op endswith "/delete" or Body matches regex @'"enabled"\s*:\s*false'), dynamic(["FlowLogDisabled"]), dynamic([])),
+      iff(Op has "virtualnetworkpeerings" and Body matches regex @'"allowForwardedTraffic"\s*:\s*true', dynamic(["PeeringForwarding"]), dynamic([])),
+      iff(Op has "networkinterfaces" and Body matches regex @'"publicIPAddress"\s*:\s*\{', dynamic(["PublicIpAttachedToNic"]), dynamic([])))
+  | extend AdminPort = Body matches regex @'"destinationPortRange"\s*:\s*"(\*|22|23|135|445|1433|3306|3389|5432|5985|5986)"'
+      or Body matches regex @'"destinationPortRanges"\s*:\s*\[[^\]]*"(\*|22|23|135|445|1433|3306|3389|5432|5985|5986)"'
+  | where array_length(Reasons) > 0
+  | mv-expand Reason = Reasons to typeof(string)
+  | summarize
+      TimeGenerated = min(TimeGenerated),
+      ReasonSet = make_set(Reason, 10),
+      AdminPortOpened = max(toint(AdminPort)),
+      RequestBody = take_anyif(substring(Body, 0, 1500), isnotempty(Body))
+      by CorrelationId, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId, OperationNameValue
+  | extend ReasonList = strcat_array(array_concat(ReasonSet, iff(AdminPortOpened == 1, dynamic(["AdminOrAnyPort"]), dynamic([]))), ", ")
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, ReasonList,
+      RequestBody, CorrelationId, ThreatIntelMatch
+false_positives:
+  - Approved infrastructure deployments that publish a service to the internet, add a forced-tunnelling
+    exception or remove old network resources. Confirm the change against a change record.
+  - Network security group rules that allow inbound internet traffic to web ports on purpose. Reasons
+    lists AdminOrAnyPort when an administrative or any port is involved; review those first.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview
+  - https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview
+  - https://attack.mitre.org/techniques/T1686/001/

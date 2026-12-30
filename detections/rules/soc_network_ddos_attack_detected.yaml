@@ -1,8 +1,13 @@
 id: 68a02f6d-09d0-5265-a033-e901d3312fe0
 name: Azure DDoS Protection Mitigation Triggered
-description: Detects Azure DDoS Protection starting mitigation for a protected public IP address.
+description: Detects Azure DDoS Protection reporting an attack on a protected public IP address, either
+  through a DDoS mitigation notification (DDoSProtectionNotifications diagnostic logs) or through the
+  public IP metrics IfUnderDDoSAttack, PacketsDroppedDDoS and BytesDroppedDDoS sent to the workspace. The
+  metrics still raise an alert when notification logs are not enabled. Results are grouped per public IP
+  resource, with the signals seen. Check whether the protected service is still available and whether
+  the attack hides other activity.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
@@ -21,6 +26,7 @@ ism_controls:
   - ISM-1228
 tables:
   - AzureDiagnostics
+  - AzureMetrics
 required_data_connectors:
   - connector_id: AzureDDOS
     data_types:
@@ -30,13 +36,44 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: PublicIp
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Signals: SignalList
+  Sources: SourceList
+event_grouping: AlertPerResult
 query: |
-  AzureDiagnostics
-  | where Category == "DDoSProtectionNotifications"
-  | where type_s =~ "MitigationStarted" or Message has_any ("under DDoS attack", "mitigation started")
-  | project TimeGenerated, Resource, ResourceId, SubscriptionId, PublicIp = publicIpAddress_s, NotificationType = type_s, Message
+  union isfuzzy=true
+      (AzureDiagnostics
+      | where TimeGenerated > ago(1h)
+      | where Category == "DDoSProtectionNotifications"
+      | extend NotificationType = tostring(column_ifexists("type_s", "")), NotifiedIp = tostring(column_ifexists("publicIpAddress_s", ""))
+      | where NotificationType =~ "MitigationStarted" or Message has_any ("under DDoS attack", "mitigation started")
+      | project TimeGenerated, Source = "Notification", ResourceId = _ResourceId, Resource, PublicIp = NotifiedIp,
+          Signal = NotificationType, Message),
+      (AzureMetrics
+      | where TimeGenerated > ago(1h)
+      | where ResourceProvider =~ "MICROSOFT.NETWORK"
+      | where MetricName in ("IfUnderDDoSAttack", "PacketsDroppedDDoS", "BytesDroppedDDoS")
+      | summarize TimeGenerated = max(TimeGenerated), MaxValue = max(Maximum), TotalValue = sum(Total) by ResourceId, Resource, MetricName
+      | where (MetricName == "IfUnderDDoSAttack" and MaxValue >= 1) or (MetricName in ("PacketsDroppedDDoS", "BytesDroppedDDoS") and TotalValue > 0)
+      | project TimeGenerated, Source = "Metric", ResourceId, Resource, PublicIp = "", Signal = MetricName,
+          Message = strcat(MetricName, " maximum ", tostring(MaxValue), ", total ", tostring(TotalValue)))
+  | extend ResourceId = tolower(ResourceId)
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Signals = make_set(Signal, 10),
+      Sources = make_set(Source, 2),
+      PublicIp = take_anyif(PublicIp, isnotempty(PublicIp)),
+      Messages = make_set(Message, 5)
+      by ResourceId, Resource
+  | extend SignalList = strcat_array(Signals, ", "), SourceList = strcat_array(Sources, ", ")
+  | project TimeGenerated, Resource, ResourceId, PublicIp, SignalList, SourceList, Messages
 false_positives:
   - Authorised DDoS simulation tests using an approved testing partner.
 references:
   - https://learn.microsoft.com/en-us/azure/ddos-protection/diagnostic-logging
+  - https://learn.microsoft.com/en-us/azure/ddos-protection/monitor-ddos-protection-reference
   - https://attack.mitre.org/techniques/T1498/

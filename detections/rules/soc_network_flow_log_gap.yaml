@@ -1,0 +1,63 @@
+id: 1fd64f15-ccbd-547b-9dff-018f9bacd9bc
+name: Azure Flow Log or Traffic Analytics Stopped Sending Data
+description: Detects a VNet flow log that sent Traffic Analytics records in the last two days but has sent
+  nothing for between three and four hours. A flow log that goes quiet leaves a blind spot for every
+  network rule that depends on it, and attackers disable or delete flow logs to hide their traffic. The
+  rule reports each gap once, in the hour it passes three hours, with the flow log, the resource it
+  watches and the hours of silence. Check whether the flow log, its storage account or Traffic Analytics
+  was changed. Related rule Log Source Silent or Ingestion Dropped Against Its Baseline watches whole
+  tables rather than single flow logs.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P2D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+entity_mappings:
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: FlowLogArmId
+custom_details:
+  TargetResource: TargetResourceId
+  TargetType: TargetResourceType
+  HoursSilent: HoursSilent
+  SubscriptionId: SubscriptionId
+event_grouping: AlertPerResult
+query: |
+  NTANetAnalytics
+  | where TimeGenerated > ago(2d) and SubType == "FlowLog"
+  | extend SubVal = iff(isnotempty(SrcSubscription), SrcSubscription, DestSubscription)
+  | summarize LastSeen = max(TimeGenerated), Records = count(), SubscriptionId = take_anyif(SubVal, isnotempty(SubVal))
+      by FlowLogResourceId, TargetResourceId, TargetResourceType
+  | where LastSeen between (ago(4h) .. ago(3h))
+  // FlowLogResourceId is ResourceGroup/NetworkWatcher/FlowLog, or a full resource ID.
+  | extend FlowLogParts = split(FlowLogResourceId, "/")
+  | extend FlowLogArmId = case(
+      FlowLogResourceId startswith "/subscriptions/", FlowLogResourceId,
+      array_length(FlowLogParts) == 4, strcat("/subscriptions/", tostring(FlowLogParts[0]), "/resourceGroups/", tostring(FlowLogParts[1]), "/providers/Microsoft.Network/networkWatchers/", tostring(FlowLogParts[2]), "/flowLogs/", tostring(FlowLogParts[3])),
+      array_length(FlowLogParts) == 3 and isnotempty(SubscriptionId), strcat("/subscriptions/", SubscriptionId, "/resourceGroups/", tostring(FlowLogParts[0]), "/providers/Microsoft.Network/networkWatchers/", tostring(FlowLogParts[1]), "/flowLogs/", tostring(FlowLogParts[2])),
+      "")
+  | extend HoursSilent = datetime_diff('hour', now(), LastSeen)
+  | project TimeGenerated = LastSeen, FlowLogResourceId, FlowLogArmId, TargetResourceId, TargetResourceType, SubscriptionId, Records, HoursSilent
+false_positives:
+  - Subnets or network interfaces with no traffic for a few hours, such as test environments or
+    deallocated virtual machines.
+  - Planned flow log, storage account or Traffic Analytics changes, and Traffic Analytics processing delays.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/vnet-flow-logs-overview
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://attack.mitre.org/techniques/T1685/002/

@@ -1,0 +1,107 @@
+id: b4a4ee44-d30c-588b-a75f-3195b38912bd
+name: Internet Traffic Allowed to an Azure Management or Database Port
+description: Detects inbound flows from the internet that a network security group allowed to remote
+  administration, file sharing or database ports on Azure workloads, such as RDP, SSH, WinRM, SMB, SQL
+  Server, Redis, Docker and the Kubernetes kubelet. These ports should only be reachable through Azure
+  Bastion, just-in-time access or private connectivity, so any allowed internet flow points to a network
+  security group gap that attackers scan for constantly. Results are grouped per destination address,
+  port and network security group with sample source addresses and countries. If a threat intelligence
+  feed writes to ThreatIntelIndicators, matching source addresses are added to ThreatIntelMatch; the rule
+  fires either way. Adjust MgmtPorts to suit your environment.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - LateralMovement
+techniques:
+  - T1133
+  - T1021
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimarySourceIP
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: DestIp
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: DestHost
+custom_details:
+  DestPort: DestPort
+  AllowedFlows: AllowedFlows
+  DistinctSources: DistinctSources
+  Countries: CountryList
+  NsgRules: NsgRuleList
+  NsgGroup: AclGroup
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let MgmtPorts = dynamic([22, 23, 135, 139, 445, 1433, 1521, 2375, 2376, 3306, 3389, 5432, 5900, 5985, 5986, 6379, 9200, 10250, 27017]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
+  NTANetAnalytics
+  | where TimeGenerated > ago(1h) and SubType == "FlowLog"
+  | where FlowType in ("ExternalPublic", "MaliciousFlow")
+  | where FlowDirection == "I" and FlowStatus == "A"
+  | where DestPort in (MgmtPorts)
+  | extend PubList = split(SrcPublicIps, " ")
+  | mv-expand PubEntry = PubList to typeof(string)
+  | extend RawPubIp = tostring(split(PubEntry, "|")[0])
+  | extend SourcePublicIp = iff(isnotempty(RawPubIp), RawPubIp, SrcIp)
+  | extend IpKey = tolower(SourcePublicIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      AllowedFlows = sum(AllowedInFlows),
+      DistinctSources = dcountif(SourcePublicIp, isnotempty(SourcePublicIp)),
+      SampleSources = make_set_if(SourcePublicIp, isnotempty(SourcePublicIp), 25),
+      Countries = make_set_if(Country, isnotempty(Country), 15),
+      NsgRules = make_set(AclRule, 5),
+      BytesIn = sum(BytesSrcToDest),
+      TiSources = make_set_if(SourcePublicIp, isnotempty(TiIds), 5),
+      TiHits = make_set_if(strcat(SourcePublicIp, " (", TiIds, ")"), isnotempty(TiIds), 5)
+      by DestIp, DestVm, DestNic, DestSubnet, DestPort, AclGroup
+  | extend
+      ThreatIntelMatch = strcat_array(TiHits, "; "),
+      PrimarySourceIP = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(SampleSources[0])),
+      DestHost = tostring(split(DestVm, "/")[1]),
+      CountryList = strcat_array(Countries, ", "),
+      NsgRuleList = strcat_array(NsgRules, ", ")
+  | project TimeGenerated, DestIp, DestHost, DestVm, DestNic, DestSubnet, DestPort, AclGroup, NsgRuleList, AllowedFlows,
+      DistinctSources, PrimarySourceIP, SampleSources, CountryList, BytesIn, ThreatIntelMatch
+false_positives:
+  - Workloads deliberately published to the internet on these ports, such as an SFTP service on port 22
+    restricted by source address. Remove the port from MgmtPorts or scope the rule if this is approved.
+  - Network security group rules that allow a trusted partner's public address range.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/bastion/bastion-overview
+  - https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-usage
+  - https://attack.mitre.org/techniques/T1133/

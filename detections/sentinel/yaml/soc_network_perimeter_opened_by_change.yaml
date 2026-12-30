@@ -1,0 +1,89 @@
+id: 7931811d-9fa7-5cdf-bdb7-ea32b791eb1b
+name: Azure Network Change That Opens the Perimeter or Removes a Control
+description: 'Detects Azure Resource Manager changes that weaken the network perimeter. It reports network
+  security group rules that allow inbound traffic from the internet or any source, route tables that send
+  the default route straight to the internet and so bypass the firewall, public IP addresses attached
+  to network interfaces, peerings that allow forwarded traffic, flow logs being disabled or deleted, and
+  deletion of firewall policy rule collections, Azure Firewall, Azure Bastion or DDoS protection plans.
+  Attackers with Azure access make these changes to reach workloads directly or to hide their traffic.
+  Each operation is reported once with the reasons and the start of the request body. If a threat intelligence
+  feed writes to ThreatIntelIndicators, a matching caller address is added to ThreatIntelMatch; the rule
+  fires either way. Related rule Azure Network Security Rule or Firewall Changed reports every such change,
+  while this rule only reports the risky ones. ISM controls: ISM-0580, ISM-1228, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.007
+- T1562.008
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n\
+  | where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id,\
+  \ 3), \", \") by IpKey = tolower(ObservableValue);\nAzureActivity\n| where TimeGenerated > ago(1h)\n\
+  | where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\", \"Success\", \"Succeeded\")\n\
+  | where OperationNameValue in~ (\n    \"Microsoft.Network/networkSecurityGroups/securityRules/write\"\
+  ,\n    \"Microsoft.Network/networkSecurityGroups/write\",\n    \"Microsoft.Network/routeTables/routes/write\"\
+  ,\n    \"Microsoft.Network/routeTables/write\",\n    \"Microsoft.Network/firewallPolicies/ruleCollectionGroups/delete\"\
+  ,\n    \"Microsoft.Network/azureFirewalls/delete\",\n    \"Microsoft.Network/networkInterfaces/write\"\
+  ,\n    \"Microsoft.Network/virtualNetworks/virtualNetworkPeerings/write\",\n    \"Microsoft.Network/ddosProtectionPlans/delete\"\
+  ,\n    \"Microsoft.Network/bastionHosts/delete\",\n    \"Microsoft.Network/networkWatchers/flowLogs/delete\"\
+  ,\n    \"Microsoft.Network/networkWatchers/flowLogs/write\")\n// The request body is only logged on\
+  \ the Start event of a write.\n| extend Body = tostring(Properties_d.requestbody), Op = tolower(OperationNameValue)\n\
+  | extend Reasons = array_concat(\n    iff((Body matches regex @'\"sourceAddressPrefix\"\\s*:\\s*\"(\\\
+  *|Internet|0\\.0\\.0\\.0/0|Any)\"' or Body matches regex @'\"sourceAddressPrefixes\"\\s*:\\s*\\[[^\\\
+  ]]*\"(\\*|Internet|0\\.0\\.0\\.0/0|Any)\"')\n        and Body matches regex @'\"access\"\\s*:\\s*\"\
+  Allow\"' and Body matches regex @'\"direction\"\\s*:\\s*\"Inbound\"',\n        dynamic([\"InboundAllowFromInternet\"\
+  ]), dynamic([])),\n    iff(Body matches regex @'\"addressPrefix\"\\s*:\\s*\"0\\.0\\.0\\.0/0\"' and Body\
+  \ matches regex @'\"nextHopType\"\\s*:\\s*\"Internet\"',\n        dynamic([\"DefaultRouteToInternet\"\
+  ]), dynamic([])),\n    iff(Op endswith \"/delete\", dynamic([\"ControlDeleted\"]), dynamic([])),\n \
+  \   iff(Op has \"flowlogs\" and (Op endswith \"/delete\" or Body matches regex @'\"enabled\"\\s*:\\\
+  s*false'), dynamic([\"FlowLogDisabled\"]), dynamic([])),\n    iff(Op has \"virtualnetworkpeerings\"\
+  \ and Body matches regex @'\"allowForwardedTraffic\"\\s*:\\s*true', dynamic([\"PeeringForwarding\"]),\
+  \ dynamic([])),\n    iff(Op has \"networkinterfaces\" and Body matches regex @'\"publicIPAddress\"\\\
+  s*:\\s*\\{', dynamic([\"PublicIpAttachedToNic\"]), dynamic([])))\n| extend AdminPort = Body matches\
+  \ regex @'\"destinationPortRange\"\\s*:\\s*\"(\\*|22|23|135|445|1433|3306|3389|5432|5985|5986)\"'\n\
+  \    or Body matches regex @'\"destinationPortRanges\"\\s*:\\s*\\[[^\\]]*\"(\\*|22|23|135|445|1433|3306|3389|5432|5985|5986)\"\
+  '\n| where array_length(Reasons) > 0\n| mv-expand Reason = Reasons to typeof(string)\n| summarize\n\
+  \    TimeGenerated = min(TimeGenerated),\n    ReasonSet = make_set(Reason, 10),\n    AdminPortOpened\
+  \ = max(toint(AdminPort)),\n    RequestBody = take_anyif(substring(Body, 0, 1500), isnotempty(Body))\n\
+  \    by CorrelationId, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId,\
+  \ OperationNameValue\n| extend ReasonList = strcat_array(array_concat(ReasonSet, iff(AdminPortOpened\
+  \ == 1, dynamic([\"AdminOrAnyPort\"]), dynamic([]))), \", \")\n| extend IpKey = tolower(CallerIpAddress)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId,\
+  \ ResourceGroup, ResourceId, OperationNameValue, ReasonList,\n    RequestBody, CorrelationId, ThreatIntelMatch\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  Operation: OperationNameValue
+  Reasons: ReasonList
+  SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

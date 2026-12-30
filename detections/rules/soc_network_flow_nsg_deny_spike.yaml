@@ -1,0 +1,121 @@
+id: 0aaefbe1-3c86-5eef-a2d2-9439616ab9a6
+name: Spike in Flows Denied by One Network Security Group Rule
+description: Detects a network security group rule denying 500 or more flows in an hour when that is at
+  least four standard deviations above its hourly average over the previous week. A sudden jump in denies
+  on one rule points to a scan or attack in progress against the protected workloads, malware on an
+  internal host trying to get out, or a recent change that broke legitimate traffic. The rule checks the
+  complete hour that ended an hour ago so Traffic Analytics has time to process the flow logs. Sample
+  source and destination addresses and virtual machines are included. If a threat intelligence feed
+  writes to ThreatIntelIndicators, sample addresses that match an indicator are added to
+  ThreatIntelMatch; the rule fires either way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Low
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Discovery
+  - CommandAndControl
+techniques:
+  - T1046
+  - T1071
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: NsgArmId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimarySourceIP
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryDestIP
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: PrimaryHost
+custom_details:
+  NsgGroup: AclGroup
+  NsgRule: AclRule
+  Denied: Denied
+  BaselineAverage: BaselineAvg
+  ZScore: ZScore
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | distinct IpKey = tolower(ObservableValue);
+  let TiIps = toscalar(Indicators | summarize make_set(IpKey));
+  let TargetHour = bin(ago(2h), 1h);
+  let Hourly = NTANetAnalytics
+  | where TimeGenerated > ago(8d) and SubType == "FlowLog"
+  | summarize Denied = sum(DeniedInFlows + DeniedOutFlows) by AclGroup, AclRule, Hour = bin(FlowStartTime, 1h);
+  let Baseline = Hourly
+  | where Hour < TargetHour
+  | summarize Avg = avg(Denied), Std = stdev(Denied) by AclGroup, AclRule;
+  let SpikeContext = NTANetAnalytics
+  | where TimeGenerated > ago(3h) and SubType == "FlowLog"
+  | where DeniedInFlows + DeniedOutFlows > 0
+  | where bin(FlowStartTime, 1h) == TargetHour
+  | extend
+      SourceIpVal = iff(isnotempty(SrcIp), SrcIp, tostring(split(tostring(split(SrcPublicIps, " ")[0]), "|")[0])),
+      DestIpVal = iff(isnotempty(DestIp), DestIp, tostring(split(tostring(split(DestPublicIps, " ")[0]), "|")[0])),
+      VmVal = iff(isnotempty(SrcVm), SrcVm, DestVm)
+  | summarize
+      SampleSourceIPs = make_set_if(SourceIpVal, isnotempty(SourceIpVal), 20),
+      SampleDestIPs = make_set_if(DestIpVal, isnotempty(DestIpVal), 20),
+      SampleVms = make_set_if(VmVal, isnotempty(VmVal), 10)
+      by AclGroup, AclRule;
+  Hourly
+  | where Hour == TargetHour
+  | join kind=inner Baseline on AclGroup, AclRule
+  | extend ZScore = round((Denied - Avg) / iff(Std == 0, 1.0, Std), 1)
+  | where Denied >= 500 and ZScore >= 4
+  | join kind=leftouter SpikeContext on AclGroup, AclRule
+  // AclGroup is SubscriptionId/ResourceGroup/NsgName.
+  | extend AclParts = split(AclGroup, "/")
+  | extend NsgArmId = case(
+      AclGroup startswith "/subscriptions/", AclGroup,
+      array_length(AclParts) == 3, strcat("/subscriptions/", tostring(AclParts[0]), "/resourceGroups/", tostring(AclParts[1]), "/providers/Microsoft.Network/networkSecurityGroups/", tostring(AclParts[2])),
+      "")
+  | extend TiHits = set_union(set_intersect(SampleSourceIPs, TiIps), set_intersect(SampleDestIPs, TiIps))
+  | extend
+      TimeGenerated = Hour,
+      BaselineAvg = round(Avg, 0),
+      ThreatIntelMatch = strcat_array(TiHits, ", "),
+      PrimarySourceIP = iff(array_length(set_intersect(SampleSourceIPs, TiIps)) > 0, tostring(set_intersect(SampleSourceIPs, TiIps)[0]), tostring(SampleSourceIPs[0])),
+      PrimaryDestIP = iff(array_length(set_intersect(SampleDestIPs, TiIps)) > 0, tostring(set_intersect(SampleDestIPs, TiIps)[0]), tostring(SampleDestIPs[0])),
+      PrimaryHost = tostring(split(tostring(SampleVms[0]), "/")[1])
+  | project TimeGenerated, AclGroup, AclRule, NsgArmId, Denied, BaselineAvg, ZScore, PrimarySourceIP, PrimaryDestIP, PrimaryHost,
+      SampleSourceIPs, SampleDestIPs, SampleVms, ThreatIntelMatch
+false_positives:
+  - Planned network changes that deliberately block traffic, and application releases that call new
+    endpoints the rules do not allow yet.
+  - Internet-facing rules during a burst of opportunistic scanning.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview
+  - https://attack.mitre.org/techniques/T1046/

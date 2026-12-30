@@ -1,0 +1,111 @@
+id: d86fe39d-f1d1-5c9f-8e5e-69e3d0342d84
+name: Large Outbound Data Transfer From an Azure Host to the Internet
+description: Detects an Azure host sending more than 1 GB to internet addresses in one hour, or more than
+  100 MB when that is over five times its usual hourly peak (the 95th percentile of the previous seven
+  days). Unusual outbound volume from a server is a common sign of data theft. The rule checks the
+  complete hour that ended an hour ago, so Traffic Analytics has time to process the flow logs and each
+  hour is only checked once. If a threat intelligence feed writes to ThreatIntelIndicators, destinations
+  that match an indicator are added to ThreatIntelMatch; the rule fires either way. Raise the thresholds
+  for hosts that legitimately upload large amounts, such as backup or replication servers.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Exfiltration
+techniques:
+  - T1048
+  - T1041
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SrcIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryDestIP
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: SrcHost
+custom_details:
+  OutboundMB: OutMB
+  BaselineP95MB: BaselineP95MB
+  Destinations: DestList
+  Ports: PortList
+  Countries: CountryList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | distinct IpKey = tolower(ObservableValue);
+  let TiIps = toscalar(Indicators | summarize make_set(IpKey));
+  let TargetHour = bin(ago(2h), 1h);
+  let Hourly = NTANetAnalytics
+  | where TimeGenerated > ago(8d) and SubType == "FlowLog"
+  | where FlowType in ("ExternalPublic", "MaliciousFlow") and FlowDirection == "O" and FlowStatus == "A"
+  // Each public address entry is IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn.
+  | extend PubList = split(DestPublicIps, " ")
+  | mv-expand PubEntry = PubList to typeof(string)
+  | extend P = split(PubEntry, "|")
+  | extend RawPubIp = tostring(P[0]), PubOutBytes = tolong(P[5])
+  | extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp),
+      OutBytesVal = iff(isnotempty(RawPubIp), PubOutBytes, BytesSrcToDest)
+  | summarize
+      OutBytes = sum(OutBytesVal),
+      Dests = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 20),
+      Ports = make_set(tostring(DestPort), 10),
+      Countries = make_set_if(Country, isnotempty(Country), 10)
+      by SrcIp, SrcVm, Hour = bin(FlowStartTime, 1h);
+  let Baseline = Hourly
+  | where Hour < TargetHour
+  | summarize P95 = percentile(OutBytes, 95) by SrcIp;
+  Hourly
+  | where Hour == TargetHour
+  | join kind=leftouter Baseline on SrcIp
+  | extend P95 = coalesce(P95, 0.0)
+  | where OutBytes > 1073741824 or (OutBytes > 104857600 and OutBytes > 5 * P95)
+  | extend TiHits = set_intersect(Dests, TiIps)
+  | extend
+      TimeGenerated = Hour,
+      OutMB = round(OutBytes / 1048576.0, 1),
+      BaselineP95MB = round(P95 / 1048576.0, 1),
+      SrcHost = tostring(split(SrcVm, "/")[1]),
+      PrimaryDestIP = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Dests[0])),
+      ThreatIntelMatch = strcat_array(TiHits, ", "),
+      DestList = strcat_array(Dests, ", "),
+      PortList = strcat_array(Ports, ", "),
+      CountryList = strcat_array(Countries, ", ")
+  | project TimeGenerated, SrcIp, SrcHost, SrcVm, OutMB, BaselineP95MB, PrimaryDestIP, DestList, PortList, CountryList, ThreatIntelMatch
+false_positives:
+  - Backups, database replication, log shipping and software distribution to services outside Microsoft
+    address ranges.
+  - New workloads with no history, which are compared against the 1 GB limit only.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/ntanetanalytics
+  - https://attack.mitre.org/techniques/T1048/
+  - https://attack.mitre.org/techniques/T1041/

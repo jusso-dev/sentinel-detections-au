@@ -1,0 +1,50 @@
+rule: detections/rules/soc_network_flow_unknown_private_range.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Host talking to an unmapped private range
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T02:40:00Z'
+          SubType: FlowLog
+          FlowType: UnknownPrivate
+          FlowDirection: O
+          FlowStatus: A
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          DestIp: 172.31.200.10
+          DestPort: 22
+          ConnectionType: VNetPeering
+          AllowedOutFlows: 4
+          AllowedInFlows: 0
+          BytesSrcToDest: 5000
+          BytesDestToSrc: 9000
+negative_cases:
+  - name: Traffic inside a known virtual network
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T02:40:00Z'
+          SubType: FlowLog
+          FlowType: IntraVNet
+          FlowDirection: O
+          FlowStatus: A
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          DestIp: 10.20.2.10
+          DestPort: 1433
+          AllowedOutFlows: 4
+          AllowedInFlows: 0
+          BytesSrcToDest: 5000
+          BytesDestToSrc: 9000
+  - name: Denied flow to an unmapped private range
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T02:40:00Z'
+          SubType: FlowLog
+          FlowType: UnknownPrivate
+          FlowDirection: O
+          FlowStatus: D
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          DestIp: 172.31.200.10
+          DestPort: 22
+          DeniedOutFlows: 4

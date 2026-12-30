@@ -1,7 +1,11 @@
 id: 68a02f6d-09d0-5265-a033-e901d3312fe0
 name: Azure DDoS Protection Mitigation Triggered
-description: 'Detects Azure DDoS Protection starting mitigation for a protected public IP address. ISM
-  controls: ISM-0580, ISM-1405, ISM-1228.'
+description: 'Detects Azure DDoS Protection reporting an attack on a protected public IP address, either
+  through a DDoS mitigation notification (DDoSProtectionNotifications diagnostic logs) or through the
+  public IP metrics IfUnderDDoSAttack, PacketsDroppedDDoS and BytesDroppedDDoS sent to the workspace.
+  The metrics still raise an alert when notification logs are not enabled. Results are grouped per public
+  IP resource, with the signals seen. Check whether the protected service is still available and whether
+  the attack hides other activity. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: High
 status: Available
 kind: Scheduled
@@ -14,17 +18,25 @@ tactics:
 - Impact
 relevantTechniques:
 - T1498
-query: 'AzureDiagnostics
-
-  | where Category == "DDoSProtectionNotifications"
-
-  | where type_s =~ "MitigationStarted" or Message has_any ("under DDoS attack", "mitigation started")
-
-  | project TimeGenerated, Resource, ResourceId, SubscriptionId, PublicIp = publicIpAddress_s, NotificationType
-  = type_s, Message
-
-  '
-version: 1.0.0
+query: "union isfuzzy=true\n    (AzureDiagnostics\n    | where TimeGenerated > ago(1h)\n    | where Category\
+  \ == \"DDoSProtectionNotifications\"\n    | extend NotificationType = tostring(column_ifexists(\"type_s\"\
+  , \"\")), NotifiedIp = tostring(column_ifexists(\"publicIpAddress_s\", \"\"))\n    | where NotificationType\
+  \ =~ \"MitigationStarted\" or Message has_any (\"under DDoS attack\", \"mitigation started\")\n    |\
+  \ project TimeGenerated, Source = \"Notification\", ResourceId = _ResourceId, Resource, PublicIp = NotifiedIp,\n\
+  \        Signal = NotificationType, Message),\n    (AzureMetrics\n    | where TimeGenerated > ago(1h)\n\
+  \    | where ResourceProvider =~ \"MICROSOFT.NETWORK\"\n    | where MetricName in (\"IfUnderDDoSAttack\"\
+  , \"PacketsDroppedDDoS\", \"BytesDroppedDDoS\")\n    | summarize TimeGenerated = max(TimeGenerated),\
+  \ MaxValue = max(Maximum), TotalValue = sum(Total) by ResourceId, Resource, MetricName\n    | where\
+  \ (MetricName == \"IfUnderDDoSAttack\" and MaxValue >= 1) or (MetricName in (\"PacketsDroppedDDoS\"\
+  , \"BytesDroppedDDoS\") and TotalValue > 0)\n    | project TimeGenerated, Source = \"Metric\", ResourceId,\
+  \ Resource, PublicIp = \"\", Signal = MetricName,\n        Message = strcat(MetricName, \" maximum \"\
+  , tostring(MaxValue), \", total \", tostring(TotalValue)))\n| extend ResourceId = tolower(ResourceId)\n\
+  | summarize\n    TimeGenerated = max(TimeGenerated),\n    Signals = make_set(Signal, 10),\n    Sources\
+  \ = make_set(Source, 2),\n    PublicIp = take_anyif(PublicIp, isnotempty(PublicIp)),\n    Messages =\
+  \ make_set(Message, 5)\n    by ResourceId, Resource\n| extend SignalList = strcat_array(Signals, \"\
+  , \"), SourceList = strcat_array(Sources, \", \")\n| project TimeGenerated, Resource, ResourceId, PublicIp,\
+  \ SignalList, SourceList, Messages\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureDDOS
   dataTypes:
@@ -34,3 +46,12 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: PublicIp
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  Signals: SignalList
+  Sources: SourceList
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

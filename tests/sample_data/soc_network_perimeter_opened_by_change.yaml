@@ -1,0 +1,71 @@
+rule: detections/rules/soc_network_perimeter_opened_by_change.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Network security group rule opens RDP to the internet
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          OperationNameValue: Microsoft.Network/networkSecurityGroups/securityRules/write
+          ActivityStatusValue: Start
+          Caller: admin@contoso.example
+          CallerIpAddress: 198.51.100.9
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          ResourceGroup: rg-net
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net/providers/Microsoft.Network/networkSecurityGroups/nsg-app/securityRules/allow-rdp
+          CorrelationId: 11111111-1111-1111-1111-111111111111
+          Properties_d:
+            requestbody: '{"properties":{"protocol":"Tcp","sourceAddressPrefix":"*","destinationAddressPrefix":"*","destinationPortRange":"3389","access":"Allow","priority":100,"direction":"Inbound"}}'
+        - TimeGenerated: '2026-12-01T03:30:20Z'
+          OperationNameValue: Microsoft.Network/networkSecurityGroups/securityRules/write
+          ActivityStatusValue: Success
+          Caller: admin@contoso.example
+          CallerIpAddress: 198.51.100.9
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          ResourceGroup: rg-net
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net/providers/Microsoft.Network/networkSecurityGroups/nsg-app/securityRules/allow-rdp
+          CorrelationId: 11111111-1111-1111-1111-111111111111
+          Properties_d:
+            statusCode: OK
+  - name: Flow log deleted
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          OperationNameValue: Microsoft.Network/networkWatchers/flowLogs/delete
+          ActivityStatusValue: Success
+          Caller: admin@contoso.example
+          CallerIpAddress: 203.0.113.20
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          ResourceGroup: NetworkWatcherRG
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG/providers/Microsoft.Network/networkWatchers/NetworkWatcher_australiaeast/flowLogs/fl-vnet-prod
+          CorrelationId: 22222222-2222-2222-2222-222222222222
+          Properties_d:
+            statusCode: OK
+negative_cases:
+  - name: Network security group rule allowing HTTPS from the load balancer subnet
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          OperationNameValue: Microsoft.Network/networkSecurityGroups/securityRules/write
+          ActivityStatusValue: Start
+          Caller: admin@contoso.example
+          CallerIpAddress: 203.0.113.20
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          ResourceGroup: rg-net
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net/providers/Microsoft.Network/networkSecurityGroups/nsg-app/securityRules/allow-https
+          CorrelationId: 33333333-3333-3333-3333-333333333333
+          Properties_d:
+            requestbody: '{"properties":{"protocol":"Tcp","sourceAddressPrefix":"10.20.0.0/24","destinationAddressPrefix":"*","destinationPortRange":"443","access":"Allow","priority":110,"direction":"Inbound"}}'
+  - name: Deny-all rule added
+    tables:
+      AzureActivity:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          OperationNameValue: Microsoft.Network/networkSecurityGroups/securityRules/write
+          ActivityStatusValue: Start
+          Caller: admin@contoso.example
+          CallerIpAddress: 203.0.113.20
+          SubscriptionId: 00000000-0000-0000-0000-000000000000
+          ResourceGroup: rg-net
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net/providers/Microsoft.Network/networkSecurityGroups/nsg-app/securityRules/deny-all
+          CorrelationId: 44444444-4444-4444-4444-444444444444
+          Properties_d:
+            requestbody: '{"properties":{"protocol":"*","sourceAddressPrefix":"*","destinationAddressPrefix":"*","destinationPortRange":"*","access":"Deny","priority":4000,"direction":"Inbound"}}'

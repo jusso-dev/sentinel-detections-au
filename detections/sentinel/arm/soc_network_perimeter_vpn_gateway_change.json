@@ -1,0 +1,90 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4ee50964-a99d-5b86-a8f8-f87fa87a7619')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4ee50964-a99d-5b86-a8f8-f87fa87a7619')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure VPN or ExpressRoute Gateway Configuration Changed",
+        "description": "Detects changes to Azure VPN gateways, point-to-site and Virtual WAN VPN gateways, VPN server configurations, local network gateways, gateway connections and ExpressRoute circuit authorisations, and generation of VPN client packages. New point-to-site address pools, trusted root certificates, RADIUS or Entra ID authentication settings, site-to-site connections or circuit authorisations give lasting network access into Azure that does not depend on a user account staying enabled. Each operation is reported once with the start of the request body. If a threat intelligence feed writes to ThreatIntelIndicators, a matching caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), \", \") by IpKey = tolower(ObservableValue);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\", \"Success\", \"Succeeded\")\n| where OperationNameValue in~ (\n    \"Microsoft.Network/virtualNetworkGateways/write\",\n    \"Microsoft.Network/connections/write\",\n    \"Microsoft.Network/localNetworkGateways/write\",\n    \"Microsoft.Network/vpnGateways/write\",\n    \"Microsoft.Network/p2sVpnGateways/write\",\n    \"Microsoft.Network/vpnServerConfigurations/write\",\n    \"Microsoft.Network/expressRouteCircuits/authorizations/write\",\n    \"Microsoft.Network/virtualNetworkGateways/generatevpnclientpackage/action\",\n    \"Microsoft.Network/virtualNetworkGateways/generatevpnprofile/action\")\n// The request body is only logged on the Start event of a write, so merge events by CorrelationId.\n| extend Body = tostring(Properties_d.requestbody)\n| summarize\n    TimeGenerated = min(TimeGenerated),\n    Statuses = make_set(ActivityStatusValue, 5),\n    RequestBody = take_anyif(substring(Body, 0, 1500), isnotempty(Body))\n    by CorrelationId, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId, OperationNameValue\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, Statuses,\n    RequestBody, CorrelationId, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1133"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Operation": "OperationNameValue",
+          "SubscriptionId": "SubscriptionId",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

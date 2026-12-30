@@ -1,0 +1,96 @@
+id: cfc226b8-9a51-50cf-ae5b-f0f02093cb58
+name: Regular-Interval Outbound Connections From an Azure Host (Beaconing)
+description: Detects an Azure host connecting to the same internet address and port at very regular
+  intervals over the last day. The rule takes the start time of each aggregated flow record, measures the
+  gaps between them and reports pairs with at least 12 intervals, an average gap between 30 seconds and
+  two hours, and jitter (standard deviation divided by mean) under 0.2. Malware implants call home on a
+  timer like this. The rule works best with a 10 minute Traffic Analytics processing interval. If a
+  threat intelligence feed writes to ThreatIntelIndicators, a matching destination is added to
+  ThreatIntelMatch; the rule fires either way. Exclude update, monitoring and telemetry services that
+  poll on a schedule.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1071
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SrcIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: DestPublicIp
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: SrcHost
+custom_details:
+  DestPort: DestPort
+  Intervals: Intervals
+  MeanGapSeconds: MeanGapSec
+  Jitter: Jitter
+  TotalBytes: TotalBytes
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
+  NTANetAnalytics
+  | where TimeGenerated > ago(1d) and SubType == "FlowLog"
+  | where FlowType in ("ExternalPublic", "MaliciousFlow") and FlowDirection == "O" and FlowStatus == "A"
+  | extend PubList = split(DestPublicIps, " ")
+  | mv-expand PubEntry = PubList to typeof(string)
+  | extend RawPubIp = tostring(split(PubEntry, "|")[0])
+  | extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)
+  | where isnotempty(DestPublicIp)
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Starts = make_list(FlowStartTime, 1000),
+      TotalBytes = sum(BytesSrcToDest + BytesDestToSrc)
+      by SrcIp, SrcVm, DestPublicIp, DestPort
+  | where array_length(Starts) >= 12
+  | mv-apply Start = Starts to typeof(datetime) on (
+      order by Start asc
+      | extend Gap = datetime_diff('second', Start, prev(Start))
+      | where isnotnull(Gap) and Gap > 0
+      | summarize Intervals = count(), MeanGap = avg(Gap), StdGap = stdev(Gap)
+  )
+  | extend Jitter = round(StdGap / iff(MeanGap == 0, 1.0, MeanGap), 3)
+  | where Intervals >= 12 and Jitter < 0.2 and MeanGap between (30 .. 7200)
+  | extend IpKey = tolower(DestPublicIp), SrcHost = tostring(split(SrcVm, "/")[1]), MeanGapSec = round(MeanGap, 0)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, SrcIp, SrcHost, SrcVm, DestPublicIp, DestPort, Intervals, MeanGapSec, Jitter, TotalBytes, ThreatIntelMatch
+false_positives:
+  - Software update, licence, monitoring and telemetry agents that poll a fixed service on a schedule.
+  - Health checks and synthetic monitoring against third-party endpoints.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/ntanetanalytics
+  - https://attack.mitre.org/techniques/T1071/

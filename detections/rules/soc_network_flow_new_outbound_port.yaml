@@ -1,0 +1,106 @@
+id: e4a0f9d9-a9df-5c65-b224-2125b9d90251
+name: Azure Host Reaching the Internet on a Port It Has Not Used Before
+description: Detects an Azure host making allowed outbound internet connections on a destination port it
+  has not used in the previous fourteen days. Servers usually talk to the internet on a small, stable set
+  of ports, so a new one can be command and control, a reverse shell, a proxy or tunnel, or a mining pool.
+  KnownBad is true when the port is commonly used by mining pools, Tor, IRC, SOCKS proxies or remote
+  access tools. If a threat intelligence feed writes to ThreatIntelIndicators, destinations that match an
+  indicator are added to ThreatIntelMatch; the rule fires either way. Review results with KnownBad or a
+  threat intelligence match first.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1571
+  - T1071
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SrcIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryDestIP
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: SrcHost
+custom_details:
+  DestPort: DestPort
+  KnownBad: KnownBad
+  Protocol: L7Protocol
+  Flows: Flows
+  Destinations: DestList
+  Countries: CountryList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let SuspectPorts = dynamic([1080, 3333, 4443, 4444, 5555, 6666, 6667, 6697, 7777, 8333, 8443, 9001, 9030, 9050, 9150, 14433, 14444, 31337, 45700]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
+  let Baseline = NTANetAnalytics
+  | where TimeGenerated between (ago(14d) .. ago(1h)) and SubType == "FlowLog"
+  | where FlowType in ("ExternalPublic", "MaliciousFlow") and FlowDirection == "O" and FlowStatus == "A"
+  | distinct SrcIp, DestPort;
+  NTANetAnalytics
+  | where TimeGenerated > ago(1h) and SubType == "FlowLog"
+  | where FlowType in ("ExternalPublic", "MaliciousFlow") and FlowDirection == "O" and FlowStatus == "A"
+  | join kind=leftanti Baseline on SrcIp, DestPort
+  | extend PubList = split(DestPublicIps, " ")
+  | mv-expand PubEntry = PubList to typeof(string)
+  | extend RawPubIp = tostring(split(PubEntry, "|")[0])
+  | extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)
+  | extend IpKey = tolower(DestPublicIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Flows = sum(AllowedOutFlows),
+      Bytes = sum(BytesSrcToDest + BytesDestToSrc),
+      Dests = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 15),
+      Countries = make_set_if(Country, isnotempty(Country), 10),
+      TiDests = make_set_if(DestPublicIp, isnotempty(TiIds), 5),
+      TiHits = make_set_if(strcat(DestPublicIp, " (", TiIds, ")"), isnotempty(TiIds), 5)
+      by SrcIp, SrcVm, DestPort, L4Protocol, L7Protocol
+  | extend
+      KnownBad = DestPort in (SuspectPorts),
+      SrcHost = tostring(split(SrcVm, "/")[1]),
+      PrimaryDestIP = iff(array_length(TiDests) > 0, tostring(TiDests[0]), tostring(Dests[0])),
+      ThreatIntelMatch = strcat_array(TiHits, "; "),
+      DestList = strcat_array(Dests, ", "),
+      CountryList = strcat_array(Countries, ", ")
+  | project TimeGenerated, SrcIp, SrcHost, SrcVm, DestPort, L4Protocol, L7Protocol, KnownBad, Flows, Bytes, PrimaryDestIP,
+      DestList, CountryList, ThreatIntelMatch
+false_positives:
+  - New applications or updates that call a vendor service on a non-standard port.
+  - Hosts that were offline or newly built during the fourteen-day baseline.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/ntanetanalytics
+  - https://attack.mitre.org/techniques/T1571/
+  - https://attack.mitre.org/techniques/T1071/

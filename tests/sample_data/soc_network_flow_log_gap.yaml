@@ -1,0 +1,37 @@
+rule: detections/rules/soc_network_flow_log_gap.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Flow log silent for three and a half hours
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-11-30T12:00:00Z'
+          SubType: FlowLog
+          FlowLogResourceId: rg-net/NetworkWatcher_australiaeast/fl-vnet-prod
+          TargetResourceId: rg-net/vnet-prod
+          TargetResourceType: VirtualNetwork
+          SrcSubscription: 00000000-0000-0000-0000-000000000000
+        - TimeGenerated: '2026-12-01T00:30:00Z'
+          SubType: FlowLog
+          FlowLogResourceId: rg-net/NetworkWatcher_australiaeast/fl-vnet-prod
+          TargetResourceId: rg-net/vnet-prod
+          TargetResourceType: VirtualNetwork
+          SrcSubscription: 00000000-0000-0000-0000-000000000000
+negative_cases:
+  - name: Flow log still sending
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          SubType: FlowLog
+          FlowLogResourceId: rg-net/NetworkWatcher_australiaeast/fl-vnet-prod
+          TargetResourceId: rg-net/vnet-prod
+          TargetResourceType: VirtualNetwork
+          SrcSubscription: 00000000-0000-0000-0000-000000000000
+  - name: Gap already reported in an earlier hour
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-11-30T20:00:00Z'
+          SubType: FlowLog
+          FlowLogResourceId: rg-net/NetworkWatcher_australiaeast/fl-vnet-prod
+          TargetResourceId: rg-net/vnet-prod
+          TargetResourceType: VirtualNetwork
+          SrcSubscription: 00000000-0000-0000-0000-000000000000

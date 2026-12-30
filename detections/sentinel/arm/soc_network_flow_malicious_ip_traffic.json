@@ -1,0 +1,104 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/937e2084-d9d6-5799-8f2f-bdbf5059b411')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/937e2084-d9d6-5799-8f2f-bdbf5059b411')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Network Traffic With an Address Traffic Analytics Flags as Malicious",
+        "description": "Detects virtual network flows that Traffic Analytics classifies as MaliciousFlow, meaning one side of the flow is a public address that Microsoft threat intelligence reports as malicious. Results are grouped by public address with the threat type, the internal addresses and virtual machines involved, and how many flows were allowed. Allowed flows deserve urgent review because traffic reached or left a workload; flows the network security group denied are lower priority and mostly show the control working. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator for the address or its domain is added to ThreatIntelMatch; the rule fires either way. To alert only on allowed traffic, add a filter on AllowedFlows greater than zero. Related rule Device Connected to a Known Malicious Address covers the same risk from Defender for Endpoint data. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"domain-name:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize TiIds = strcat_array(make_set(Id, 3), \", \") by TiKey = tolower(ObservableValue);\nlet Malicious = NTAIpDetails\n| where TimeGenerated > ago(1d) and SubType == \"FlowLog\" and FlowType == \"MaliciousFlow\"\n| summarize arg_max(TimeGenerated, ThreatType, ThreatDescription, DnsDomain, Location) by Ip\n| project PublicIp = Ip, ThreatType, ThreatDescription, DnsDomain, Location;\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType == \"MaliciousFlow\"\n// The public side is the source for inbound flows and the destination for outbound flows.\n| extend PubList = split(iff(FlowDirection == \"I\", SrcPublicIps, DestPublicIps), \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend RawPubIp = tostring(split(PubEntry, \"|\")[0])\n| extend PublicIp = iff(isnotempty(RawPubIp), RawPubIp, iff(FlowDirection == \"I\", SrcIp, DestIp))\n| extend InternalIp = iff(FlowDirection == \"I\", DestIp, SrcIp), Vm = iff(FlowDirection == \"I\", DestVm, SrcVm)\n| where isnotempty(PublicIp)\n| lookup kind=leftouter Malicious on PublicIp\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Flows = sum(AllowedInFlows + AllowedOutFlows + DeniedInFlows + DeniedOutFlows),\n    AllowedFlows = sum(AllowedInFlows + AllowedOutFlows),\n    BytesOut = sum(BytesSrcToDest),\n    BytesIn = sum(BytesDestToSrc),\n    Ports = make_set(tostring(DestPort), 20),\n    Directions = make_set(FlowDirection, 2),\n    NsgRules = make_set(AclRule, 10),\n    InternalIps = make_set_if(InternalIp, isnotempty(InternalIp), 10),\n    Vms = make_set_if(Vm, isnotempty(Vm), 10)\n    by PublicIp, ThreatType, ThreatDescription, DnsDomain, Country = Location\n| extend IpKey = tolower(PublicIp), DomainKey = tolower(DnsDomain)\n| lookup kind=leftouter (Indicators | project IpKey = TiKey, IpTi = TiIds) on IpKey\n| lookup kind=leftouter (Indicators | project DomainKey = TiKey, DomainTi = TiIds) on DomainKey\n| extend ThreatIntelMatch = strcat_array(pack_array(\n    iff(isnotempty(IpTi), strcat(PublicIp, \" (\", IpTi, \")\"), \"\"),\n    iff(isnotempty(DomainTi), strcat(DnsDomain, \" (\", DomainTi, \")\"), \"\")), \" \")\n| extend ThreatIntelMatch = trim(\" \", ThreatIntelMatch)\n| extend\n    PrimaryInternalIP = tostring(InternalIps[0]),\n    PrimaryHost = tostring(split(tostring(Vms[0]), \"/\")[1]),\n    PortList = strcat_array(Ports, \", \"),\n    DirectionList = strcat_array(Directions, \", \"),\n    VmList = strcat_array(Vms, \", \")\n| project TimeGenerated, PublicIp, ThreatType, ThreatDescription, DnsDomain, Country, Flows, AllowedFlows, BytesOut, BytesIn,\n    PortList, DirectionList, NsgRules, PrimaryInternalIP, InternalIps, PrimaryHost, VmList, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1071",
+          "T1133"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "ThreatType": "ThreatType",
+          "AllowedFlows": "AllowedFlows",
+          "Flows": "Flows",
+          "Ports": "PortList",
+          "Directions": "DirectionList",
+          "VirtualMachines": "VmList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PublicIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryInternalIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "PrimaryHost"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "DnsDomain"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,13 +1,22 @@
 id: fd10f2b9-5164-52fb-bf09-718d7b3f27e1
 name: Possible DNS Tunnelling
-description: 'Detects a client making many long and unique DNS queries, a sign of data being carried in
-  DNS. ISM controls: ISM-0580, ISM-1405.'
+description: 'Detects a client sending many unique, long subdomain lookups under one parent domain, or
+  a large number of TXT, NULL, CNAME or MX lookups, which is how data and command and control traffic
+  are carried inside DNS. The rule reads DNS server logs normalised to ASimDnsActivityLogs and Azure Firewall
+  DNS proxy logs (AZFWDnsQuery), so it works with either source. It fires when one client looks up 100
+  or more unique subdomains of one parent domain with an average subdomain length of 25 characters or
+  more, or 200 or more TXT, NULL, CNAME or MX lookups across 50 or more unique subdomains. Grouping by
+  parent domain keeps content delivery and telemetry services with long host names from adding up across
+  domains. Parent domains under two-letter country code zones such as com.au keep three labels. Reverse
+  lookups and Microsoft domains are ignored. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching parent domain is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1228, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -16,28 +25,65 @@ tactics:
 relevantTechniques:
 - T1071.004
 - T1048
-query: 'ASimDnsActivityLogs
-
-  | where strlen(DnsQuery) >= 60
-
-  | where not(DnsQuery endswith ".in-addr.arpa" or DnsQuery endswith ".ip6.arpa" or DnsQuery endswith
-  ".microsoft.com" or DnsQuery endswith ".windows.net")
-
-  | summarize Queries = dcount(DnsQuery), Samples = make_set(DnsQuery, 10), LastSeen = max(TimeGenerated)
-  by SrcIpAddr
-
-  | where Queries >= 200
-
-  | project TimeGenerated = LastSeen, ClientIP = SrcIpAddr, Queries, Samples
-
-  '
-version: 1.0.0
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"domain-name:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked,\
+  \ IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n| where isnull(ValidUntil)\
+  \ or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), \", \") by DomainKey\
+  \ = tolower(ObservableValue);\n// Second-level labels used under two-letter country code zones, such\
+  \ as com.au and gov.au.\nlet SecondLevel = dynamic([\"ac\", \"asn\", \"co\", \"com\", \"edu\", \"gov\"\
+  , \"id\", \"net\", \"org\"]);\nunion isfuzzy=true\n    (ASimDnsActivityLogs\n    | where TimeGenerated\
+  \ > ago(1h)\n    | project TimeGenerated, ClientIP = SrcIpAddr, QueryName = DnsQuery, QueryType = DnsQueryTypeName,\n\
+  \        ResponseCode = EventResultDetails, LogSource = \"DNS server\", ResourceId = _ResourceId),\n\
+  \    (AZFWDnsQuery\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, ClientIP = SourceIp,\
+  \ QueryName, QueryType, ResponseCode,\n        LogSource = \"Azure Firewall DNS proxy\", ResourceId\
+  \ = _ResourceId)\n| extend QueryName = tolower(trim_end(@\"\\.\", QueryName))\n| where not(QueryName\
+  \ endswith \".in-addr.arpa\" or QueryName endswith \".ip6.arpa\" or QueryName endswith \".microsoft.com\"\
+  \ or QueryName endswith \".windows.net\")\n| extend Labels = split(QueryName, \".\")\n| extend LabelCount\
+  \ = array_length(Labels)\n| where LabelCount >= 3\n| extend CountryZone = LabelCount >= 4 and tostring(Labels[LabelCount\
+  \ - 2]) in (SecondLevel) and strlen(tostring(Labels[LabelCount - 1])) == 2\n| extend ParentDomain =\
+  \ strcat_array(array_slice(Labels, iff(CountryZone, LabelCount - 3, LabelCount - 2), LabelCount - 1),\
+  \ \".\")\n| where strlen(QueryName) > strlen(ParentDomain) + 1\n| extend Sub = substring(QueryName,\
+  \ 0, strlen(QueryName) - strlen(ParentDomain) - 1)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n\
+  \    Queries = count(),\n    UniqueSubdomains = dcount(Sub),\n    AvgSubLen = round(avg(strlen(Sub)),\
+  \ 1),\n    MaxSubLen = max(strlen(Sub)),\n    TxtOrNull = countif(QueryType in~ (\"TXT\", \"NULL\",\
+  \ \"CNAME\", \"MX\")),\n    NxDomain = countif(ResponseCode =~ \"NXDOMAIN\"),\n    Samples = make_set(QueryName,\
+  \ 5),\n    LogSources = make_set(LogSource, 2),\n    Firewall = take_anyif(ResourceId, LogSource ==\
+  \ \"Azure Firewall DNS proxy\")\n    by ClientIP, ParentDomain\n| where (UniqueSubdomains >= 100 and\
+  \ AvgSubLen >= 25) or (TxtOrNull >= 200 and UniqueSubdomains >= 50)\n| extend DomainKey = ParentDomain,\
+  \ LogSourceList = strcat_array(LogSources, \", \")\n| lookup kind=leftouter Indicators on DomainKey\n\
+  | project TimeGenerated, ClientIP, ParentDomain, Queries, UniqueSubdomains, AvgSubLen, MaxSubLen, TxtOrNull,\
+  \ NxDomain, Samples,\n    LogSourceList, Firewall, ThreatIntelMatch\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: ASimDnsActivityLogs
   dataTypes:
   - ASimDnsActivityLogs
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWDnsQuery
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
 entityMappings:
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: ClientIP
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: ParentDomain
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  Queries: Queries
+  UniqueSubdomains: UniqueSubdomains
+  AvgSubdomainLength: AvgSubLen
+  TxtNullCnameMx: TxtOrNull
+  NxDomain: NxDomain
+  LogSources: LogSourceList
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
