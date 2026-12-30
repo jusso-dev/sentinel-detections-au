@@ -36,8 +36,10 @@ entity_mappings:
 query: |
   AzureDiagnostics
   | where Category in~ ("FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
-  | where action_s in~ ("Block", "Log", "AnomalyScoring", "Redirect")
-  | summarize Rules = dcount(ruleName_s), Requests = dcount(trackingReference_s), NotBlocked = dcountif(trackingReference_s, action_s !in~ ("Block", "Redirect")), RuleNames = make_set(ruleName_s, 15), Uris = make_set(requestUri_s, 25), PolicyModes = make_set(policyMode_s, 5), LastSeen = max(TimeGenerated) by ClientIp = clientIP_s, Hostname = host_s
+  | where action_s in~ ("Block", "Log", "AnomalyScoring", "LogAndScore", "Redirect")
+  | summarize BlockActions = countif(action_s in~ ("Block", "Redirect")), MatchedRules = make_set(ruleName_s, 50), RequestUri = take_any(requestUri_s), PolicyMode = take_any(policyMode_s), LastSeen = max(TimeGenerated) by ClientIp = clientIP_s, Hostname = host_s, TrackingReference = trackingReference_s
+  | mv-expand RuleName = MatchedRules to typeof(string)
+  | summarize Rules = dcount(RuleName), Requests = dcount(TrackingReference), NotBlocked = dcountif(TrackingReference, BlockActions == 0), RuleNames = make_set(RuleName, 15), Uris = make_set(RequestUri, 25), PolicyModes = make_set(PolicyMode, 5), LastSeen = max(LastSeen) by ClientIp, Hostname
   | where Rules >= 5 and Requests >= 20
   | project TimeGenerated = LastSeen, ClientIp, Hostname, Rules, Requests, NotBlocked, PolicyModes, RuleNames, Uris
 false_positives:

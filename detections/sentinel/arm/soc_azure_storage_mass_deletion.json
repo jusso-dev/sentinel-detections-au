@@ -21,7 +21,7 @@
         "description": "Detects one address deleting fifty or more distinct blobs or containers from an Azure Storage account within an hour. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "High",
         "enabled": false,
-        "query": "StorageBlobLogs\n| where OperationName in (\"DeleteBlob\", \"DeleteContainer\")\n| where StatusCode in (\"200\", \"202\")\n| summarize DeletedItems = dcount(Uri), SampleUris = make_set(Uri, 25), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress, AuthenticationType, UserAgentHeader\n| where DeletedItems >= 50\n| project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, AuthenticationType, UserAgentHeader, DeletedItems, SampleUris",
+        "query": "StorageBlobLogs\n| where OperationName in (\"DeleteBlob\", \"DeleteContainer\")\n| where StatusCode in (\"200\", \"202\")\n| extend NormalizedIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress)\n| summarize DeletedItems = dcount(Uri), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader, 5), SampleUris = make_set(Uri, 25), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress = NormalizedIp\n| where DeletedItems >= 50\n| project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, AuthTypes, UserAgents, DeletedItems, SampleUris",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

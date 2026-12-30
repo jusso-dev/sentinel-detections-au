@@ -1,9 +1,19 @@
 rule: detections/rules/soc_azure_storage_public_access_enabled.yaml
 table: AzureActivity
 positive_cases:
-  - name: Storage account updated with public blob access enabled
+  - name: Start record carries requestbody and Succeeded record carries escaped responseBody
     rows:
       - TimeGenerated: '2026-12-01T03:35:00Z'
+        OperationNameValue: Microsoft.Storage/storageAccounts/write
+        ActivityStatusValue: Start
+        Caller: admin@example.com.au
+        CallerIpAddress: 198.51.100.55
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-data
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+        CorrelationId: 00000000-0000-0000-0000-000000000050
+        Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
+      - TimeGenerated: '2026-12-01T03:35:02Z'
         OperationNameValue: Microsoft.Storage/storageAccounts/write
         ActivityStatusValue: Succeeded
         Caller: admin@example.com.au
@@ -12,8 +22,8 @@ positive_cases:
         ResourceGroup: rg-data
         ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
         CorrelationId: 00000000-0000-0000-0000-000000000050
-        Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
-  - name: Storage network ruleset set to default Allow
+        Properties: '{"responseBody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
+  - name: Succeeded record alone with escaped responseBody setting firewall defaultAction to Allow
     rows:
       - TimeGenerated: '2026-12-01T03:36:00Z'
         OperationNameValue: Microsoft.Storage/storageAccounts/networkRuleSets/write
@@ -24,7 +34,7 @@ positive_cases:
         ResourceGroup: rg-data
         ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
         CorrelationId: 00000000-0000-0000-0000-000000000051
-        Properties: '{"requestbody":"{\"networkAcls\":{\"defaultAction\":\"Allow\"}}"}'
+        Properties: '{"responseBody":"{\"properties\":{\"networkAcls\":{\"defaultAction\":\"Allow\"}}}"}'
 negative_cases:
   - name: Storage account hardened with public access disabled and firewall set to Deny
     rows:
@@ -37,4 +47,26 @@ negative_cases:
         ResourceGroup: rg-data
         ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
         CorrelationId: 00000000-0000-0000-0000-000000000052
-        Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":false,\"networkAcls\":{\"defaultAction\":\"Deny\"}}}"}'
+        Properties: '{"responseBody":"{\"properties\":{\"allowBlobPublicAccess\":false,\"networkAcls\":{\"defaultAction\":\"Deny\"}}}"}'
+  - name: Attempt to enable public access failed
+    rows:
+      - TimeGenerated: '2026-12-01T03:35:00Z'
+        OperationNameValue: Microsoft.Storage/storageAccounts/write
+        ActivityStatusValue: Start
+        Caller: user@example.com.au
+        CallerIpAddress: 198.51.100.56
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-data
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+        CorrelationId: 00000000-0000-0000-0000-000000000053
+        Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
+      - TimeGenerated: '2026-12-01T03:35:02Z'
+        OperationNameValue: Microsoft.Storage/storageAccounts/write
+        ActivityStatusValue: Failed
+        Caller: user@example.com.au
+        CallerIpAddress: 198.51.100.56
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        ResourceGroup: rg-data
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+        CorrelationId: 00000000-0000-0000-0000-000000000053
+        Properties: '{}'

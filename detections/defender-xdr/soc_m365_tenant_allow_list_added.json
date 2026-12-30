@@ -5,7 +5,7 @@
   "description": "Detects entries added to the Microsoft Defender for Office 365 Tenant Allow/Block List to allow domains, senders, URLs, files or spoofed senders. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
   "status": "disabled",
   "queryCondition": {
-    "queryText": "CloudAppEvents\n| where ActionType in (\"New-TenantAllowBlockListItems\", \"New-TenantAllowBlockListSpoofItems\")\n| extend Details = tostring(RawEventData)\n| where Details has \"Allow\" or ActionType == \"New-TenantAllowBlockListSpoofItems\"\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details"
+    "queryText": "CloudAppEvents\n| where ActionType in (\"New-TenantAllowBlockListItems\", \"New-TenantAllowBlockListSpoofItems\")\n| extend Details = tostring(RawEventData)\n| where Details matches regex \"(?i)\\\"(?:Action|Value)\\\"\\\\s*:\\\\s*\\\"Allow\\\"\" or Details matches regex \"(?i)\\\"Name\\\"\\\\s*:\\\\s*\\\"Allow\\\"\\\\s*,\\\\s*\\\"Value\\\"\\\\s*:\\\\s*\\\"?true\\\"?\" or Details matches regex \"(?i)\\\"Value\\\"\\\\s*:\\\\s*\\\"?true\\\"?\\\\s*,\\\\s*\\\"Name\\\"\\\\s*:\\\\s*\\\"Allow\\\"\"\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details"
   },
   "schedule": {
     "frequency": "PT1H"

@@ -20,13 +20,18 @@ query: 'StorageBlobLogs
 
   | where StatusCode in ("200", "202")
 
-  | summarize DeletedItems = dcount(Uri), SampleUris = make_set(Uri, 25), LastSeen = max(TimeGenerated)
-  by StorageAccount = AccountName, CallerIpAddress, AuthenticationType, UserAgentHeader
+  | extend NormalizedIp = case(CallerIpAddress startswith "[", extract("^\\[([^\\]]+)\\]", 1, CallerIpAddress),
+  CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):",
+  1, CallerIpAddress), CallerIpAddress)
+
+  | summarize DeletedItems = dcount(Uri), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader,
+  5), SampleUris = make_set(Uri, 25), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress
+  = NormalizedIp
 
   | where DeletedItems >= 50
 
-  | project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, AuthenticationType, UserAgentHeader,
-  DeletedItems, SampleUris
+  | project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, AuthTypes, UserAgents, DeletedItems,
+  SampleUris
 
   '
 version: 1.0.0

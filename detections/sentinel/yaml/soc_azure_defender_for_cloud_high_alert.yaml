@@ -18,13 +18,13 @@ relevantTechniques:
 - T1078.004
 query: 'SecurityAlert
 
-  | where ProductName in~ ("Azure Security Center", "Microsoft Defender for Cloud") or ProviderName in~
-  ("ASI Scheduled Alerts", "Microsoft Defender for Cloud")
-
-  | where AlertSeverity =~ "High" and Status !in~ ("Dismissed", "Resolved")
+  | where ProductName in~ ("Azure Security Center", "Microsoft Defender for Cloud") or ProviderName =~
+  "Microsoft Defender for Cloud"
 
   | summarize arg_max(TimeGenerated, DisplayName, AlertName, AlertSeverity, Status, ProductName, ProductComponentName,
   CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink) by SystemAlertId
+
+  | where AlertSeverity =~ "High" and Status !in~ ("Dismissed", "Resolved")
 
   | project TimeGenerated, SystemAlertId, DisplayName, AlertName, AlertSeverity, Status, ProductName,
   ProductComponentName, CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink

@@ -21,17 +21,35 @@ query: 'AzureActivity
   | where OperationNameValue in~ ("Microsoft.Storage/storageAccounts/write", "Microsoft.Storage/storageAccounts/blobServices/containers/write",
   "Microsoft.Storage/storageAccounts/networkRuleSets/write")
 
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
+  | extend Details = todynamic(Properties)
 
-  | extend RequestBody = tostring(parse_json(Properties).requestbody), PropsText = tostring(Properties)
+  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody),
+  tostring(Details.responsebody))
 
-  | extend SearchText = iff(isnotempty(RequestBody), RequestBody, PropsText)
+  | extend ParsedBody = todynamic(RawBody)
 
-  | where SearchText matches regex "(?i)\"allowBlobPublicAccess\"\\s*:\\s*true" or SearchText matches
-  regex "(?i)\"publicAccess\"\\s*:\\s*\"(?:Blob|Container)\"" or SearchText matches regex "(?i)\"defaultAction\"\\s*:\\s*\"Allow\""
+  | extend BodyProps = todynamic(coalesce(tostring(ParsedBody.properties), tostring(ParsedBody.Properties)))
 
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
-  ResourceId, CorrelationId
+  | extend NetworkAcls = todynamic(coalesce(tostring(BodyProps.networkAcls), tostring(ParsedBody.networkAcls)))
+
+  | extend PublicBlobAccess = tostring(BodyProps.allowBlobPublicAccess), ContainerPublicAccess = tostring(BodyProps.publicAccess),
+  DefaultNetworkAction = tostring(NetworkAcls.defaultAction), Succeeded = ActivityStatusValue in~ ("Success",
+  "Succeeded")
+
+  | summarize CompletedAt = maxif(TimeGenerated, Succeeded), SucceededCount = countif(Succeeded), OperationNameValue
+  = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress,
+  isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup),
+  PublicBlobAccess = take_anyif(PublicBlobAccess, isnotempty(PublicBlobAccess)), ContainerPublicAccess
+  = take_anyif(ContainerPublicAccess, isnotempty(ContainerPublicAccess)), DefaultNetworkAction = take_anyif(DefaultNetworkAction,
+  isnotempty(DefaultNetworkAction)) by CorrelationId, ResourceId
+
+  | where SucceededCount > 0
+
+  | where PublicBlobAccess =~ "true" or ContainerPublicAccess in~ ("Blob", "Container") or DefaultNetworkAction
+  =~ "Allow"
+
+  | project TimeGenerated = CompletedAt, OperationNameValue, Caller, CallerIpAddress, SubscriptionId,
+  ResourceGroup, ResourceId, CorrelationId, PublicBlobAccess, ContainerPublicAccess, DefaultNetworkAction
 
   '
 version: 1.0.0

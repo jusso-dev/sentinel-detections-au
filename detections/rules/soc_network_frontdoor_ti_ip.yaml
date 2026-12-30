@@ -48,8 +48,8 @@ query: |
   AzureDiagnostics
   | where TimeGenerated >= ago(1h)
   | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
-  | where toint(httpStatusCode_s) >= 200 and toint(httpStatusCode_s) < 400 and isnotempty(clientIP_s)
-  | extend ClientIp = tolower(clientIP_s)
+  | where toint(httpStatusCode_s) >= 200 and toint(httpStatusCode_s) < 400 and isnotempty(clientIp_s)
+  | extend ClientIp = tolower(clientIp_s)
   | join kind=inner Indicators on ClientIp
   | summarize Requests = count(), StatusCodes = make_set(httpStatusCode_s, 10), Uris = make_set(requestUri_s, 20), UserAgents = make_set(userAgent_s, 5), Confidence = max(Confidence), IndicatorIds = take_any(IndicatorIds), LastSeen = max(TimeGenerated) by ClientIp, BackendHostname = backendHostname_s
   | project TimeGenerated = LastSeen, ClientIp, BackendHostname, Requests, StatusCodes, Uris, UserAgents, Confidence, IndicatorIds

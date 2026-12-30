@@ -43,7 +43,7 @@ query: |
   CloudAppEvents
   | where ActionType in ("New-TenantAllowBlockListItems", "New-TenantAllowBlockListSpoofItems")
   | extend Details = tostring(RawEventData)
-  | where Details has "Allow" or ActionType == "New-TenantAllowBlockListSpoofItems"
+  | where Details matches regex "(?i)\"(?:Action|Value)\"\\s*:\\s*\"Allow\"" or Details matches regex "(?i)\"Name\"\\s*:\\s*\"Allow\"\\s*,\\s*\"Value\"\\s*:\\s*\"?true\"?" or Details matches regex "(?i)\"Value\"\\s*:\\s*\"?true\"?\\s*,\\s*\"Name\"\\s*:\\s*\"Allow\""
   | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
 false_positives:
   - Approved temporary allow entries for false-positive submissions or authorised phishing

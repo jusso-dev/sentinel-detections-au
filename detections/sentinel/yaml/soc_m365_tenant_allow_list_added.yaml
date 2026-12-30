@@ -20,7 +20,8 @@ query: 'CloudAppEvents
 
   | extend Details = tostring(RawEventData)
 
-  | where Details has "Allow" or ActionType == "New-TenantAllowBlockListSpoofItems"
+  | where Details matches regex "(?i)\"(?:Action|Value)\"\\s*:\\s*\"Allow\"" or Details matches regex
+  "(?i)\"Name\"\\s*:\\s*\"Allow\"\\s*,\\s*\"Value\"\\s*:\\s*\"?true\"?" or Details matches regex "(?i)\"Value\"\\s*:\\s*\"?true\"?\\s*,\\s*\"Name\"\\s*:\\s*\"Allow\""
 
   | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress,
   CountryCode, ObjectName, Details

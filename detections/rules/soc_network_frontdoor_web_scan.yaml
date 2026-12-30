@@ -34,10 +34,11 @@ entity_mappings:
 query: |
   AzureDiagnostics
   | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
-  | where toint(httpStatusCode_s) in (401, 403, 404) and isnotempty(clientIP_s)
-  | summarize ErrorRequests = count(), DistinctUris = dcount(requestUri_s), StatusCodes = make_set(httpStatusCode_s, 10), SampleUris = make_set(requestUri_s, 25), UserAgents = make_set(userAgent_s, 5), LastSeen = max(TimeGenerated) by ClientIp = clientIP_s, BackendHostname = backendHostname_s
-  | where ErrorRequests >= 50 and DistinctUris >= 30
-  | project TimeGenerated = LastSeen, ClientIp, BackendHostname, ErrorRequests, DistinctUris, StatusCodes, UserAgents, SampleUris
+  | where toint(httpStatusCode_s) in (401, 403, 404) and isnotempty(clientIp_s)
+  | extend RequestPath = extract("^(?:https?://[^/?]+)?([^?]*)", 1, requestUri_s)
+  | summarize ErrorRequests = count(), DistinctPaths = dcount(RequestPath), StatusCodes = make_set(httpStatusCode_s, 10), SampleUris = make_set(requestUri_s, 25), UserAgents = make_set(userAgent_s, 5), LastSeen = max(TimeGenerated) by ClientIp = clientIp_s, BackendHostname = backendHostname_s
+  | where ErrorRequests >= 50 and DistinctPaths >= 30
+  | project TimeGenerated = LastSeen, ClientIp, BackendHostname, ErrorRequests, DistinctPaths, StatusCodes, UserAgents, SampleUris
 false_positives:
   - Approved vulnerability scanners, web crawlers and broken application deployments.
 references:

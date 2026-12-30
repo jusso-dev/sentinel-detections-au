@@ -21,7 +21,7 @@
         "description": "Detects active high-severity alerts raised by Microsoft Defender for Cloud across Azure resources such as storage, Key Vault, App Service, SQL, Kubernetes and virtual machines. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": true,
-        "query": "SecurityAlert\n| where ProductName in~ (\"Azure Security Center\", \"Microsoft Defender for Cloud\") or ProviderName in~ (\"ASI Scheduled Alerts\", \"Microsoft Defender for Cloud\")\n| where AlertSeverity =~ \"High\" and Status !in~ (\"Dismissed\", \"Resolved\")\n| summarize arg_max(TimeGenerated, DisplayName, AlertName, AlertSeverity, Status, ProductName, ProductComponentName, CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink) by SystemAlertId\n| project TimeGenerated, SystemAlertId, DisplayName, AlertName, AlertSeverity, Status, ProductName, ProductComponentName, CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink",
+        "query": "SecurityAlert\n| where ProductName in~ (\"Azure Security Center\", \"Microsoft Defender for Cloud\") or ProviderName =~ \"Microsoft Defender for Cloud\"\n| summarize arg_max(TimeGenerated, DisplayName, AlertName, AlertSeverity, Status, ProductName, ProductComponentName, CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink) by SystemAlertId\n| where AlertSeverity =~ \"High\" and Status !in~ (\"Dismissed\", \"Resolved\")\n| project TimeGenerated, SystemAlertId, DisplayName, AlertName, AlertSeverity, Status, ProductName, ProductComponentName, CompromisedEntity, ResourceId, Tactics, Techniques, AlertLink",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
