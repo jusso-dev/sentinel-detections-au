@@ -14,9 +14,9 @@ hunting queries via `python -m pipeline.coverage`.
 | --- | ---: |
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 9 |
-| Canonical detection rules (Sentinel and/or Defender XDR) | 202 |
+| Canonical detection rules (Sentinel and/or Defender XDR) | 213 |
 | Threat hunting queries | 15 |
-| Unique MITRE ATT&CK Enterprise techniques covered | 131 |
+| Unique MITRE ATT&CK Enterprise techniques covered | 136 |
 | Unique ASD ISM controls referenced | 10 |
 
 ## MITRE ATT&CK Navigator layer
@@ -29,14 +29,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 217 |
+| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 228 |
 | `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 46 |
-| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 70 |
-| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 217 |
-| `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 28 |
+| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 80 |
+| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 228 |
+| `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 29 |
 | `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 9 |
 | `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 7 |
-| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 34 |
+| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 35 |
 | `ISM-1683` | Guidelines for System Access | Central logging of multi-factor authentication events | 2 |
 | `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 13 |
 
@@ -63,7 +63,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Suspicious Scheduled Task Creation Invoking Script Engine](../detections/rules/lotl_schtasks_suspicious_persistence.yaml) (`T1053.005`)
 - **Detection:** [Volume Shadow Copy Deletion via Native Utilities](../detections/rules/lotl_vssadmin_shadow_delete.yaml) (`T1490`)
 - **Detection:** [Remote Process Creation via WMIC](../detections/rules/lotl_wmic_remote_process_create.yaml) (`T1047`)
-- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002`)
+- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002, T1564.008`)
 - **Detection:** [High-Risk Cloud Sign-In Without Phishing-Resistant MFA](../detections/rules/phishing_signin_token_anomaly.yaml) (`T1078.004, T1528`)
 - **Detection:** [Kubernetes Cluster Administrator Credentials Requested](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609`)
 - **Detection:** [Cluster Administrator Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
@@ -101,11 +101,16 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Impersonation or Spoofed Email Delivered](../detections/rules/soc_email_impersonation_delivered.yaml) (`T1684.001, T1684.002, T1566`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
 - **Detection:** [Mailbox Sending an Unusual Volume of External Email](../detections/rules/soc_email_outbound_burst.yaml) (`T1534`)
+- **Detection:** [Phishing Link Click Followed by a Sign-In From a New Network](../detections/rules/soc_email_phish_click_new_network_signin.yaml) (`T1566.002, T1557, T1539`)
 - **Detection:** [Phishing or Malware Email Delivered to an Inbox](../detections/rules/soc_email_phish_delivered.yaml) (`T1566.002, T1566.001`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
+- **Detection:** [QR Code Phishing Delivered to Several Users](../detections/rules/soc_email_qr_code_phish_campaign.yaml) (`T1566.002`)
 - **Detection:** [Quarantined Email or File Released in Defender for Office 365](../detections/rules/soc_email_quarantine_released.yaml) (`T1685, T1566`)
 - **Detection:** [Risky Attachment Type Delivered From an External Sender](../detections/rules/soc_email_risky_attachment_delivered.yaml) (`T1566.001`)
+- **Detection:** [Mailbox Sending Far More Mail Than Its Own Baseline](../detections/rules/soc_email_send_burst_baseline.yaml) (`T1534`)
 - **Detection:** [External Teams Message Posing as the Help Desk](../detections/rules/soc_email_teams_external_helpdesk.yaml) (`T1566.003, T1684.001`)
+- **Detection:** [External Teams Contact Followed by a Remote Access Tool](../detections/rules/soc_email_teams_external_then_remote_tool.yaml) (`T1566.003, T1219`)
+- **Detection:** [First Teams Chat Activity Involving a Guest Account](../detections/rules/soc_email_teams_guest_first_contact.yaml) (`T1566.003`)
 - **Detection:** [Malicious Email Could Not Be Removed After Delivery](../detections/rules/soc_email_zap_failed.yaml) (`T1566`)
 - **Detection:** [Accessibility Tool Replaced With a Debugger](../detections/rules/soc_endpoint_accessibility_hijack.yaml) (`T1546.008, T1546.012`)
 - **Detection:** [High-Risk Attack Surface Reduction Rule Triggered](../detections/rules/soc_endpoint_asr_high_risk_trigger.yaml) (`T1059, T1204`)
@@ -201,19 +206,25 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Service Principal Signed In From a New Country](../detections/rules/soc_identity_spn_new_country.yaml) (`T1078.004`)
 - **Detection:** [Temporary Access Pass Created for a User](../detections/rules/soc_identity_temporary_access_pass.yaml) (`T1556.006`)
 - **Detection:** [Session Token Theft or Adversary-in-the-Middle Risk Detected](../detections/rules/soc_identity_token_theft_risk.yaml) (`T1539, T1557`)
-- **Detection:** [Many Anonymous Sharing Links Created](../detections/rules/soc_m365_anonymous_links.yaml) (`T1567`)
+- **Detection:** [Burst of Anonymous Links or External Sharing in SharePoint or OneDrive](../detections/rules/soc_m365_anonymous_links.yaml) (`T1567`)
 - **Detection:** [Microsoft 365 Audit Logging Disabled](../detections/rules/soc_m365_audit_disabled.yaml) (`T1685.002`)
-- **Detection:** [eDiscovery Search Started or Exported](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213`)
+- **Detection:** [SharePoint or OneDrive Download Spike Against the User's Own Baseline](../detections/rules/soc_m365_download_spike_baseline.yaml) (`T1213.002, T1530, T1567`)
+- **Detection:** [eDiscovery Search, Case or Export Activity](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213, T1119`)
 - **Detection:** [Email Threat Protection Policy Removed or Disabled](../detections/rules/soc_m365_email_protection_weakened.yaml) (`T1685`)
+- **Detection:** [Intune Approval Policy, Administrator Role or Security Policy Changed](../detections/rules/soc_m365_intune_guardrail_removed.yaml) (`T1484, T1098`)
+- **Detection:** [Several Intune Devices Wiped, Retired or Deleted by One Administrator](../detections/rules/soc_m365_intune_mass_device_wipe.yaml) (`T1561, T1485`)
+- **Detection:** [Intune Script, Remediation or App Pushed by an Identity New to It](../detections/rules/soc_m365_intune_script_new_admin.yaml) (`T1072, T1059.001`)
 - **Detection:** [Application Reading Many Mailboxes](../detections/rules/soc_m365_mail_items_accessed_app.yaml) (`T1114.002`)
-- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002`)
+- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002, T1114.002`)
 - **Detection:** [Malware Detected in SharePoint, OneDrive or Teams](../detections/rules/soc_m365_malware_file_uploaded.yaml) (`T1080`)
 - **Detection:** [Mass Deletion in SharePoint or OneDrive](../detections/rules/soc_m365_mass_deletion.yaml) (`T1485`)
 - **Detection:** [Mass Download From SharePoint or OneDrive](../detections/rules/soc_m365_mass_download.yaml) (`T1530, T1213.002`)
-- **Detection:** [External Sharing Policy Changed in SharePoint](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
+- **Detection:** [Application Reading Mail for the First Time in 14 Days](../detections/rules/soc_m365_new_app_reading_mail.yaml) (`T1114.002`)
+- **Detection:** [Third-Party OAuth App Mail or File Reads Spike Against Its 14-Day Baseline](../detections/rules/soc_m365_oauth_app_read_spike.yaml) (`T1530, T1114.002, T1199`)
+- **Detection:** [External Sharing or Access Policy Changed in SharePoint or Teams](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
 - **Detection:** [SharePoint Site Collection Administrator Added](../detections/rules/soc_m365_site_admin_added.yaml) (`T1098.003`)
 - **Detection:** [Sender, Domain, URL or File Allowed in Defender Tenant Allow List](../detections/rules/soc_m365_tenant_allow_list_added.yaml) (`T1685`)
-- **Detection:** [Exchange Mail Flow Rule Created or Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
+- **Detection:** [Exchange Mail Flow Rule, Connector or Forwarding Setting Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
 - **Detection:** [Azure Firewall Intrusion Detection High-Severity Match](../detections/rules/soc_network_azure_firewall_idps.yaml) (`T1190, T1071`)
 - **Detection:** [Azure Firewall Matched Threat Intelligence](../detections/rules/soc_network_azure_firewall_threat_intel.yaml) (`T1071`)
 - **Detection:** [Azure DDoS Protection Mitigation Triggered](../detections/rules/soc_network_ddos_attack_detected.yaml) (`T1498`)
@@ -332,8 +343,13 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
+- **Detection:** [Phishing Link Click Followed by a Sign-In From a New Network](../detections/rules/soc_email_phish_click_new_network_signin.yaml) (`T1566.002, T1557, T1539`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
+- **Detection:** [QR Code Phishing Delivered to Several Users](../detections/rules/soc_email_qr_code_phish_campaign.yaml) (`T1566.002`)
 - **Detection:** [Quarantined Email or File Released in Defender for Office 365](../detections/rules/soc_email_quarantine_released.yaml) (`T1685, T1566`)
+- **Detection:** [Mailbox Sending Far More Mail Than Its Own Baseline](../detections/rules/soc_email_send_burst_baseline.yaml) (`T1534`)
+- **Detection:** [External Teams Contact Followed by a Remote Access Tool](../detections/rules/soc_email_teams_external_then_remote_tool.yaml) (`T1566.003, T1219`)
+- **Detection:** [First Teams Chat Activity Involving a Guest Account](../detections/rules/soc_email_teams_guest_first_contact.yaml) (`T1566.003`)
 - **Detection:** [Browser Started With Remote Debugging to Steal Sessions](../detections/rules/soc_endpoint_browser_remote_debugging.yaml) (`T1539`)
 - **Detection:** [Windows Credential Protection Weakened](../detections/rules/soc_endpoint_credential_protection_weakened.yaml) (`T1112`)
 - **Detection:** [Known Credential Theft Tool or Command](../detections/rules/soc_endpoint_credential_tool.yaml) (`T1003, T1558, T1649`)
@@ -360,12 +376,17 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Service Principal Signed In From a New Country](../detections/rules/soc_identity_spn_new_country.yaml) (`T1078.004`)
 - **Detection:** [Session Token Theft or Adversary-in-the-Middle Risk Detected](../detections/rules/soc_identity_token_theft_risk.yaml) (`T1539, T1557`)
 - **Detection:** [Microsoft 365 Audit Logging Disabled](../detections/rules/soc_m365_audit_disabled.yaml) (`T1685.002`)
-- **Detection:** [eDiscovery Search Started or Exported](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213`)
+- **Detection:** [SharePoint or OneDrive Download Spike Against the User's Own Baseline](../detections/rules/soc_m365_download_spike_baseline.yaml) (`T1213.002, T1530, T1567`)
+- **Detection:** [eDiscovery Search, Case or Export Activity](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213, T1119`)
 - **Detection:** [Email Threat Protection Policy Removed or Disabled](../detections/rules/soc_m365_email_protection_weakened.yaml) (`T1685`)
+- **Detection:** [Several Intune Devices Wiped, Retired or Deleted by One Administrator](../detections/rules/soc_m365_intune_mass_device_wipe.yaml) (`T1561, T1485`)
+- **Detection:** [Intune Script, Remediation or App Pushed by an Identity New to It](../detections/rules/soc_m365_intune_script_new_admin.yaml) (`T1072, T1059.001`)
 - **Detection:** [Application Reading Many Mailboxes](../detections/rules/soc_m365_mail_items_accessed_app.yaml) (`T1114.002`)
-- **Detection:** [External Sharing Policy Changed in SharePoint](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
+- **Detection:** [Application Reading Mail for the First Time in 14 Days](../detections/rules/soc_m365_new_app_reading_mail.yaml) (`T1114.002`)
+- **Detection:** [Third-Party OAuth App Mail or File Reads Spike Against Its 14-Day Baseline](../detections/rules/soc_m365_oauth_app_read_spike.yaml) (`T1530, T1114.002, T1199`)
+- **Detection:** [External Sharing or Access Policy Changed in SharePoint or Teams](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
 - **Detection:** [Sender, Domain, URL or File Allowed in Defender Tenant Allow List](../detections/rules/soc_m365_tenant_allow_list_added.yaml) (`T1685`)
-- **Detection:** [Exchange Mail Flow Rule Created or Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
+- **Detection:** [Exchange Mail Flow Rule, Connector or Forwarding Setting Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
 - **Detection:** [Azure DDoS Protection Mitigation Triggered](../detections/rules/soc_network_ddos_attack_detected.yaml) (`T1498`)
 - **Detection:** [Azure Front Door Traffic From a Known Malicious Address](../detections/rules/soc_network_frontdoor_ti_ip.yaml) (`T1190, T1595.002`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
@@ -405,7 +426,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Suspicious Scheduled Task Creation Invoking Script Engine](../detections/rules/lotl_schtasks_suspicious_persistence.yaml) (`T1053.005`)
 - **Detection:** [Volume Shadow Copy Deletion via Native Utilities](../detections/rules/lotl_vssadmin_shadow_delete.yaml) (`T1490`)
 - **Detection:** [Remote Process Creation via WMIC](../detections/rules/lotl_wmic_remote_process_create.yaml) (`T1047`)
-- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002`)
+- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002, T1564.008`)
 - **Detection:** [High-Risk Cloud Sign-In Without Phishing-Resistant MFA](../detections/rules/phishing_signin_token_anomaly.yaml) (`T1078.004, T1528`)
 - **Detection:** [Kubernetes Cluster Administrator Credentials Requested](../detections/rules/soc_azure_aks_admin_credentials.yaml) (`T1552.007, T1609`)
 - **Detection:** [Cluster Administrator Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
@@ -443,11 +464,16 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Impersonation or Spoofed Email Delivered](../detections/rules/soc_email_impersonation_delivered.yaml) (`T1684.001, T1684.002, T1566`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
 - **Detection:** [Mailbox Sending an Unusual Volume of External Email](../detections/rules/soc_email_outbound_burst.yaml) (`T1534`)
+- **Detection:** [Phishing Link Click Followed by a Sign-In From a New Network](../detections/rules/soc_email_phish_click_new_network_signin.yaml) (`T1566.002, T1557, T1539`)
 - **Detection:** [Phishing or Malware Email Delivered to an Inbox](../detections/rules/soc_email_phish_delivered.yaml) (`T1566.002, T1566.001`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
+- **Detection:** [QR Code Phishing Delivered to Several Users](../detections/rules/soc_email_qr_code_phish_campaign.yaml) (`T1566.002`)
 - **Detection:** [Quarantined Email or File Released in Defender for Office 365](../detections/rules/soc_email_quarantine_released.yaml) (`T1685, T1566`)
 - **Detection:** [Risky Attachment Type Delivered From an External Sender](../detections/rules/soc_email_risky_attachment_delivered.yaml) (`T1566.001`)
+- **Detection:** [Mailbox Sending Far More Mail Than Its Own Baseline](../detections/rules/soc_email_send_burst_baseline.yaml) (`T1534`)
 - **Detection:** [External Teams Message Posing as the Help Desk](../detections/rules/soc_email_teams_external_helpdesk.yaml) (`T1566.003, T1684.001`)
+- **Detection:** [External Teams Contact Followed by a Remote Access Tool](../detections/rules/soc_email_teams_external_then_remote_tool.yaml) (`T1566.003, T1219`)
+- **Detection:** [First Teams Chat Activity Involving a Guest Account](../detections/rules/soc_email_teams_guest_first_contact.yaml) (`T1566.003`)
 - **Detection:** [Malicious Email Could Not Be Removed After Delivery](../detections/rules/soc_email_zap_failed.yaml) (`T1566`)
 - **Detection:** [Accessibility Tool Replaced With a Debugger](../detections/rules/soc_endpoint_accessibility_hijack.yaml) (`T1546.008, T1546.012`)
 - **Detection:** [High-Risk Attack Surface Reduction Rule Triggered](../detections/rules/soc_endpoint_asr_high_risk_trigger.yaml) (`T1059, T1204`)
@@ -543,19 +569,25 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Service Principal Signed In From a New Country](../detections/rules/soc_identity_spn_new_country.yaml) (`T1078.004`)
 - **Detection:** [Temporary Access Pass Created for a User](../detections/rules/soc_identity_temporary_access_pass.yaml) (`T1556.006`)
 - **Detection:** [Session Token Theft or Adversary-in-the-Middle Risk Detected](../detections/rules/soc_identity_token_theft_risk.yaml) (`T1539, T1557`)
-- **Detection:** [Many Anonymous Sharing Links Created](../detections/rules/soc_m365_anonymous_links.yaml) (`T1567`)
+- **Detection:** [Burst of Anonymous Links or External Sharing in SharePoint or OneDrive](../detections/rules/soc_m365_anonymous_links.yaml) (`T1567`)
 - **Detection:** [Microsoft 365 Audit Logging Disabled](../detections/rules/soc_m365_audit_disabled.yaml) (`T1685.002`)
-- **Detection:** [eDiscovery Search Started or Exported](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213`)
+- **Detection:** [SharePoint or OneDrive Download Spike Against the User's Own Baseline](../detections/rules/soc_m365_download_spike_baseline.yaml) (`T1213.002, T1530, T1567`)
+- **Detection:** [eDiscovery Search, Case or Export Activity](../detections/rules/soc_m365_ediscovery_search.yaml) (`T1114.002, T1213, T1119`)
 - **Detection:** [Email Threat Protection Policy Removed or Disabled](../detections/rules/soc_m365_email_protection_weakened.yaml) (`T1685`)
+- **Detection:** [Intune Approval Policy, Administrator Role or Security Policy Changed](../detections/rules/soc_m365_intune_guardrail_removed.yaml) (`T1484, T1098`)
+- **Detection:** [Several Intune Devices Wiped, Retired or Deleted by One Administrator](../detections/rules/soc_m365_intune_mass_device_wipe.yaml) (`T1561, T1485`)
+- **Detection:** [Intune Script, Remediation or App Pushed by an Identity New to It](../detections/rules/soc_m365_intune_script_new_admin.yaml) (`T1072, T1059.001`)
 - **Detection:** [Application Reading Many Mailboxes](../detections/rules/soc_m365_mail_items_accessed_app.yaml) (`T1114.002`)
-- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002`)
+- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002, T1114.002`)
 - **Detection:** [Malware Detected in SharePoint, OneDrive or Teams](../detections/rules/soc_m365_malware_file_uploaded.yaml) (`T1080`)
 - **Detection:** [Mass Deletion in SharePoint or OneDrive](../detections/rules/soc_m365_mass_deletion.yaml) (`T1485`)
 - **Detection:** [Mass Download From SharePoint or OneDrive](../detections/rules/soc_m365_mass_download.yaml) (`T1530, T1213.002`)
-- **Detection:** [External Sharing Policy Changed in SharePoint](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
+- **Detection:** [Application Reading Mail for the First Time in 14 Days](../detections/rules/soc_m365_new_app_reading_mail.yaml) (`T1114.002`)
+- **Detection:** [Third-Party OAuth App Mail or File Reads Spike Against Its 14-Day Baseline](../detections/rules/soc_m365_oauth_app_read_spike.yaml) (`T1530, T1114.002, T1199`)
+- **Detection:** [External Sharing or Access Policy Changed in SharePoint or Teams](../detections/rules/soc_m365_sharing_policy_weakened.yaml) (`T1685, T1567`)
 - **Detection:** [SharePoint Site Collection Administrator Added](../detections/rules/soc_m365_site_admin_added.yaml) (`T1098.003`)
 - **Detection:** [Sender, Domain, URL or File Allowed in Defender Tenant Allow List](../detections/rules/soc_m365_tenant_allow_list_added.yaml) (`T1685`)
-- **Detection:** [Exchange Mail Flow Rule Created or Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
+- **Detection:** [Exchange Mail Flow Rule, Connector or Forwarding Setting Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
 - **Detection:** [Azure Firewall Intrusion Detection High-Severity Match](../detections/rules/soc_network_azure_firewall_idps.yaml) (`T1190, T1071`)
 - **Detection:** [Azure Firewall Matched Threat Intelligence](../detections/rules/soc_network_azure_firewall_threat_intel.yaml) (`T1071`)
 - **Detection:** [Azure DDoS Protection Mitigation Triggered](../detections/rules/soc_network_ddos_attack_detected.yaml) (`T1498`)
@@ -608,10 +640,11 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 - **Detection:** [High-Risk OAuth Permission Consent Granted in Microsoft Entra ID](../detections/rules/identity_ai_high_risk_oauth_consent.yaml) (`T1528, T1550.001`)
 - **Detection:** [Credential Added to Microsoft Entra ID Application or Service Principal](../detections/rules/identity_ai_service_app_credential_add.yaml) (`T1098.001`)
-- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002`)
+- **Detection:** [Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created](../detections/rules/phishing_inbox_forwarding_rule.yaml) (`T1114.003, T1566.002, T1564.008`)
 - **Detection:** [High-Risk Cloud Sign-In Without Phishing-Resistant MFA](../detections/rules/phishing_signin_token_anomaly.yaml) (`T1078.004, T1528`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
 - **Detection:** [Mailbox Sending an Unusual Volume of External Email](../detections/rules/soc_email_outbound_burst.yaml) (`T1534`)
+- **Detection:** [Phishing Link Click Followed by a Sign-In From a New Network](../detections/rules/soc_email_phish_click_new_network_signin.yaml) (`T1566.002, T1557, T1539`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
 - **Detection:** [Device Logon Brute Force Followed by Success](../detections/rules/soc_endpoint_logon_bruteforce_success.yaml) (`T1110.001`)
 - **Detection:** [Remote Desktop Logon From a Public Address](../detections/rules/soc_endpoint_rdp_from_internet.yaml) (`T1133, T1021.001`)
@@ -683,7 +716,8 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Permanent Privileged Role Assignment in PIM](../detections/rules/soc_identity_pim_permanent_assignment.yaml) (`T1098.003`)
 - **Detection:** [Privileged Entra ID Role Assigned Outside PIM](../detections/rules/soc_identity_privileged_role_outside_pim.yaml) (`T1098.003`)
 - **Detection:** [Temporary Access Pass Created for a User](../detections/rules/soc_identity_temporary_access_pass.yaml) (`T1556.006`)
-- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002`)
+- **Detection:** [Intune Approval Policy, Administrator Role or Security Policy Changed](../detections/rules/soc_m365_intune_guardrail_removed.yaml) (`T1484, T1098`)
+- **Detection:** [Full Access or Send As Granted on a Mailbox](../detections/rules/soc_m365_mailbox_delegation.yaml) (`T1098.002, T1114.002`)
 - **Detection:** [SharePoint Site Collection Administrator Added](../detections/rules/soc_m365_site_admin_added.yaml) (`T1098.003`)
 - **Detection:** [Linux User Created or Given Administrator Rights](../detections/rules/soc_network_linux_privileged_user.yaml) (`T1136.001, T1098.007`)
 - **Detection:** [High-Privilege Azure Role Assigned to a Service Principal at Broad Scope](../detections/rules/workload_azure_role_assigned.yaml) (`T1098.003`)
@@ -752,7 +786,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1053.005` | Scheduled Task | execution, persistence, privilege-escalation | 1 |
 | `T1056.002` | GUI Input Capture | collection, credential-access | 1 |
 | `T1059` | Command and Scripting Interpreter | execution | 3 |
-| `T1059.001` | PowerShell | execution | 4 |
+| `T1059.001` | PowerShell | execution | 5 |
 | `T1059.002` | AppleScript | execution | 1 |
 | `T1059.004` | Unix Shell | execution | 3 |
 | `T1059.006` | Python | execution | 2 |
@@ -762,6 +796,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1069.003` | Cloud Groups | discovery | 2 |
 | `T1071` | Application Layer Protocol | command-and-control | 4 |
 | `T1071.004` | DNS | command-and-control | 2 |
+| `T1072` | Software Deployment Tools | execution, lateral-movement | 1 |
 | `T1078` | Valid Accounts | initial-access, persistence, privilege-escalation, stealth | 2 |
 | `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 24 |
 | `T1080` | Taint Shared Content | lateral-movement | 1 |
@@ -770,7 +805,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1090` | Proxy | command-and-control | 1 |
 | `T1090.001` | Internal Proxy | command-and-control | 1 |
 | `T1090.003` | Multi-hop Proxy | command-and-control | 1 |
-| `T1098` | Account Manipulation | persistence, privilege-escalation | 3 |
+| `T1098` | Account Manipulation | persistence, privilege-escalation | 4 |
 | `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 6 |
 | `T1098.002` | Additional Email Delegate Permissions | persistence, privilege-escalation | 1 |
 | `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 11 |
@@ -783,27 +818,30 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1110.003` | Password Spraying | credential-access | 2 |
 | `T1110.004` | Credential Stuffing | credential-access | 2 |
 | `T1112` | Modify Registry | defense-impairment, persistence | 5 |
-| `T1114.002` | Remote Email Collection | collection | 2 |
+| `T1114.002` | Remote Email Collection | collection | 5 |
 | `T1114.003` | Email Forwarding Rule | collection | 2 |
+| `T1119` | Automated Collection | collection | 1 |
 | `T1133` | External Remote Services | initial-access, persistence | 2 |
 | `T1136.001` | Local Account | persistence | 1 |
 | `T1136.003` | Cloud Account | persistence | 1 |
 | `T1190` | Exploit Public-Facing Application | initial-access | 11 |
 | `T1197` | BITS Jobs | execution, persistence, stealth | 1 |
+| `T1199` | Trusted Relationship | initial-access | 1 |
 | `T1204` | User Execution | execution | 4 |
 | `T1204.001` | Malicious Link | execution | 1 |
 | `T1204.002` | Malicious File | execution | 4 |
 | `T1204.004` | Malicious Copy and Paste | execution | 1 |
 | `T1213` | Data from Information Repositories | collection | 2 |
-| `T1213.002` | Sharepoint | collection | 1 |
+| `T1213.002` | Sharepoint | collection | 2 |
 | `T1218` | System Binary Proxy Execution | stealth | 1 |
 | `T1218.005` | Mshta | stealth | 2 |
 | `T1218.010` | Regsvr32 | stealth | 1 |
 | `T1218.011` | Rundll32 | stealth | 1 |
-| `T1219` | Remote Access Tools | command-and-control | 1 |
+| `T1219` | Remote Access Tools | command-and-control | 2 |
 | `T1482` | Domain Trust Discovery | discovery | 1 |
+| `T1484` | Domain or Tenant Policy Modification | defense-impairment, privilege-escalation | 1 |
 | `T1484.002` | Trust Modification | defense-impairment, privilege-escalation | 2 |
-| `T1485` | Data Destruction | impact | 5 |
+| `T1485` | Data Destruction | impact | 6 |
 | `T1486` | Data Encrypted for Impact | impact | 3 |
 | `T1489` | Service Stop | impact | 1 |
 | `T1490` | Inhibit System Recovery | impact | 4 |
@@ -812,11 +850,11 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1505.003` | Web Shell | persistence | 4 |
 | `T1526` | Cloud Service Discovery | discovery | 1 |
 | `T1528` | Steal Application Access Token | credential-access | 4 |
-| `T1530` | Data from Cloud Storage | collection | 3 |
+| `T1530` | Data from Cloud Storage | collection | 5 |
 | `T1531` | Account Access Removal | impact | 2 |
-| `T1534` | Internal Spearphishing | lateral-movement | 2 |
+| `T1534` | Internal Spearphishing | lateral-movement | 3 |
 | `T1537` | Transfer Data to Cloud Account | exfiltration | 1 |
-| `T1539` | Steal Web Session Cookie | credential-access | 2 |
+| `T1539` | Steal Web Session Cookie | credential-access | 3 |
 | `T1543.003` | Windows Service | persistence, privilege-escalation | 1 |
 | `T1546` | Event Triggered Execution | persistence, privilege-escalation | 1 |
 | `T1546.003` | Windows Management Instrumentation Event Subscription | persistence, privilege-escalation | 1 |
@@ -834,16 +872,17 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1555.006` | Cloud Secrets Management Stores | credential-access | 3 |
 | `T1556.006` | Multi-Factor Authentication | credential-access, defense-impairment, persistence | 3 |
 | `T1556.009` | Conditional Access Policies | credential-access, defense-impairment, persistence | 1 |
-| `T1557` | Adversary-in-the-Middle | collection, credential-access | 1 |
+| `T1557` | Adversary-in-the-Middle | collection, credential-access | 2 |
 | `T1558` | Steal or Forge Kerberos Tickets | credential-access | 1 |
 | `T1559` | Inter-Process Communication | execution | 1 |
 | `T1560.001` | Archive via Utility | collection | 1 |
-| `T1564.008` | Email Hiding Rules | stealth | 1 |
+| `T1561` | Disk Wipe | impact | 1 |
+| `T1564.008` | Email Hiding Rules | stealth | 2 |
 | `T1566` | Phishing | initial-access | 3 |
 | `T1566.001` | Spearphishing Attachment | initial-access | 3 |
-| `T1566.002` | Spearphishing Link | initial-access | 4 |
-| `T1566.003` | Spearphishing via Service | initial-access | 1 |
-| `T1567` | Exfiltration Over Web Service | exfiltration | 2 |
+| `T1566.002` | Spearphishing Link | initial-access | 6 |
+| `T1566.003` | Spearphishing via Service | initial-access | 3 |
+| `T1567` | Exfiltration Over Web Service | exfiltration | 3 |
 | `T1567.002` | Exfiltration to Cloud Storage | exfiltration | 1 |
 | `T1569.002` | Service Execution | execution | 1 |
 | `T1570` | Lateral Tool Transfer | lateral-movement | 1 |

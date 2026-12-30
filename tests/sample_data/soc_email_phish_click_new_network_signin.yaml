@@ -1,0 +1,114 @@
+rule: detections/rules/soc_email_phish_click_new_network_signin.yaml
+now: '2026-12-15T04:00:00Z'
+positive_cases:
+  - name: Phishing click then sign-in from a new network listed in threat intelligence
+    tables:
+      UrlClickEvents:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          AccountUpn: JCitizen@contoso.example
+          Url: https://login.malicious.example/common/oauth2
+          ActionType: ClickAllowed
+          IsClickedThrough: false
+          ThreatTypes: Phish
+          Workload: Email
+      SigninLogs:
+        - TimeGenerated: '2026-12-10T01:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.20
+          AutonomousSystemNumber: 64500
+          Location: AU
+          AppDisplayName: Office 365
+          RiskLevelDuringSignIn: none
+          UserAgent: Mozilla/5.0
+        - TimeGenerated: '2026-12-15T03:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.66
+          AutonomousSystemNumber: 64511
+          Location: NL
+          AppDisplayName: OfficeHome
+          RiskLevelDuringSignIn: medium
+          UserAgent: Mozilla/5.0 (X11; Linux x86_64)
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-14T00:00:00Z'
+          Id: indicator--00000000-0000-0000-0000-000000000001
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.66
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-14T00:00:00Z'
+  - name: Clicked through the warning, new network, no threat intelligence feed
+    tables:
+      UrlClickEvents:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          AccountUpn: jcitizen@contoso.example
+          Url: https://login.malicious.example/common/oauth2
+          ActionType: ClickAllowed
+          IsClickedThrough: true
+          ThreatTypes: ''
+          Workload: Teams
+      SigninLogs:
+        - TimeGenerated: '2026-12-15T03:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.66
+          AutonomousSystemNumber: 64511
+          Location: NL
+          AppDisplayName: OfficeHome
+          RiskLevelDuringSignIn: none
+          UserAgent: Mozilla/5.0
+      ThreatIntelIndicators: []
+negative_cases:
+  - name: Phishing click then sign-in from the usual network
+    tables:
+      UrlClickEvents:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          AccountUpn: jcitizen@contoso.example
+          Url: https://login.malicious.example/common/oauth2
+          ActionType: ClickAllowed
+          IsClickedThrough: false
+          ThreatTypes: Phish
+          Workload: Email
+      SigninLogs:
+        - TimeGenerated: '2026-12-10T01:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.20
+          AutonomousSystemNumber: 64500
+          Location: AU
+          AppDisplayName: Office 365
+          RiskLevelDuringSignIn: none
+          UserAgent: Mozilla/5.0
+        - TimeGenerated: '2026-12-15T03:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.21
+          AutonomousSystemNumber: 64500
+          Location: AU
+          AppDisplayName: Office 365
+          RiskLevelDuringSignIn: none
+          UserAgent: Mozilla/5.0
+      ThreatIntelIndicators: []
+  - name: New network sign-in with no phishing click
+    tables:
+      UrlClickEvents:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          AccountUpn: jcitizen@contoso.example
+          Url: https://intranet.contoso.example/
+          ActionType: ClickAllowed
+          IsClickedThrough: false
+          ThreatTypes: ''
+          Workload: Email
+      SigninLogs:
+        - TimeGenerated: '2026-12-15T03:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.66
+          AutonomousSystemNumber: 64511
+          Location: NL
+          AppDisplayName: OfficeHome
+          RiskLevelDuringSignIn: none
+          UserAgent: Mozilla/5.0
+      ThreatIntelIndicators: []

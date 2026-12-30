@@ -1277,10 +1277,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created",
-        "description": "Detects creation or modification of Exchange Online inbox rules that forward email externally or hide messages in RSS or Deleted Items folders following credential phishing. ISM controls: ISM-0580, ISM-1405, ISM-1504. Advisories: acsc-2026-09-08-russian-state-phishing-zimbra.",
+        "description": "Detects creation or modification of Exchange Online inbox rules, and mailbox forwarding, typical of business email compromise after credential phishing. It always fires when mail is forwarded or redirected, or moved to the RSS, Conversation History or Deleted Items folders. It also scores one point for each of these traits and fires on two or more: deletes mail, moves it to a rarely used folder, marks it read, forwards it, has a meaningless name, or filters on payment and security words. Remove the rule, then check the user's sign-ins and revoke their sessions. ISM controls: ISM-0580, ISM-1405, ISM-1504. Advisories: acsc-2026-09-08-russian-state-phishing-zimbra.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "CloudAppEvents\n| where ActionType in (\"New-InboxRule\", \"Set-InboxRule\", \"Set-Mailbox\")\n| extend RuleData = tostring(RawEventData)\n| where RuleData has_any (\"ForwardTo\", \"ForwardAsAttachmentTo\", \"RedirectTo\", \"ForwardingSmtpAddress\", \"MarkAsRead\", \"MoveToFolder\")\n| where RuleData has_any (\"ForwardTo\", \"ForwardAsAttachmentTo\", \"RedirectTo\", \"ForwardingSmtpAddress\", \"RSS Feeds\", \"Deleted Items\", \"Conversation History\")\n| project TimeGenerated, AccountObjectId, AccountDisplayName, ActionType, IPAddress, CountryCode, RuleData, ReportId",
+        "query": "let HidingFolders = dynamic([\"RSS\", \"Conversation History\", \"Archive\", \"Junk\", \"Notes\", \"Deleted Items\", \"Sync Issues\"]);\nlet AlwaysAlertFolders = dynamic([\"RSS\", \"Conversation History\", \"Deleted Items\"]);\nlet Keywords = dynamic([\"invoice\", \"payment\", \"bank\", \"remittance\", \"payroll\", \"wire\", \"eft\", \"password\", \"phish\", \"hacked\", \"spam\", \"suspicious\", \"helpdesk\", \"mfa\", \"docusign\", \"security alert\"]);\nCloudAppEvents\n| where ActionType in (\"New-InboxRule\", \"Set-InboxRule\", \"Enable-InboxRule\", \"Set-Mailbox\")\n| where tostring(RawEventData.ResultStatus) !in~ (\"False\", \"Failed\")\n| mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Settings = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))\n| extend RuleName = tostring(Settings.Name), MoveTo = tostring(Settings.MoveToFolder),\n    ForwardTo = strcat_delim(\";\", tostring(Settings.ForwardTo), tostring(Settings.RedirectTo), tostring(Settings.ForwardAsAttachmentTo), tostring(Settings.ForwardingSmtpAddress), tostring(Settings.ForwardingAddress)),\n    Filters = strcat_delim(\";\", tostring(Settings.SubjectContainsWords), tostring(Settings.BodyContainsWords), tostring(Settings.SubjectOrBodyContainsWords), tostring(Settings.From))\n| extend Deletes = tostring(Settings.DeleteMessage) =~ \"True\", MarksRead = tostring(Settings.MarkAsRead) =~ \"True\",\n    Hides = MoveTo has_any (HidingFolders), Forwards = ForwardTo contains \"@\" or ForwardTo contains \"smtp\",\n    OddName = isnotempty(RuleName) and (RuleName matches regex @\"^[\\W_\\d]*$\" or strlen(RuleName) <= 2), KeywordFilter = Filters has_any (Keywords)\n| extend Score = toint(Deletes) + toint(MarksRead) + toint(Hides) + toint(Forwards) + toint(OddName) + toint(KeywordFilter)\n| where Forwards or MoveTo has_any (AlwaysAlertFolders) or Score >= 2\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, UserId = tostring(RawEventData.UserId), ActionType, IPAddress, CountryCode, RuleName, MoveTo, ForwardTo, Filters, Deletes, MarksRead, Score, Parameters = tostring(RawEventData.Parameters)",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -1289,11 +1289,13 @@
         "suppressionEnabled": false,
         "tactics": [
           "Collection",
-          "InitialAccess"
+          "InitialAccess",
+          "DefenseEvasion"
         ],
         "techniques": [
           "T1114",
-          "T1566"
+          "T1566",
+          "T1564"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -1308,19 +1310,31 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1114.003",
-          "T1566.002"
+          "T1566.002",
+          "T1564.008"
         ],
+        "customDetails": {
+          "RuleName": "RuleName",
+          "MoveTo": "MoveTo",
+          "ForwardTo": "ForwardTo",
+          "Filters": "Filters",
+          "Score": "Score"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
             "fieldMappings": [
               {
                 "identifier": "FullName",
-                "columnName": "AccountDisplayName"
+                "columnName": "UserId"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "AccountObjectId"
               }
             ]
           },
@@ -3373,10 +3387,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Email Bombing of One Recipient",
-        "description": "Detects one mailbox receiving messages from an unusually large number of senders. Attackers follow this with a fake help desk call. ISM controls: ISM-0580, ISM-1405.",
+        "description": "Detects one mailbox being flooded with inbound mail: 100 or more messages from 40 or more sender domains, or messages from 150 or more different senders. Attackers sign a user up to hundreds of mailing lists, then phone or message them on Teams posing as IT support offering to fix it. Contact the user straight away and warn them about fake support calls. Add busy shared mailboxes that receive public enquiries to SharedMailboxes. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "EmailEvents\n| where EmailDirection == \"Inbound\"\n| summarize Senders = dcount(SenderFromAddress), Messages = count(), Subjects = make_set(Subject, 10), arg_max(TimeGenerated, ReportId, NetworkMessageId) by RecipientEmailAddress, RecipientObjectId\n| where Senders >= 150\n| project TimeGenerated, ReportId, AccountObjectId = RecipientObjectId, RecipientEmailAddress, NetworkMessageId, Senders, Messages, Subjects",
+        "query": "let SharedMailboxes = dynamic([]);  // busy shared mailboxes that receive public enquiries\nEmailEvents\n| where EmailDirection == \"Inbound\" and RecipientEmailAddress !in~ (SharedMailboxes)\n| summarize StartTime = min(TimeGenerated), Messages = dcount(NetworkMessageId), Senders = dcount(SenderFromAddress), SenderDomains = dcount(SenderFromDomain), Subjects = make_set(Subject, 10), arg_max(TimeGenerated, ReportId, NetworkMessageId)\n    by RecipientEmailAddress, RecipientObjectId\n| where (Messages >= 100 and SenderDomains >= 40) or Senders >= 150\n| project TimeGenerated, ReportId, AccountObjectId = RecipientObjectId, RecipientEmailAddress, NetworkMessageId, StartTime, Messages, Senders, SenderDomains, Subjects",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -3402,7 +3416,13 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Messages": "Messages",
+          "Senders": "Senders",
+          "SenderDomains": "SenderDomains",
+          "FirstMessage": "StartTime"
         },
         "entityMappings": [
           {
@@ -3411,6 +3431,15 @@
               {
                 "identifier": "AadUserId",
                 "columnName": "AccountObjectId"
+              }
+            ]
+          },
+          {
+            "entityType": "Mailbox",
+            "fieldMappings": [
+              {
+                "identifier": "MailboxPrimaryAddress",
+                "columnName": "RecipientEmailAddress"
               }
             ]
           },
@@ -3630,6 +3659,90 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ed2311b1-2940-539c-8ebb-78e700b5be9c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ed2311b1-2940-539c-8ebb-78e700b5be9c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Phishing Link Click Followed by a Sign-In From a New Network",
+        "description": "Detects a click on a link that Safe Links rated as phishing, or one reached past the warning page, followed within two hours by a successful sign-in for the same user from a network (autonomous system) that user has not signed in from in the previous 14 days. This is what an adversary in the middle phishing kit looks like when it replays the captured session or password. It narrows User Opened a Phishing or Malware Link to the clicks that were most likely followed by account takeover. Treat the session as stolen: revoke sessions, reset the password, and review MFA methods and inbox rules. ThreatIntelMatch lists threat intelligence indicators that match the sign-in address, when a feed writes to ThreatIntelIndicators. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nlet Clicks = UrlClickEvents\n| where TimeGenerated > ago(4h)\n| where IsClickedThrough == true or ThreatTypes has \"Phish\"\n| project ClickTime = TimeGenerated, User = tolower(AccountUpn), Url, ClickAction = ActionType, Workload;\nlet Users = Clicks | distinct User;\nlet Signins = SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\"\n| extend User = tolower(UserPrincipalName)\n| where User in (Users) and isnotempty(tostring(AutonomousSystemNumber));\nlet KnownNetworks = Signins\n| where TimeGenerated < ago(4h)\n| distinct User, AutonomousSystemNumber;\nSignins\n| where TimeGenerated > ago(4h)\n| join kind=leftanti KnownNetworks on User, AutonomousSystemNumber\n| project SigninTime = TimeGenerated, User, IPAddress, AutonomousSystemNumber, Country = Location, AppDisplayName, RiskLevelDuringSignIn, UserAgent\n| join kind=inner Clicks on User\n| where SigninTime between (ClickTime .. (ClickTime + 2h)) and SigninTime > ago(75m)\n| summarize ClickTime = min(ClickTime), SigninTime = min(SigninTime), Url = take_any(Url), Apps = make_set(AppDisplayName, 10), UserAgents = make_set(UserAgent, 5), Risk = take_any(RiskLevelDuringSignIn)\n    by User, IPAddress, NetworkAsn = tostring(AutonomousSystemNumber), Country\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| extend ThreatIntelMatch = coalesce(ThreatIntelMatch, \"\")\n| project-away IpKey",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1566",
+          "T1557",
+          "T1539"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1566.002"
+        ],
+        "customDetails": {
+          "Country": "Country",
+          "NetworkAsn": "NetworkAsn",
+          "Risk": "Risk",
+          "ClickTime": "ClickTime",
+          "SigninTime": "SigninTime",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "User"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "URL",
+            "fieldMappings": [
+              {
+                "identifier": "Url",
+                "columnName": "Url"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/7af5e01f-5e75-5110-8ed7-8358adade25c')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/7af5e01f-5e75-5110-8ed7-8358adade25c')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -3702,10 +3815,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "User Opened a Phishing or Malware Link",
-        "description": "Detects a user who reached a link that Safe Links classed as phishing or malware, including by continuing past the warning page. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects a user who reached a link that Safe Links classed as phishing or malware, or who clicked past the Safe Links warning page, in email, Teams or Office apps. Clicks are grouped by user, link domain and workload so that repeated clicks raise one alert. Treat the user's password and session as exposed until checked. Add the domains of your phishing simulation provider to SimulationDomains. Phishing Link Click Followed by a Sign-In From a New Network fires when the click is followed by a sign-in from an unfamiliar network. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "UrlClickEvents\n| where ThreatTypes has_any (\"Phish\", \"Malware\")\n| where ActionType == \"ClickAllowed\" or IsClickedThrough == true\n| project TimeGenerated, ReportId, AccountUpn, Url, ActionType, IsClickedThrough, ThreatTypes, Workload, IPAddress, NetworkMessageId",
+        "query": "let SimulationDomains = dynamic([]);  // phishing simulation domains\nUrlClickEvents\n| where IsClickedThrough == true or (ActionType == \"ClickAllowed\" and ThreatTypes has_any (\"Phish\", \"Malware\"))\n| extend UrlDomain = tostring(parse_url(Url).Host)\n| where not(UrlDomain has_any (SimulationDomains))\n| summarize Clicks = count(), ClickedThrough = max(toint(IsClickedThrough)), arg_max(TimeGenerated, ReportId, Url, ActionType, ThreatTypes, NetworkMessageId)\n    by AccountUpn, IPAddress, UrlDomain, Workload\n| project TimeGenerated, ReportId, AccountUpn, IPAddress, Url, UrlDomain, Workload, ActionType, ThreatTypes, ClickedThrough, Clicks, NetworkMessageId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -3733,12 +3846,19 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1204.001",
           "T1566.002"
         ],
+        "customDetails": {
+          "Workload": "Workload",
+          "ThreatTypes": "ThreatTypes",
+          "ClickedThrough": "ClickedThrough",
+          "UrlDomain": "UrlDomain",
+          "Clicks": "Clicks"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -3773,6 +3893,88 @@
               {
                 "identifier": "NetworkMessageId",
                 "columnName": "NetworkMessageId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f7621062-65f3-5980-aa8c-bf50ae96abc4')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f7621062-65f3-5980-aa8c-bf50ae96abc4')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "QR Code Phishing Delivered to Several Users",
+        "description": "Detects inbound email whose link is carried in a QR code, delivered to three or more users from a sender who is a first contact for them. The QR code moves the victim to a personal phone, outside the organisation's web filtering and device controls. Phishing or Malware Email Delivered to an Inbox relies on a Defender verdict; this rule fires on the delivery pattern even when no verdict was reached. Review the link, purge the messages, and warn the recipients. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let QrLinks = EmailUrlInfo\n| where UrlLocation =~ \"QRCode\"\n| project NetworkMessageId, Url, UrlDomain;\nEmailEvents\n| where EmailDirection == \"Inbound\" and DeliveryAction == \"Delivered\" and IsFirstContact == true\n| join kind=inner QrLinks on NetworkMessageId\n| summarize StartTime = min(TimeGenerated), Recipients = dcount(RecipientEmailAddress), RecipientList = make_set(RecipientEmailAddress, 50), Subjects = make_set(Subject, 5), arg_max(TimeGenerated, ReportId, NetworkMessageId, Url)\n    by SenderFromAddress, SenderIPv4, UrlDomain\n| where Recipients >= 3\n| project TimeGenerated, ReportId, NetworkMessageId, SenderFromAddress, SenderIPv4, Url, UrlDomain, StartTime, Recipients, RecipientList, Subjects",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1566"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1566.002"
+        ],
+        "customDetails": {
+          "Recipients": "Recipients",
+          "UrlDomain": "UrlDomain",
+          "FirstDelivery": "StartTime"
+        },
+        "entityMappings": [
+          {
+            "entityType": "MailMessage",
+            "fieldMappings": [
+              {
+                "identifier": "NetworkMessageId",
+                "columnName": "NetworkMessageId"
+              },
+              {
+                "identifier": "Sender",
+                "columnName": "SenderFromAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SenderIPv4"
+              }
+            ]
+          },
+          {
+            "entityType": "URL",
+            "fieldMappings": [
+              {
+                "identifier": "Url",
+                "columnName": "Url"
               }
             ]
           }
@@ -3910,6 +4112,62 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/187b2002-8f3d-5657-9c2c-512605f262c2')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/187b2002-8f3d-5657-9c2c-512605f262c2')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Mailbox Sending Far More Mail Than Its Own Baseline",
+        "description": "Detects a mailbox sending 50 or more messages in an hour when that is more than five times its 95th percentile hourly send count over the previous week. A compromised mailbox used for internal phishing usually shows a burst like this before any message gets a phishing verdict. Internal Account Sending Phishing or Malware covers messages that Defender has already classed, and Mailbox Sending an Unusual Volume of External Email covers external recipients. It needs mailbox auditing of the Send, SendAs and SendOnBehalf actions. Raise the floor for mailboxes that send notifications. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Floor = 50;\nlet Multiplier = 5;\nlet CurrentHour = bin(ago(1h), 1h);\nlet Hourly = OfficeActivity\n| where TimeGenerated > ago(8d)\n| where OfficeWorkload =~ \"Exchange\" and Operation in~ (\"Send\", \"SendAs\", \"SendOnBehalf\")\n| summarize Sends = count() by UserId, Hour = bin(TimeGenerated, 1h);\nlet Baseline = Hourly\n| where Hour < CurrentHour\n| summarize P95 = percentile(Sends, 95) by UserId;\nHourly\n| where Hour >= CurrentHour\n| join kind=leftouter Baseline on UserId\n| extend P95 = coalesce(P95, 0.0)\n| where Sends >= Floor and Sends > Multiplier * P95\n| project TimeGenerated = Hour, UserId, Sends, BaselineP95 = P95",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P8D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1534"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Sends": "Sends",
+          "BaselineP95": "BaselineP95"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1acdbf66-b0bb-564b-8a8f-edf626217e46')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1acdbf66-b0bb-564b-8a8f-edf626217e46')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -3960,6 +4218,154 @@
               {
                 "identifier": "AadUserId",
                 "columnName": "AccountObjectId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/a43be702-e183-587f-994a-c6a93ab72052')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/a43be702-e183-587f-994a-c6a93ab72052')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "External Teams Contact Followed by a Remote Access Tool",
+        "description": "Detects a user receiving a Microsoft Teams message in an external thread and then starting Quick Assist or another remote access tool on their device within an hour. This is the fake help desk pattern: the attacker messages as IT support and talks the user into giving them remote control, and data can be lost within minutes. External Teams Message Posing as the Help Desk alerts on the message alone; this rule fires when the user has acted on it. Call the user and isolate the device. Add your real external support providers to ApprovedSenderDomains. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let ApprovedSenderDomains = dynamic([]);  // your real external support providers\nlet RemoteTools = dynamic([\"quickassist.exe\", \"anydesk.exe\", \"teamviewer.exe\", \"rustdesk.exe\", \"screenconnect.windowsclient.exe\", \"ultraviewer_desktop.exe\", \"supremo.exe\"]);\nlet Contacts = MessageEvents\n| where TimeGenerated > ago(3h)\n| where IsExternalThread == true\n| extend SenderDomain = tolower(tostring(split(SenderEmailAddress, \"@\")[1]))\n| where SenderDomain !in (ApprovedSenderDomains)\n| mv-expand Recipient = RecipientDetails\n| extend RecipientId = tostring(Recipient.RecipientObjectId)\n| where isnotempty(RecipientId) and RecipientId != SenderObjectId\n| project MessageTime = TimeGenerated, RecipientId, SenderEmailAddress, SenderDisplayName, SenderDomain, ThreadId;\nDeviceProcessEvents\n| where TimeGenerated > ago(75m)\n| where FileName in~ (RemoteTools) and isnotempty(AccountObjectId)\n| project ToolTime = TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, AccountUpn, RecipientId = AccountObjectId, RemoteTool = FileName\n| join kind=inner Contacts on RecipientId\n| where ToolTime between (MessageTime .. (MessageTime + 1h))\n| summarize MessageTime = min(MessageTime), Messages = count(), SenderNames = make_set(SenderDisplayName, 5), arg_min(ToolTime, ReportId)\n    by DeviceId, DeviceName, AccountUpn, AccountName, AccountObjectId = RecipientId, RemoteTool, SenderEmailAddress, SenderDomain, ThreadId\n| project TimeGenerated = ToolTime, ToolTime, ReportId, DeviceId, DeviceName, AccountUpn, AccountName, AccountObjectId, RemoteTool, SenderEmailAddress, SenderDomain, SenderNames, ThreadId, MessageTime, Messages",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT4H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1566",
+          "T1219"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1566.003"
+        ],
+        "customDetails": {
+          "RemoteTool": "RemoteTool",
+          "SenderAddress": "SenderEmailAddress",
+          "SenderDomain": "SenderDomain",
+          "MessageTime": "MessageTime",
+          "ToolTime": "ToolTime",
+          "ThreadId": "ThreadId"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "AccountUpn"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "AccountObjectId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/b345fabf-7edd-5dad-8dad-743636334519')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/b345fabf-7edd-5dad-8dad-743636334519')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "First Teams Chat Activity Involving a Guest Account",
+        "description": "Detects Microsoft Teams chat activity, including links and files, by or with a guest (#ext#) account when the acting account has not been active in Teams chats in the previous 14 days. Attackers who pose as IT support or a supplier start with a first chat, often followed by a link or file. External Teams Message Posing as the Help Desk covers federated senders seen in MessageEvents; this rule uses the Office 365 audit log so it also works without Defender for Office 365. Review the chat with the internal participant before they act on it. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let KnownActors = OfficeActivity\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where OfficeWorkload =~ \"MicrosoftTeams\" and Operation in~ (\"ChatCreated\", \"MessageSent\")\n| where CommunicationType has_any (\"OneOnOne\", \"GroupChat\")\n| distinct UserId;\nOfficeActivity\n| where TimeGenerated > ago(1h)\n| where OfficeWorkload =~ \"MicrosoftTeams\"\n| where Operation in~ (\"ChatCreated\", \"MessageSent\", \"MessageCreatedHasLink\", \"MessageCreatedHasFile\", \"MemberAdded\")\n| where UserId contains \"#ext#\" or tostring(Members) contains \"#ext#\"\n| where UserId !in (KnownActors)\n| summarize Events = count(), Chats = dcount(ChatThreadId), Operations = make_set(Operation, 10), MemberList = make_set(tostring(Members), 5), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated)\n    by ExternalSender = UserId, ChatName\n| extend PrimaryIP = tostring(IPs[0]), OperationList = strcat_array(Operations, \", \")\n| project TimeGenerated = LastSeen, ExternalSender, ChatName, Chats, Events, OperationList, MemberList, PrimaryIP, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1566"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1566.003"
+        ],
+        "customDetails": {
+          "ChatName": "ChatName",
+          "Chats": "Chats",
+          "Events": "Events",
+          "Operations": "OperationList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "ExternalSender"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
               }
             ]
           }
@@ -10475,11 +10881,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Many Anonymous Sharing Links Created",
-        "description": "Detects one account creating ten or more sharing links that work without signing in. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Burst of Anonymous Links or External Sharing in SharePoint or OneDrive",
+        "description": "Detects one account sharing an unusual amount of SharePoint or OneDrive content in the window: anonymous (Anyone) links to ten or more different files, twenty or more shares with guests or external users, or sharing of fifty or more different files of any kind. Attackers use sharing links to take data out without downloading it from a corporate device. Contact the user and remove the links if they do not recognise the activity. Tune the thresholds for teams that publish files externally. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "CloudAppEvents\n| where ActionType in (\"AnonymousLinkCreated\")\n| summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(TimeGenerated, ReportId, IPAddress, CountryCode) by AccountObjectId, AccountDisplayName\n| where Items >= 10\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items, Samples",
+        "query": "CloudAppEvents\n| where ActionType in (\"AnonymousLinkCreated\", \"AnonymousLinkUpdated\", \"SharingInvitationCreated\", \"AddedToSecureLink\", \"SecureLinkCreated\", \"SharingSet\", \"CompanyLinkCreated\")\n| extend TargetType = tostring(RawEventData.TargetUserOrGroupType), SharedWith = coalesce(tostring(RawEventData.TargetUserOrGroupName), tostring(RawEventData.UserSharedWith))\n| extend Anonymous = ActionType startswith \"Anonymous\", External = ActionType startswith \"Anonymous\" or TargetType in~ (\"Guest\", \"Partner\") or SharedWith contains \"#ext#\"\n| summarize Shares = count(), ExternalShares = countif(External), AnonymousFiles = dcountif(ObjectName, Anonymous), Files = dcount(ObjectName), Samples = make_set(ObjectName, 20), Recipients = make_set(SharedWith, 15), arg_max(TimeGenerated, ReportId, IPAddress, CountryCode)\n    by AccountObjectId, AccountDisplayName\n| where AnonymousFiles >= 10 or ExternalShares >= 20 or Files >= 50\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, AnonymousFiles, ExternalShares, Files, Shares, Samples, Recipients",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -10505,7 +10911,13 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "AnonymousFiles": "AnonymousFiles",
+          "ExternalShares": "ExternalShares",
+          "Files": "Files",
+          "Shares": "Shares"
         },
         "entityMappings": [
           {
@@ -10537,7 +10949,7 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Microsoft 365 Audit Logging Disabled",
-        "description": "Detects the unified audit log or mailbox auditing being turned off or bypassed. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "description": "Detects the unified audit log being turned off, mailbox auditing being disabled for a mailbox or the organisation, or a mailbox audit bypass being granted. Attackers do this so that later mail access and rule changes leave no record. Turn auditing back on at once and investigate the administrator account. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
         "query": "CloudAppEvents\n| extend Details = tostring(RawEventData)\n| where (ActionType == \"Set-AdminAuditLogConfig\" and Details has_all (\"UnifiedAuditLogIngestionEnabled\", \"False\"))\n    or (ActionType == \"Set-Mailbox\" and Details has_all (\"AuditEnabled\", \"False\"))\n    or (ActionType == \"Set-OrganizationConfig\" and Details has_all (\"AuditDisabled\", \"True\"))\n    or (ActionType == \"Set-MailboxAuditBypassAssociation\" and Details has_all (\"AuditBypassEnabled\", \"True\"))\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
@@ -10566,11 +10978,15 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.008"
         ],
+        "customDetails": {
+          "Operation": "ActionType",
+          "Target": "ObjectName"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -10594,29 +11010,31 @@
       }
     },
     {
-      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d813fe5b-fcb6-569b-a3a5-15caf5a3b00f')]",
-      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d813fe5b-fcb6-569b-a3a5-15caf5a3b00f')]",
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/66583c78-8035-51ef-a7de-533e8af07870')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/66583c78-8035-51ef-a7de-533e8af07870')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "eDiscovery Search Started or Exported",
-        "description": "Detects an eDiscovery or content search being started or exported. It can read every mailbox and site. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "displayName": "SharePoint or OneDrive Download Spike Against the User's Own Baseline",
+        "description": "Detects a user downloading 100 or more different files from SharePoint or OneDrive in about an hour when that is at least five times their busiest hour of the previous 14 days. It catches smaller thefts than Mass Download From SharePoint or OneDrive, which fires on a fixed count, by comparing each user with their own history. A first OneDrive sync on a new laptop looks the same, so check the ManagedDevice detail and the user agent. Raise the threshold or the multiplier if data teams routinely pull large libraries. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "CloudAppEvents\n| where ActionType in (\"SearchCreated\", \"SearchStarted\", \"SearchExported\", \"SearchExportDownloaded\", \"New-ComplianceSearch\", \"Start-ComplianceSearch\", \"New-ComplianceSearchAction\")\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
+        "query": "let Threshold = 100;\nlet Multiplier = 5;\nlet Downloads = OfficeActivity\n| where TimeGenerated > ago(14d)\n| where OfficeWorkload in~ (\"SharePoint\", \"OneDrive\")\n| where Operation in~ (\"FileDownloaded\", \"FileSyncDownloadedFull\")\n| project TimeGenerated, UserId, OfficeObjectId, ClientIP, Site_Url, UserAgent, IsManagedDevice, Operation;\nlet Recent = materialize(Downloads\n| where TimeGenerated > ago(75m)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Files = dcount(OfficeObjectId), Sites = make_set(Site_Url, 10), UserAgents = make_set(UserAgent, 5), ManagedDevice = max(toint(IsManagedDevice)), ClientIP = take_any(ClientIP), SourceIPs = dcount(ClientIP) by UserId\n| where Files >= Threshold);\nlet Baseline = Downloads\n| where TimeGenerated < ago(75m) and UserId in ((Recent | project UserId))\n| summarize HourlyFiles = dcount(OfficeObjectId) by UserId, bin(TimeGenerated, 1h)\n| summarize BusiestHour = max(HourlyFiles) by UserId;\nRecent\n| lookup kind=leftouter Baseline on UserId\n| extend BusiestHour = coalesce(BusiestHour, 0)\n| where Files >= Multiplier * BusiestHour",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "Collection"
+          "Collection",
+          "Exfiltration"
         ],
         "techniques": [
-          "T1114",
-          "T1213"
+          "T1213",
+          "T1530",
+          "T1567"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -10631,11 +11049,89 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1213.002"
+        ],
+        "customDetails": {
+          "Files": "Files",
+          "BusiestHour": "BusiestHour",
+          "ManagedDevice": "ManagedDevice",
+          "SourceIPs": "SourceIPs",
+          "StartTime": "StartTime"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d813fe5b-fcb6-569b-a3a5-15caf5a3b00f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d813fe5b-fcb6-569b-a3a5-15caf5a3b00f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "eDiscovery Search, Case or Export Activity",
+        "description": "Detects eDiscovery and content search activity in Microsoft Purview: searches created or started, results previewed, exported or downloaded, cases created, members added to a case or to an eDiscovery role group, and compliance security filters created. An attacker with a compliance role can search every mailbox and site and export the results. Export is true for exports, downloads and search actions, which deserve the fastest review. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "CloudAppEvents\n| where ActionType in (\"SearchCreated\", \"SearchStarted\", \"SearchExported\", \"SearchExportDownloaded\", \"ViewedSearchExported\", \"SearchPreviewed\", \"PreviewItemDownloaded\", \"CaseAdded\", \"CaseMemberAdded\", \"New-ComplianceSearch\", \"Start-ComplianceSearch\", \"New-ComplianceSearchAction\", \"Add-ComplianceCaseMember\", \"New-ComplianceSecurityFilter\")\n    or (ActionType == \"Add-RoleGroupMember\" and tostring(RawEventData) contains \"eDiscovery\")\n| extend Details = tostring(RawEventData)\n| extend Export = ActionType contains \"Export\" or ActionType contains \"Download\" or ActionType == \"New-ComplianceSearchAction\"\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Export, Details",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Collection"
+        ],
+        "techniques": [
+          "T1114",
+          "T1213",
+          "T1119"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1114.002"
         ],
+        "customDetails": {
+          "Operation": "ActionType",
+          "CaseOrSearch": "ObjectName",
+          "Export": "Export"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -10723,6 +11219,187 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1fb5583c-c530-5def-92f1-3a2dfa5e0eb7')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1fb5583c-c530-5def-92f1-3a2dfa5e0eb7')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Intune Approval Policy, Administrator Role or Security Policy Changed",
+        "description": "Detects changes to Intune Multi Admin Approval policies, changes to Intune role assignments or role definitions, and deletion of compliance, configuration or endpoint security policies. These changes often come before a mass action, or they weaken the device checks that Conditional Access relies on. Confirm the change with the administrator and the change record. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "IntuneAuditLogs\n| where TimeGenerated > ago(75m)\n| extend Finding = case(\n    OperationName contains \"OperationApproval\", \"Multi Admin Approval policy or request changed\",\n    OperationName matches regex @\"(?i)Role(Assignment|Definition)\", \"Intune admin role changed\",\n    OperationName has \"delete\" and OperationName matches regex @\"(?i)(DeviceCompliancePolicy|DeviceConfiguration|DeviceManagementConfigurationPolicy|DeviceManagementIntent)\", \"Security policy deleted\",\n    \"\")\n| where isnotempty(Finding)\n| extend Details = todynamic(Properties)\n| extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity), Target = tostring(Details.TargetDisplayNames)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Changes = count(), Operations = make_set(OperationName, 10), Targets = make_set(Target, 20)\n    by Actor, Finding",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT2H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1484",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Finding": "Finding",
+          "Changes": "Changes",
+          "StartTime": "StartTime"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/2061bf75-a9a5-5995-bb9d-56e26396231a')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/2061bf75-a9a5-5995-bb9d-56e26396231a')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Several Intune Devices Wiped, Retired or Deleted by One Administrator",
+        "description": "Detects one identity issuing five or more wipe, retire, clean or delete actions against Intune managed devices within 45 minutes. An attacker who takes over an Intune administrator account can wipe the organisation's own fleet in minutes. Disable the account first, then cancel any pending device actions. Turn on Intune Multi Admin Approval for device wipe and retire so that one stolen account cannot do this alone. Raise the threshold if your service desk routinely retires devices in bulk. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Threshold = 5;\nIntuneAuditLogs\n| where TimeGenerated > ago(45m)\n| where OperationName has \"ManagedDevice\" and OperationName has_any (\"wipe\", \"retire\", \"delete\", \"cleanWindowsDevice\")\n| extend Details = todynamic(Properties)\n| extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity), DeviceNames = tostring(Details.TargetDisplayNames), DeviceIds = tostring(Details.TargetObjectIds)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Actions = dcount(CorrelationId), Devices = dcount(DeviceIds), Operations = make_set(OperationName, 5), DeviceNames = make_set(DeviceNames, 50)\n    by Actor\n| where max_of(Actions, Devices) >= Threshold",
+        "queryFrequency": "PT15M",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact"
+        ],
+        "techniques": [
+          "T1561",
+          "T1485"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Actions": "Actions",
+          "Devices": "Devices",
+          "StartTime": "StartTime",
+          "EndTime": "EndTime"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/92046137-4b99-5e4f-913b-322d1aaed445')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/92046137-4b99-5e4f-913b-322d1aaed445')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Intune Script, Remediation or App Pushed by an Identity New to It",
+        "description": "Detects an Intune platform script, remediation script or application being created, changed or assigned by an identity that has not done so in the previous 14 days. Intune runs these as SYSTEM on every assigned device, so a stolen administrator account becomes code execution across the fleet. Confirm the change with the administrator, review the script content and its assignments, and pause the assignment if it is not expected. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Changes = IntuneAuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName matches regex @\"(?i)(DeviceManagementScript|DeviceHealthScript|DeviceShellScript|DeviceCustomAttributeShellScript|MobileApp|Win32LobApp)\"\n| where OperationName matches regex @\"(?i)\\b(create|patch|assign|update)\"\n| extend Details = todynamic(Properties)\n| extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity), Target = tostring(Details.TargetDisplayNames);\nlet KnownActors = Changes | where TimeGenerated < ago(75m) | distinct Actor;\nChanges\n| where TimeGenerated > ago(75m) and Actor !in (KnownActors)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Changes = count(), Operations = make_set(OperationName, 10), Targets = make_set(Target, 20)\n    by Actor",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1072",
+          "T1059"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1059.001"
+        ],
+        "customDetails": {
+          "Changes": "Changes",
+          "StartTime": "StartTime",
+          "EndTime": "EndTime"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/09bb3123-a18d-504b-b911-d9093ec72ac7')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/09bb3123-a18d-504b-b911-d9093ec72ac7')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -10794,10 +11471,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Full Access or Send As Granted on a Mailbox",
-        "description": "Detects a user being given full access or send as rights on a mailbox. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "description": "Detects someone being given full access, send as, send on behalf, or owner or editor rights on a mailbox or mailbox folder, including send as granted through Add-ADPermission. Attackers grant a mailbox they control access to an executive or finance mailbox so they can keep reading it after a password reset. Treat executive mailboxes as high severity. Mailbox forwarding set with Set-Mailbox is covered by Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "CloudAppEvents\n| where ActionType in (\"Add-MailboxPermission\", \"Add-RecipientPermission\", \"Add-MailboxFolderPermission\")\n| extend Details = tostring(RawEventData)\n| where Details has_any (\"FullAccess\", \"SendAs\", \"Owner\", \"Editor\")\n| where Details !has \"NT AUTHORITY\"\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
+        "query": "let HighRights = dynamic([\"FullAccess\", \"SendAs\", \"Send-As\", \"Owner\", \"Editor\", \"PublishingEditor\"]);\nCloudAppEvents\n| where ActionType in (\"Add-MailboxPermission\", \"Add-RecipientPermission\", \"Add-MailboxFolderPermission\", \"Set-MailboxFolderPermission\", \"Add-ADPermission\", \"Set-Mailbox\")\n| where tostring(RawEventData.ResultStatus) !in~ (\"False\", \"Failed\")\n| mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Params = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))\n| extend TargetMailbox = coalesce(tostring(Params.Identity), ObjectName),\n    Grantee = coalesce(tostring(Params.User), tostring(Params.Trustee), tostring(Params.GrantSendOnBehalfTo)),\n    Rights = coalesce(tostring(Params.AccessRights), tostring(Params.ExtendedRights), iff(isnotempty(tostring(Params.GrantSendOnBehalfTo)), \"SendOnBehalf\", \"\"))\n| where (ActionType == \"Set-Mailbox\" and isnotempty(tostring(Params.GrantSendOnBehalfTo)))\n    or (ActionType != \"Set-Mailbox\" and Rights has_any (HighRights))\n| where Grantee !has \"NT AUTHORITY\"\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, TargetMailbox, Grantee, Rights, Details = tostring(RawEventData.Parameters)",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -10806,10 +11483,12 @@
         "suppressionEnabled": false,
         "tactics": [
           "Persistence",
-          "PrivilegeEscalation"
+          "PrivilegeEscalation",
+          "Collection"
         ],
         "techniques": [
-          "T1098"
+          "T1098",
+          "T1114"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -10824,11 +11503,18 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
-          "T1098.002"
+          "T1098.002",
+          "T1114.002"
         ],
+        "customDetails": {
+          "Operation": "ActionType",
+          "TargetMailbox": "TargetMailbox",
+          "Grantee": "Grantee",
+          "Rights": "Rights"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -10845,6 +11531,15 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "Mailbox",
+            "fieldMappings": [
+              {
+                "identifier": "MailboxPrimaryAddress",
+                "columnName": "TargetMailbox"
               }
             ]
           }
@@ -11039,17 +11734,174 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e4171ee4-7274-5cc0-a522-e443c2273fdf')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e4171ee4-7274-5cc0-a522-e443c2273fdf')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Application Reading Mail for the First Time in 14 Days",
+        "description": "Detects an application reading mailboxes for the first time in 14 days, either as a client application in Exchange MailItemsAccessed audit records or as an app-only Microsoft Graph caller on mail endpoints. A newly consented malicious app, or a stolen application credential used against a different app, shows up here before any volume threshold is reached. Application Reading Many Mailboxes covers known apps reading many mailboxes, and Third-Party OAuth App Mail or File Reads Spike Against Its 14-Day Baseline covers sudden volume. The Exchange branch needs MailItemsAccessed auditing on the mailboxes, and the Graph branch needs Microsoft Graph activity logs sent to the workspace. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let MailUris = dynamic([\"/messages\", \"/mailFolders\", \"/mailboxSettings\", \"/sendMail\", \"/attachments\"]);\nlet KnownMailApps = OfficeActivity\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where Operation == \"MailItemsAccessed\" and isnotempty(ClientAppId)\n| distinct AppId = tolower(ClientAppId);\nlet KnownGraphApps = MicrosoftGraphActivityLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where isempty(UserId) and isnotempty(ServicePrincipalId)\n| where RequestUri has_any (MailUris)\n| distinct AppId = tolower(AppId);\nunion isfuzzy=true\n    (OfficeActivity\n    | where TimeGenerated > ago(1h)\n    | where Operation == \"MailItemsAccessed\" and isnotempty(ClientAppId)\n    | extend AppId = tolower(ClientAppId), Source = \"OfficeActivity\"\n    | where AppId !in (KnownMailApps)\n    | summarize Events = count(), Mailboxes = dcount(MailboxOwnerUPN), SampleMailboxes = make_set(MailboxOwnerUPN, 10), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated)\n        by AppId, Source),\n    (MicrosoftGraphActivityLogs\n    | where TimeGenerated > ago(1h)\n    | where isempty(UserId) and isnotempty(ServicePrincipalId)\n    | where RequestUri has_any (MailUris)\n    | extend AppId = tolower(AppId), Source = \"Graph\", Mailbox = extract(@\"(?i)/users/([^/]+)/\", 1, RequestUri)\n    | where AppId !in (KnownGraphApps)\n    | summarize Events = count(), Mailboxes = dcount(Mailbox), SampleMailboxes = make_set(Mailbox, 10), IPs = make_set(IPAddress, 5), LastSeen = max(TimeGenerated)\n        by AppId, Source)\n| extend PrimaryIP = tostring(IPs[0]), PrimaryMailbox = tostring(SampleMailboxes[0])\n| project TimeGenerated = LastSeen, AppId, Source, Events, Mailboxes, SampleMailboxes, PrimaryIP, PrimaryMailbox, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Collection"
+        ],
+        "techniques": [
+          "T1114"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1114.002"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "Source": "Source",
+          "Mailboxes": "Mailboxes",
+          "Events": "Events"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Mailbox",
+            "fieldMappings": [
+              {
+                "identifier": "MailboxPrimaryAddress",
+                "columnName": "PrimaryMailbox"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4ed01cc7-72b0-528f-adeb-6e43e451d13b')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4ed01cc7-72b0-528f-adeb-6e43e451d13b')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Third-Party OAuth App Mail or File Reads Spike Against Its 14-Day Baseline",
+        "description": "Detects an already consented application that Microsoft does not own suddenly reading far more mail or files than usual. In one hour, measured two to three hours ago so that late Exchange audit records have arrived, it accessed at least 500 items (mail items accessed, files downloaded, or successful Microsoft Graph reads of messages, attachments, drives and sites) and at least five times its average busy hour over the previous 14 days. This is how a compromised software supplier or a malicious app with granted consent takes data from a tenant, and it never shows up as a risky sign-in. It reads CloudAppEvents (Defender XDR connector) and MicrosoftGraphActivityLogs (Entra ID diagnostic setting), whichever exist. Ownership comes from AppOwnerTenantId in the sign-in logs. An app with no sign-in in 14 days is usually a Microsoft first-party service and is skipped; set IncludeUnknownOwner to true to keep those. Apps registered in your own tenant are kept and flagged. Add approved backup, archiving and eDiscovery apps to ExcludedApps. Application Reading Mail for the First Time in 14 Days covers new apps, and Application Reading Many Mailboxes covers breadth. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let ExcludedApps = dynamic([]);  // approved backup, archiving and eDiscovery app ids, lower case\nlet IncludeUnknownOwner = false;\n// Microsoft Services and Microsoft corporate tenants, which own first-party apps\nlet MicrosoftOwnerTenants = dynamic([\"f8cdef31-a31e-4b4a-93e4-5f571e91255a\", \"72f988bf-86f1-41af-91ab-2d7cd011db47\"]);\nlet Floor = 500;\nlet Multiplier = 5.0;\nlet SpikeStart = ago(3h);\nlet SpikeEnd = ago(2h);\nlet Hourly = materialize(union isfuzzy=true\n    (CloudAppEvents\n    | where TimeGenerated > ago(14d)\n    | where ActionType in (\"MailItemsAccessed\", \"FileDownloaded\", \"FileSyncDownloadedFull\") and isnotempty(OAuthAppId)\n    | summarize Items = sum(coalesce(toint(RawEventData.OperationCount), 1)) by AppId = tolower(OAuthAppId), Kind = ActionType, Hour = bin(TimeGenerated, 1h)),\n    (MicrosoftGraphActivityLogs\n    | where TimeGenerated > ago(14d)\n    | where RequestMethod == \"GET\" and ResponseStatusCode between (200 .. 299) and isnotempty(AppId)\n    | where RequestUri has_any (\"/messages\", \"/mailFolders\", \"/attachments\", \"/drive\", \"/drives\", \"/sites\", \"/content\")\n    | summarize Items = count() by AppId = tolower(AppId), Kind = \"GraphRead\", Hour = bin(TimeGenerated, 1h))\n| where AppId !in (ExcludedApps));\nlet Recent = Hourly\n| where Hour >= SpikeStart and Hour < SpikeEnd\n| summarize RecentItems = sum(Items), MailItems = sumif(Items, Kind == \"MailItemsAccessed\"), FileItems = sumif(Items, Kind startswith \"File\"), GraphReads = sumif(Items, Kind == \"GraphRead\") by AppId\n| where RecentItems >= Floor;\nlet Baseline = Hourly\n| where Hour < SpikeStart and AppId in ((Recent | project AppId))\n| summarize HourItems = sum(Items) by AppId, Hour\n| summarize AvgBusyHour = avg(HourItems), MaxHour = max(HourItems), ActiveHours = count() by AppId;\nlet Candidates = Recent\n| lookup kind=leftouter Baseline on AppId\n| extend AvgBusyHour = coalesce(AvgBusyHour, 0.0), MaxHour = coalesce(MaxHour, 0), ActiveHours = coalesce(ActiveHours, 0)\n| where RecentItems >= Multiplier * AvgBusyHour;\nlet CandidateIds = Candidates | project AppId;\nlet Owners = union isfuzzy=true\n    (AADServicePrincipalSignInLogs | where TimeGenerated > ago(14d) | where tolower(AppId) in (CandidateIds) | project AppId = tolower(AppId), AppOwnerTenantId, HomeTenantId = AADTenantId, AppName = ServicePrincipalName),\n    (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(14d) | where tolower(AppId) in (CandidateIds) | project AppId = tolower(AppId), AppOwnerTenantId, HomeTenantId = AADTenantId, AppName = AppDisplayName),\n    (SigninLogs | where TimeGenerated > ago(14d) | where tolower(AppId) in (CandidateIds) | project AppId = tolower(AppId), AppOwnerTenantId, HomeTenantId = AADTenantId, AppName = AppDisplayName)\n| summarize AppOwnerTenantId = take_anyif(AppOwnerTenantId, isnotempty(AppOwnerTenantId)), HomeTenantId = take_any(HomeTenantId), AppName = take_anyif(AppName, isnotempty(AppName)) by AppId;\nlet Detail = union isfuzzy=true\n    (CloudAppEvents | where TimeGenerated >= SpikeStart and TimeGenerated < SpikeEnd | where tolower(OAuthAppId) in (CandidateIds)\n    | project AppId = tolower(OAuthAppId), Target = AccountObjectId, IPAddress),\n    (MicrosoftGraphActivityLogs | where TimeGenerated >= SpikeStart and TimeGenerated < SpikeEnd | where tolower(AppId) in (CandidateIds)\n    | project AppId = tolower(AppId), Target = coalesce(UserId, extract(@\"(?i)/users/([^/?]+)\", 1, RequestUri)), IPAddress)\n| summarize Targets = dcount(Target), IPs = make_set(IPAddress, 5) by AppId;\nCandidates\n| lookup kind=leftouter Owners on AppId\n| lookup kind=leftouter Detail on AppId\n| where AppOwnerTenantId !in (MicrosoftOwnerTenants)\n| where IncludeUnknownOwner or isnotempty(AppOwnerTenantId)\n| extend Owner = case(isempty(AppOwnerTenantId), \"Unknown (no sign-in in 14 days)\", AppOwnerTenantId == HomeTenantId, \"This tenant\", \"Third party\"),\n    AppName = coalesce(AppName, AppId), SpikeRatio = iff(AvgBusyHour > 0, round(RecentItems / AvgBusyHour, 1), real(null)), PrimaryIP = tostring(IPs[0]),\n    AvgBusyHour = round(AvgBusyHour, 1), Targets = coalesce(Targets, 0)\n| project TimeGenerated = SpikeEnd, AppId, AppName, Owner, AppOwnerTenantId, RecentItems, AvgBusyHour, MaxHour, SpikeRatio, ActiveHours, MailItems, FileItems, GraphReads, Targets, PrimaryIP",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Collection",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1530",
+          "T1114",
+          "T1199"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1114.002"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "Owner": "Owner",
+          "RecentItems": "RecentItems",
+          "AvgBusyHour": "AvgBusyHour",
+          "SpikeRatio": "SpikeRatio",
+          "MailItems": "MailItems",
+          "FileItems": "FileItems",
+          "GraphReads": "GraphReads",
+          "UsersOrMailboxes": "Targets"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/54a60094-a0bf-51c5-b2bf-48edf4ae145b')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/54a60094-a0bf-51c5-b2bf-48edf4ae145b')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "External Sharing Policy Changed in SharePoint",
-        "description": "Detects changes to tenant or site sharing settings, which can open files to anonymous or external users. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "displayName": "External Sharing or Access Policy Changed in SharePoint or Teams",
+        "description": "Detects tenant-level changes to SharePoint and OneDrive sharing settings, and to Microsoft Teams external access, federation, client and app permission policies. These settings decide whether anonymous users, guests and outside organisations can reach your files and users, so an attacker who loosens them can take data out or open a channel for fake help desk chats. Confirm the change is approved and check for sharing links or external chats created after it. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "CloudAppEvents\n| where ActionType == \"SharingPolicyChanged\"\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
+        "query": "CloudAppEvents\n| where ActionType in (\"SharingPolicyChanged\", \"Set-SPOTenant\", \"TenantSettingChanged\", \"TeamsTenantSettingChanged\", \"Set-CsTenantFederationConfiguration\", \"Set-CsExternalAccessPolicy\", \"Set-CsTeamsClientConfiguration\", \"Set-CsTeamsAppPermissionPolicy\")\n| extend Setting = tostring(RawEventData.ModifiedProperties[0].Name), OldValue = tostring(RawEventData.ModifiedProperties[0].OldValue), NewValue = tostring(RawEventData.ModifiedProperties[0].NewValue)\n| extend Setting = coalesce(Setting, tostring(RawEventData.Name)), OldValue = coalesce(OldValue, tostring(RawEventData.OldValue)), NewValue = coalesce(NewValue, tostring(RawEventData.NewValue))\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Setting, OldValue, NewValue, Details",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -11077,11 +11929,17 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.001"
         ],
+        "customDetails": {
+          "Operation": "ActionType",
+          "Setting": "Setting",
+          "OldValue": "OldValue",
+          "NewValue": "NewValue"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -11240,11 +12098,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Exchange Mail Flow Rule Created or Changed",
-        "description": "Detects a new or changed Exchange mail flow rule. A malicious rule can copy mail out of the organisation or bypass filtering. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "displayName": "Exchange Mail Flow Rule, Connector or Forwarding Setting Changed",
+        "description": "Detects organisation-wide Exchange Online mail flow changes: mail flow (transport) rules, inbound and outbound connectors and journal rules being created, changed or enabled, and remote domain or outbound spam policy changes that turn on automatic forwarding. A malicious rule or connector can copy all mail out of the organisation, route it through an attacker's server, or bypass filtering. HighRisk is true when the change copies, redirects or deletes mail, sets the spam confidence level, or allows automatic forwarding. Changes to protection policies, the Tenant Allow List and audit settings are covered by their own rules. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "CloudAppEvents\n| where ActionType in (\"New-TransportRule\", \"Set-TransportRule\", \"Enable-TransportRule\", \"New-InboundConnector\", \"New-OutboundConnector\")\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
+        "query": "let ForwardingPolicyOps = dynamic([\"New-RemoteDomain\", \"Set-RemoteDomain\", \"New-HostedOutboundSpamFilterPolicy\", \"Set-HostedOutboundSpamFilterPolicy\"]);\nlet RiskyParameters = dynamic([\"RedirectMessageTo\", \"BlindCopyTo\", \"CopyTo\", \"AddToRecipients\", \"AddManagerAsRecipientType\", \"SetSCL\", \"DeleteMessage\", \"TreatMessagesAsInternal\", \"SmartHosts\", \"RouteAllMessagesViaOnPremises\"]);\nCloudAppEvents\n| where ActionType in (\"New-TransportRule\", \"Set-TransportRule\", \"Enable-TransportRule\", \"New-InboundConnector\", \"Set-InboundConnector\", \"New-OutboundConnector\", \"Set-OutboundConnector\", \"New-JournalRule\", \"Set-JournalRule\", \"Enable-JournalRule\")\n    or ActionType in (ForwardingPolicyOps)\n| where tostring(RawEventData.ResultStatus) !in~ (\"False\", \"Failed\")\n| mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Params = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))\n| extend AllowsAutoForward = tostring(Params.AutoForwardEnabled) =~ \"True\" or tostring(Params.AutoForwardingMode) =~ \"On\"\n| where ActionType !in (ForwardingPolicyOps) or AllowsAutoForward\n| extend Details = tostring(Params)\n| extend HighRisk = AllowsAutoForward or Details has_any (RiskyParameters)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, HighRisk, Details",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -11272,12 +12130,17 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1114.003",
           "T1564.008"
         ],
+        "customDetails": {
+          "Operation": "ActionType",
+          "RuleOrConnector": "ObjectName",
+          "HighRisk": "HighRisk"
+        },
         "entityMappings": [
           {
             "entityType": "Account",

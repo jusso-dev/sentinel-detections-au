@@ -17,11 +17,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "eDiscovery Search Started or Exported",
-        "description": "Detects an eDiscovery or content search being started or exported. It can read every mailbox and site. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "displayName": "eDiscovery Search, Case or Export Activity",
+        "description": "Detects eDiscovery and content search activity in Microsoft Purview: searches created or started, results previewed, exported or downloaded, cases created, members added to a case or to an eDiscovery role group, and compliance security filters created. An attacker with a compliance role can search every mailbox and site and export the results. Export is true for exports, downloads and search actions, which deserve the fastest review. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "Medium",
         "enabled": false,
-        "query": "CloudAppEvents\n| where ActionType in (\"SearchCreated\", \"SearchStarted\", \"SearchExported\", \"SearchExportDownloaded\", \"New-ComplianceSearch\", \"Start-ComplianceSearch\", \"New-ComplianceSearchAction\")\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
+        "query": "CloudAppEvents\n| where ActionType in (\"SearchCreated\", \"SearchStarted\", \"SearchExported\", \"SearchExportDownloaded\", \"ViewedSearchExported\", \"SearchPreviewed\", \"PreviewItemDownloaded\", \"CaseAdded\", \"CaseMemberAdded\", \"New-ComplianceSearch\", \"Start-ComplianceSearch\", \"New-ComplianceSearchAction\", \"Add-ComplianceCaseMember\", \"New-ComplianceSecurityFilter\")\n    or (ActionType == \"Add-RoleGroupMember\" and tostring(RawEventData) contains \"eDiscovery\")\n| extend Details = tostring(RawEventData)\n| extend Export = ActionType contains \"Export\" or ActionType contains \"Download\" or ActionType == \"New-ComplianceSearchAction\"\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Export, Details",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -33,7 +33,8 @@
         ],
         "techniques": [
           "T1114",
-          "T1213"
+          "T1213",
+          "T1119"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -48,11 +49,16 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1114.002"
         ],
+        "customDetails": {
+          "Operation": "ActionType",
+          "CaseOrSearch": "ObjectName",
+          "Export": "Export"
+        },
         "entityMappings": [
           {
             "entityType": "Account",

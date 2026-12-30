@@ -1,0 +1,32 @@
+rule: detections/rules/soc_m365_intune_mass_device_wipe.yaml
+table: IntuneAuditLogs
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+  - name: One administrator wipes six devices
+    rows:
+      - _repeat: 6
+        TimeGenerated: '2026-12-01T03:10:00Z'
+        OperationName: wipe ManagedDevice
+        Identity: intune.admin@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000a00{i}
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"intune.admin@contoso.example"},"TargetDisplayNames":["LAPTOP-{i}"],"TargetObjectIds":["00000000-0000-0000-0000-00000000d00{i}"]}'
+negative_cases:
+  - name: Service desk retires two devices
+    rows:
+      - _repeat: 2
+        TimeGenerated: '2026-12-01T03:10:00Z'
+        OperationName: retire ManagedDevice
+        Identity: servicedesk@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000a00{i}
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"servicedesk@contoso.example"},"TargetDisplayNames":["LAPTOP-{i}"],"TargetObjectIds":["00000000-0000-0000-0000-00000000d00{i}"]}'
+  - name: Six devices synced, not wiped
+    rows:
+      - _repeat: 6
+        TimeGenerated: '2026-12-01T03:10:00Z'
+        OperationName: syncDevice ManagedDevice
+        Identity: intune.admin@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000a00{i}
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"intune.admin@contoso.example"},"TargetDisplayNames":["LAPTOP-{i}"],"TargetObjectIds":["00000000-0000-0000-0000-00000000d00{i}"]}'

@@ -2,10 +2,10 @@
   "@odata.type": "#microsoft.graph.security.detectionRule",
   "id": "28761c31-f19e-58c4-a857-d31c542b3610",
   "displayName": "Email Bombing of One Recipient",
-  "description": "Detects one mailbox receiving messages from an unusually large number of senders. Attackers follow this with a fake help desk call. ISM controls: ISM-0580, ISM-1405.",
+  "description": "Detects one mailbox being flooded with inbound mail: 100 or more messages from 40 or more sender domains, or messages from 150 or more different senders. Attackers sign a user up to hundreds of mailing lists, then phone or message them on Teams posing as IT support offering to fix it. Contact the user straight away and warn them about fake support calls. Add busy shared mailboxes that receive public enquiries to SharedMailboxes. ISM controls: ISM-0580, ISM-1405.",
   "status": "disabled",
   "queryCondition": {
-    "queryText": "EmailEvents\n| where EmailDirection == \"Inbound\"\n| summarize Senders = dcount(SenderFromAddress), Messages = count(), Subjects = make_set(Subject, 10), arg_max(Timestamp, ReportId, NetworkMessageId) by RecipientEmailAddress, RecipientObjectId\n| where Senders >= 150\n| project Timestamp, ReportId, AccountObjectId = RecipientObjectId, RecipientEmailAddress, NetworkMessageId, Senders, Messages, Subjects"
+    "queryText": "let SharedMailboxes = dynamic([]);  // busy shared mailboxes that receive public enquiries\nEmailEvents\n| where EmailDirection == \"Inbound\" and RecipientEmailAddress !in~ (SharedMailboxes)\n| summarize StartTime = min(Timestamp), Messages = dcount(NetworkMessageId), Senders = dcount(SenderFromAddress), SenderDomains = dcount(SenderFromDomain), Subjects = make_set(Subject, 10), arg_max(Timestamp, ReportId, NetworkMessageId)\n    by RecipientEmailAddress, RecipientObjectId\n| where (Messages >= 100 and SenderDomains >= 40) or Senders >= 150\n| project Timestamp, ReportId, AccountObjectId = RecipientObjectId, RecipientEmailAddress, NetworkMessageId, StartTime, Messages, Senders, SenderDomains, Subjects"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -13,7 +13,7 @@
   "detectionAction": {
     "alertTemplate": {
       "title": "Email Bombing of One Recipient",
-      "description": "Detects one mailbox receiving messages from an unusually large number of senders. Attackers follow this with a fake help desk call. ISM controls: ISM-0580, ISM-1405.",
+      "description": "Detects one mailbox being flooded with inbound mail: 100 or more messages from 40 or more sender domains, or messages from 150 or more different senders. Attackers sign a user up to hundreds of mailing lists, then phone or message them on Teams posing as IT support offering to fix it. Contact the user straight away and warn them about fake support calls. Add busy shared mailboxes that receive public enquiries to SharedMailboxes. ISM controls: ISM-0580, ISM-1405.",
       "severity": "high",
       "recommendedActions": "Call the user, warn them about fake support calls, and check for new remote access tools on their device (ISM controls: ISM-0580, ISM-1405).",
       "tactics": [

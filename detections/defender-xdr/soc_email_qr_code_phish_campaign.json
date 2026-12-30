@@ -1,0 +1,47 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "f7621062-65f3-5980-aa8c-bf50ae96abc4",
+  "displayName": "QR Code Phishing Delivered to Several Users",
+  "description": "Detects inbound email whose link is carried in a QR code, delivered to three or more users from a sender who is a first contact for them. The QR code moves the victim to a personal phone, outside the organisation's web filtering and device controls. Phishing or Malware Email Delivered to an Inbox relies on a Defender verdict; this rule fires on the delivery pattern even when no verdict was reached. Review the link, purge the messages, and warn the recipients. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "let QrLinks = EmailUrlInfo\n| where UrlLocation =~ \"QRCode\"\n| project NetworkMessageId, Url, UrlDomain;\nEmailEvents\n| where EmailDirection == \"Inbound\" and DeliveryAction == \"Delivered\" and IsFirstContact == true\n| join kind=inner QrLinks on NetworkMessageId\n| summarize StartTime = min(Timestamp), Recipients = dcount(RecipientEmailAddress), RecipientList = make_set(RecipientEmailAddress, 50), Subjects = make_set(Subject, 5), arg_max(Timestamp, ReportId, NetworkMessageId, Url)\n    by SenderFromAddress, SenderIPv4, UrlDomain\n| where Recipients >= 3\n| project Timestamp, ReportId, NetworkMessageId, SenderFromAddress, SenderIPv4, Url, UrlDomain, StartTime, Recipients, RecipientList, Subjects"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "QR Code Phishing Delivered to Several Users",
+      "description": "Detects inbound email whose link is carried in a QR code, delivered to three or more users from a sender who is a first contact for them. The QR code moves the victim to a personal phone, outside the organisation's web filtering and device controls. Phishing or Malware Email Delivered to an Inbox relies on a Defender verdict; this rule fires on the delivery pattern even when no verdict was reached. Review the link, purge the messages, and warn the recipients. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+      "severity": "medium",
+      "recommendedActions": "Check the QR code link, soft delete the messages, block the sender, and warn the recipients not to scan it (ISM controls: ISM-0580, ISM-1405, ISM-1228).",
+      "tactics": [
+        {
+          "tactic": "InitialAccess",
+          "techniques": [
+            {
+              "technique": "T1566",
+              "subTechniques": [
+                "T1566.002"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "urls": [
+          {
+            "addressColumn": "Url"
+          }
+        ],
+        "mailMessages": [
+          {
+            "networkMessageIdColumn": "NetworkMessageId",
+            "senderColumn": "SenderFromAddress"
+          }
+        ]
+      }
+    }
+  }
+}

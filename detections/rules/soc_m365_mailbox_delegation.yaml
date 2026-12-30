@@ -1,8 +1,13 @@
 id: 79a9190a-4c1f-592a-8b47-e261f582b26b
 name: Full Access or Send As Granted on a Mailbox
-description: Detects a user being given full access or send as rights on a mailbox.
+description: >-
+  Detects someone being given full access, send as, send on behalf, or owner or editor rights on a
+  mailbox or mailbox folder, including send as granted through Add-ADPermission. Attackers grant a
+  mailbox they control access to an executive or finance mailbox so they can keep reading it after
+  a password reset. Treat executive mailboxes as high severity. Mailbox forwarding set with
+  Set-Mailbox is covered by Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: experimental
 targets:
@@ -15,8 +20,10 @@ trigger_threshold: 0
 tactics:
   - Persistence
   - PrivilegeEscalation
+  - Collection
 techniques:
   - T1098.002
+  - T1114.002
 ism_controls:
   - ISM-0580
   - ISM-1405
@@ -36,18 +43,35 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: IPAddress
+  - entity_type: Mailbox
+    field_mappings:
+      - identifier: MailboxPrimaryAddress
+        column_name: TargetMailbox
+custom_details:
+  Operation: ActionType
+  TargetMailbox: TargetMailbox
+  Grantee: Grantee
+  Rights: Rights
+event_grouping: AlertPerResult
 defender_xdr:
   recommended_actions: Confirm the change with the account owner by phone. If they did not make it,
     undo it, disable the account and revoke its sessions.
 query: |
+  let HighRights = dynamic(["FullAccess", "SendAs", "Send-As", "Owner", "Editor", "PublishingEditor"]);
   CloudAppEvents
-  | where ActionType in ("Add-MailboxPermission", "Add-RecipientPermission", "Add-MailboxFolderPermission")
-  | extend Details = tostring(RawEventData)
-  | where Details has_any ("FullAccess", "SendAs", "Owner", "Editor")
-  | where Details !has "NT AUTHORITY"
-  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
+  | where ActionType in ("Add-MailboxPermission", "Add-RecipientPermission", "Add-MailboxFolderPermission", "Set-MailboxFolderPermission", "Add-ADPermission", "Set-Mailbox")
+  | where tostring(RawEventData.ResultStatus) !in~ ("False", "Failed")
+  | mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Params = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))
+  | extend TargetMailbox = coalesce(tostring(Params.Identity), ObjectName),
+      Grantee = coalesce(tostring(Params.User), tostring(Params.Trustee), tostring(Params.GrantSendOnBehalfTo)),
+      Rights = coalesce(tostring(Params.AccessRights), tostring(Params.ExtendedRights), iff(isnotempty(tostring(Params.GrantSendOnBehalfTo)), "SendOnBehalf", ""))
+  | where (ActionType == "Set-Mailbox" and isnotempty(tostring(Params.GrantSendOnBehalfTo)))
+      or (ActionType != "Set-Mailbox" and Rights has_any (HighRights))
+  | where Grantee !has "NT AUTHORITY"
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, TargetMailbox, Grantee, Rights, Details = tostring(RawEventData.Parameters)
 false_positives:
   - Executive assistants and shared mailbox changes.
 references:
   - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://learn.microsoft.com/en-us/exchange/recipients-in-exchange-online/manage-permissions-for-recipients
   - https://attack.mitre.org/techniques/T1098/002/

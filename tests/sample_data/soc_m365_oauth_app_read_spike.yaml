@@ -1,0 +1,75 @@
+rule: detections/rules/soc_m365_oauth_app_read_spike.yaml
+now: '2026-12-15T06:00:00Z'
+positive_cases:
+  - name: Third-party app reads twelve times its usual volume
+    tables:
+      CloudAppEvents:
+        - TimeGenerated: '2026-12-10T03:20:00Z'
+          ActionType: MailItemsAccessed
+          OAuthAppId: aaaaaaaa-0000-0000-0000-000000000001
+          AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+          IPAddress: 203.0.113.70
+          RawEventData:
+            OperationCount: 50
+        - TimeGenerated: '2026-12-15T03:20:00Z'
+          ActionType: MailItemsAccessed
+          OAuthAppId: aaaaaaaa-0000-0000-0000-000000000001
+          AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+          IPAddress: 203.0.113.70
+          RawEventData:
+            OperationCount: 600
+      MicrosoftGraphActivityLogs: []
+      AADServicePrincipalSignInLogs:
+        - TimeGenerated: '2026-12-15T03:00:00Z'
+          AppId: AAAAAAAA-0000-0000-0000-000000000001
+          AppOwnerTenantId: 11111111-0000-0000-0000-000000000001
+          AADTenantId: 22222222-0000-0000-0000-000000000002
+          ServicePrincipalName: Example Mail Analytics
+      AADNonInteractiveUserSignInLogs: []
+      SigninLogs: []
+negative_cases:
+  - name: Microsoft first-party app
+    tables:
+      CloudAppEvents:
+        - TimeGenerated: '2026-12-15T03:20:00Z'
+          ActionType: MailItemsAccessed
+          OAuthAppId: aaaaaaaa-0000-0000-0000-000000000002
+          AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+          IPAddress: 203.0.113.70
+          RawEventData:
+            OperationCount: 600
+      MicrosoftGraphActivityLogs: []
+      AADServicePrincipalSignInLogs:
+        - TimeGenerated: '2026-12-15T03:00:00Z'
+          AppId: aaaaaaaa-0000-0000-0000-000000000002
+          AppOwnerTenantId: f8cdef31-a31e-4b4a-93e4-5f571e91255a
+          AADTenantId: 22222222-0000-0000-0000-000000000002
+          ServicePrincipalName: Office 365 Exchange Online
+      AADNonInteractiveUserSignInLogs: []
+      SigninLogs: []
+  - name: Third-party backup app at its normal volume
+    tables:
+      CloudAppEvents:
+        - TimeGenerated: '2026-12-10T03:20:00Z'
+          ActionType: FileDownloaded
+          OAuthAppId: aaaaaaaa-0000-0000-0000-000000000003
+          AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+          IPAddress: 203.0.113.70
+          RawEventData:
+            OperationCount: 400
+        - TimeGenerated: '2026-12-15T03:20:00Z'
+          ActionType: FileDownloaded
+          OAuthAppId: aaaaaaaa-0000-0000-0000-000000000003
+          AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+          IPAddress: 203.0.113.70
+          RawEventData:
+            OperationCount: 600
+      MicrosoftGraphActivityLogs: []
+      AADServicePrincipalSignInLogs:
+        - TimeGenerated: '2026-12-15T03:00:00Z'
+          AppId: aaaaaaaa-0000-0000-0000-000000000003
+          AppOwnerTenantId: 11111111-0000-0000-0000-000000000001
+          AADTenantId: 22222222-0000-0000-0000-000000000002
+          ServicePrincipalName: Example Backup
+      AADNonInteractiveUserSignInLogs: []
+      SigninLogs: []

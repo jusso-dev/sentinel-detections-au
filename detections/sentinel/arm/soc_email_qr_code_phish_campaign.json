@@ -1,0 +1,96 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f7621062-65f3-5980-aa8c-bf50ae96abc4')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f7621062-65f3-5980-aa8c-bf50ae96abc4')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "QR Code Phishing Delivered to Several Users",
+        "description": "Detects inbound email whose link is carried in a QR code, delivered to three or more users from a sender who is a first contact for them. The QR code moves the victim to a personal phone, outside the organisation's web filtering and device controls. Phishing or Malware Email Delivered to an Inbox relies on a Defender verdict; this rule fires on the delivery pattern even when no verdict was reached. Review the link, purge the messages, and warn the recipients. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let QrLinks = EmailUrlInfo\n| where UrlLocation =~ \"QRCode\"\n| project NetworkMessageId, Url, UrlDomain;\nEmailEvents\n| where EmailDirection == \"Inbound\" and DeliveryAction == \"Delivered\" and IsFirstContact == true\n| join kind=inner QrLinks on NetworkMessageId\n| summarize StartTime = min(TimeGenerated), Recipients = dcount(RecipientEmailAddress), RecipientList = make_set(RecipientEmailAddress, 50), Subjects = make_set(Subject, 5), arg_max(TimeGenerated, ReportId, NetworkMessageId, Url)\n    by SenderFromAddress, SenderIPv4, UrlDomain\n| where Recipients >= 3\n| project TimeGenerated, ReportId, NetworkMessageId, SenderFromAddress, SenderIPv4, Url, UrlDomain, StartTime, Recipients, RecipientList, Subjects",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1566"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1566.002"
+        ],
+        "customDetails": {
+          "Recipients": "Recipients",
+          "UrlDomain": "UrlDomain",
+          "FirstDelivery": "StartTime"
+        },
+        "entityMappings": [
+          {
+            "entityType": "MailMessage",
+            "fieldMappings": [
+              {
+                "identifier": "NetworkMessageId",
+                "columnName": "NetworkMessageId"
+              },
+              {
+                "identifier": "Sender",
+                "columnName": "SenderFromAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SenderIPv4"
+              }
+            ]
+          },
+          {
+            "entityType": "URL",
+            "fieldMappings": [
+              {
+                "identifier": "Url",
+                "columnName": "Url"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

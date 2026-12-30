@@ -1,0 +1,61 @@
+rule: detections/rules/soc_m365_download_spike_baseline.yaml
+table: OfficeActivity
+now: '2026-12-15T03:30:00Z'
+positive_cases:
+  - name: User pulls 120 files after a quiet fortnight
+    rows:
+      - _repeat: 10
+        TimeGenerated: '2026-12-08T01:10:00Z'
+        UserId: jcitizen@contoso.example
+        OfficeWorkload: SharePoint
+        Operation: FileDownloaded
+        OfficeObjectId: https://contoso.sharepoint.com/sites/finance/old{i}.xlsx
+        ClientIP: 198.51.100.20
+        Site_Url: https://contoso.sharepoint.com/sites/finance/
+        UserAgent: Mozilla/5.0
+        IsManagedDevice: true
+      - _repeat: 120
+        TimeGenerated: '2026-12-15T03:00:00Z'
+        UserId: jcitizen@contoso.example
+        OfficeWorkload: SharePoint
+        Operation: FileDownloaded
+        OfficeObjectId: https://contoso.sharepoint.com/sites/finance/doc{i}.xlsx
+        ClientIP: 203.0.113.45
+        Site_Url: https://contoso.sharepoint.com/sites/finance/
+        UserAgent: python-requests/2.32
+        IsManagedDevice: false
+negative_cases:
+  - name: Heavy user within their usual volume
+    rows:
+      - _repeat: 60
+        TimeGenerated: '2026-12-08T01:10:00Z'
+        UserId: jcitizen@contoso.example
+        OfficeWorkload: OneDrive
+        Operation: FileSyncDownloadedFull
+        OfficeObjectId: https://contoso-my.sharepoint.com/personal/jcitizen/old{i}.docx
+        ClientIP: 198.51.100.20
+        Site_Url: https://contoso-my.sharepoint.com/personal/jcitizen/
+        UserAgent: Microsoft SkyDriveSync
+        IsManagedDevice: true
+      - _repeat: 120
+        TimeGenerated: '2026-12-15T03:00:00Z'
+        UserId: jcitizen@contoso.example
+        OfficeWorkload: OneDrive
+        Operation: FileSyncDownloadedFull
+        OfficeObjectId: https://contoso-my.sharepoint.com/personal/jcitizen/doc{i}.docx
+        ClientIP: 198.51.100.20
+        Site_Url: https://contoso-my.sharepoint.com/personal/jcitizen/
+        UserAgent: Microsoft SkyDriveSync
+        IsManagedDevice: true
+  - name: Fifty files is below the floor
+    rows:
+      - _repeat: 50
+        TimeGenerated: '2026-12-15T03:00:00Z'
+        UserId: jcitizen@contoso.example
+        OfficeWorkload: SharePoint
+        Operation: FileDownloaded
+        OfficeObjectId: https://contoso.sharepoint.com/sites/finance/doc{i}.xlsx
+        ClientIP: 203.0.113.45
+        Site_Url: https://contoso.sharepoint.com/sites/finance/
+        UserAgent: Mozilla/5.0
+        IsManagedDevice: true

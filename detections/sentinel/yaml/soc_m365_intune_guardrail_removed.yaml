@@ -1,0 +1,43 @@
+id: 1fb5583c-c530-5def-92f1-3a2dfa5e0eb7
+name: Intune Approval Policy, Administrator Role or Security Policy Changed
+description: 'Detects changes to Intune Multi Admin Approval policies, changes to Intune role assignments
+  or role definitions, and deletion of compliance, configuration or endpoint security policies. These
+  changes often come before a mass action, or they weaken the device checks that Conditional Access relies
+  on. Confirm the change with the administrator and the change record. ISM controls: ISM-0580, ISM-1405,
+  ISM-1650.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT2H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1484
+- T1098
+query: "IntuneAuditLogs\n| where TimeGenerated > ago(75m)\n| extend Finding = case(\n    OperationName\
+  \ contains \"OperationApproval\", \"Multi Admin Approval policy or request changed\",\n    OperationName\
+  \ matches regex @\"(?i)Role(Assignment|Definition)\", \"Intune admin role changed\",\n    OperationName\
+  \ has \"delete\" and OperationName matches regex @\"(?i)(DeviceCompliancePolicy|DeviceConfiguration|DeviceManagementConfigurationPolicy|DeviceManagementIntent)\"\
+  , \"Security policy deleted\",\n    \"\")\n| where isnotempty(Finding)\n| extend Details = todynamic(Properties)\n\
+  | extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity),\
+  \ Target = tostring(Details.TargetDisplayNames)\n| summarize StartTime = min(TimeGenerated), EndTime\
+  \ = max(TimeGenerated), Changes = count(), Operations = make_set(OperationName, 10), Targets = make_set(Target,\
+  \ 20)\n    by Actor, Finding\n"
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+customDetails:
+  Finding: Finding
+  Changes: Changes
+  StartTime: StartTime
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

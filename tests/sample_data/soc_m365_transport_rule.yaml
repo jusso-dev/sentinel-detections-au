@@ -9,13 +9,52 @@ positive_cases:
         Application: Microsoft Exchange Online
         IPAddress: 203.0.113.88
         CountryCode: AU
-        ObjectName: ''
+        ObjectName: Compliance copy
         RawEventData:
+          ResultStatus: 'True'
           Parameters:
+            - Name: Name
+              Value: 'Compliance copy'
             - Name: BlindCopyTo
-              Value: drop@external.example
+              Value: 'drop@external.example'
         ReportId: x-1
         ActionType: New-TransportRule
+  - name: Remote domain allows automatic forwarding
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: Default
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: 'Default'
+            - Name: AutoForwardEnabled
+              Value: 'True'
+        ReportId: x-1
+        ActionType: Set-RemoteDomain
+  - name: Outbound connector changed
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: Partner relay
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: 'Partner relay'
+            - Name: SmartHosts
+              Value: 'relay.malicious.example'
+        ReportId: x-1
+        ActionType: Set-OutboundConnector
 negative_cases:
   - name: Rule list viewed
     rows:
@@ -26,6 +65,46 @@ negative_cases:
         IPAddress: 203.0.113.88
         CountryCode: AU
         ObjectName: ''
-        RawEventData: {}
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: 'Compliance copy'
         ReportId: x-1
         ActionType: Get-TransportRule
+  - name: Remote domain message format changed
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: Default
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: 'Default'
+            - Name: TNEFEnabled
+              Value: 'False'
+        ReportId: x-1
+        ActionType: Set-RemoteDomain
+  - name: Outbound spam policy turns forwarding off
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: Default
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: 'Default'
+            - Name: AutoForwardingMode
+              Value: 'Off'
+        ReportId: x-1
+        ActionType: Set-HostedOutboundSpamFilterPolicy
