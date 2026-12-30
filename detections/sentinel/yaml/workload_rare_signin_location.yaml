@@ -2,7 +2,11 @@ id: 5034276d-f098-56ed-974b-744da45f4968
 name: Service Principal Signed In From a New Network or Country
 description: 'Detects an established service principal signing in from a network and country it has not
   used in the previous 14 days. Third-party and crown jewel applications alert on either one, and crown
-  jewels with stable addresses also alert on a new IP address. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+  jewels with stable addresses also alert on a new IP address. Any application also alerts on a new network
+  when it signed in from two or more countries in the same hour, which suggests a copy of its credential
+  is in use while the real workload keeps running. Service Principal Credential Used From a New Network
+  While Still in Use looks at the same pattern for a single credential. ISM controls: ISM-0580, ISM-1405,
+  ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -28,26 +32,34 @@ query: "// Optional watchlist, one row for each application. Without it nothing 
   f8cdef31-a31e-4b4a-93e4-5f571e91255a\", \"72f988bf-86f1-41af-91ab-2d7cd011db47\"]);\nlet Access = materialize(AADServicePrincipalSignInLogs\n\
   \    | where ResultType == \"0\" and isnotempty(IPAddress)\n    | extend Country = coalesce(tostring(todynamic(LocationDetails).countryOrRegion),\
   \ Location), Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()\n    | where isnotempty(Country)\
-  \ and isnotempty(Asn)\n    | summarize FirstSeen = min(IngestedAt), LastSignIn = max(TimeGenerated),\
-  \ SignIns = count(), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId,\
-  \ 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId),\
-  \ HomeTenant = take_any(AADTenantId) by ServicePrincipalId, IPAddress, Asn, Country);\n// A week of\
-  \ history is needed, so new applications do not alert.\nlet Baseline = Access\n    | where FirstSeen\
-  \ <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownIps = make_set(IPAddress, 100), KnownAsns\
-  \ = make_set(Asn, 100), KnownCountries = make_set(Country, 100) by ServicePrincipalId\n    | where HistoryStart\
-  \ <= ago(7d);\nAccess\n| where FirstSeen > ago(1h)\n| join kind=inner Baseline on ServicePrincipalId\n\
+  \ and isnotempty(Asn)\n    | summarize FirstSeen = min(IngestedAt), LastIngested = max(IngestedAt),\
+  \ LastSignIn = max(TimeGenerated), SignIns = count(), Resources = make_set(ResourceDisplayName, 20),\
+  \ CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName),\
+  \ AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId), HomeTenant = take_any(AADTenantId)\
+  \ by ServicePrincipalId, IPAddress, Asn, Country);\n// A week of history is needed, so new applications\
+  \ do not alert.\nlet Baseline = Access\n    | where FirstSeen <= ago(1h)\n    | summarize HistoryStart\
+  \ = min(FirstSeen), KnownIps = make_set(IPAddress, 100), KnownAsns = make_set(Asn, 100), KnownCountries\
+  \ = make_set(Country, 100) by ServicePrincipalId\n    | where HistoryStart <= ago(7d);\n// Countries\
+  \ each application signed in from in the past hour, known or new.\nlet ActiveCountries = Access\n  \
+  \  | where LastIngested > ago(1h)\n    | summarize CountriesThisHour = dcount(Country) by ServicePrincipalId;\n\
+  Access\n| where FirstSeen > ago(1h)\n| join kind=inner Baseline on ServicePrincipalId\n| join kind=leftouter\
+  \ ActiveCountries on ServicePrincipalId\n| extend CountriesThisHour = coalesce(CountriesThisHour, 1)\n\
   | extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has\
   \ \"location\"\n| extend NewCountry = not(set_has_element(KnownCountries, Country)), NewAsn = not(set_has_element(KnownAsns,\
   \ Asn)), NewIp = not(set_has_element(KnownIps, IPAddress))\n| extend IsCrownJewel = Tier =~ \"CrownJewel\"\
   , IsThirdParty = isnotempty(OwnerTenant) and OwnerTenant !~ HomeTenant and OwnerTenant !in~ (MicrosoftTenants)\n\
   // Hosted build agents change address and region inside one network, so ordinary applications need both.\n\
-  | where (NewCountry and NewAsn) or ((IsCrownJewel or IsThirdParty) and (NewCountry or NewAsn)) or (IsCrownJewel\
-  \ and NewIp and array_length(KnownIps) <= 10)\n| extend AppType = iff(IsThirdParty, \"Third-party multi-tenant\"\
-  , \"Own tenant or Microsoft\"), Reasons = trim_end(\"; \", strcat(iff(NewCountry, \"New country; \"\
-  , \"\"), iff(NewAsn, \"New network; \", \"\"), iff(NewIp, \"New IP address; \", \"\")))\n| project TimeGenerated\
-  \ = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, Country, Asn, KnownCountries, KnownAsns,\
-  \ Reasons, SignIns, Resources, CredentialKeyIds, AppType, Tier\n"
-version: 1.0.0
+  // A new network while the application is also active in another country suggests parallel use.\n| where\
+  \ (NewCountry and NewAsn) or ((IsCrownJewel or IsThirdParty) and (NewCountry or NewAsn)) or (IsCrownJewel\
+  \ and NewIp and array_length(KnownIps) <= 10) or (NewAsn and CountriesThisHour >= 2)\n| extend AppType\
+  \ = iff(IsThirdParty, \"Third-party multi-tenant\", \"Own tenant or Microsoft\"), Reasons = trim_end(\"\
+  ; \", strcat(iff(NewCountry, \"New country; \", \"\"), iff(NewAsn, \"New network; \", \"\"), iff(NewIp,\
+  \ \"New IP address; \", \"\"), iff(CountriesThisHour >= 2, \"Two or more countries in the same hour;\
+  \ \", \"\")))\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress,\
+  \ Country, Asn, KnownCountries = strcat_array(KnownCountries, \", \"), KnownAsns = strcat_array(KnownAsns,\
+  \ \", \"), Reasons, CountriesThisHour, SignIns, Resources = strcat_array(Resources, \", \"), CredentialKeyIds\
+  \ = strcat_array(CredentialKeyIds, \", \"), AppType, Tier\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -73,6 +85,7 @@ customDetails:
   KnownCountries: KnownCountries
   KnownAsns: KnownAsns
   Reasons: Reasons
+  CountriesThisHour: CountriesThisHour
   Resources: Resources
   CredentialKeyIds: CredentialKeyIds
   AppType: AppType

@@ -2,10 +2,14 @@ id: 90680c78-69dc-5af7-80cd-0beee613cfe9
 name: Risky Service Principal or Rising Workload Identity Risk
 description: >-
   Detects a new Microsoft Entra ID Protection risk detection for a service principal, such as
-  leaked credentials or anomalous sign-ins, or a rise in its overall risk level. Needs Microsoft
-  Entra Workload ID Premium.
+  leaked credentials, a threat intelligence match, suspicious sign-ins or anomalous activity, or
+  a rise in its overall risk level. Low-level detections alert only for the types that matter at
+  any level. The alert lists the credential key ids the detection names, so you can tell which
+  secret or certificate to rotate. Risky Service Principal Still Signing In follows up when the
+  service principal keeps getting tokens after the risk was raised. Needs Microsoft Entra
+  Workload ID Premium.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
@@ -50,6 +54,9 @@ custom_details:
   AppId: AppId
   ServicePrincipalId: ServicePrincipalId
   Signals: Signals
+  RiskEventTypes: RiskEventTypes
+  CredentialKeyIds: CredentialKeyIds
+  Country: Country
   RiskLevel: RiskLevel
   RiskState: RiskState
   Tier: Tier
@@ -72,7 +79,8 @@ query: |
       | where RiskState in~ ("atRisk", "confirmedCompromised")
       | where RiskLevel in~ ("medium", "high") or RiskEventType in~ (AlwaysAlert)
       | join kind=leftanti SeenDetections on Id, RiskState, RiskLevel
-      | project TimeGenerated, ServicePrincipalId, AppId, AppName = ServicePrincipalDisplayName, IPAddress = IpAddress, RiskLevel, RiskState, Signal = strcat("Detection: ", RiskEventType);
+      // KeyIds names the leaked or misused credential, which tells the analyst what to rotate.
+      | project TimeGenerated, ServicePrincipalId, AppId, AppName = ServicePrincipalDisplayName, IPAddress = IpAddress, RiskLevel, RiskState, Signal = strcat("Detection: ", RiskEventType), RiskEventType, KeyIdText = strcat_array(KeyIds, ", "), Country = tostring(Location.countryOrRegion);
   // Rank the overall risk so that only a rise raises an alert.
   let RiskHistory = AADRiskyServicePrincipals
       | extend Rank = case(RiskState =~ "confirmedCompromised", 4, RiskState !~ "atRisk", 0, RiskLevel =~ "high", 3, RiskLevel =~ "medium", 2, RiskLevel =~ "low", 1, 0);
@@ -87,11 +95,11 @@ query: |
       | where Rank >= 2 and (isnull(PreviousRank) or Rank > PreviousRank)
       | project TimeGenerated, ServicePrincipalId = Id, AppId, AppName = DisplayName, IPAddress = "", RiskLevel, RiskState, Signal = strcat("Overall risk rose to ", RiskState, ", ", RiskLevel);
   union isfuzzy=true NewDetections, Escalations
-  | summarize arg_max(TimeGenerated, AppId, AppName, RiskLevel, RiskState), Signals = make_set(Signal, 20), IPAddress = take_anyif(IPAddress, isnotempty(IPAddress)) by ServicePrincipalId
+  | summarize arg_max(TimeGenerated, AppId, AppName, RiskLevel, RiskState), Signals = make_set(Signal, 20), RiskEventTypes = make_set_if(RiskEventType, isnotempty(RiskEventType), 10), CredentialKeyIds = make_set_if(KeyIdText, isnotempty(KeyIdText), 10), IPAddress = take_anyif(IPAddress, isnotempty(IPAddress)), Country = take_anyif(Country, isnotempty(Country)) by ServicePrincipalId
   | extend Id = tolower(ServicePrincipalId)
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "risk"
-  | project TimeGenerated, AppName, AppId, ServicePrincipalId, IPAddress, RiskLevel, RiskState, Signals, Tier
+  | project TimeGenerated, AppName, AppId, ServicePrincipalId, IPAddress, Country, RiskLevel, RiskState, Signals = strcat_array(Signals, "; "), RiskEventTypes = strcat_array(RiskEventTypes, ", "), CredentialKeyIds = strcat_array(CredentialKeyIds, ", "), Tier
 false_positives:
   - Approved penetration tests.
   - A service principal that moved to a new host or region, which raises a suspicious sign-in detection.

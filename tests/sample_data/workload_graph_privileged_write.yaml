@@ -1,0 +1,200 @@
+rule: detections/rules/workload_graph_privileged_write.yaml
+now: '2026-12-16T01:30:00Z'
+positive_cases:
+- name: Application assigns an Entra role for the first time
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-12T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: PATCH
+      RequestUri: https://graph.microsoft.com/v1.0/users/11111111-0000-0000-0000-000000000001
+      ResponseStatusCode: 204
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/roleManagement/directory/roleAssignments
+      ResponseStatusCode: 201
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+- name: Application adds a secret to another application
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/applications/dddddddd-0000-0000-0000-000000000001/addPassword?x=1
+      ResponseStatusCode: 200
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+- name: Application adds an authentication method for a user
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/users/11111111-0000-0000-0000-000000000001/authentication/temporaryAccessPassMethods
+      ResponseStatusCode: 201
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+- name: Application adds a federated domain
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/domains
+      ResponseStatusCode: 201
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+- name: Request that arrived late
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-15T20:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: PATCH
+      RequestUri: https://graph.microsoft.com/v1.0/identity/conditionalAccess/policies/eeeeeeee-0000-0000-0000-000000000001
+      ResponseStatusCode: 204
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+      _IngestionTime: '2026-12-16T01:00:00Z'
+negative_cases:
+- name: Automation that grants app roles every week
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/servicePrincipals/aaaaaaaa-0000-0000-0000-000000000001/appRoleAssignedTo
+      ResponseStatusCode: 201
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/servicePrincipals/aaaaaaaa-0000-0000-0000-000000000001/appRoleAssignedTo
+      ResponseStatusCode: 201
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+- name: Already reported in an earlier hour
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-15T23:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/roleManagement/directory/roleAssignments
+      ResponseStatusCode: 201
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/roleManagement/directory/roleAssignments
+      ResponseStatusCode: 201
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+- name: Change made on behalf of a signed-in user
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: 22222222-0000-0000-0000-000000000001
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/roleManagement/directory/roleAssignments
+      ResponseStatusCode: 201
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+- name: Request refused
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/applications/dddddddd-0000-0000-0000-000000000001/addPassword
+      ResponseStatusCode: 403
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+- name: Reading roles is not a change
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: GET
+      RequestUri: https://graph.microsoft.com/v1.0/roleManagement/directory/roleAssignments
+      ResponseStatusCode: 200
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+- name: Ordinary user update
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: PATCH
+      RequestUri: https://graph.microsoft.com/v1.0/users/11111111-0000-0000-0000-000000000001
+      ResponseStatusCode: 204
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+- name: Exempt application
+  tables:
+    MicrosoftGraphActivityLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      UserId: ''
+      IPAddress: 198.51.100.7
+      RequestMethod: POST
+      RequestUri: https://graph.microsoft.com/v1.0/roleManagement/directory/roleAssignments
+      ResponseStatusCode: 201
+      UserAgent: python-requests/2.32
+      Roles: Application.ReadWrite.All RoleManagement.ReadWrite.Directory
+    WorkloadIdentities:
+    - SearchKey: bbbbbbbb-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      AppObjectId: cccccccc-0000-0000-0000-000000000001
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      Tier: Standard
+      Owners: ''
+      ExemptRules: graphwrite

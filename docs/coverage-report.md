@@ -14,7 +14,7 @@ hunting queries via `python -m pipeline.coverage`.
 | --- | ---: |
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 9 |
-| Canonical detection rules (Sentinel and/or Defender XDR) | 267 |
+| Canonical detection rules (Sentinel and/or Defender XDR) | 277 |
 | Threat hunting queries | 15 |
 | Unique MITRE ATT&CK Enterprise techniques covered | 167 |
 | Unique ASD ISM controls referenced | 10 |
@@ -29,14 +29,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 282 |
+| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 292 |
 | `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 50 |
-| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 127 |
-| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 282 |
+| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 136 |
+| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 292 |
 | `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 48 |
 | `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 10 |
 | `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 8 |
-| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 53 |
+| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 54 |
 | `ISM-1683` | Guidelines for System Access | Central logging of multi-factor authentication events | 5 |
 | `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 13 |
 
@@ -299,16 +299,26 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [PHP Runtime Spawning Interactive Shell or Download Utility](../detections/rules/web_php_cgi_child_shell.yaml) (`T1190, T1059.004`)
 - **Detection:** [Suspicious PHP Web Shell Script Dropped into Webroot](../detections/rules/web_php_suspicious_file_drop.yaml) (`T1505.003`)
 - **Detection:** [High-Privilege Azure Role Assigned to a Service Principal at Broad Scope](../detections/rules/workload_azure_role_assigned.yaml) (`T1098.003`)
+- **Detection:** [Service Principal With Several Signs of Compromise](../detections/rules/workload_compromise_score.yaml) (`T1078.004, T1110.001`)
+- **Detection:** [Service Principal Blocked by Conditional Access From a New Address](../detections/rules/workload_conditional_access_blocked.yaml) (`T1078.004`)
 - **Detection:** [Suspicious Credential Added to an Application or Service Principal](../detections/rules/workload_credential_added.yaml) (`T1098.001`)
+- **Detection:** [Service Principal Credential Used From a New Network While Still in Use](../detections/rules/workload_credential_replay.yaml) (`T1078.004`)
 - **Detection:** [Sign-In Attempt to a Disabled Service Principal](../detections/rules/workload_disabled_signin.yaml) (`T1078.004`)
+- **Detection:** [Dormant or First-Seen Third-Party Service Principal Signed In](../detections/rules/workload_dormant_signin.yaml) (`T1078.004, T1199`)
 - **Detection:** [Service Principal Denied by Many Microsoft Graph Endpoints](../detections/rules/workload_graph_permission_probing.yaml) (`T1526`)
+- **Detection:** [Service Principal Made a New Kind of Privileged Change Through Microsoft Graph](../detections/rules/workload_graph_privileged_write.yaml) (`T1098.001, T1098.003`)
+- **Detection:** [Service Principal Signed In With a New Credential From a New Network or Credential Type](../detections/rules/workload_new_credential_signin.yaml) (`T1098.001, T1078.004`)
+- **Detection:** [Service Principal Used Microsoft Graph From a New Network](../detections/rules/workload_new_network_graph_activity.yaml) (`T1078.004, T1098.001, T1087.004, T1114.002`)
 - **Detection:** [Workload Identity Accessed a Sensitive Resource for the First Time](../detections/rules/workload_new_resource_access.yaml) (`T1078.004, T1550.001`)
 - **Detection:** [Suspicious Owner Added to an Application or Service Principal](../detections/rules/workload_owner_added.yaml) (`T1098`)
 - **Detection:** [High-Privilege Permission or Entra Role Granted to a Service Principal](../detections/rules/workload_privileged_grant.yaml) (`T1098.003`)
 - **Detection:** [Service Principal Signed In From a New Network or Country](../detections/rules/workload_rare_signin_location.yaml) (`T1078.004`)
 - **Detection:** [Risky Service Principal or Rising Workload Identity Risk](../detections/rules/workload_risky_service_principal.yaml) (`T1078.004`)
+- **Detection:** [Risky Service Principal Still Signing In](../detections/rules/workload_risky_signin_continues.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Signed In From a New Address After Repeated Bad Credentials](../detections/rules/workload_secret_bruteforce_success.yaml) (`T1110.001, T1078.004`)
 - **Detection:** [Credential Spray Against Service Principals](../detections/rules/workload_secret_spray.yaml) (`T1110.003, T1110.004, T1078.004`)
+- **Detection:** [Service Principal Sign-In Volume Far Above Its Baseline](../detections/rules/workload_signin_volume_spike.yaml) (`T1078.004`)
+- **Detection:** [Service Principal Signed In With an Attack Tool or a New Scripting Client](../detections/rules/workload_suspicious_user_agent.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Activity From a Known Malicious Address](../detections/rules/workload_ti_activity.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Sign-In From a Known Malicious Address](../detections/rules/workload_ti_signin.yaml) (`T1078.004`)
 - **Hunting:** [AI Threats Application Credential Change and Role Assignment by One Identity](../hunting/ai-threats/ai_hunt_app_credential_and_role_change.yaml) (`T1098.001, T1098.003`)
@@ -497,11 +507,20 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [Application Gateway Traffic From a Known Malicious Address](../detections/rules/soc_network_waf_ti_ip.yaml) (`T1190, T1595.002`)
 - **Detection:** [Non-Browser Process Accessing Browser Credential Stores](../detections/rules/waterplum_browser_credential_access.yaml) (`T1555.003`)
+- **Detection:** [Service Principal With Several Signs of Compromise](../detections/rules/workload_compromise_score.yaml) (`T1078.004, T1110.001`)
+- **Detection:** [Service Principal Blocked by Conditional Access From a New Address](../detections/rules/workload_conditional_access_blocked.yaml) (`T1078.004`)
+- **Detection:** [Service Principal Credential Used From a New Network While Still in Use](../detections/rules/workload_credential_replay.yaml) (`T1078.004`)
+- **Detection:** [Dormant or First-Seen Third-Party Service Principal Signed In](../detections/rules/workload_dormant_signin.yaml) (`T1078.004, T1199`)
+- **Detection:** [Service Principal Signed In With a New Credential From a New Network or Credential Type](../detections/rules/workload_new_credential_signin.yaml) (`T1098.001, T1078.004`)
+- **Detection:** [Service Principal Used Microsoft Graph From a New Network](../detections/rules/workload_new_network_graph_activity.yaml) (`T1078.004, T1098.001, T1087.004, T1114.002`)
 - **Detection:** [Workload Identity Accessed a Sensitive Resource for the First Time](../detections/rules/workload_new_resource_access.yaml) (`T1078.004, T1550.001`)
 - **Detection:** [Service Principal Signed In From a New Network or Country](../detections/rules/workload_rare_signin_location.yaml) (`T1078.004`)
 - **Detection:** [Risky Service Principal or Rising Workload Identity Risk](../detections/rules/workload_risky_service_principal.yaml) (`T1078.004`)
+- **Detection:** [Risky Service Principal Still Signing In](../detections/rules/workload_risky_signin_continues.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Signed In From a New Address After Repeated Bad Credentials](../detections/rules/workload_secret_bruteforce_success.yaml) (`T1110.001, T1078.004`)
 - **Detection:** [Credential Spray Against Service Principals](../detections/rules/workload_secret_spray.yaml) (`T1110.003, T1110.004, T1078.004`)
+- **Detection:** [Service Principal Sign-In Volume Far Above Its Baseline](../detections/rules/workload_signin_volume_spike.yaml) (`T1078.004`)
+- **Detection:** [Service Principal Signed In With an Attack Tool or a New Scripting Client](../detections/rules/workload_suspicious_user_agent.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Activity From a Known Malicious Address](../detections/rules/workload_ti_activity.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Sign-In From a Known Malicious Address](../detections/rules/workload_ti_signin.yaml) (`T1078.004`)
 - **Hunting:** [AI Threats Bulk Key Vault Secret Reads Across Vaults](../hunting/ai-threats/ai_hunt_bulk_key_vault_reads.yaml) (`T1555.006`)
@@ -767,16 +786,26 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [PHP Runtime Spawning Interactive Shell or Download Utility](../detections/rules/web_php_cgi_child_shell.yaml) (`T1190, T1059.004`)
 - **Detection:** [Suspicious PHP Web Shell Script Dropped into Webroot](../detections/rules/web_php_suspicious_file_drop.yaml) (`T1505.003`)
 - **Detection:** [High-Privilege Azure Role Assigned to a Service Principal at Broad Scope](../detections/rules/workload_azure_role_assigned.yaml) (`T1098.003`)
+- **Detection:** [Service Principal With Several Signs of Compromise](../detections/rules/workload_compromise_score.yaml) (`T1078.004, T1110.001`)
+- **Detection:** [Service Principal Blocked by Conditional Access From a New Address](../detections/rules/workload_conditional_access_blocked.yaml) (`T1078.004`)
 - **Detection:** [Suspicious Credential Added to an Application or Service Principal](../detections/rules/workload_credential_added.yaml) (`T1098.001`)
+- **Detection:** [Service Principal Credential Used From a New Network While Still in Use](../detections/rules/workload_credential_replay.yaml) (`T1078.004`)
 - **Detection:** [Sign-In Attempt to a Disabled Service Principal](../detections/rules/workload_disabled_signin.yaml) (`T1078.004`)
+- **Detection:** [Dormant or First-Seen Third-Party Service Principal Signed In](../detections/rules/workload_dormant_signin.yaml) (`T1078.004, T1199`)
 - **Detection:** [Service Principal Denied by Many Microsoft Graph Endpoints](../detections/rules/workload_graph_permission_probing.yaml) (`T1526`)
+- **Detection:** [Service Principal Made a New Kind of Privileged Change Through Microsoft Graph](../detections/rules/workload_graph_privileged_write.yaml) (`T1098.001, T1098.003`)
+- **Detection:** [Service Principal Signed In With a New Credential From a New Network or Credential Type](../detections/rules/workload_new_credential_signin.yaml) (`T1098.001, T1078.004`)
+- **Detection:** [Service Principal Used Microsoft Graph From a New Network](../detections/rules/workload_new_network_graph_activity.yaml) (`T1078.004, T1098.001, T1087.004, T1114.002`)
 - **Detection:** [Workload Identity Accessed a Sensitive Resource for the First Time](../detections/rules/workload_new_resource_access.yaml) (`T1078.004, T1550.001`)
 - **Detection:** [Suspicious Owner Added to an Application or Service Principal](../detections/rules/workload_owner_added.yaml) (`T1098`)
 - **Detection:** [High-Privilege Permission or Entra Role Granted to a Service Principal](../detections/rules/workload_privileged_grant.yaml) (`T1098.003`)
 - **Detection:** [Service Principal Signed In From a New Network or Country](../detections/rules/workload_rare_signin_location.yaml) (`T1078.004`)
 - **Detection:** [Risky Service Principal or Rising Workload Identity Risk](../detections/rules/workload_risky_service_principal.yaml) (`T1078.004`)
+- **Detection:** [Risky Service Principal Still Signing In](../detections/rules/workload_risky_signin_continues.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Signed In From a New Address After Repeated Bad Credentials](../detections/rules/workload_secret_bruteforce_success.yaml) (`T1110.001, T1078.004`)
 - **Detection:** [Credential Spray Against Service Principals](../detections/rules/workload_secret_spray.yaml) (`T1110.003, T1110.004, T1078.004`)
+- **Detection:** [Service Principal Sign-In Volume Far Above Its Baseline](../detections/rules/workload_signin_volume_spike.yaml) (`T1078.004`)
+- **Detection:** [Service Principal Signed In With an Attack Tool or a New Scripting Client](../detections/rules/workload_suspicious_user_agent.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Activity From a Known Malicious Address](../detections/rules/workload_ti_activity.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Sign-In From a Known Malicious Address](../detections/rules/workload_ti_signin.yaml) (`T1078.004`)
 - **Hunting:** [AI Threats Application Credential Change and Role Assignment by One Identity](../hunting/ai-threats/ai_hunt_app_credential_and_role_change.yaml) (`T1098.001, T1098.003`)
@@ -922,6 +951,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Suspicious Credential Added to an Application or Service Principal](../detections/rules/workload_credential_added.yaml) (`T1098.001`)
 - **Detection:** [Sign-In Attempt to a Disabled Service Principal](../detections/rules/workload_disabled_signin.yaml) (`T1078.004`)
 - **Detection:** [Service Principal Denied by Many Microsoft Graph Endpoints](../detections/rules/workload_graph_permission_probing.yaml) (`T1526`)
+- **Detection:** [Service Principal Made a New Kind of Privileged Change Through Microsoft Graph](../detections/rules/workload_graph_privileged_write.yaml) (`T1098.001, T1098.003`)
 - **Detection:** [Suspicious Owner Added to an Application or Service Principal](../detections/rules/workload_owner_added.yaml) (`T1098`)
 - **Detection:** [High-Privilege Permission or Entra Role Granted to a Service Principal](../detections/rules/workload_privileged_grant.yaml) (`T1098.003`)
 - **Hunting:** [AI Threats Application Credential Change and Role Assignment by One Identity](../hunting/ai-threats/ai_hunt_app_credential_and_role_change.yaml) (`T1098.001, T1098.003`)
@@ -1009,29 +1039,29 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1072` | Software Deployment Tools | execution, lateral-movement | 1 |
 | `T1078` | Valid Accounts | initial-access, persistence, privilege-escalation, stealth | 3 |
 | `T1078.002` | Domain Accounts | initial-access, persistence, privilege-escalation, stealth | 1 |
-| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 36 |
+| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 45 |
 | `T1080` | Taint Shared Content | lateral-movement | 1 |
 | `T1082` | System Information Discovery | discovery | 1 |
 | `T1087.002` | Domain Account | discovery | 1 |
-| `T1087.004` | Cloud Account | discovery | 2 |
+| `T1087.004` | Cloud Account | discovery | 3 |
 | `T1090` | Proxy | command-and-control | 1 |
 | `T1090.001` | Internal Proxy | command-and-control | 1 |
 | `T1090.003` | Multi-hop Proxy | command-and-control | 1 |
 | `T1098` | Account Manipulation | persistence, privilege-escalation | 12 |
-| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 6 |
+| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 9 |
 | `T1098.002` | Additional Email Delegate Permissions | persistence, privilege-escalation | 1 |
-| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 14 |
+| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 15 |
 | `T1098.004` | SSH Authorized Keys | persistence, privilege-escalation | 1 |
 | `T1098.005` | Device Registration | persistence, privilege-escalation | 2 |
 | `T1098.006` | Additional Container Cluster Roles | persistence, privilege-escalation | 1 |
 | `T1098.007` | Additional Local or Domain Groups | persistence, privilege-escalation | 2 |
 | `T1105` | Ingress Tool Transfer | command-and-control | 6 |
 | `T1110` | Brute Force | credential-access | 2 |
-| `T1110.001` | Password Guessing | credential-access | 4 |
+| `T1110.001` | Password Guessing | credential-access | 5 |
 | `T1110.003` | Password Spraying | credential-access | 4 |
 | `T1110.004` | Credential Stuffing | credential-access | 2 |
 | `T1112` | Modify Registry | defense-impairment, persistence | 5 |
-| `T1114.002` | Remote Email Collection | collection | 5 |
+| `T1114.002` | Remote Email Collection | collection | 6 |
 | `T1114.003` | Email Forwarding Rule | collection | 2 |
 | `T1119` | Automated Collection | collection | 1 |
 | `T1133` | External Remote Services | initial-access, persistence | 2 |
@@ -1044,7 +1074,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1136.003` | Cloud Account | persistence | 1 |
 | `T1190` | Exploit Public-Facing Application | initial-access | 11 |
 | `T1197` | BITS Jobs | execution, persistence, stealth | 1 |
-| `T1199` | Trusted Relationship | initial-access | 2 |
+| `T1199` | Trusted Relationship | initial-access | 3 |
 | `T1204` | User Execution | execution | 4 |
 | `T1204.001` | Malicious Link | execution | 1 |
 | `T1204.002` | Malicious File | execution | 4 |
