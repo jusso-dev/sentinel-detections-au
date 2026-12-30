@@ -1,0 +1,89 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ef37bd84-3d5c-5109-a632-074e5d643993')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ef37bd84-3d5c-5109-a632-074e5d643993')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AdminSDHolder or Domain Root Permissions Changed",
+        "description": "Detects a permission (nTSecurityDescriptor) change on the AdminSDHolder object, whose permissions are copied to every protected account and group about once an hour, or on the domain root, where DCSync replication rights are granted. GrantsReplication is true when the new descriptor contains the DS-Replication-Get-Changes-All right. Needs the Audit Directory Service Changes subcategory and the default auditing entries on these objects. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.",
+        "severity": "High",
+        "enabled": false,
+        "query": "SecurityEvent\n| where TimeGenerated > ago(75m)\n| where EventID == 5136\n| where EventData has \"nTSecurityDescriptor\" and EventData has \"%%14674\"  // value added\n| extend TargetDN = extract(@'Name=\"ObjectDN\">([^<]*)<', 1, EventData), TargetClass = extract(@'Name=\"ObjectClass\">([^<]*)<', 1, EventData), NewDescriptor = extract(@'Name=\"AttributeValue\">([^<]*)<', 1, EventData)\n| where TargetDN startswith \"CN=AdminSDHolder,\" or TargetClass =~ \"domainDNS\"\n| extend GrantsReplication = NewDescriptor has \"1131f6ad-9c07-11d1-f79f-00c04fc2dcd2\"\n| project TimeGenerated, SubjectUserName, SubjectDomainName, SubjectLogonId, TargetDN, GrantsReplication, NewDescriptor = substring(NewDescriptor, 0, 2000), DomainController = Computer",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT2H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1222",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1222.001"
+        ],
+        "customDetails": {
+          "TargetDN": "TargetDN",
+          "GrantsReplication": "GrantsReplication"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "SubjectUserName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "SubjectDomainName"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DomainController"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

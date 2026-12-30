@@ -1,7 +1,10 @@
 id: 9d81beb2-9624-54e2-bb97-69dc3a1ec32b
 name: Kernel Driver Loaded From a User-Writable Folder
-description: 'Detects a driver loaded from a temporary, download or public folder, as in attacks that
-  bring a vulnerable driver to stop security tools. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+description: 'Detects a kernel driver loaded from a temporary, user profile, ProgramData, PerfLogs or
+  Recycle Bin folder, as in attacks that bring a vulnerable driver to stop security tools. Microsoft Defender''s
+  own platform drivers under ProgramData are ignored. Known abused driver names and driver services are
+  covered by Driver Abused to Kill Security Tools Loaded or Registered as a Service. ISM controls: ISM-0580,
+  ISM-1405, ISM-0843.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -19,14 +22,16 @@ query: 'DeviceEvents
   | where ActionType == "DriverLoad"
 
   | where FolderPath contains "\\Temp\\" or FolderPath contains "\\Users\\" or FolderPath contains "\\ProgramData\\"
-  or FolderPath contains "\\Perflogs\\"
+  or FolderPath contains "\\Perflogs\\" or FolderPath contains "\\$Recycle.Bin\\"
+
+  | where FolderPath !contains "\\ProgramData\\Microsoft\\Windows Defender\\"
 
   | project TimeGenerated, DeviceId, DeviceName, ActionType, AccountName = InitiatingProcessAccountName,
   InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, SHA256, AdditionalFields,
   ReportId
 
   '
-version: 1.0.0
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

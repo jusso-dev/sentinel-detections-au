@@ -1,0 +1,34 @@
+rule: detections/rules/soc_ad_adfs_dkm_key_read.yaml
+now: '2026-12-15T03:30:00Z'
+positive_cases:
+  - name: User reads the DKM key for the first time
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 4662
+          Computer: DC01.contoso.example
+          ObjectServer: DS
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          ObjectName: '%{22222222-3333-4444-5555-666666666666}'
+          Properties: '%%7684 {8d3bca50-1d7e-11d0-a081-00aa006c33ed} {5cb41ed0-0e4c-11d0-a286-00aa003049e2}'
+negative_cases:
+  - name: AD FS service account reads the key every day
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-08T03:10:00Z'
+          EventID: 4662
+          Computer: DC01.contoso.example
+          ObjectServer: DS
+          SubjectUserName: svc-adfs
+          SubjectDomainName: CONTOSO
+          ObjectName: '%{22222222-3333-4444-5555-666666666666}'
+          Properties: '%%7684 {8d3bca50-1d7e-11d0-a081-00aa006c33ed}'
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 4662
+          Computer: DC01.contoso.example
+          ObjectServer: DS
+          SubjectUserName: svc-adfs
+          SubjectDomainName: CONTOSO
+          ObjectName: '%{22222222-3333-4444-5555-666666666666}'
+          Properties: '%%7684 {8d3bca50-1d7e-11d0-a081-00aa006c33ed}'

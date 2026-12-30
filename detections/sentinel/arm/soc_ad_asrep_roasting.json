@@ -1,0 +1,82 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c2d659ef-8d71-54c4-a2fa-0f1e23afb019')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c2d659ef-8d71-54c4-a2fa-0f1e23afb019')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AS-REP Roasting: Kerberos Ticket Issued Without Pre-Authentication From a New Source",
+        "description": "Detects a Kerberos ticket-granting ticket issued without pre-authentication (event 4768 with pre-authentication type 0) for an account and source address pair not seen in the previous 14 days. The reply can be cracked offline to recover the password. Any hit also names an account that should have \"Do not require Kerberos preauthentication\" cleared. Needs the Audit Kerberos Authentication Service subcategory on domain controllers. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "SecurityEvent\n| where TimeGenerated > ago(14d)\n| where EventID == 4768\n| where EventData has 'Name=\"PreAuthType\">0<'\n| extend RoastedAccount = extract(@'Name=\"TargetUserName\">([^<]*)<', 1, EventData), TicketStatus = extract(@'Name=\"Status\">([^<]*)<', 1, EventData), Encryption = extract(@'Name=\"TicketEncryptionType\">([^<]*)<', 1, EventData),\n    SourceIP = replace_string(extract(@'Name=\"IpAddress\">([^<]*)<', 1, EventData), \"::ffff:\", \"\")\n| where TicketStatus == \"0x0\" and RoastedAccount !endswith \"$\"\n| summarize FirstSeen = min(TimeGenerated), Requests = count(), EncryptionTypes = make_set(Encryption, 5), DomainControllers = make_set(Computer, 10)\n    by RoastedAccount, SourceIP\n| where FirstSeen > ago(75m)\n| extend Rc4Requested = tostring(EncryptionTypes) has \"0x17\"",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1558"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1558.004"
+        ],
+        "customDetails": {
+          "Requests": "Requests",
+          "Rc4Requested": "Rc4Requested"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "RoastedAccount"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

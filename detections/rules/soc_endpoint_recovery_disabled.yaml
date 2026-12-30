@@ -1,9 +1,14 @@
 id: e5e93a9b-e376-5330-9c80-243a01670cd4
 name: System Recovery Disabled With Bcdedit or Wbadmin
-description: Detects boot recovery being turned off or backup catalogues being deleted, typically
-  just before encryption.
+description: >-
+  Detects boot recovery being turned off, the Windows Recovery Environment being disabled, or
+  Windows Server Backup catalogues and backups being deleted, typically minutes before encryption.
+  Renamed copies of bcdedit, wbadmin and reagentc are matched by their original file name. Isolate
+  the device first and investigate second. Add backup agents that manage these settings to
+  ApprovedParents. Shadow copy deletion is covered by Volume Shadow Copy Deletion via Native
+  Utilities.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
@@ -48,10 +53,13 @@ entity_mappings:
 defender_xdr:
   recommended_actions: Isolate the device now and check the rest of the network for the same command.
 query: |
+  let ApprovedParents = dynamic([]);  // backup agents that manage recovery settings
   DeviceProcessEvents
-  | where (FileName =~ "bcdedit.exe" and ProcessCommandLine has_any ("recoveryenabled", "ignoreallfailures", "safeboot"))
-      or (FileName =~ "wbadmin.exe" and ProcessCommandLine has "delete")
-      or (FileName =~ "reagentc.exe" and ProcessCommandLine has "disable")
+  | extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))
+  | where (Tool startswith "bcdedit" and ((ProcessCommandLine has "recoveryenabled" and ProcessCommandLine has_any ("no", "off", "false", "0")) or ProcessCommandLine has_any ("ignoreallfailures", "safeboot")))
+      or (Tool startswith "wbadmin" and ProcessCommandLine has "delete")
+      or (Tool startswith "reagentc" and ProcessCommandLine has "disable")
+  | where InitiatingProcessFileName !in~ (ApprovedParents)
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
 false_positives:
   - Imaging and appliance build processes.

@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Ransomware: Many Files Renamed by One Process",
-        "description": "Detects one process renaming files across many folders to a small number of new extensions in a short time. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+        "description": "Detects one process renaming 100 or more files to a new extension, either by appending one or by replacing the original, across 10 or more folders or across five or more original file types. Common temporary and backup extensions such as .tmp and .bak are ignored. Isolate the device immediately. Ransom Note Written to Many Folders covers the note that usually follows. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "High",
         "enabled": false,
-        "query": "DeviceFileEvents\n| where ActionType == \"FileRenamed\" and isnotempty(PreviousFileName)\n| where FileName startswith PreviousFileName and FileName != PreviousFileName\n| summarize Files = dcount(FileName), Folders = dcount(FolderPath), Samples = make_set(FileName, 10), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName, InitiatingProcessId\n| where Files >= 100 and Folders >= 10\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessId, Files, Folders, Samples",
+        "query": "let CommonExtensions = dynamic([\"tmp\", \"bak\", \"old\", \"log\", \"part\", \"crdownload\"]);\nDeviceFileEvents\n| where ActionType == \"FileRenamed\" and isnotempty(PreviousFileName) and FileName != PreviousFileName\n| extend NewExt = tolower(extract(@\"\\.([^.]+)$\", 1, FileName)), OldExt = tolower(extract(@\"\\.([^.]+)$\", 1, PreviousFileName))\n| where isnotempty(NewExt) and NewExt !in (CommonExtensions)\n| where FileName startswith PreviousFileName or NewExt != OldExt\n| summarize Files = dcount(FileName), Folders = dcount(FolderPath), OldTypes = dcount(OldExt), Samples = make_set(FileName, 10), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName, InitiatingProcessId\n| where Files >= 100 and (Folders >= 10 or OldTypes >= 5)\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessId, Files, Folders, OldTypes, Samples",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -48,6 +48,12 @@
         },
         "eventGroupingSettings": {
           "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "Files": "Files",
+          "Folders": "Folders",
+          "OldTypes": "OldTypes",
+          "Process": "InitiatingProcessFileName"
         },
         "entityMappings": [
           {

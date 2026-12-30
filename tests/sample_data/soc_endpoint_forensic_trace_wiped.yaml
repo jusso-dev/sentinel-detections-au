@@ -1,0 +1,47 @@
+rule: detections/rules/soc_endpoint_forensic_trace_wiped.yaml
+positive_cases:
+  - name: Change journal deleted
+    tables:
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 9101
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          AccountName: jcitizen
+          FileName: fsutil.exe
+          ProcessCommandLine: 'fsutil usn deletejournal /d c:'
+      DeviceFileEvents: []
+  - name: PowerShell history deleted
+    tables:
+      DeviceProcessEvents: []
+      DeviceFileEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 9102
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: FileDeleted
+          FileName: ConsoleHost_history.txt
+          FolderPath: C:\Users\jcitizen\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt
+          InitiatingProcessAccountName: jcitizen
+          InitiatingProcessCommandLine: powershell Remove-Item (Get-PSReadLineOption).HistorySavePath
+negative_cases:
+  - name: Change journal queried and history file updated
+    tables:
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 9103
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          AccountName: jcitizen
+          FileName: fsutil.exe
+          ProcessCommandLine: 'fsutil usn queryjournal c:'
+      DeviceFileEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 9104
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: FileModified
+          FileName: ConsoleHost_history.txt
+          FolderPath: C:\Users\jcitizen\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt
+          InitiatingProcessAccountName: jcitizen
+          InitiatingProcessCommandLine: powershell.exe

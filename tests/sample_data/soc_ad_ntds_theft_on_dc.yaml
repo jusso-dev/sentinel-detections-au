@@ -1,0 +1,46 @@
+rule: detections/rules/soc_ad_ntds_theft_on_dc.yaml
+now: '2026-12-01T03:20:00Z'
+positive_cases:
+  - name: Ntdsutil install from media on a domain controller
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC01.contoso.example
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4688
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          NewProcessName: C:\Windows\System32\ntdsutil.exe
+          CommandLine: ntdsutil "ac i ntds" "ifm" "create full c:\temp\x" q q
+          ParentProcessName: C:\Windows\System32\cmd.exe
+negative_cases:
+  - name: Ntdsutil metadata cleanup on a domain controller
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC01.contoso.example
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4688
+          Computer: DC01.contoso.example
+          SubjectUserName: dcadmin
+          SubjectDomainName: CONTOSO
+          NewProcessName: C:\Windows\System32\ntdsutil.exe
+          CommandLine: ntdsutil "metadata cleanup" q
+          ParentProcessName: C:\Windows\System32\cmd.exe
+  - name: Diskshadow on a member server
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC01.contoso.example
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4688
+          Computer: FS01.contoso.example
+          SubjectUserName: svc-backup
+          SubjectDomainName: CONTOSO
+          NewProcessName: C:\Windows\System32\diskshadow.exe
+          CommandLine: diskshadow /s backup.dsh
+          ParentProcessName: C:\Program Files\Backup\agent.exe

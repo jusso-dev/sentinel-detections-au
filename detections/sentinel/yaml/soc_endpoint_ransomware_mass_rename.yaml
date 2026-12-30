@@ -1,7 +1,10 @@
 id: 3bab569e-3871-5fe3-b2a1-b52fefa1d609
 name: 'Ransomware: Many Files Renamed by One Process'
-description: 'Detects one process renaming files across many folders to a small number of new extensions
-  in a short time. ISM controls: ISM-0580, ISM-1405, ISM-1511.'
+description: 'Detects one process renaming 100 or more files to a new extension, either by appending one
+  or by replacing the original, across 10 or more folders or across five or more original file types.
+  Common temporary and backup extensions such as .tmp and .bak are ignored. Isolate the device immediately.
+  Ransom Note Written to Many Folders covers the note that usually follows. ISM controls: ISM-0580, ISM-1405,
+  ISM-1511.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -14,23 +17,30 @@ tactics:
 - Impact
 relevantTechniques:
 - T1486
-query: 'DeviceFileEvents
+query: 'let CommonExtensions = dynamic(["tmp", "bak", "old", "log", "part", "crdownload"]);
 
-  | where ActionType == "FileRenamed" and isnotempty(PreviousFileName)
+  DeviceFileEvents
 
-  | where FileName startswith PreviousFileName and FileName != PreviousFileName
+  | where ActionType == "FileRenamed" and isnotempty(PreviousFileName) and FileName != PreviousFileName
 
-  | summarize Files = dcount(FileName), Folders = dcount(FolderPath), Samples = make_set(FileName, 10),
-  arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, InitiatingProcessFileName,
-  InitiatingProcessId
+  | extend NewExt = tolower(extract(@"\.([^.]+)$", 1, FileName)), OldExt = tolower(extract(@"\.([^.]+)$",
+  1, PreviousFileName))
 
-  | where Files >= 100 and Folders >= 10
+  | where isnotempty(NewExt) and NewExt !in (CommonExtensions)
+
+  | where FileName startswith PreviousFileName or NewExt != OldExt
+
+  | summarize Files = dcount(FileName), Folders = dcount(FolderPath), OldTypes = dcount(OldExt), Samples
+  = make_set(FileName, 10), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName) by DeviceId,
+  DeviceName, InitiatingProcessFileName, InitiatingProcessId
+
+  | where Files >= 100 and (Folders >= 10 or OldTypes >= 5)
 
   | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,
-  InitiatingProcessFileName, InitiatingProcessId, Files, Folders, Samples
+  InitiatingProcessFileName, InitiatingProcessId, Files, Folders, OldTypes, Samples
 
   '
-version: 1.0.0
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -44,3 +54,8 @@ entityMappings:
   fieldMappings:
   - identifier: Name
     columnName: AccountName
+customDetails:
+  Files: Files
+  Folders: Folders
+  OldTypes: OldTypes
+  Process: InitiatingProcessFileName
