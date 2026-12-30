@@ -1,18 +1,49 @@
 rule: detections/rules/soc_network_dns_tunnel.yaml
-table: ASimDnsActivityLogs
+now: '2026-12-01T04:00:00Z'
 positive_cases:
-  - name: Many long unique queries
-    rows:
-      - _repeat: 220
-        TimeGenerated: '2026-12-01T03:30:00Z'
-        SrcIpAddr: 192.0.2.15
-        DnsQuery: '{i}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.t.malicious.example'
-        DnsQueryTypeName: A
+  - name: Many long unique queries under one domain from a DNS server log
+    tables:
+      ASimDnsActivityLogs:
+        - _repeat: 220
+          TimeGenerated: '2026-12-01T03:30:00Z'
+          SrcIpAddr: 192.0.2.15
+          DnsQuery: '{i}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.t.malicious.example'
+          DnsQueryTypeName: A
+          EventResultDetails: NOERROR
+  - name: TXT-heavy lookups through the Azure Firewall DNS proxy
+    tables:
+      AZFWDnsQuery:
+        - _repeat: 210
+          TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.20.1.4
+          QueryName: 'c{i}.tunnel.example.com.au.'
+          QueryType: TXT
+          ResponseCode: NOERROR
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net/providers/Microsoft.Network/azureFirewalls/afw-hub
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--1
+          ObservableKey: domain-name:value
+          ObservableValue: example.com.au
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
 negative_cases:
   - name: Many short queries
-    rows:
-      - _repeat: 220
-        TimeGenerated: '2026-12-01T03:30:00Z'
-        SrcIpAddr: 192.0.2.15
-        DnsQuery: h{i}.example.com.au
-        DnsQueryTypeName: A
+    tables:
+      ASimDnsActivityLogs:
+        - _repeat: 220
+          TimeGenerated: '2026-12-01T03:30:00Z'
+          SrcIpAddr: 192.0.2.15
+          DnsQuery: h{i}.example.com.au
+          DnsQueryTypeName: A
+  - name: Long host names spread across many different com.au domains
+    tables:
+      AZFWDnsQuery:
+        - _repeat: 150
+          TimeGenerated: '2026-12-01T03:30:00Z'
+          SourceIp: 10.20.1.4
+          QueryName: 'cdn-assets-edge-cache-node-{i}.shop{i}.com.au'
+          QueryType: A
+          ResponseCode: NOERROR

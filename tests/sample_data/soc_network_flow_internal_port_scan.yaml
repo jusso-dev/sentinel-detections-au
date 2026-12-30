@@ -1,0 +1,42 @@
+rule: detections/rules/soc_network_flow_internal_port_scan.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: One host sweeping 60 internal hosts
+    tables:
+      NTANetAnalytics:
+        - _repeat: 60
+          TimeGenerated: '2026-12-01T03:40:00Z'
+          SubType: FlowLog
+          FlowType: IntraVNet
+          FlowDirection: O
+          FlowStatus: D
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          SrcSubnet: rg-net/vnet-prod/snet-app
+          DestIp: 10.20.2.{i}
+          DestVm: rg-db/vm-db{i}
+          DestPort: 445
+          AllowedOutFlows: 0
+          AllowedInFlows: 0
+          DeniedOutFlows: 2
+          DeniedInFlows: 0
+negative_cases:
+  - name: Host talking to a few internal servers
+    tables:
+      NTANetAnalytics:
+        - _repeat: 8
+          TimeGenerated: '2026-12-01T03:40:00Z'
+          SubType: FlowLog
+          FlowType: IntraVNet
+          FlowDirection: O
+          FlowStatus: A
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          SrcSubnet: rg-net/vnet-prod/snet-app
+          DestIp: 10.20.2.{i}
+          DestVm: rg-db/vm-db{i}
+          DestPort: 1433
+          AllowedOutFlows: 5
+          AllowedInFlows: 0
+          DeniedOutFlows: 0
+          DeniedInFlows: 0

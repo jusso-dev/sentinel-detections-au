@@ -14,9 +14,9 @@ hunting queries via `python -m pipeline.coverage`.
 | --- | ---: |
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 9 |
-| Canonical detection rules (Sentinel and/or Defender XDR) | 377 |
+| Canonical detection rules (Sentinel and/or Defender XDR) | 397 |
 | Threat hunting queries | 15 |
-| Unique MITRE ATT&CK Enterprise techniques covered | 196 |
+| Unique MITRE ATT&CK Enterprise techniques covered | 197 |
 | Unique ASD ISM controls referenced | 10 |
 
 ## MITRE ATT&CK Navigator layer
@@ -29,10 +29,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 392 |
+| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 412 |
 | `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 62 |
-| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 176 |
-| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 392 |
+| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 194 |
+| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 412 |
 | `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 48 |
 | `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 11 |
 | `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 10 |
@@ -369,6 +369,20 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Firewall Application Rule Traffic to a Raw IP Address or Non-Standard Port](../detections/rules/soc_network_firewall_raw_ip_or_nonstandard_port.yaml) (`T1071.001, T1571`)
 - **Detection:** [Azure Firewall Rule Change Followed by Traffic on a Newly Used Rule](../detections/rules/soc_network_firewall_rule_change_new_traffic.yaml) (`T1686.001`)
 - **Detection:** [Azure Firewall Traffic Matching a Sentinel Threat Intelligence Indicator](../detections/rules/soc_network_firewall_ti_match.yaml) (`T1071, T1133`)
+- **Detection:** [Internet Brute Force to an Azure Admin Port Followed by a Long Session](../detections/rules/soc_network_flow_admin_port_bruteforce.yaml) (`T1110, T1133, T1021`)
+- **Detection:** [Regular-Interval Outbound Connections From an Azure Host (Beaconing)](../detections/rules/soc_network_flow_beaconing.yaml) (`T1071`)
+- **Detection:** [Azure Host Querying an Internet DNS Resolver Directly](../detections/rules/soc_network_flow_external_dns_resolver.yaml) (`T1071.004, T1048`)
+- **Detection:** [Internal Host Scanning Many Azure Hosts or Ports](../detections/rules/soc_network_flow_internal_port_scan.yaml) (`T1046, T1018`)
+- **Detection:** [Large Outbound Data Transfer From an Azure Host to the Internet](../detections/rules/soc_network_flow_large_outbound_transfer.yaml) (`T1048, T1041`)
+- **Detection:** [Azure Flow Log or Traffic Analytics Stopped Sending Data](../detections/rules/soc_network_flow_log_gap.yaml) (`T1685.002`)
+- **Detection:** [Azure Network Traffic With an Address Traffic Analytics Flags as Malicious](../detections/rules/soc_network_flow_malicious_ip_traffic.yaml) (`T1071, T1133`)
+- **Detection:** [Internet Traffic Allowed to an Azure Management or Database Port](../detections/rules/soc_network_flow_mgmt_port_exposed.yaml) (`T1133, T1021`)
+- **Detection:** [Azure Host Connecting Out on Cryptocurrency Mining Pool Ports](../detections/rules/soc_network_flow_mining_pool.yaml) (`T1496.001`)
+- **Detection:** [New East-West Remote Administration Path Between Azure Hosts](../detections/rules/soc_network_flow_new_lateral_admin_path.yaml) (`T1021, T1570`)
+- **Detection:** [Azure Host Reaching the Internet on a Port It Has Not Used Before](../detections/rules/soc_network_flow_new_outbound_port.yaml) (`T1571, T1071`)
+- **Detection:** [Spike in Flows Denied by One Network Security Group Rule](../detections/rules/soc_network_flow_nsg_deny_spike.yaml) (`T1046, T1071`)
+- **Detection:** [Azure Host Reaching Storage, SQL or Key Vault Over Public Endpoints](../detections/rules/soc_network_flow_paas_public_endpoint.yaml) (`T1537, T1530`)
+- **Detection:** [Azure Traffic With Private Addresses Not Mapped to Any Known Network](../detections/rules/soc_network_flow_unknown_private_range.yaml) (`T1046, T1021`)
 - **Detection:** [Azure Front Door or Front Door WAF Configuration Weakened](../detections/rules/soc_network_frontdoor_config_weakened.yaml) (`T1686.001`)
 - **Detection:** [Domain Fronting Attempt Through Azure Front Door](../detections/rules/soc_network_frontdoor_domain_fronting.yaml) (`T1090.004`)
 - **Detection:** [Azure Front Door Origin Resolving to a New Address or Failing Health Probes](../detections/rules/soc_network_frontdoor_origin_change.yaml) (`T1584.001, T1499.002`)
@@ -381,6 +395,12 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Front Door WAF Matched Critical Exploit Without Blocking](../detections/rules/soc_network_frontdoor_waf_unblocked_exploit.yaml) (`T1190`)
 - **Detection:** [Web Reconnaissance or Path Probing Through Azure Front Door or Application Gateway](../detections/rules/soc_network_frontdoor_web_scan.yaml) (`T1595.002, T1595.003`)
 - **Detection:** [Linux User Created or Given Administrator Rights](../detections/rules/soc_network_linux_privileged_user.yaml) (`T1136.001, T1098.007`)
+- **Detection:** [Azure Bastion Session From a New Address, to a New Target or Out of Hours](../detections/rules/soc_network_perimeter_bastion_unusual_session.yaml) (`T1133, T1021, T1078.004`)
+- **Detection:** [Burst of Failed DNS Lookups From One Client (Possible DGA Malware)](../detections/rules/soc_network_perimeter_dns_nxdomain_storm.yaml) (`T1568.002`)
+- **Detection:** [Spike in Azure Firewall Denies for One Internal Host](../detections/rules/soc_network_perimeter_egress_deny_spike.yaml) (`T1071, T1046`)
+- **Detection:** [Azure Network Change That Opens the Perimeter or Removes a Control](../detections/rules/soc_network_perimeter_opened_by_change.yaml) (`T1686.001, T1685.002`)
+- **Detection:** [Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service](../detections/rules/soc_network_perimeter_risky_web_category_allowed.yaml) (`T1572, T1090, T1567`)
+- **Detection:** [Azure VPN or ExpressRoute Gateway Configuration Changed](../detections/rules/soc_network_perimeter_vpn_gateway_change.yaml) (`T1133`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [DNS Lookup of a Known Malicious Domain](../detections/rules/soc_network_ti_dns_domain.yaml) (`T1071.004`)
 - **Detection:** [Device Connected to a Known Malicious Address](../detections/rules/soc_network_ti_endpoint_ip.yaml) (`T1071`)
@@ -648,13 +668,31 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Sender, Domain, URL or File Allowed in Defender Tenant Allow List](../detections/rules/soc_m365_tenant_allow_list_added.yaml) (`T1685`)
 - **Detection:** [Exchange Mail Flow Rule, Connector or Forwarding Setting Changed](../detections/rules/soc_m365_transport_rule.yaml) (`T1114.003, T1564.008`)
 - **Detection:** [Azure DDoS Protection Mitigation Triggered](../detections/rules/soc_network_ddos_attack_detected.yaml) (`T1498`)
+- **Detection:** [Possible DNS Tunnelling](../detections/rules/soc_network_dns_tunnel.yaml) (`T1071.004, T1048`)
 - **Detection:** [Azure Firewall DNAT Rule Connection or Source Spike](../detections/rules/soc_network_firewall_dnat_spike.yaml) (`T1110, T1133`)
 - **Detection:** [Azure Firewall IDPS Alert Followed by Allowed Outbound Traffic From the Same Host](../detections/rules/soc_network_firewall_idps_then_outbound.yaml) (`T1190, T1071`)
 - **Detection:** [Internal Host Repeatedly Denied to Malicious Web Categories by Azure Firewall](../detections/rules/soc_network_firewall_malicious_category_denies.yaml) (`T1071.001`)
 - **Detection:** [Azure Firewall Rule Change Followed by Traffic on a Newly Used Rule](../detections/rules/soc_network_firewall_rule_change_new_traffic.yaml) (`T1686.001`)
 - **Detection:** [Azure Firewall Traffic Matching a Sentinel Threat Intelligence Indicator](../detections/rules/soc_network_firewall_ti_match.yaml) (`T1071, T1133`)
+- **Detection:** [Internet Brute Force to an Azure Admin Port Followed by a Long Session](../detections/rules/soc_network_flow_admin_port_bruteforce.yaml) (`T1110, T1133, T1021`)
+- **Detection:** [Regular-Interval Outbound Connections From an Azure Host (Beaconing)](../detections/rules/soc_network_flow_beaconing.yaml) (`T1071`)
+- **Detection:** [Azure Host Querying an Internet DNS Resolver Directly](../detections/rules/soc_network_flow_external_dns_resolver.yaml) (`T1071.004, T1048`)
+- **Detection:** [Internal Host Scanning Many Azure Hosts or Ports](../detections/rules/soc_network_flow_internal_port_scan.yaml) (`T1046, T1018`)
+- **Detection:** [Large Outbound Data Transfer From an Azure Host to the Internet](../detections/rules/soc_network_flow_large_outbound_transfer.yaml) (`T1048, T1041`)
+- **Detection:** [Azure Network Traffic With an Address Traffic Analytics Flags as Malicious](../detections/rules/soc_network_flow_malicious_ip_traffic.yaml) (`T1071, T1133`)
+- **Detection:** [Internet Traffic Allowed to an Azure Management or Database Port](../detections/rules/soc_network_flow_mgmt_port_exposed.yaml) (`T1133, T1021`)
+- **Detection:** [Azure Host Connecting Out on Cryptocurrency Mining Pool Ports](../detections/rules/soc_network_flow_mining_pool.yaml) (`T1496.001`)
+- **Detection:** [New East-West Remote Administration Path Between Azure Hosts](../detections/rules/soc_network_flow_new_lateral_admin_path.yaml) (`T1021, T1570`)
+- **Detection:** [Azure Host Reaching the Internet on a Port It Has Not Used Before](../detections/rules/soc_network_flow_new_outbound_port.yaml) (`T1571, T1071`)
+- **Detection:** [Spike in Flows Denied by One Network Security Group Rule](../detections/rules/soc_network_flow_nsg_deny_spike.yaml) (`T1046, T1071`)
 - **Detection:** [Azure Front Door Origin Error or Latency Spike Against Baseline](../detections/rules/soc_network_frontdoor_origin_error_spike.yaml) (`T1499.003, T1499.004`)
 - **Detection:** [Azure Front Door Traffic From a Known Malicious Address](../detections/rules/soc_network_frontdoor_ti_ip.yaml) (`T1190, T1595.002`)
+- **Detection:** [Azure Bastion Session From a New Address, to a New Target or Out of Hours](../detections/rules/soc_network_perimeter_bastion_unusual_session.yaml) (`T1133, T1021, T1078.004`)
+- **Detection:** [Burst of Failed DNS Lookups From One Client (Possible DGA Malware)](../detections/rules/soc_network_perimeter_dns_nxdomain_storm.yaml) (`T1568.002`)
+- **Detection:** [Spike in Azure Firewall Denies for One Internal Host](../detections/rules/soc_network_perimeter_egress_deny_spike.yaml) (`T1071, T1046`)
+- **Detection:** [Azure Network Change That Opens the Perimeter or Removes a Control](../detections/rules/soc_network_perimeter_opened_by_change.yaml) (`T1686.001, T1685.002`)
+- **Detection:** [Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service](../detections/rules/soc_network_perimeter_risky_web_category_allowed.yaml) (`T1572, T1090, T1567`)
+- **Detection:** [Azure VPN or ExpressRoute Gateway Configuration Changed](../detections/rules/soc_network_perimeter_vpn_gateway_change.yaml) (`T1133`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [Web Application Firewall Attack Followed by Successful Requests From the Same Client](../detections/rules/soc_network_waf_attack_then_success.yaml) (`T1190`)
 - **Detection:** [Application Gateway Traffic From a Known Malicious Address](../detections/rules/soc_network_waf_ti_ip.yaml) (`T1190, T1595.002`)
@@ -1008,6 +1046,20 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Firewall Application Rule Traffic to a Raw IP Address or Non-Standard Port](../detections/rules/soc_network_firewall_raw_ip_or_nonstandard_port.yaml) (`T1071.001, T1571`)
 - **Detection:** [Azure Firewall Rule Change Followed by Traffic on a Newly Used Rule](../detections/rules/soc_network_firewall_rule_change_new_traffic.yaml) (`T1686.001`)
 - **Detection:** [Azure Firewall Traffic Matching a Sentinel Threat Intelligence Indicator](../detections/rules/soc_network_firewall_ti_match.yaml) (`T1071, T1133`)
+- **Detection:** [Internet Brute Force to an Azure Admin Port Followed by a Long Session](../detections/rules/soc_network_flow_admin_port_bruteforce.yaml) (`T1110, T1133, T1021`)
+- **Detection:** [Regular-Interval Outbound Connections From an Azure Host (Beaconing)](../detections/rules/soc_network_flow_beaconing.yaml) (`T1071`)
+- **Detection:** [Azure Host Querying an Internet DNS Resolver Directly](../detections/rules/soc_network_flow_external_dns_resolver.yaml) (`T1071.004, T1048`)
+- **Detection:** [Internal Host Scanning Many Azure Hosts or Ports](../detections/rules/soc_network_flow_internal_port_scan.yaml) (`T1046, T1018`)
+- **Detection:** [Large Outbound Data Transfer From an Azure Host to the Internet](../detections/rules/soc_network_flow_large_outbound_transfer.yaml) (`T1048, T1041`)
+- **Detection:** [Azure Flow Log or Traffic Analytics Stopped Sending Data](../detections/rules/soc_network_flow_log_gap.yaml) (`T1685.002`)
+- **Detection:** [Azure Network Traffic With an Address Traffic Analytics Flags as Malicious](../detections/rules/soc_network_flow_malicious_ip_traffic.yaml) (`T1071, T1133`)
+- **Detection:** [Internet Traffic Allowed to an Azure Management or Database Port](../detections/rules/soc_network_flow_mgmt_port_exposed.yaml) (`T1133, T1021`)
+- **Detection:** [Azure Host Connecting Out on Cryptocurrency Mining Pool Ports](../detections/rules/soc_network_flow_mining_pool.yaml) (`T1496.001`)
+- **Detection:** [New East-West Remote Administration Path Between Azure Hosts](../detections/rules/soc_network_flow_new_lateral_admin_path.yaml) (`T1021, T1570`)
+- **Detection:** [Azure Host Reaching the Internet on a Port It Has Not Used Before](../detections/rules/soc_network_flow_new_outbound_port.yaml) (`T1571, T1071`)
+- **Detection:** [Spike in Flows Denied by One Network Security Group Rule](../detections/rules/soc_network_flow_nsg_deny_spike.yaml) (`T1046, T1071`)
+- **Detection:** [Azure Host Reaching Storage, SQL or Key Vault Over Public Endpoints](../detections/rules/soc_network_flow_paas_public_endpoint.yaml) (`T1537, T1530`)
+- **Detection:** [Azure Traffic With Private Addresses Not Mapped to Any Known Network](../detections/rules/soc_network_flow_unknown_private_range.yaml) (`T1046, T1021`)
 - **Detection:** [Azure Front Door or Front Door WAF Configuration Weakened](../detections/rules/soc_network_frontdoor_config_weakened.yaml) (`T1686.001`)
 - **Detection:** [Domain Fronting Attempt Through Azure Front Door](../detections/rules/soc_network_frontdoor_domain_fronting.yaml) (`T1090.004`)
 - **Detection:** [Azure Front Door Origin Resolving to a New Address or Failing Health Probes](../detections/rules/soc_network_frontdoor_origin_change.yaml) (`T1584.001, T1499.002`)
@@ -1020,6 +1072,12 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Front Door WAF Matched Critical Exploit Without Blocking](../detections/rules/soc_network_frontdoor_waf_unblocked_exploit.yaml) (`T1190`)
 - **Detection:** [Web Reconnaissance or Path Probing Through Azure Front Door or Application Gateway](../detections/rules/soc_network_frontdoor_web_scan.yaml) (`T1595.002, T1595.003`)
 - **Detection:** [Linux User Created or Given Administrator Rights](../detections/rules/soc_network_linux_privileged_user.yaml) (`T1136.001, T1098.007`)
+- **Detection:** [Azure Bastion Session From a New Address, to a New Target or Out of Hours](../detections/rules/soc_network_perimeter_bastion_unusual_session.yaml) (`T1133, T1021, T1078.004`)
+- **Detection:** [Burst of Failed DNS Lookups From One Client (Possible DGA Malware)](../detections/rules/soc_network_perimeter_dns_nxdomain_storm.yaml) (`T1568.002`)
+- **Detection:** [Spike in Azure Firewall Denies for One Internal Host](../detections/rules/soc_network_perimeter_egress_deny_spike.yaml) (`T1071, T1046`)
+- **Detection:** [Azure Network Change That Opens the Perimeter or Removes a Control](../detections/rules/soc_network_perimeter_opened_by_change.yaml) (`T1686.001, T1685.002`)
+- **Detection:** [Azure Firewall Allowed Traffic to a Risky Web Category or Tunnelling Service](../detections/rules/soc_network_perimeter_risky_web_category_allowed.yaml) (`T1572, T1090, T1567`)
+- **Detection:** [Azure VPN or ExpressRoute Gateway Configuration Changed](../detections/rules/soc_network_perimeter_vpn_gateway_change.yaml) (`T1133`)
 - **Detection:** [SSH Brute Force Followed by a Successful Logon](../detections/rules/soc_network_ssh_bruteforce_success.yaml) (`T1110.001, T1078`)
 - **Detection:** [DNS Lookup of a Known Malicious Domain](../detections/rules/soc_network_ti_dns_domain.yaml) (`T1071.004`)
 - **Detection:** [Device Connected to a Known Malicious Address](../detections/rules/soc_network_ti_endpoint_ip.yaml) (`T1071`)
@@ -1286,8 +1344,8 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1003.006` | DCSync | credential-access | 2 |
 | `T1003.008` | /etc/passwd and /etc/shadow | credential-access | 2 |
 | `T1005` | Data from Local System | collection | 2 |
-| `T1018` | Remote System Discovery | discovery | 1 |
-| `T1021` | Remote Services | lateral-movement | 3 |
+| `T1018` | Remote System Discovery | discovery | 2 |
+| `T1021` | Remote Services | lateral-movement | 8 |
 | `T1021.001` | Remote Desktop Protocol | lateral-movement | 2 |
 | `T1021.002` | SMB/Windows Admin Shares | lateral-movement | 4 |
 | `T1021.004` | SSH | lateral-movement | 1 |
@@ -1297,10 +1355,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1033` | System Owner/User Discovery | discovery | 2 |
 | `T1036` | Masquerading | stealth | 1 |
 | `T1036.005` | Match Legitimate Resource Name or Location | stealth | 1 |
-| `T1041` | Exfiltration Over C2 Channel | exfiltration | 1 |
-| `T1046` | Network Service Discovery | discovery | 6 |
+| `T1041` | Exfiltration Over C2 Channel | exfiltration | 2 |
+| `T1046` | Network Service Discovery | discovery | 10 |
 | `T1047` | Windows Management Instrumentation | execution | 2 |
-| `T1048` | Exfiltration Over Alternative Protocol | exfiltration | 3 |
+| `T1048` | Exfiltration Over Alternative Protocol | exfiltration | 5 |
 | `T1053` | Scheduled Task/Job | execution, persistence, privilege-escalation | 2 |
 | `T1053.003` | Cron | execution, persistence, privilege-escalation | 1 |
 | `T1053.005` | Scheduled Task | execution, persistence, privilege-escalation | 3 |
@@ -1318,20 +1376,20 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1070` | Indicator Removal | stealth | 1 |
 | `T1070.003` | Clear Command History | stealth | 1 |
 | `T1070.004` | File Deletion | stealth | 1 |
-| `T1071` | Application Layer Protocol | command-and-control | 6 |
+| `T1071` | Application Layer Protocol | command-and-control | 11 |
 | `T1071.001` | Web Protocols | command-and-control | 7 |
-| `T1071.004` | DNS | command-and-control | 2 |
+| `T1071.004` | DNS | command-and-control | 3 |
 | `T1072` | Software Deployment Tools | execution, lateral-movement | 4 |
 | `T1078` | Valid Accounts | initial-access, persistence, privilege-escalation, stealth | 3 |
 | `T1078.002` | Domain Accounts | initial-access, persistence, privilege-escalation, stealth | 1 |
-| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 50 |
+| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 51 |
 | `T1080` | Taint Shared Content | lateral-movement | 1 |
 | `T1082` | System Information Discovery | discovery | 1 |
 | `T1083` | File and Directory Discovery | discovery | 1 |
 | `T1087` | Account Discovery | discovery | 2 |
 | `T1087.002` | Domain Account | discovery | 1 |
 | `T1087.004` | Cloud Account | discovery | 3 |
-| `T1090` | Proxy | command-and-control | 2 |
+| `T1090` | Proxy | command-and-control | 3 |
 | `T1090.001` | Internal Proxy | command-and-control | 1 |
 | `T1090.003` | Multi-hop Proxy | command-and-control | 1 |
 | `T1090.004` | Domain Fronting | command-and-control | 1 |
@@ -1344,7 +1402,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1098.006` | Additional Container Cluster Roles | persistence, privilege-escalation | 1 |
 | `T1098.007` | Additional Local or Domain Groups | persistence, privilege-escalation | 2 |
 | `T1105` | Ingress Tool Transfer | command-and-control | 8 |
-| `T1110` | Brute Force | credential-access | 3 |
+| `T1110` | Brute Force | credential-access | 4 |
 | `T1110.001` | Password Guessing | credential-access | 5 |
 | `T1110.003` | Password Spraying | credential-access | 5 |
 | `T1110.004` | Credential Stuffing | credential-access | 3 |
@@ -1352,7 +1410,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1114.002` | Remote Email Collection | collection | 6 |
 | `T1114.003` | Email Forwarding Rule | collection | 2 |
 | `T1119` | Automated Collection | collection | 1 |
-| `T1133` | External Remote Services | initial-access, persistence | 5 |
+| `T1133` | External Remote Services | initial-access, persistence | 10 |
 | `T1134` | Access Token Manipulation | privilege-escalation, stealth | 2 |
 | `T1134.001` | Token Impersonation/Theft | privilege-escalation, stealth | 1 |
 | `T1134.005` | SID-History Injection | privilege-escalation, stealth | 1 |
@@ -1387,7 +1445,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1486` | Data Encrypted for Impact | impact | 4 |
 | `T1489` | Service Stop | impact | 3 |
 | `T1490` | Inhibit System Recovery | impact | 5 |
-| `T1496.001` | Compute Hijacking | impact | 3 |
+| `T1496.001` | Compute Hijacking | impact | 4 |
 | `T1498` | Network Denial of Service | impact | 2 |
 | `T1499` | Endpoint Denial of Service | impact | 1 |
 | `T1499.002` | Service Exhaustion Flood | impact | 2 |
@@ -1397,10 +1455,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1525` | Implant Internal Image | persistence | 1 |
 | `T1526` | Cloud Service Discovery | discovery | 3 |
 | `T1528` | Steal Application Access Token | credential-access | 8 |
-| `T1530` | Data from Cloud Storage | collection | 11 |
+| `T1530` | Data from Cloud Storage | collection | 12 |
 | `T1531` | Account Access Removal | impact | 2 |
 | `T1534` | Internal Spearphishing | lateral-movement | 3 |
-| `T1537` | Transfer Data to Cloud Account | exfiltration | 3 |
+| `T1537` | Transfer Data to Cloud Account | exfiltration | 4 |
 | `T1539` | Steal Web Session Cookie | credential-access | 7 |
 | `T1543` | Create or Modify System Process | persistence, privilege-escalation | 1 |
 | `T1543.001` | Launch Agent | persistence, privilege-escalation | 1 |
@@ -1440,13 +1498,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1566.002` | Spearphishing Link | initial-access | 6 |
 | `T1566.003` | Spearphishing via Service | initial-access | 3 |
 | `T1566.004` | Spearphishing Voice | initial-access | 1 |
-| `T1567` | Exfiltration Over Web Service | exfiltration | 6 |
+| `T1567` | Exfiltration Over Web Service | exfiltration | 7 |
 | `T1567.002` | Exfiltration to Cloud Storage | exfiltration | 1 |
+| `T1568.002` | Domain Generation Algorithms | command-and-control | 1 |
 | `T1569` | System Services | execution | 1 |
 | `T1569.002` | Service Execution | execution | 2 |
-| `T1570` | Lateral Tool Transfer | lateral-movement | 1 |
-| `T1571` | Non-Standard Port | command-and-control | 1 |
-| `T1572` | Protocol Tunneling | command-and-control | 4 |
+| `T1570` | Lateral Tool Transfer | lateral-movement | 2 |
+| `T1571` | Non-Standard Port | command-and-control | 2 |
+| `T1572` | Protocol Tunneling | command-and-control | 5 |
 | `T1578.001` | Create Snapshot | defense-impairment | 1 |
 | `T1578.002` | Create Cloud Instance | defense-impairment | 1 |
 | `T1578.005` | Modify Cloud Compute Configurations | defense-impairment | 1 |
@@ -1470,7 +1529,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1684.002` | Email Spoofing | stealth | 1 |
 | `T1685` | Disable or Modify Tools | defense-impairment | 26 |
 | `T1685.001` | Disable or Modify Windows Event Log | defense-impairment | 2 |
-| `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 12 |
+| `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 14 |
 | `T1685.005` | Clear Windows Event Logs | defense-impairment | 3 |
-| `T1686.001` | Cloud Firewall | defense-impairment | 16 |
+| `T1686.001` | Cloud Firewall | defense-impairment | 17 |
 | `T1686.003` | Windows Host Firewall | defense-impairment | 1 |

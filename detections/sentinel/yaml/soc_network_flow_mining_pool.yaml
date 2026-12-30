@@ -1,0 +1,69 @@
+id: 912d2479-8153-5609-969f-b0360d5fd51f
+name: Azure Host Connecting Out on Cryptocurrency Mining Pool Ports
+description: 'Detects allowed outbound internet flows from an Azure host to ports that cryptocurrency
+  mining pools commonly use, such as 3333, 4444, 5555, 7777, 14444 and 45700, with the session duration
+  and pool addresses. Attackers who take over cloud servers or containers often install miners, which
+  burns compute and is often the first visible sign of a wider compromise. Pair results with Defender
+  for Servers mining alerts and CPU metrics. If a threat intelligence feed writes to ThreatIntelIndicators,
+  pool addresses that match an indicator are added to ThreatIntelMatch; the rule fires either way. Related
+  rule Cryptocurrency Miner Running detects miners from endpoint data. ISM controls: ISM-0580, ISM-1228,
+  ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1496.001
+query: "let MiningPorts = dynamic([3333, 3334, 3357, 4444, 5555, 5556, 5588, 6666, 7777, 8888, 9999, 14433,\
+  \ 14444, 20535, 20580, 45560, 45700]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated\
+  \ > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated,\
+  \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked)\
+  \ and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize TiIds = strcat_array(make_set(Id,\
+  \ 3), \", \") by IpKey = tolower(ObservableValue);\nNTANetAnalytics\n| where TimeGenerated > ago(1h)\
+  \ and SubType == \"FlowLog\"\n| where FlowType in (\"ExternalPublic\", \"MaliciousFlow\") and FlowDirection\
+  \ == \"O\" and FlowStatus == \"A\"\n| where DestPort in (MiningPorts)\n| extend PubList = split(DestPublicIps,\
+  \ \" \")\n| mv-expand PubEntry = PubList to typeof(string)\n| extend RawPubIp = tostring(split(PubEntry,\
+  \ \"|\")[0])\n| extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)\n| extend IpKey =\
+  \ tolower(DestPublicIp)\n| lookup kind=leftouter Indicators on IpKey\n| summarize\n    TimeGenerated\
+  \ = max(TimeGenerated),\n    Flows = sum(AllowedOutFlows),\n    Bytes = sum(BytesSrcToDest + BytesDestToSrc),\n\
+  \    Pools = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 10),\n    TiPools = make_set_if(DestPublicIp,\
+  \ isnotempty(TiIds), 5),\n    TiHits = make_set_if(strcat(DestPublicIp, \" (\", TiIds, \")\"), isnotempty(TiIds),\
+  \ 5),\n    FirstSeen = min(FlowStartTime),\n    LastSeen = max(FlowEndTime)\n    by SrcIp, SrcVm, DestPort\n\
+  | extend\n    DurationMin = datetime_diff('minute', LastSeen, FirstSeen),\n    SrcHost = tostring(split(SrcVm,\
+  \ \"/\")[1]),\n    PrimaryPoolIP = iff(array_length(TiPools) > 0, tostring(TiPools[0]), tostring(Pools[0])),\n\
+  \    PoolList = strcat_array(Pools, \", \"),\n    ThreatIntelMatch = strcat_array(TiHits, \"; \")\n\
+  | project TimeGenerated, SrcIp, SrcHost, SrcVm, DestPort, Flows, Bytes, FirstSeen, LastSeen, DurationMin,\
+  \ PrimaryPoolIP,\n    PoolList, ThreatIntelMatch\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryPoolIP
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: SrcHost
+customDetails:
+  DestPort: DestPort
+  Flows: Flows
+  Bytes: Bytes
+  DurationMinutes: DurationMin
+  Pools: PoolList
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

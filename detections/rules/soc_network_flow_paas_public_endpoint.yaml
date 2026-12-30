@@ -1,0 +1,96 @@
+id: 14c35a7e-fda4-577b-bfd6-b8cc1f0f303c
+name: Azure Host Reaching Storage, SQL or Key Vault Over Public Endpoints
+description: Detects Azure hosts sending traffic to the public endpoints of Azure Storage, SQL, Key Vault,
+  Cosmos DB, Event Hubs or Service Bus in the last day, rather than through private endpoints. Where the
+  organisation uses Private Link, these flows show a workload bypassing it. Because public endpoints serve
+  every tenant, the same traffic is also how data is copied to an attacker's own storage account, so
+  review the destination addresses and the amount sent. If a threat intelligence feed writes to
+  ThreatIntelIndicators, destinations that match an indicator are added to ThreatIntelMatch; the rule
+  fires either way. Scope the rule to subnets that are meant to use Private Link.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Low
+status: experimental
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Exfiltration
+  - Collection
+techniques:
+  - T1537
+  - T1530
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SrcIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryDestIP
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: SrcHost
+custom_details:
+  ServiceTag: ServiceTag
+  DestPort: DestPort
+  BytesSent: Bytes
+  Flows: Flows
+  Regions: RegionList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: SingleAlert
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | distinct IpKey = tolower(ObservableValue);
+  let TiIps = toscalar(Indicators | summarize make_set(IpKey));
+  NTANetAnalytics
+  | where TimeGenerated > ago(1d) and SubType == "FlowLog"
+  | where FlowType == "AzurePublic" and FlowDirection == "O" and FlowStatus == "A"
+  | where DestServiceTags has_any ("Storage", "Sql", "AzureKeyVault", "AzureCosmosDB", "EventHub", "ServiceBus")
+  | extend TagFromList = extract(@"\|([A-Za-z0-9\.]+)$", 1, DestServiceTags)
+  | extend ServiceTag = iff(isnotempty(TagFromList), TagFromList, DestServiceTags)
+  | extend DestPublicIp = tostring(split(tostring(split(DestPublicIps, " ")[0]), "|")[0])
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Bytes = sum(BytesSrcToDest),
+      Flows = sum(AllowedOutFlows),
+      SampleDestIPs = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 15),
+      Regions = make_set_if(AzureRegion, isnotempty(AzureRegion), 10)
+      by SrcIp, SrcVm, SrcSubnet, ServiceTag, DestPort
+  | extend TiHits = set_intersect(SampleDestIPs, TiIps)
+  | extend
+      SrcHost = tostring(split(SrcVm, "/")[1]),
+      PrimaryDestIP = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(SampleDestIPs[0])),
+      ThreatIntelMatch = strcat_array(TiHits, ", "),
+      RegionList = strcat_array(Regions, ", ")
+  | project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, ServiceTag, DestPort, Bytes, Flows, PrimaryDestIP, SampleDestIPs,
+      RegionList, ThreatIntelMatch
+false_positives:
+  - Workloads that are approved to use public endpoints, such as those reaching Azure Storage for boot
+    diagnostics, backups or software packages.
+  - Subnets with service endpoints, which still show as public flows.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview
+  - https://attack.mitre.org/techniques/T1537/
+  - https://attack.mitre.org/techniques/T1530/

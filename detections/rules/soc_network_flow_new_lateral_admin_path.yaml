@@ -1,0 +1,87 @@
+id: 6804d6dc-b498-55b2-ad0f-ed1b451bb766
+name: New East-West Remote Administration Path Between Azure Hosts
+description: Detects allowed SSH, RPC, SMB, RDP or WinRM flows between two Azure virtual networks or within
+  one, where the source, destination and port combination was not seen in the previous fourteen days.
+  Attackers who gain one host reuse credentials to move to others over these protocols, so a first-time
+  administrative path is worth a look, especially from application servers that do not normally manage
+  other hosts. Results are grouped per source with the new peers. Expect noise after new deployments;
+  exclude management subnets or jump hosts that legitimately reach many hosts.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - LateralMovement
+techniques:
+  - T1021
+  - T1570
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SrcIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryDestIP
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: SrcHost
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: PrimaryDestHost
+custom_details:
+  NewPeers: NewPeers
+  Ports: PortList
+  Destinations: DestList
+  TotalBytes: TotalBytes
+event_grouping: AlertPerResult
+query: |
+  let LateralPorts = dynamic([22, 135, 445, 3389, 5985, 5986]);
+  let Baseline = NTANetAnalytics
+  | where TimeGenerated between (ago(14d) .. ago(1h)) and SubType == "FlowLog"
+  | where FlowType in ("IntraVNet", "InterVNet") and DestPort in (LateralPorts) and FlowStatus == "A"
+  | distinct SrcIp, DestIp, DestPort;
+  NTANetAnalytics
+  | where TimeGenerated > ago(1h) and SubType == "FlowLog"
+  | where FlowType in ("IntraVNet", "InterVNet") and DestPort in (LateralPorts) and FlowStatus == "A"
+  | join kind=leftanti Baseline on SrcIp, DestIp, DestPort
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      NewPeers = dcount(DestIp),
+      DestIps = make_set_if(DestIp, isnotempty(DestIp), 20),
+      DestVms = make_set_if(DestVm, isnotempty(DestVm), 20),
+      Ports = make_set(tostring(DestPort), 10),
+      TotalBytes = sum(BytesSrcToDest + BytesDestToSrc)
+      by SrcIp, SrcVm, SrcSubnet
+  | extend
+      SrcHost = tostring(split(SrcVm, "/")[1]),
+      PrimaryDestIP = tostring(DestIps[0]),
+      PrimaryDestHost = tostring(split(tostring(DestVms[0]), "/")[1]),
+      PortList = strcat_array(Ports, ", "),
+      DestList = strcat_array(DestIps, ", ")
+  | project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, NewPeers, DestIps, DestVms, PrimaryDestIP, PrimaryDestHost,
+      PortList, DestList, TotalBytes
+false_positives:
+  - New servers, rebuilt hosts with new addresses and newly onboarded management or backup servers.
+  - Jump hosts and configuration management tools reaching hosts they have not managed in the last
+    fourteen days.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/ntanetanalytics
+  - https://attack.mitre.org/techniques/T1021/
+  - https://attack.mitre.org/techniques/T1570/

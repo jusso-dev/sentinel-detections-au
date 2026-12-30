@@ -1,0 +1,103 @@
+id: 9f94f5cb-a82d-5111-a216-265f2c04b51e
+name: Azure Host Querying an Internet DNS Resolver Directly
+description: Detects an Azure host sending DNS (UDP or TCP 53) or DNS over TLS (853) traffic straight to
+  an internet address instead of Azure DNS, a Private DNS Resolver or the Azure Firewall DNS proxy.
+  Workloads should only use the approved resolvers, so direct queries to outside servers bypass DNS
+  logging and filtering and are a common channel for DNS tunnelling and command and control. Results
+  include denied attempts, which still show a host trying to bypass policy. If a threat intelligence feed
+  writes to ThreatIntelIndicators, resolver addresses that match an indicator are added to
+  ThreatIntelMatch; the rule fires either way. Exclude hosts that are approved DNS forwarders.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+  - Exfiltration
+techniques:
+  - T1071.004
+  - T1048
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SrcIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryResolverIP
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: SrcHost
+custom_details:
+  DestPort: DestPort
+  Flows: Flows
+  AllowedFlows: Allowed
+  BytesOut: BytesOut
+  Resolvers: ResolverList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
+  NTANetAnalytics
+  | where TimeGenerated > ago(1h) and SubType == "FlowLog"
+  | where FlowType in ("ExternalPublic", "MaliciousFlow") and FlowDirection == "O"
+  | where DestPort in (53, 853)
+  // Each public address entry is IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn.
+  | extend PubList = split(DestPublicIps, " ")
+  | mv-expand PubEntry = PubList to typeof(string)
+  | extend P = split(PubEntry, "|")
+  | extend RawPubIp = tostring(P[0]), PubOutBytes = tolong(P[5])
+  | extend Resolver = iff(isnotempty(RawPubIp), RawPubIp, DestIp),
+      OutBytes = iff(isnotempty(RawPubIp), PubOutBytes, BytesSrcToDest)
+  | extend IpKey = tolower(Resolver)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Flows = sum(AllowedOutFlows + DeniedOutFlows),
+      Allowed = sum(AllowedOutFlows),
+      BytesOut = sum(OutBytes),
+      Resolvers = make_set_if(Resolver, isnotempty(Resolver), 10),
+      TiResolvers = make_set_if(Resolver, isnotempty(TiIds), 5),
+      TiHits = make_set_if(strcat(Resolver, " (", TiIds, ")"), isnotempty(TiIds), 5)
+      by SrcIp, SrcVm, SrcSubnet, DestPort
+  | extend
+      SrcHost = tostring(split(SrcVm, "/")[1]),
+      PrimaryResolverIP = iff(array_length(TiResolvers) > 0, tostring(TiResolvers[0]), tostring(Resolvers[0])),
+      ResolverList = strcat_array(Resolvers, ", "),
+      ThreatIntelMatch = strcat_array(TiHits, "; ")
+  | project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, DestPort, Flows, Allowed, BytesOut, PrimaryResolverIP,
+      ResolverList, ThreatIntelMatch
+false_positives:
+  - Domain controllers or DNS servers configured to forward to public resolvers. Move them to an approved
+    forwarder or exclude them.
+  - Network appliances and test hosts with hard-coded public resolvers.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview
+  - https://learn.microsoft.com/en-us/azure/firewall/dns-settings
+  - https://attack.mitre.org/techniques/T1071/004/

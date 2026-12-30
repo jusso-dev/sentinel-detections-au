@@ -1,0 +1,84 @@
+id: 0aaefbe1-3c86-5eef-a2d2-9439616ab9a6
+name: Spike in Flows Denied by One Network Security Group Rule
+description: 'Detects a network security group rule denying 500 or more flows in an hour when that is
+  at least four standard deviations above its hourly average over the previous week. A sudden jump in
+  denies on one rule points to a scan or attack in progress against the protected workloads, malware on
+  an internal host trying to get out, or a recent change that broke legitimate traffic. The rule checks
+  the complete hour that ended an hour ago so Traffic Analytics has time to process the flow logs. Sample
+  source and destination addresses and virtual machines are included. If a threat intelligence feed writes
+  to ThreatIntelIndicators, sample addresses that match an indicator are added to ThreatIntelMatch; the
+  rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+- CommandAndControl
+relevantTechniques:
+- T1046
+- T1071
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n\
+  | where isnull(ValidUntil) or ValidUntil > now()\n| distinct IpKey = tolower(ObservableValue);\nlet\
+  \ TiIps = toscalar(Indicators | summarize make_set(IpKey));\nlet TargetHour = bin(ago(2h), 1h);\nlet\
+  \ Hourly = NTANetAnalytics\n| where TimeGenerated > ago(8d) and SubType == \"FlowLog\"\n| summarize\
+  \ Denied = sum(DeniedInFlows + DeniedOutFlows) by AclGroup, AclRule, Hour = bin(FlowStartTime, 1h);\n\
+  let Baseline = Hourly\n| where Hour < TargetHour\n| summarize Avg = avg(Denied), Std = stdev(Denied)\
+  \ by AclGroup, AclRule;\nlet SpikeContext = NTANetAnalytics\n| where TimeGenerated > ago(3h) and SubType\
+  \ == \"FlowLog\"\n| where DeniedInFlows + DeniedOutFlows > 0\n| where bin(FlowStartTime, 1h) == TargetHour\n\
+  | extend\n    SourceIpVal = iff(isnotempty(SrcIp), SrcIp, tostring(split(tostring(split(SrcPublicIps,\
+  \ \" \")[0]), \"|\")[0])),\n    DestIpVal = iff(isnotempty(DestIp), DestIp, tostring(split(tostring(split(DestPublicIps,\
+  \ \" \")[0]), \"|\")[0])),\n    VmVal = iff(isnotempty(SrcVm), SrcVm, DestVm)\n| summarize\n    SampleSourceIPs\
+  \ = make_set_if(SourceIpVal, isnotempty(SourceIpVal), 20),\n    SampleDestIPs = make_set_if(DestIpVal,\
+  \ isnotempty(DestIpVal), 20),\n    SampleVms = make_set_if(VmVal, isnotempty(VmVal), 10)\n    by AclGroup,\
+  \ AclRule;\nHourly\n| where Hour == TargetHour\n| join kind=inner Baseline on AclGroup, AclRule\n| extend\
+  \ ZScore = round((Denied - Avg) / iff(Std == 0, 1.0, Std), 1)\n| where Denied >= 500 and ZScore >= 4\n\
+  | join kind=leftouter SpikeContext on AclGroup, AclRule\n// AclGroup is SubscriptionId/ResourceGroup/NsgName.\n\
+  | extend AclParts = split(AclGroup, \"/\")\n| extend NsgArmId = case(\n    AclGroup startswith \"/subscriptions/\"\
+  , AclGroup,\n    array_length(AclParts) == 3, strcat(\"/subscriptions/\", tostring(AclParts[0]), \"\
+  /resourceGroups/\", tostring(AclParts[1]), \"/providers/Microsoft.Network/networkSecurityGroups/\",\
+  \ tostring(AclParts[2])),\n    \"\")\n| extend TiHits = set_union(set_intersect(SampleSourceIPs, TiIps),\
+  \ set_intersect(SampleDestIPs, TiIps))\n| extend\n    TimeGenerated = Hour,\n    BaselineAvg = round(Avg,\
+  \ 0),\n    ThreatIntelMatch = strcat_array(TiHits, \", \"),\n    PrimarySourceIP = iff(array_length(set_intersect(SampleSourceIPs,\
+  \ TiIps)) > 0, tostring(set_intersect(SampleSourceIPs, TiIps)[0]), tostring(SampleSourceIPs[0])),\n\
+  \    PrimaryDestIP = iff(array_length(set_intersect(SampleDestIPs, TiIps)) > 0, tostring(set_intersect(SampleDestIPs,\
+  \ TiIps)[0]), tostring(SampleDestIPs[0])),\n    PrimaryHost = tostring(split(tostring(SampleVms[0]),\
+  \ \"/\")[1])\n| project TimeGenerated, AclGroup, AclRule, NsgArmId, Denied, BaselineAvg, ZScore, PrimarySourceIP,\
+  \ PrimaryDestIP, PrimaryHost,\n    SampleSourceIPs, SampleDestIPs, SampleVms, ThreatIntelMatch\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: NsgArmId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimarySourceIP
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryDestIP
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: PrimaryHost
+customDetails:
+  NsgGroup: AclGroup
+  NsgRule: AclRule
+  Denied: Denied
+  BaselineAverage: BaselineAvg
+  ZScore: ZScore
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

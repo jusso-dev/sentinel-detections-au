@@ -1,0 +1,55 @@
+rule: detections/rules/soc_network_perimeter_bastion_unusual_session.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+- name: Session from an address the user has not used before
+  tables:
+    MicrosoftAzureBastionAuditLogs:
+    - TimeGenerated: '2026-11-27T01:00:00Z'
+      UserEmail: admin@contoso.example
+      ClientIpAddress: 203.0.113.20
+      TargetResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-app01
+      TargetVMIPAddress: 10.20.1.4
+      Protocol: rdp
+      OperationName: Microsoft.Network/BastionHost/connect
+    - TimeGenerated: '2026-12-01T03:30:00Z'
+      UserEmail: admin@contoso.example
+      ClientIpAddress: 198.51.100.9
+      TargetResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-app01
+      TargetVMIPAddress: 10.20.1.4
+      Protocol: rdp
+      OperationName: Microsoft.Network/BastionHost/connect
+- name: Known address but a virtual machine the user has not reached before
+  tables:
+    MicrosoftAzureBastionAuditLogs:
+    - TimeGenerated: '2026-11-27T01:00:00Z'
+      UserEmail: admin@contoso.example
+      ClientIpAddress: 203.0.113.20
+      TargetResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-app01
+      TargetVMIPAddress: 10.20.1.4
+      Protocol: ssh
+      OperationName: Microsoft.Network/BastionHost/connect
+    - TimeGenerated: '2026-12-01T03:30:00Z'
+      UserEmail: admin@contoso.example
+      ClientIpAddress: 203.0.113.20
+      TargetResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-db/providers/Microsoft.Compute/virtualMachines/vm-db01
+      TargetVMIPAddress: 10.20.2.10
+      Protocol: ssh
+      OperationName: Microsoft.Network/BastionHost/connect
+negative_cases:
+- name: Usual address and target in business hours
+  tables:
+    MicrosoftAzureBastionAuditLogs:
+    - TimeGenerated: '2026-11-27T01:00:00Z'
+      UserEmail: admin@contoso.example
+      ClientIpAddress: 203.0.113.20
+      TargetResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-app01
+      TargetVMIPAddress: 10.20.1.4
+      Protocol: rdp
+      OperationName: Microsoft.Network/BastionHost/connect
+    - TimeGenerated: '2026-12-01T03:30:00Z'
+      UserEmail: admin@contoso.example
+      ClientIpAddress: 203.0.113.20
+      TargetResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-app01
+      TargetVMIPAddress: 10.20.1.4
+      Protocol: rdp
+      OperationName: Microsoft.Network/BastionHost/connect

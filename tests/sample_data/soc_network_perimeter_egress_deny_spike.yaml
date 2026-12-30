@@ -1,0 +1,96 @@
+rule: detections/rules/soc_network_perimeter_egress_deny_spike.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+- name: Host with no recent denies suddenly blocked 150 times
+  tables:
+    AZFWNetworkRule:
+    - _repeat: 150
+      TimeGenerated: '2026-12-01T03:30:00Z'
+      SourceIp: 10.20.1.4
+      DestinationIp: 203.0.113.{i}
+      DestinationPort: 4444
+      Protocol: TCP
+      Action: Deny
+- name: Host far above its usual denies, retrying a domain in threat intelligence
+  tables:
+    AZFWNetworkRule:
+    - _repeat: 5
+      TimeGenerated: '2026-11-28T03:30:00Z'
+      SourceIp: 10.20.1.5
+      DestinationIp: 203.0.113.{i}
+      DestinationPort: 4444
+      Protocol: TCP
+      Action: Deny
+    - _repeat: 6
+      TimeGenerated: '2026-11-29T03:30:00Z'
+      SourceIp: 10.20.1.5
+      DestinationIp: 203.0.113.{i}
+      DestinationPort: 4444
+      Protocol: TCP
+      Action: Deny
+    - _repeat: 4
+      TimeGenerated: '2026-11-30T03:30:00Z'
+      SourceIp: 10.20.1.5
+      DestinationIp: 203.0.113.{i}
+      DestinationPort: 4444
+      Protocol: TCP
+      Action: Deny
+    AZFWApplicationRule:
+    - _repeat: 120
+      TimeGenerated: '2026-12-01T03:30:00Z'
+      SourceIp: 10.20.1.5
+      Fqdn: c2.malicious.example
+      Action: Deny
+      RuleCollection: rc-default
+      Rule: deny-all
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T00:00:00Z'
+      Id: indicator--1
+      ObservableKey: domain-name:value
+      ObservableValue: c2.malicious.example
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-01-30T00:00:00Z'
+negative_cases:
+- name: Host that is always denied at about the same rate
+  tables:
+    AZFWNetworkRule:
+    - _repeat: 140
+      TimeGenerated: '2026-11-28T03:30:00Z'
+      SourceIp: 10.20.1.6
+      DestinationIp: 203.0.113.{i}
+      DestinationPort: 4444
+      Protocol: TCP
+      Action: Deny
+    - _repeat: 170
+      TimeGenerated: '2026-11-29T03:30:00Z'
+      SourceIp: 10.20.1.6
+      DestinationIp: 203.0.113.{i}
+      DestinationPort: 4444
+      Protocol: TCP
+      Action: Deny
+    - _repeat: 150
+      TimeGenerated: '2026-11-30T03:30:00Z'
+      SourceIp: 10.20.1.6
+      DestinationIp: 203.0.113.{i}
+      DestinationPort: 4444
+      Protocol: TCP
+      Action: Deny
+    - _repeat: 160
+      TimeGenerated: '2026-12-01T03:30:00Z'
+      SourceIp: 10.20.1.6
+      DestinationIp: 203.0.113.{i}
+      DestinationPort: 4444
+      Protocol: TCP
+      Action: Deny
+- name: New host with only a few denies
+  tables:
+    AZFWNetworkRule:
+    - _repeat: 20
+      TimeGenerated: '2026-12-01T03:30:00Z'
+      SourceIp: 10.20.1.7
+      DestinationIp: 203.0.113.{i}
+      DestinationPort: 4444
+      Protocol: TCP
+      Action: Deny

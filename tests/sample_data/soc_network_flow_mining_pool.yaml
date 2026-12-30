@@ -1,0 +1,60 @@
+rule: detections/rules/soc_network_flow_mining_pool.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Host holds a long session to a pool on port 3333
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          FlowStartTime: '2026-12-01T02:05:00Z'
+          FlowEndTime: '2026-12-01T02:59:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: O
+          FlowStatus: A
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          DestPublicIps: 198.51.100.33|1|0|5000|5000|400000|300000
+          DestPort: 3333
+          AllowedOutFlows: 1
+          BytesSrcToDest: 400000
+          BytesDestToSrc: 300000
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.33
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
+negative_cases:
+  - name: Host connects out on HTTPS
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          FlowStartTime: '2026-12-01T02:05:00Z'
+          FlowEndTime: '2026-12-01T02:59:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: O
+          FlowStatus: A
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          DestPublicIps: 203.0.113.80|1|0|5000|5000|400000|300000
+          DestPort: 443
+          AllowedOutFlows: 1
+  - name: Connection to a mining port denied
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          FlowStartTime: '2026-12-01T02:05:00Z'
+          FlowEndTime: '2026-12-01T02:05:00Z'
+          SubType: FlowLog
+          FlowType: ExternalPublic
+          FlowDirection: O
+          FlowStatus: D
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          DestPublicIps: 198.51.100.33|1|0|1|0|60|0
+          DestPort: 3333
+          DeniedOutFlows: 1

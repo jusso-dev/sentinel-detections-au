@@ -1,0 +1,100 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6804d6dc-b498-55b2-ad0f-ed1b451bb766')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6804d6dc-b498-55b2-ad0f-ed1b451bb766')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "New East-West Remote Administration Path Between Azure Hosts",
+        "description": "Detects allowed SSH, RPC, SMB, RDP or WinRM flows between two Azure virtual networks or within one, where the source, destination and port combination was not seen in the previous fourteen days. Attackers who gain one host reuse credentials to move to others over these protocols, so a first-time administrative path is worth a look, especially from application servers that do not normally manage other hosts. Results are grouped per source with the new peers. Expect noise after new deployments; exclude management subnets or jump hosts that legitimately reach many hosts. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let LateralPorts = dynamic([22, 135, 445, 3389, 5985, 5986]);\nlet Baseline = NTANetAnalytics\n| where TimeGenerated between (ago(14d) .. ago(1h)) and SubType == \"FlowLog\"\n| where FlowType in (\"IntraVNet\", \"InterVNet\") and DestPort in (LateralPorts) and FlowStatus == \"A\"\n| distinct SrcIp, DestIp, DestPort;\nNTANetAnalytics\n| where TimeGenerated > ago(1h) and SubType == \"FlowLog\"\n| where FlowType in (\"IntraVNet\", \"InterVNet\") and DestPort in (LateralPorts) and FlowStatus == \"A\"\n| join kind=leftanti Baseline on SrcIp, DestIp, DestPort\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    NewPeers = dcount(DestIp),\n    DestIps = make_set_if(DestIp, isnotempty(DestIp), 20),\n    DestVms = make_set_if(DestVm, isnotempty(DestVm), 20),\n    Ports = make_set(tostring(DestPort), 10),\n    TotalBytes = sum(BytesSrcToDest + BytesDestToSrc)\n    by SrcIp, SrcVm, SrcSubnet\n| extend\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    PrimaryDestIP = tostring(DestIps[0]),\n    PrimaryDestHost = tostring(split(tostring(DestVms[0]), \"/\")[1]),\n    PortList = strcat_array(Ports, \", \"),\n    DestList = strcat_array(DestIps, \", \")\n| project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, NewPeers, DestIps, DestVms, PrimaryDestIP, PrimaryDestHost,\n    PortList, DestList, TotalBytes",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1021",
+          "T1570"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "NewPeers": "NewPeers",
+          "Ports": "PortList",
+          "Destinations": "DestList",
+          "TotalBytes": "TotalBytes"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "PrimaryDestHost"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+id: 912d2479-8153-5609-969f-b0360d5fd51f
+name: Azure Host Connecting Out on Cryptocurrency Mining Pool Ports
+description: Detects allowed outbound internet flows from an Azure host to ports that cryptocurrency mining
+  pools commonly use, such as 3333, 4444, 5555, 7777, 14444 and 45700, with the session duration and
+  pool addresses. Attackers who take over cloud servers or containers often install miners, which
+  burns compute and is often the first visible sign of a wider compromise. Pair results with Defender for
+  Servers mining alerts and CPU metrics. If a threat intelligence feed writes to ThreatIntelIndicators,
+  pool addresses that match an indicator are added to ThreatIntelMatch; the rule fires either way.
+  Related rule Cryptocurrency Miner Running detects miners from endpoint data.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1496.001
+ism_controls:
+  - ISM-0580
+  - ISM-1228
+  - ISM-1405
+tables:
+  - NTANetAnalytics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SrcIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryPoolIP
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: SrcHost
+custom_details:
+  DestPort: DestPort
+  Flows: Flows
+  Bytes: Bytes
+  DurationMinutes: DurationMin
+  Pools: PoolList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let MiningPorts = dynamic([3333, 3334, 3357, 4444, 5555, 5556, 5588, 6666, 7777, 8888, 9999, 14433, 14444, 20535, 20580, 45560, 45700]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
+  NTANetAnalytics
+  | where TimeGenerated > ago(1h) and SubType == "FlowLog"
+  | where FlowType in ("ExternalPublic", "MaliciousFlow") and FlowDirection == "O" and FlowStatus == "A"
+  | where DestPort in (MiningPorts)
+  | extend PubList = split(DestPublicIps, " ")
+  | mv-expand PubEntry = PubList to typeof(string)
+  | extend RawPubIp = tostring(split(PubEntry, "|")[0])
+  | extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)
+  | extend IpKey = tolower(DestPublicIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Flows = sum(AllowedOutFlows),
+      Bytes = sum(BytesSrcToDest + BytesDestToSrc),
+      Pools = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 10),
+      TiPools = make_set_if(DestPublicIp, isnotempty(TiIds), 5),
+      TiHits = make_set_if(strcat(DestPublicIp, " (", TiIds, ")"), isnotempty(TiIds), 5),
+      FirstSeen = min(FlowStartTime),
+      LastSeen = max(FlowEndTime)
+      by SrcIp, SrcVm, DestPort
+  | extend
+      DurationMin = datetime_diff('minute', LastSeen, FirstSeen),
+      SrcHost = tostring(split(SrcVm, "/")[1]),
+      PrimaryPoolIP = iff(array_length(TiPools) > 0, tostring(TiPools[0]), tostring(Pools[0])),
+      PoolList = strcat_array(Pools, ", "),
+      ThreatIntelMatch = strcat_array(TiHits, "; ")
+  | project TimeGenerated, SrcIp, SrcHost, SrcVm, DestPort, Flows, Bytes, FirstSeen, LastSeen, DurationMin, PrimaryPoolIP,
+      PoolList, ThreatIntelMatch
+false_positives:
+  - Legitimate services on the same ports, such as web consoles on 8888 or 9999 and some remote access
+    tools on 5555. Remove ports from MiningPorts that your workloads use.
+references:
+  - https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema
+  - https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-azure-compute
+  - https://attack.mitre.org/techniques/T1496/001/

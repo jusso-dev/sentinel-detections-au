@@ -1,0 +1,75 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1fd64f15-ccbd-547b-9dff-018f9bacd9bc')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1fd64f15-ccbd-547b-9dff-018f9bacd9bc')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Flow Log or Traffic Analytics Stopped Sending Data",
+        "description": "Detects a VNet flow log that sent Traffic Analytics records in the last two days but has sent nothing for between three and four hours. A flow log that goes quiet leaves a blind spot for every network rule that depends on it, and attackers disable or delete flow logs to hide their traffic. The rule reports each gap once, in the hour it passes three hours, with the flow log, the resource it watches and the hours of silence. Check whether the flow log, its storage account or Traffic Analytics was changed. Related rule Log Source Silent or Ingestion Dropped Against Its Baseline watches whole tables rather than single flow logs. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "NTANetAnalytics\n| where TimeGenerated > ago(2d) and SubType == \"FlowLog\"\n| extend SubVal = iff(isnotempty(SrcSubscription), SrcSubscription, DestSubscription)\n| summarize LastSeen = max(TimeGenerated), Records = count(), SubscriptionId = take_anyif(SubVal, isnotempty(SubVal))\n    by FlowLogResourceId, TargetResourceId, TargetResourceType\n| where LastSeen between (ago(4h) .. ago(3h))\n// FlowLogResourceId is ResourceGroup/NetworkWatcher/FlowLog, or a full resource ID.\n| extend FlowLogParts = split(FlowLogResourceId, \"/\")\n| extend FlowLogArmId = case(\n    FlowLogResourceId startswith \"/subscriptions/\", FlowLogResourceId,\n    array_length(FlowLogParts) == 4, strcat(\"/subscriptions/\", tostring(FlowLogParts[0]), \"/resourceGroups/\", tostring(FlowLogParts[1]), \"/providers/Microsoft.Network/networkWatchers/\", tostring(FlowLogParts[2]), \"/flowLogs/\", tostring(FlowLogParts[3])),\n    array_length(FlowLogParts) == 3 and isnotempty(SubscriptionId), strcat(\"/subscriptions/\", SubscriptionId, \"/resourceGroups/\", tostring(FlowLogParts[0]), \"/providers/Microsoft.Network/networkWatchers/\", tostring(FlowLogParts[1]), \"/flowLogs/\", tostring(FlowLogParts[2])),\n    \"\")\n| extend HoursSilent = datetime_diff('hour', now(), LastSeen)\n| project TimeGenerated = LastSeen, FlowLogResourceId, FlowLogArmId, TargetResourceId, TargetResourceType, SubscriptionId, Records, HoursSilent",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P2D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.008"
+        ],
+        "customDetails": {
+          "TargetResource": "TargetResourceId",
+          "TargetType": "TargetResourceType",
+          "HoursSilent": "HoursSilent",
+          "SubscriptionId": "SubscriptionId"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "FlowLogArmId"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

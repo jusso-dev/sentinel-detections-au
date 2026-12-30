@@ -1,15 +1,23 @@
 id: fd10f2b9-5164-52fb-bf09-718d7b3f27e1
 name: Possible DNS Tunnelling
-description: Detects a client making many long and unique DNS queries, a sign of data being carried
-  in DNS.
+description: Detects a client sending many unique, long subdomain lookups under one parent domain, or a
+  large number of TXT, NULL, CNAME or MX lookups, which is how data and command and control traffic are
+  carried inside DNS. The rule reads DNS server logs normalised to ASimDnsActivityLogs and Azure Firewall
+  DNS proxy logs (AZFWDnsQuery), so it works with either source. It fires when one client looks up 100 or
+  more unique subdomains of one parent domain with an average subdomain length of 25 characters or more,
+  or 200 or more TXT, NULL, CNAME or MX lookups across 50 or more unique subdomains. Grouping by parent
+  domain keeps content delivery and telemetry services with long host names from adding up across
+  domains. Parent domains under two-letter country code zones such as com.au keep three labels. Reverse
+  lookups and Microsoft domains are ignored. If a threat intelligence feed writes to
+  ThreatIntelIndicators, a matching parent domain is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -20,28 +28,96 @@ techniques:
   - T1048
 ism_controls:
   - ISM-0580
+  - ISM-1228
   - ISM-1405
 tables:
   - ASimDnsActivityLogs
+  - AZFWDnsQuery
+  - ThreatIntelIndicators
 required_data_connectors:
   - connector_id: ASimDnsActivityLogs
     data_types:
       - ASimDnsActivityLogs
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWDnsQuery
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
 entity_mappings:
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: ClientIP
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: ParentDomain
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  Queries: Queries
+  UniqueSubdomains: UniqueSubdomains
+  AvgSubdomainLength: AvgSubLen
+  TxtNullCnameMx: TxtOrNull
+  NxDomain: NxDomain
+  LogSources: LogSourceList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
 query: |
-  ASimDnsActivityLogs
-  | where strlen(DnsQuery) >= 60
-  | where not(DnsQuery endswith ".in-addr.arpa" or DnsQuery endswith ".ip6.arpa" or DnsQuery endswith ".microsoft.com" or DnsQuery endswith ".windows.net")
-  | summarize Queries = dcount(DnsQuery), Samples = make_set(DnsQuery, 10), LastSeen = max(TimeGenerated) by SrcIpAddr
-  | where Queries >= 200
-  | project TimeGenerated = LastSeen, ClientIP = SrcIpAddr, Queries, Samples
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("domain-name:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), ", ") by DomainKey = tolower(ObservableValue);
+  // Second-level labels used under two-letter country code zones, such as com.au and gov.au.
+  let SecondLevel = dynamic(["ac", "asn", "co", "com", "edu", "gov", "id", "net", "org"]);
+  union isfuzzy=true
+      (ASimDnsActivityLogs
+      | where TimeGenerated > ago(1h)
+      | project TimeGenerated, ClientIP = SrcIpAddr, QueryName = DnsQuery, QueryType = DnsQueryTypeName,
+          ResponseCode = EventResultDetails, LogSource = "DNS server", ResourceId = _ResourceId),
+      (AZFWDnsQuery
+      | where TimeGenerated > ago(1h)
+      | project TimeGenerated, ClientIP = SourceIp, QueryName, QueryType, ResponseCode,
+          LogSource = "Azure Firewall DNS proxy", ResourceId = _ResourceId)
+  | extend QueryName = tolower(trim_end(@"\.", QueryName))
+  | where not(QueryName endswith ".in-addr.arpa" or QueryName endswith ".ip6.arpa" or QueryName endswith ".microsoft.com" or QueryName endswith ".windows.net")
+  | extend Labels = split(QueryName, ".")
+  | extend LabelCount = array_length(Labels)
+  | where LabelCount >= 3
+  | extend CountryZone = LabelCount >= 4 and tostring(Labels[LabelCount - 2]) in (SecondLevel) and strlen(tostring(Labels[LabelCount - 1])) == 2
+  | extend ParentDomain = strcat_array(array_slice(Labels, iff(CountryZone, LabelCount - 3, LabelCount - 2), LabelCount - 1), ".")
+  | where strlen(QueryName) > strlen(ParentDomain) + 1
+  | extend Sub = substring(QueryName, 0, strlen(QueryName) - strlen(ParentDomain) - 1)
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      Queries = count(),
+      UniqueSubdomains = dcount(Sub),
+      AvgSubLen = round(avg(strlen(Sub)), 1),
+      MaxSubLen = max(strlen(Sub)),
+      TxtOrNull = countif(QueryType in~ ("TXT", "NULL", "CNAME", "MX")),
+      NxDomain = countif(ResponseCode =~ "NXDOMAIN"),
+      Samples = make_set(QueryName, 5),
+      LogSources = make_set(LogSource, 2),
+      Firewall = take_anyif(ResourceId, LogSource == "Azure Firewall DNS proxy")
+      by ClientIP, ParentDomain
+  | where (UniqueSubdomains >= 100 and AvgSubLen >= 25) or (TxtOrNull >= 200 and UniqueSubdomains >= 50)
+  | extend DomainKey = ParentDomain, LogSourceList = strcat_array(LogSources, ", ")
+  | lookup kind=leftouter Indicators on DomainKey
+  | project TimeGenerated, ClientIP, ParentDomain, Queries, UniqueSubdomains, AvgSubLen, MaxSubLen, TxtOrNull, NxDomain, Samples,
+      LogSourceList, Firewall, ThreatIntelMatch
 false_positives:
-  - Content delivery, antivirus lookup and telemetry services with long host names.
+  - Security, antivirus and reputation services that encode lookups in DNS names, such as some endpoint
+    protection and email filtering products. Exclude their parent domains after review.
+  - Content delivery and telemetry services with long, unique host names under one domain.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/asimdnsactivitylogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwdnsquery
+  - https://learn.microsoft.com/en-us/azure/firewall/dns-settings
   - https://attack.mitre.org/techniques/T1071/004/
   - https://attack.mitre.org/techniques/T1048/

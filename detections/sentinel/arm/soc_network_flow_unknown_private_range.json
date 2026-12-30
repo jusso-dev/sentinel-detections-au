@@ -1,0 +1,103 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/0e52c942-0ce0-5f37-8494-a14f7174da8f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/0e52c942-0ce0-5f37-8494-a14f7174da8f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Traffic With Private Addresses Not Mapped to Any Known Network",
+        "description": "Detects allowed flows in the last day where Traffic Analytics could not map a private address to any Azure virtual network or connected site (flow types UnknownPrivate and Unknown). Traffic to private ranges that are not part of the documented topology can mean an unapproved VNet peering, a shadow VPN or tunnel, a rogue appliance, or an attacker reaching into a network the organisation does not manage. It can also mean a site is simply missing from Traffic Analytics, so the first results are useful for cleaning up the topology. Results are grouped per source, destination and direction. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Low",
+        "enabled": false,
+        "query": "NTANetAnalytics\n| where TimeGenerated > ago(1d) and SubType == \"FlowLog\"\n| where FlowType in (\"UnknownPrivate\", \"Unknown Private\", \"Unknown\")\n| where FlowStatus == \"A\"\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Flows = sum(AllowedInFlows + AllowedOutFlows),\n    Bytes = sum(BytesSrcToDest + BytesDestToSrc),\n    Ports = make_set(tostring(DestPort), 20),\n    FlowTypes = make_set(FlowType, 3)\n    by SrcIp, DestIp, FlowDirection, SrcVm, DestVm, ConnectionType\n| extend\n    SrcHost = tostring(split(SrcVm, \"/\")[1]),\n    DestHost = tostring(split(DestVm, \"/\")[1]),\n    PortList = strcat_array(Ports, \", \"),\n    FlowTypeList = strcat_array(FlowTypes, \", \")\n| project TimeGenerated, SrcIp, SrcHost, DestIp, DestHost, FlowDirection, ConnectionType, FlowTypeList, Flows, Bytes, PortList",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1046",
+          "T1021"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "FlowType": "FlowTypeList",
+          "Direction": "FlowDirection",
+          "Flows": "Flows",
+          "Bytes": "Bytes",
+          "Ports": "PortList",
+          "ConnectionType": "ConnectionType"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SrcIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "DestIp"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "SrcHost"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "HostName",
+                "columnName": "DestHost"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

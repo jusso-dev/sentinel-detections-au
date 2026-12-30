@@ -1,0 +1,68 @@
+id: 4ee50964-a99d-5b86-a8f8-f87fa87a7619
+name: Azure VPN or ExpressRoute Gateway Configuration Changed
+description: 'Detects changes to Azure VPN gateways, point-to-site and Virtual WAN VPN gateways, VPN server
+  configurations, local network gateways, gateway connections and ExpressRoute circuit authorisations,
+  and generation of VPN client packages. New point-to-site address pools, trusted root certificates, RADIUS
+  or Entra ID authentication settings, site-to-site connections or circuit authorisations give lasting
+  network access into Azure that does not depend on a user account staying enabled. Each operation is
+  reported once with the start of the request body. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
+  ISM-1228, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Persistence
+relevantTechniques:
+- T1133
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked) and not(IsDeleted)\n\
+  | where isnull(ValidUntil) or ValidUntil > now()\n| summarize ThreatIntelMatch = strcat_array(make_set(Id,\
+  \ 3), \", \") by IpKey = tolower(ObservableValue);\nAzureActivity\n| where TimeGenerated > ago(1h)\n\
+  | where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\", \"Success\", \"Succeeded\")\n\
+  | where OperationNameValue in~ (\n    \"Microsoft.Network/virtualNetworkGateways/write\",\n    \"Microsoft.Network/connections/write\"\
+  ,\n    \"Microsoft.Network/localNetworkGateways/write\",\n    \"Microsoft.Network/vpnGateways/write\"\
+  ,\n    \"Microsoft.Network/p2sVpnGateways/write\",\n    \"Microsoft.Network/vpnServerConfigurations/write\"\
+  ,\n    \"Microsoft.Network/expressRouteCircuits/authorizations/write\",\n    \"Microsoft.Network/virtualNetworkGateways/generatevpnclientpackage/action\"\
+  ,\n    \"Microsoft.Network/virtualNetworkGateways/generatevpnprofile/action\")\n// The request body\
+  \ is only logged on the Start event of a write, so merge events by CorrelationId.\n| extend Body = tostring(Properties_d.requestbody)\n\
+  | summarize\n    TimeGenerated = min(TimeGenerated),\n    Statuses = make_set(ActivityStatusValue, 5),\n\
+  \    RequestBody = take_anyif(substring(Body, 0, 1500), isnotempty(Body))\n    by CorrelationId, Caller,\
+  \ CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId = _ResourceId, OperationNameValue\n| extend\
+  \ IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated,\
+  \ Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, OperationNameValue, Statuses,\n\
+  \    RequestBody, CorrelationId, ThreatIntelMatch\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  Operation: OperationNameValue
+  SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

@@ -1,0 +1,36 @@
+rule: detections/rules/soc_network_flow_paas_public_endpoint.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Host uploads to Azure Storage over its public endpoint
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T02:40:00Z'
+          SubType: FlowLog
+          FlowType: AzurePublic
+          FlowDirection: O
+          FlowStatus: A
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          SrcSubnet: rg-net/vnet-prod/snet-app
+          DestPublicIps: 203.0.113.140|5|5|9000|8000|900000000|20000
+          DestServiceTags: Storage.AustraliaEast
+          AzureRegion: australiaeast
+          DestPort: 443
+          AllowedOutFlows: 5
+          BytesSrcToDest: 900000000
+negative_cases:
+  - name: Host reaches Azure Monitor over its public endpoint
+    tables:
+      NTANetAnalytics:
+        - TimeGenerated: '2026-12-01T02:40:00Z'
+          SubType: FlowLog
+          FlowType: AzurePublic
+          FlowDirection: O
+          FlowStatus: A
+          SrcIp: 10.20.1.4
+          SrcVm: rg-app/vm-app01
+          DestPublicIps: 203.0.113.150|5|5|90|80|9000|2000
+          DestServiceTags: AzureMonitor
+          DestPort: 443
+          AllowedOutFlows: 5
+          BytesSrcToDest: 9000
