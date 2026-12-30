@@ -1,9 +1,14 @@
 id: f6ea009b-0453-5519-bf2b-bae9b000af99
-name: Mass Deletion of Azure Storage Blobs
-description: Detects one address deleting fifty or more distinct blobs or containers from an Azure
-  Storage account within an hour.
+name: Mass Deletion or Overwrite of Azure Storage Data
+description: Detects one address deleting fifty or more distinct blobs, containers, files, directories
+  or shares in an Azure Storage account within an hour, overwriting five hundred or more distinct
+  objects, or changing the access tier, expiry or immutability policy of fifty or more objects. These are
+  signs of data destruction or of ransomware that encrypts storage data in place. Blob Storage and Azure
+  Files logs are both read, and the Files branch is skipped if StorageFileLogs does not exist. The caller
+  address is normalised so different source ports are counted together. Raise the thresholds for
+  accounts that hold build artefacts or backups that are rewritten in bulk.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
@@ -16,31 +21,49 @@ tactics:
   - Impact
 techniques:
   - T1485
+  - T1486
 ism_controls:
   - ISM-0580
   - ISM-1405
   - ISM-1511
 tables:
   - StorageBlobLogs
-required_data_connectors:
-  - connector_id: AzureStorageAccount
-    data_types:
-      - StorageBlobLogs
+  - StorageFileLogs
 entity_mappings:
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: StorageResourceId
+custom_details:
+  StorageAccount: StorageAccount
+  Service: Service
+  DeletedItems: DeletedItems
+  Overwrites: Overwrites
+  TierOrPolicy: TierOrPolicy
+  Principals: PrincipalList
+event_grouping: AlertPerResult
 query: |
-  StorageBlobLogs
-  | where OperationName in ("DeleteBlob", "DeleteContainer")
-  | where StatusCode in ("200", "202")
+  union isfuzzy=true
+      (StorageBlobLogs | extend Service = "Blob"),
+      (StorageFileLogs | extend Service = "File")
+  | where OperationName in ("DeleteBlob", "DeleteContainer", "DeleteFile", "DeleteDirectory", "DeleteShare", "PutBlob", "PutBlockList", "Create", "Write", "SetBlobTier", "SetBlobExpiry", "SetImmutabilityPolicy", "DeleteImmutabilityPolicy")
+  | where StatusText =~ "Success" or StatusCode in ("200", "201", "202", "204")
   | extend NormalizedIp = case(CallerIpAddress startswith "[", extract("^\\[([^\\]]+)\\]", 1, CallerIpAddress), CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):", 1, CallerIpAddress), CallerIpAddress)
-  | summarize DeletedItems = dcount(Uri), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader, 5), SampleUris = make_set(Uri, 25), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress = NormalizedIp
-  | where DeletedItems >= 50
-  | project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, AuthTypes, UserAgents, DeletedItems, SampleUris
+  | extend Principal = coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, AuthenticationType)
+  | extend Kind = case(OperationName startswith "Delete" and OperationName != "DeleteImmutabilityPolicy", "Delete", OperationName in ("PutBlob", "PutBlockList", "Create", "Write"), "Overwrite", "TierOrPolicy")
+  | summarize DeletedItems = dcountif(Uri, Kind == "Delete"), Overwrites = dcountif(Uri, Kind == "Overwrite"), TierOrPolicy = dcountif(Uri, Kind == "TierOrPolicy"), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader, 5), Principals = make_set(Principal, 5), SampleUris = make_set(Uri, 25), StorageResourceId = take_any(_ResourceId), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, Service, CallerIpAddress = NormalizedIp
+  | where DeletedItems >= 50 or Overwrites >= 500 or TierOrPolicy >= 50
+  | extend PrincipalList = strcat_array(Principals, ", ")
+  | project TimeGenerated = LastSeen, StorageAccount, StorageResourceId, Service, CallerIpAddress, PrincipalList, AuthTypes, UserAgents, DeletedItems, Overwrites, TierOrPolicy, SampleUris
 false_positives:
-  - Lifecycle cleanup jobs and temporary build artefact pruning.
+  - Lifecycle clean-up jobs, data migrations and backup products that rewrite many objects.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagebloblogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagefilelogs
+  - https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview
   - https://attack.mitre.org/techniques/T1485/
+  - https://attack.mitre.org/techniques/T1486/

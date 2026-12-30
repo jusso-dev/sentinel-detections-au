@@ -1,15 +1,20 @@
 id: 12b2306d-7908-52db-9c54-7a2f5f6650c4
-name: Azure Diagnostic Settings Deleted
-description: Detects diagnostic settings being deleted, which stops resource or directory logs from
-  reaching the workspace.
+name: Azure Diagnostic Settings Deleted or Logging Turned Off
+description: Detects a diagnostic setting being deleted, or rewritten with every log category turned
+  off, which stops resource or directory logs from reaching the workspace. Leaving metrics on does not
+  hide the change. Changes by the identities in ApprovedCallers, such as the Azure Policy remediation
+  identity or an infrastructure pipeline, are ignored. Not covered is a setting repointed to another
+  workspace, because the Activity log does not show the old destination. Entra ID diagnostic settings
+  are written to the tenant activity log, which the Azure Activity connector does not collect. The
+  Azure Monitoring, Alerting or Data Collection Removed rule covers data collection rules and alerts.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P1D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -34,13 +39,37 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Change: Change
+  Operation: OperationNameValue
+event_grouping: AlertPerResult
 query: |
+  // Add identities that manage diagnostic settings, such as the Azure Policy remediation identity or an infrastructure pipeline.
+  let ApprovedCallers = dynamic([]);
   AzureActivity
-  | where OperationNameValue in~ ("Microsoft.Insights/diagnosticSettings/delete", "microsoft.aadiam/diagnosticSettings/delete")
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | where OperationNameValue in~ ("Microsoft.Insights/diagnosticSettings/delete", "microsoft.aadiam/diagnosticSettings/delete", "Microsoft.Insights/diagnosticSettings/write")
+  | extend Details = todynamic(Properties)
+  | extend Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\" ]', "")
+  | extend Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time()
+  // The request body is often only in the Start record, and the outcome only in a later one, so read them together.
+  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body, isnotempty(Body)) by CorrelationId, ResourceId = tolower(ResourceId)
+  // Alert once, in the hour the successful result arrives.
+  | where CompletedIngestedAt > ago(1h)
+  | where Caller !in~ (ApprovedCallers)
+  | extend LogSettings = extract(@"logs:\[([^\]]*)\]", 1, Body)
+  | extend Change = case(
+      OperationNameValue endswith "/delete", "Diagnostic setting deleted",
+      isnotempty(LogSettings) and LogSettings contains "enabled:false" and not(LogSettings contains "enabled:true"), "Diagnostic setting rewritten with every log category off",
+      "")
+  | where isnotempty(Change)
+  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
 false_positives:
-  - Decommissioning a resource.
+  - Decommissioning a resource or moving its logs to a new destination.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings
   - https://attack.mitre.org/techniques/T1685/002/

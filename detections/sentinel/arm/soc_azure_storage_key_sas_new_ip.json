@@ -1,0 +1,82 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4cce187b-ab75-5835-bc53-b2190675bcad')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4cce187b-ab75-5835-bc53-b2190675bcad')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Storage Accessed With an Account Key or SAS From a New Address",
+        "description": "Detects a storage account being accessed with an account key or a shared access signature from a public IP address that has not used a key or SAS against that account in the past fourteen days. Keys and SAS tokens carry no user identity and work from anywhere, so use from a new address, such as a Tor exit or a host in an unexpected country, is a sign the secret was stolen. Private addresses are ignored. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. SasPolicyViolations counts requests where the SAS expiry exceeded the account's SAS policy. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nlet KeyUse = StorageBlobLogs\n| where TimeGenerated > ago(14d)\n| where AuthenticationType in~ (\"AccountKey\", \"SAS\")\n| extend ClientIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress);\nlet Known = KeyUse\n| where TimeGenerated < ago(1h)\n| distinct AccountName, ClientIp;\nKeyUse\n| where TimeGenerated >= ago(1h)\n| where StatusText =~ \"Success\" or StatusCode in (\"200\", \"201\", \"202\", \"206\")\n| where not(ipv4_is_private(ClientIp))\n| join kind=leftanti Known on AccountName, ClientIp\n| summarize TimeGenerated = max(TimeGenerated), Requests = count(), BytesOut = sum(ResponseBodySize), Ops = make_set(OperationName, 10), UserAgents = make_set(UserAgentHeader, 5), SasPolicyViolations = countif(isnotempty(SasExpiryStatus)), StorageResourceId = take_any(_ResourceId) by AccountName, ClientIp, AuthenticationType\n| extend IpKey = tolower(ClientIp)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, AccountName, StorageResourceId, ClientIp, AuthenticationType, Requests, BytesOut, Ops, UserAgents, SasPolicyViolations, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Collection"
+        ],
+        "techniques": [
+          "T1530"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "StorageAccount": "AccountName",
+          "AuthType": "AuthenticationType",
+          "Requests": "Requests",
+          "BytesOut": "BytesOut",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIp"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "StorageResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

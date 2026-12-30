@@ -1,28 +1,85 @@
 rule: detections/rules/soc_azure_diagnostic_settings_deleted.yaml
 table: AzureActivity
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Operation succeeds
+  - name: Diagnostic setting deleted
     rows:
       - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
+        Caller: admin@contoso.example
         CallerIpAddress: 203.0.113.20
         ActivityStatusValue: Success
         ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod/providers/Microsoft.Insights/diagnosticSettings/to-sentinel
         SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
+        CorrelationId: 00000000-0000-0000-0000-000000000001
         Properties: '{}'
         OperationNameValue: MICROSOFT.INSIGHTS/DIAGNOSTICSETTINGS/DELETE
-negative_cases:
-  - name: Unrelated operation
+  - name: Diagnostic setting rewritten with every log category off and metrics on
     rows:
       - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Start
+        ResourceGroup: rg-prod
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod/providers/Microsoft.Insights/diagnosticSettings/to-sentinel
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000002
+        Properties: '{"requestbody":"{\"properties\":{\"logs\":[{\"category\":\"AuditEvent\",\"enabled\":false}],\"metrics\":[{\"category\":\"AllMetrics\",\"enabled\":true}]}}"}'
+        OperationNameValue: Microsoft.Insights/diagnosticSettings/write
+      - TimeGenerated: '2026-12-01T03:00:02Z'
+        Caller: admin@contoso.example
         CallerIpAddress: 203.0.113.20
         ActivityStatusValue: Success
         ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod/providers/Microsoft.Insights/diagnosticSettings/to-sentinel
         SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
+        CorrelationId: 00000000-0000-0000-0000-000000000002
         Properties: '{}'
         OperationNameValue: Microsoft.Insights/diagnosticSettings/write
+negative_cases:
+  - name: Diagnostic setting written with logs on
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Start
+        ResourceGroup: rg-prod
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod/providers/Microsoft.Insights/diagnosticSettings/to-sentinel
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000003
+        Properties: '{"requestbody":"{\"properties\":{\"logs\":[{\"categoryGroup\":\"allLogs\",\"enabled\":true,\"retentionPolicy\":{\"enabled\":false,\"days\":0}}]}}"}'
+        OperationNameValue: Microsoft.Insights/diagnosticSettings/write
+      - TimeGenerated: '2026-12-01T03:00:02Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Success
+        ResourceGroup: rg-prod
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod/providers/Microsoft.Insights/diagnosticSettings/to-sentinel
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000003
+        Properties: '{}'
+        OperationNameValue: Microsoft.Insights/diagnosticSettings/write
+  - name: Deletion failed
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Failure
+        ResourceGroup: rg-prod
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod/providers/Microsoft.Insights/diagnosticSettings/to-sentinel
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000004
+        Properties: '{}'
+        OperationNameValue: MICROSOFT.INSIGHTS/DIAGNOSTICSETTINGS/DELETE
+  - name: Deletion already reported in an earlier run
+    rows:
+      - TimeGenerated: '2026-12-01T01:00:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Success
+        ResourceGroup: rg-prod
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod/providers/Microsoft.Insights/diagnosticSettings/to-sentinel
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000005
+        Properties: '{}'
+        OperationNameValue: MICROSOFT.INSIGHTS/DIAGNOSTICSETTINGS/DELETE

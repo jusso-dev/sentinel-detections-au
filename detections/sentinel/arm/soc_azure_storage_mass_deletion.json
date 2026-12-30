@@ -17,11 +17,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Mass Deletion of Azure Storage Blobs",
-        "description": "Detects one address deleting fifty or more distinct blobs or containers from an Azure Storage account within an hour. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+        "displayName": "Mass Deletion or Overwrite of Azure Storage Data",
+        "description": "Detects one address deleting fifty or more distinct blobs, containers, files, directories or shares in an Azure Storage account within an hour, overwriting five hundred or more distinct objects, or changing the access tier, expiry or immutability policy of fifty or more objects. These are signs of data destruction or of ransomware that encrypts storage data in place. Blob Storage and Azure Files logs are both read, and the Files branch is skipped if StorageFileLogs does not exist. The caller address is normalised so different source ports are counted together. Raise the thresholds for accounts that hold build artefacts or backups that are rewritten in bulk. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "High",
         "enabled": false,
-        "query": "StorageBlobLogs\n| where OperationName in (\"DeleteBlob\", \"DeleteContainer\")\n| where StatusCode in (\"200\", \"202\")\n| extend NormalizedIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress)\n| summarize DeletedItems = dcount(Uri), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader, 5), SampleUris = make_set(Uri, 25), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress = NormalizedIp\n| where DeletedItems >= 50\n| project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, AuthTypes, UserAgents, DeletedItems, SampleUris",
+        "query": "union isfuzzy=true\n    (StorageBlobLogs | extend Service = \"Blob\"),\n    (StorageFileLogs | extend Service = \"File\")\n| where OperationName in (\"DeleteBlob\", \"DeleteContainer\", \"DeleteFile\", \"DeleteDirectory\", \"DeleteShare\", \"PutBlob\", \"PutBlockList\", \"Create\", \"Write\", \"SetBlobTier\", \"SetBlobExpiry\", \"SetImmutabilityPolicy\", \"DeleteImmutabilityPolicy\")\n| where StatusText =~ \"Success\" or StatusCode in (\"200\", \"201\", \"202\", \"204\")\n| extend NormalizedIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress)\n| extend Principal = coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, AuthenticationType)\n| extend Kind = case(OperationName startswith \"Delete\" and OperationName != \"DeleteImmutabilityPolicy\", \"Delete\", OperationName in (\"PutBlob\", \"PutBlockList\", \"Create\", \"Write\"), \"Overwrite\", \"TierOrPolicy\")\n| summarize DeletedItems = dcountif(Uri, Kind == \"Delete\"), Overwrites = dcountif(Uri, Kind == \"Overwrite\"), TierOrPolicy = dcountif(Uri, Kind == \"TierOrPolicy\"), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader, 5), Principals = make_set(Principal, 5), SampleUris = make_set(Uri, 25), StorageResourceId = take_any(_ResourceId), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, Service, CallerIpAddress = NormalizedIp\n| where DeletedItems >= 50 or Overwrites >= 500 or TierOrPolicy >= 50\n| extend PrincipalList = strcat_array(Principals, \", \")\n| project TimeGenerated = LastSeen, StorageAccount, StorageResourceId, Service, CallerIpAddress, PrincipalList, AuthTypes, UserAgents, DeletedItems, Overwrites, TierOrPolicy, SampleUris",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -32,7 +32,8 @@
           "Impact"
         ],
         "techniques": [
-          "T1485"
+          "T1485",
+          "T1486"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -47,7 +48,15 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "StorageAccount": "StorageAccount",
+          "Service": "Service",
+          "DeletedItems": "DeletedItems",
+          "Overwrites": "Overwrites",
+          "TierOrPolicy": "TierOrPolicy",
+          "Principals": "PrincipalList"
         },
         "entityMappings": [
           {
@@ -56,6 +65,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "StorageResourceId"
               }
             ]
           }

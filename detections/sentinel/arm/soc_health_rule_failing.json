@@ -17,19 +17,20 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Microsoft Sentinel Analytics Rule Failing",
-        "description": "Detects an analytics rule that failed to run three or more times in a day, so its detections are missing. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Microsoft Sentinel Analytics Rule, Automation Rule or Playbook Failing",
+        "description": "Detects Microsoft Sentinel detections and response failing silently. It alerts when a scheduled analytics rule skips a query window because every retry failed, when a rule is disabled automatically after repeated failures, when a near real time rule cannot run because a table is missing, permissions are wrong or the query is invalid, and when an automation rule or playbook trigger fails. A single failed run that later succeeds does not alert. There is one alert for each failing resource, with the last failure, the last success and the reason. Needs Sentinel auditing and health monitoring turned on. Data connector and data collection rule failures are covered by the Microsoft Sentinel Data Connector or Data Collection Rule Failing rule. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": true,
-        "query": "SentinelHealth\n| where SentinelResourceType =~ \"Analytics Rule\"\n| where Status =~ \"Failure\"\n| summarize Failures = count(), Reasons = make_set(Reason, 5), arg_max(TimeGenerated, Description) by SentinelResourceName, SentinelResourceKind\n| where Failures >= 3\n| project TimeGenerated, SentinelResourceName, SentinelResourceKind, Failures, Reasons, Description",
-        "queryFrequency": "P1D",
+        "query": "let Health = SentinelHealth\n| where TimeGenerated > ago(1d)\n| where SentinelResourceType in~ (\"Analytics rule\", \"Automation rule\", \"Playbook\");\nlet LastSuccess = Health\n| where Status =~ \"Success\"\n| summarize LastSuccess = max(TimeGenerated) by ResourceId = SentinelResourceId;\n// A scheduled rule retries a failed window up to six times. Six failed attempts means the window was skipped.\nlet SkippedWindows = Health\n| where SentinelResourceType =~ \"Analytics rule\" and SentinelResourceKind =~ \"Scheduled\" and Status !~ \"Success\"\n| extend WindowStart = tostring(ExtendedProperties.QueryStartTimeUTC)\n| summarize Attempts = count(), LastFailure = max(TimeGenerated), Reason = take_any(coalesce(Reason, Description)), ResourceName = take_any(SentinelResourceName) by ResourceId = SentinelResourceId, WindowStart\n| where Attempts >= 6 and LastFailure > ago(1h)\n| summarize LastFailure = max(LastFailure), FailureCount = count(), Reason = take_any(Reason), ResourceName = take_any(ResourceName) by ResourceId\n| extend ResourceType = \"Analytics rule\", ResourceKind = \"Scheduled (window skipped)\";\nlet OtherFailures = Health\n| where TimeGenerated > ago(1h)\n| where (SentinelResourceType =~ \"Analytics rule\" and (Reason has \"disabled and was not executed\" or (SentinelResourceKind =~ \"NRT\" and Status =~ \"Failure\" and Description has_any (\"wasn't found\", \"permissions\", \"syntax error\", \"semantic error\", \"too many system resources\"))))\n    or (SentinelResourceType =~ \"Automation rule\" and Status in~ (\"Failure\", \"Partial success\"))\n    or (SentinelResourceType =~ \"Playbook\" and Status =~ \"Failure\")\n| summarize LastFailure = max(TimeGenerated), FailureCount = count(), Reason = take_any(coalesce(Reason, Description)), ResourceName = take_any(SentinelResourceName), ResourceType = take_any(SentinelResourceType), ResourceKind = take_any(SentinelResourceKind) by ResourceId = SentinelResourceId;\nunion SkippedWindows, OtherFailures\n| lookup kind=leftouter LastSuccess on ResourceId\n| extend Reason = substring(Reason, 0, 500), HoursSinceSuccess = iff(isnull(LastSuccess), real(null), round((now() - LastSuccess) / 1h, 1))\n| project TimeGenerated = LastFailure, LastFailure, ResourceType, ResourceKind, ResourceName, ResourceId, FailureCount, LastSuccess, HoursSinceSuccess, Reason",
+        "queryFrequency": "PT1H",
         "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "DefenseEvasion"
+          "DefenseEvasion",
+          "Impact"
         ],
         "techniques": [
           "T1562"
@@ -47,10 +48,30 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.008"
+        ],
+        "customDetails": {
+          "ResourceName": "ResourceName",
+          "ResourceType": "ResourceType",
+          "ResourceKind": "ResourceKind",
+          "LastFailure": "LastFailure",
+          "FailureCount": "FailureCount",
+          "LastSuccess": "LastSuccess",
+          "Reason": "Reason"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
         ]
       }
     }

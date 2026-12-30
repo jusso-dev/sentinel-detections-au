@@ -1,26 +1,66 @@
 rule: detections/rules/soc_health_rule_failing.yaml
 table: SentinelHealth
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Rule fails four times
+  - name: Every retry of a scheduled rule window fails
     rows:
-      - _repeat: 4
-        TimeGenerated: '2026-12-01T03:00:00Z'
+      - _repeat: 6
+        TimeGenerated: '2026-12-01T03:0{i}:00Z'
         OperationName: Scheduled analytics rule run
-        SentinelResourceName: Password Spray
-        SentinelResourceType: Analytics Rule
+        SentinelResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-soc/providers/Microsoft.OperationalInsights/workspaces/law-soc/providers/Microsoft.SecurityInsights/alertRules/22222222-2222-2222-2222-222222222222
+        SentinelResourceName: Password spray
+        SentinelResourceType: Analytics rule
         SentinelResourceKind: Scheduled
         Status: Failure
-        Reason: Query timed out
+        Reason: The query timed out
+        Description: ''
+        ExtendedProperties:
+          QueryStartTimeUTC: '2026-12-01T01:00:00Z'
+  - name: Playbook trigger fails
+    rows:
+      - TimeGenerated: '2026-12-01T03:10:00Z'
+        OperationName: Playbook was triggered
+        SentinelResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-soc/providers/Microsoft.Logic/workflows/pb-enrich
+        SentinelResourceName: pb-enrich
+        SentinelResourceType: Playbook
+        SentinelResourceKind: ''
+        Status: Failure
+        Reason: Unauthorized
         Description: ''
 negative_cases:
-  - name: Rule succeeds
+  - name: Rule fails twice and then succeeds in the same window
     rows:
-      - _repeat: 4
-        TimeGenerated: '2026-12-01T03:00:00Z'
+      - _repeat: 2
+        TimeGenerated: '2026-12-01T03:0{i}:00Z'
         OperationName: Scheduled analytics rule run
-        SentinelResourceName: Password Spray
-        SentinelResourceType: Analytics Rule
+        SentinelResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-soc/providers/Microsoft.OperationalInsights/workspaces/law-soc/providers/Microsoft.SecurityInsights/alertRules/22222222-2222-2222-2222-222222222222
+        SentinelResourceName: Password spray
+        SentinelResourceType: Analytics rule
         SentinelResourceKind: Scheduled
+        Status: Failure
+        Reason: The query timed out
+        Description: ''
+        ExtendedProperties:
+          QueryStartTimeUTC: '2026-12-01T01:00:00Z'
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        OperationName: Scheduled analytics rule run
+        SentinelResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-soc/providers/Microsoft.OperationalInsights/workspaces/law-soc/providers/Microsoft.SecurityInsights/alertRules/22222222-2222-2222-2222-222222222222
+        SentinelResourceName: Password spray
+        SentinelResourceType: Analytics rule
+        SentinelResourceKind: Scheduled
+        Status: Success
+        Reason: ''
+        Description: ''
+        ExtendedProperties:
+          QueryStartTimeUTC: '2026-12-01T01:00:00Z'
+  - name: Automation rule runs successfully
+    rows:
+      - TimeGenerated: '2026-12-01T03:10:00Z'
+        OperationName: Automation rule run
+        SentinelResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-soc/providers/Microsoft.OperationalInsights/workspaces/law-soc/providers/Microsoft.SecurityInsights/automationRules/33333333-3333-3333-3333-333333333333
+        SentinelResourceName: Assign owner
+        SentinelResourceType: Automation rule
+        SentinelResourceKind: ''
         Status: Success
         Reason: ''
         Description: ''

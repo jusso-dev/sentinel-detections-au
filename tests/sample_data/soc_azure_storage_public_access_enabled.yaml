@@ -1,72 +1,169 @@
 rule: detections/rules/soc_azure_storage_public_access_enabled.yaml
 table: AzureActivity
 positive_cases:
-  - name: Start record carries requestbody and Succeeded record carries escaped responseBody
-    rows:
-      - TimeGenerated: '2026-12-01T03:35:00Z'
-        OperationNameValue: Microsoft.Storage/storageAccounts/write
-        ActivityStatusValue: Start
-        Caller: admin@example.com.au
-        CallerIpAddress: 198.51.100.55
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        ResourceGroup: rg-data
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
-        CorrelationId: 00000000-0000-0000-0000-000000000050
-        Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
-      - TimeGenerated: '2026-12-01T03:35:02Z'
-        OperationNameValue: Microsoft.Storage/storageAccounts/write
-        ActivityStatusValue: Succeeded
-        Caller: admin@example.com.au
-        CallerIpAddress: 198.51.100.55
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        ResourceGroup: rg-data
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
-        CorrelationId: 00000000-0000-0000-0000-000000000050
-        Properties: '{"responseBody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
-  - name: Succeeded record alone with escaped responseBody setting firewall defaultAction to Allow
-    rows:
-      - TimeGenerated: '2026-12-01T03:36:00Z'
-        OperationNameValue: Microsoft.Storage/storageAccounts/networkRuleSets/write
-        ActivityStatusValue: Success
-        Caller: admin@example.com.au
-        CallerIpAddress: 198.51.100.55
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        ResourceGroup: rg-data
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
-        CorrelationId: 00000000-0000-0000-0000-000000000051
-        Properties: '{"responseBody":"{\"properties\":{\"networkAcls\":{\"defaultAction\":\"Allow\"}}}"}'
+- name: Start record carries requestbody and Succeeded record carries escaped responseBody
+  rows:
+  - TimeGenerated: '2026-12-01T03:35:00Z'
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    ActivityStatusValue: Start
+    Caller: admin@example.com.au
+    CallerIpAddress: 198.51.100.55
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    ResourceGroup: rg-data
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+    CorrelationId: 00000000-0000-0000-0000-000000000050
+    Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
+  - TimeGenerated: '2026-12-01T03:35:02Z'
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    ActivityStatusValue: Succeeded
+    Caller: admin@example.com.au
+    CallerIpAddress: 198.51.100.55
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    ResourceGroup: rg-data
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+    CorrelationId: 00000000-0000-0000-0000-000000000050
+    Properties: '{"responseBody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
+- name: Succeeded record alone with escaped responseBody setting firewall defaultAction to Allow
+  rows:
+  - TimeGenerated: '2026-12-01T03:36:00Z'
+    OperationNameValue: Microsoft.Storage/storageAccounts/networkRuleSets/write
+    ActivityStatusValue: Success
+    Caller: admin@example.com.au
+    CallerIpAddress: 198.51.100.55
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    ResourceGroup: rg-data
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+    CorrelationId: 00000000-0000-0000-0000-000000000051
+    Properties: '{"responseBody":"{\"properties\":{\"networkAcls\":{\"defaultAction\":\"Allow\"}}}"}'
+- name: Shared key access turned on and TLS lowered
+  rows:
+  - TimeGenerated: '2026-12-01T03:40:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-10
+    Properties: '{"requestbody":"{\"properties\":{\"allowSharedKeyAccess\":true,\"minimumTlsVersion\":\"TLS1_0\"}}"}'
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:40:05Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-10
+    Properties: '{}'
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    CategoryValue: Administrative
+- name: Blob soft delete turned off
+  rows:
+  - TimeGenerated: '2026-12-01T03:40:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01/blobServices/default
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-11
+    Properties: '{"requestbody":"{\"properties\":{\"deleteRetentionPolicy\":{\"days\":7,\"enabled\":false}}}"}'
+    OperationNameValue: Microsoft.Storage/storageAccounts/blobServices/write
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:40:05Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01/blobServices/default
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-11
+    Properties: '{}'
+    OperationNameValue: Microsoft.Storage/storageAccounts/blobServices/write
+    CategoryValue: Administrative
 negative_cases:
-  - name: Storage account hardened with public access disabled and firewall set to Deny
-    rows:
-      - TimeGenerated: '2026-12-01T03:35:00Z'
-        OperationNameValue: Microsoft.Storage/storageAccounts/write
-        ActivityStatusValue: Succeeded
-        Caller: admin@example.com.au
-        CallerIpAddress: 198.51.100.55
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        ResourceGroup: rg-data
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
-        CorrelationId: 00000000-0000-0000-0000-000000000052
-        Properties: '{"responseBody":"{\"properties\":{\"allowBlobPublicAccess\":false,\"networkAcls\":{\"defaultAction\":\"Deny\"}}}"}'
-  - name: Attempt to enable public access failed
-    rows:
-      - TimeGenerated: '2026-12-01T03:35:00Z'
-        OperationNameValue: Microsoft.Storage/storageAccounts/write
-        ActivityStatusValue: Start
-        Caller: user@example.com.au
-        CallerIpAddress: 198.51.100.56
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        ResourceGroup: rg-data
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
-        CorrelationId: 00000000-0000-0000-0000-000000000053
-        Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
-      - TimeGenerated: '2026-12-01T03:35:02Z'
-        OperationNameValue: Microsoft.Storage/storageAccounts/write
-        ActivityStatusValue: Failed
-        Caller: user@example.com.au
-        CallerIpAddress: 198.51.100.56
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        ResourceGroup: rg-data
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
-        CorrelationId: 00000000-0000-0000-0000-000000000053
-        Properties: '{}'
+- name: Storage account hardened with public access disabled and firewall set to Deny
+  rows:
+  - TimeGenerated: '2026-12-01T03:35:00Z'
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    ActivityStatusValue: Succeeded
+    Caller: admin@example.com.au
+    CallerIpAddress: 198.51.100.55
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    ResourceGroup: rg-data
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+    CorrelationId: 00000000-0000-0000-0000-000000000052
+    Properties: '{"responseBody":"{\"properties\":{\"allowBlobPublicAccess\":false,\"networkAcls\":{\"defaultAction\":\"Deny\"}}}"}'
+- name: Attempt to enable public access failed
+  rows:
+  - TimeGenerated: '2026-12-01T03:35:00Z'
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    ActivityStatusValue: Start
+    Caller: user@example.com.au
+    CallerIpAddress: 198.51.100.56
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    ResourceGroup: rg-data
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+    CorrelationId: 00000000-0000-0000-0000-000000000053
+    Properties: '{"requestbody":"{\"properties\":{\"allowBlobPublicAccess\":true}}"}'
+  - TimeGenerated: '2026-12-01T03:35:02Z'
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    ActivityStatusValue: Failed
+    Caller: user@example.com.au
+    CallerIpAddress: 198.51.100.56
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    ResourceGroup: rg-data
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+    CorrelationId: 00000000-0000-0000-0000-000000000053
+    Properties: '{}'
+- name: Tags updated, response shows default settings
+  rows:
+  - TimeGenerated: '2026-12-01T03:40:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-12
+    Properties: '{"requestbody":"{\"tags\":{\"owner\":\"data\"}}"}'
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:40:05Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-12
+    Properties: '{"responseBody":"{\"properties\":{\"publicNetworkAccess\":\"Enabled\",\"allowSharedKeyAccess\":true,\"minimumTlsVersion\":\"TLS1_2\",\"networkAcls\":{\"defaultAction\":\"Deny\"}}}"}'
+    OperationNameValue: Microsoft.Storage/storageAccounts/write
+    CategoryValue: Administrative
+- name: Soft delete retention extended
+  rows:
+  - TimeGenerated: '2026-12-01T03:40:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01/blobServices/default
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-13
+    Properties: '{"requestbody":"{\"properties\":{\"deleteRetentionPolicy\":{\"days\":30,\"enabled\":true},\"isVersioningEnabled\":true}}"}'
+    OperationNameValue: Microsoft.Storage/storageAccounts/blobServices/write
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:40:05Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprodau01/blobServices/default
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-13
+    Properties: '{}'
+    OperationNameValue: Microsoft.Storage/storageAccounts/blobServices/write
+    CategoryValue: Administrative
+now: '2026-12-01T04:00:00Z'

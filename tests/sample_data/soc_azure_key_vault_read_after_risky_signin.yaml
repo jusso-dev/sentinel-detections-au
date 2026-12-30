@@ -1,0 +1,73 @@
+rule: detections/rules/soc_azure_key_vault_read_after_risky_signin.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+- name: Secrets read twenty minutes after a high risk sign-in
+  tables:
+    SigninLogs:
+    - TimeGenerated: '2026-12-01T02:50:00Z'
+      UserPrincipalName: dev@contoso.example
+      ResultType: '0'
+      RiskLevelDuringSignIn: high
+      IPAddress: 198.51.100.50
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity:
+        claim:
+          appid: app-1
+          oid: oid-1
+          http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn: Dev@contoso.example
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s{i}?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+      _repeat: 5
+negative_cases:
+- name: Secrets read after a low risk sign-in
+  tables:
+    SigninLogs:
+    - TimeGenerated: '2026-12-01T02:50:00Z'
+      UserPrincipalName: dev@contoso.example
+      ResultType: '0'
+      RiskLevelDuringSignIn: low
+      IPAddress: 198.51.100.50
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity:
+        claim:
+          appid: app-1
+          oid: oid-1
+          http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn: dev@contoso.example
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s{i}?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+      _repeat: 5
+- name: Risky sign-in after the secret reads
+  tables:
+    SigninLogs:
+    - TimeGenerated: '2026-12-01T03:20:00Z'
+      UserPrincipalName: dev@contoso.example
+      ResultType: '0'
+      RiskLevelDuringSignIn: high
+      IPAddress: 198.51.100.50
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity:
+        claim:
+          appid: app-1
+          oid: oid-1
+          http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn: dev@contoso.example
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s{i}?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+      _repeat: 5

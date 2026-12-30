@@ -14,9 +14,9 @@ hunting queries via `python -m pipeline.coverage`.
 | --- | ---: |
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 9 |
-| Canonical detection rules (Sentinel and/or Defender XDR) | 318 |
+| Canonical detection rules (Sentinel and/or Defender XDR) | 337 |
 | Threat hunting queries | 15 |
-| Unique MITRE ATT&CK Enterprise techniques covered | 185 |
+| Unique MITRE ATT&CK Enterprise techniques covered | 188 |
 | Unique ASD ISM controls referenced | 10 |
 
 ## MITRE ATT&CK Navigator layer
@@ -29,14 +29,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 333 |
+| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 352 |
 | `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 62 |
-| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 164 |
-| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 333 |
+| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 169 |
+| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 352 |
 | `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 48 |
 | `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 11 |
 | `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 10 |
-| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 59 |
+| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 61 |
 | `ISM-1683` | Guidelines for System Access | Central logging of multi-factor authentication events | 5 |
 | `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 22 |
 
@@ -110,31 +110,50 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Kubernetes Secrets Enumerated or Service Account Token Requested](../detections/rules/soc_azure_aks_secret_enumeration.yaml) (`T1552.007, T1528`)
 - **Detection:** [Azure App Service or Function App Secrets Retrieved or Publishing Access Changed](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001, T1098.001`)
 - **Detection:** [App Service Deployment Console or Web Shell Path Used From an Unexpected Address](../detections/rules/soc_azure_app_service_kudu_or_webshell.yaml) (`T1505.003, T1651`)
+- **Detection:** [Azure Resource Manager Changes From an Address New for That Identity](../detections/rules/soc_azure_arm_new_caller_ip.yaml) (`T1078.004`)
+- **Detection:** [Azure Resource Manager Reconnaissance Burst by One Identity](../detections/rules/soc_azure_arm_recon_burst.yaml) (`T1580, T1526`)
 - **Detection:** [Automation Runbook, Webhook or Logic App Workflow Changed](../detections/rules/soc_azure_automation_runbook.yaml) (`T1546, T1651, T1053`)
-- **Detection:** [Azure Backup Security Settings Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
+- **Detection:** [Azure Backup Security Settings Weakened or Policy Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
 - **Detection:** [Azure Backup Protection Removed](../detections/rules/soc_azure_backup_deleted.yaml) (`T1490`)
+- **Detection:** [Azure Cloud Shell Used From a New IP Address](../detections/rules/soc_azure_cloud_shell_new_ip.yaml) (`T1078.004, T1651`)
+- **Detection:** [Azure Container Registry Admin User, Anonymous Pull, Token or Image Import Change](../detections/rules/soc_azure_container_registry_exposed.yaml) (`T1525, T1098.001`)
+- **Detection:** [Azure Custom Role Created or Updated With Dangerous Permissions](../detections/rules/soc_azure_custom_role_dangerous_actions.yaml) (`T1098.003`)
+- **Detection:** [Azure Database or Cache Opened to the Internet or Local Authentication Enabled](../detections/rules/soc_azure_database_exposed.yaml) (`T1686.001`)
 - **Detection:** [Azure DDoS Protection Plan or Policy Deleted](../detections/rules/soc_azure_ddos_protection_removed.yaml) (`T1686.001`)
+- **Detection:** [Defender for Cloud Alert on a Storage, Key Vault or Database Resource](../detections/rules/soc_azure_defender_data_service_alert.yaml) (`T1530, T1555.006`)
 - **Detection:** [High-Severity Microsoft Defender for Cloud Alert](../detections/rules/soc_azure_defender_for_cloud_high_alert.yaml) (`T1190, T1078.004`)
-- **Detection:** [Defender for Cloud Plan or Alerting Changed](../detections/rules/soc_azure_defender_for_cloud_weakened.yaml) (`T1685`)
+- **Detection:** [Defender for Cloud Plan, Protection or Alerting Weakened](../detections/rules/soc_azure_defender_for_cloud_weakened.yaml) (`T1685`)
 - **Detection:** [Defender for Cloud JIT Access, Connector or Automation Changed](../detections/rules/soc_azure_defender_jit_or_automation_changed.yaml) (`T1685, T1133`)
-- **Detection:** [Azure Diagnostic Settings Deleted](../detections/rules/soc_azure_diagnostic_settings_deleted.yaml) (`T1685.002`)
+- **Detection:** [Azure Deployment Submitted With an Inline Script or Role Assignment](../detections/rules/soc_azure_deployment_script_or_role_template.yaml) (`T1651, T1098.003`)
+- **Detection:** [Azure Diagnostic Settings Deleted or Logging Turned Off](../detections/rules/soc_azure_diagnostic_settings_deleted.yaml) (`T1685.002`)
 - **Detection:** [Virtual Machine Disk or Snapshot Exported](../detections/rules/soc_azure_disk_export.yaml) (`T1537, T1578.001`)
 - **Detection:** [Credential Added to a Managed Identity](../detections/rules/soc_azure_federated_credential_added.yaml) (`T1098.001`)
-- **Detection:** [Key Vault Access Changed or Vault Deleted](../detections/rules/soc_azure_key_vault_access_changed.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Access Changed, Protection Weakened or Vault Deleted](../detections/rules/soc_azure_key_vault_access_changed.yaml) (`T1555.006, T1686.001`)
+- **Detection:** [Key Vault Access Denied Spike for One Principal](../detections/rules/soc_azure_key_vault_access_denied_spike.yaml) (`T1526, T1555.006`)
 - **Detection:** [Bulk Reading of Key Vault Secrets](../detections/rules/soc_azure_key_vault_bulk_read.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Secrets or Keys Read by a New Principal](../detections/rules/soc_azure_key_vault_new_reader.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Secrets Read Soon After a Risky Sign-In](../detections/rules/soc_azure_key_vault_read_after_risky_signin.yaml) (`T1555.006, T1078.004`)
 - **Detection:** [Key Vault Secret, Key or Certificate Deleted or Purged](../detections/rules/soc_azure_key_vault_secret_deleted.yaml) (`T1485`)
-- **Detection:** [Azure Resource Lock or Policy Assignment Deleted](../detections/rules/soc_azure_lock_or_policy_deleted.yaml) (`T1685`)
+- **Detection:** [Azure Lighthouse Cross-Tenant Delegation Created or Removed](../detections/rules/soc_azure_lighthouse_delegation.yaml) (`T1199, T1098.003`)
+- **Detection:** [Azure Resource Lock or Policy Assignment Removed or Not Enforced](../detections/rules/soc_azure_lock_or_policy_deleted.yaml) (`T1685`)
 - **Detection:** [Log Analytics Workspace, Table or Data Purged](../detections/rules/soc_azure_log_workspace_deleted.yaml) (`T1685.002, T1485`)
 - **Detection:** [Mass Deletion of Azure Resources](../detections/rules/soc_azure_mass_resource_deletion.yaml) (`T1485`)
 - **Detection:** [Unusual Virtual Machine Creation, New GPU Size or Compute Quota Increase](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
+- **Detection:** [Azure Monitoring, Alerting or Data Collection Removed](../detections/rules/soc_azure_monitoring_removed.yaml) (`T1685, T1685.002`)
 - **Detection:** [Azure Network Security Rule or Firewall Changed](../detections/rules/soc_azure_nsg_or_firewall_changed.yaml) (`T1686.001`)
-- **Detection:** [Owner or Access Administrator Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
-- **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685`)
+- **Detection:** [Privileged Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
+- **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685`)
+- **Detection:** [Service Keys or Connection Strings Listed by a New Caller](../detections/rules/soc_azure_service_keys_listed_new_caller.yaml) (`T1552`)
 - **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Anonymous Download of Many Storage Blobs](../detections/rules/soc_azure_storage_anonymous_read.yaml) (`T1530`)
-- **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
-- **Detection:** [Mass Deletion of Azure Storage Blobs](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485`)
-- **Detection:** [Azure Storage Account Firewall or Public Access Weakened](../detections/rules/soc_azure_storage_public_access_enabled.yaml) (`T1686.001, T1530`)
+- **Detection:** [Storage Data Copied to or From Another Storage Account](../detections/rules/soc_azure_storage_external_copy.yaml) (`T1537`)
+- **Detection:** [Storage Accessed With an Account Key or SAS From a New Address](../detections/rules/soc_azure_storage_key_sas_new_ip.yaml) (`T1530`)
+- **Detection:** [Storage Account Keys Listed or SAS Generated by a New Caller](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552, T1530`)
+- **Detection:** [Mass Deletion or Overwrite of Azure Storage Data](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485, T1486`)
+- **Detection:** [Mass Blob Download or Copy Above the Caller's Baseline](../detections/rules/soc_azure_storage_mass_download.yaml) (`T1530, T1567`)
+- **Detection:** [Bulk Transfer Tool Used Against a Storage Account for the First Time](../detections/rules/soc_azure_storage_new_transfer_tool.yaml) (`T1567, T1530`)
+- **Detection:** [Azure Storage Account Security Configuration Weakened](../detections/rules/soc_azure_storage_public_access_enabled.yaml) (`T1686.001, T1530`)
+- **Detection:** [Azure Subscription or Management Group Moved, Transferred or Cancelled](../detections/rules/soc_azure_subscription_hijack.yaml) (`T1666, T1484.002, T1485`)
 - **Detection:** [Virtual Machine Password or SSH Key Reset Through Azure](../detections/rules/soc_azure_vm_access_reset.yaml) (`T1098, T1098.004`)
 - **Detection:** [Serial Console, Boot Diagnostics or Image Capture Used on a Virtual Machine](../detections/rules/soc_azure_vm_console_or_image_access.yaml) (`T1651, T1021.008`)
 - **Detection:** [Medium-Severity Defender for Cloud Workload Alert](../detections/rules/soc_azure_vm_defender_workload_alert.yaml) (`T1651, T1609`)
@@ -235,12 +254,12 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Device Starts Using WinRM Against Several Hosts for the First Time](../detections/rules/soc_endpoint_winrm_new_source.yaml) (`T1021, T1021.006`)
 - **Detection:** [WMI Event Subscription Used for Persistence](../detections/rules/soc_endpoint_wmi_event_subscription.yaml) (`T1546.003`)
 - **Detection:** [Server Monitoring Agent Stopped Reporting](../detections/rules/soc_health_agent_heartbeat_lost.yaml) (`T1685.002`)
-- **Detection:** [Microsoft Sentinel Data Connector Failing](../detections/rules/soc_health_connector_failing.yaml) (`T1685.002`)
+- **Detection:** [Microsoft Sentinel Data Connector or Data Collection Rule Failing](../detections/rules/soc_health_connector_failing.yaml) (`T1685.002`)
 - **Detection:** [Large Volume of Logs Read From the Workspace](../detections/rules/soc_health_large_log_export.yaml) (`T1213`)
-- **Detection:** [Log Source Stopped Sending Data](../detections/rules/soc_health_log_source_silent.yaml) (`T1685.002`)
+- **Detection:** [Log Source Silent or Ingestion Dropped Against Its Baseline](../detections/rules/soc_health_log_source_silent.yaml) (`T1685.002`)
 - **Detection:** [Same Entity Alerted by Several Security Products](../detections/rules/soc_health_multi_product_alerts.yaml) (`T1204, T1078`)
-- **Detection:** [Microsoft Sentinel Analytics Rule Failing](../detections/rules/soc_health_rule_failing.yaml) (`T1685.002`)
-- **Detection:** [Microsoft Sentinel Analytics Rule Changed or Deleted](../detections/rules/soc_health_sentinel_rule_changed.yaml) (`T1685`)
+- **Detection:** [Microsoft Sentinel Analytics Rule, Automation Rule or Playbook Failing](../detections/rules/soc_health_rule_failing.yaml) (`T1685.002`)
+- **Detection:** [Microsoft Sentinel Analytics Rule Deleted, Disabled or Changed by a Person](../detections/rules/soc_health_sentinel_rule_changed.yaml) (`T1685`)
 - **Detection:** [Administrator Changed Another User's Authentication Methods, Password or Sessions](../detections/rules/soc_identity_admin_changed_user_auth.yaml) (`T1098, T1556.006`)
 - **Detection:** [Admin Portal or Management Tool Sign-In Without Conditional Access Enforcement](../detections/rules/soc_identity_admin_portal_no_ca.yaml) (`T1078.004, T1556.009`)
 - **Detection:** [Successful Sign-In From an Anonymising Network](../detections/rules/soc_identity_anonymous_ip_success.yaml) (`T1078.004, T1090.003`)
@@ -490,14 +509,19 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Kubernetes Secrets Enumerated or Service Account Token Requested](../detections/rules/soc_azure_aks_secret_enumeration.yaml) (`T1552.007, T1528`)
 - **Detection:** [Azure App Service or Function App Secrets Retrieved or Publishing Access Changed](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001, T1098.001`)
 - **Detection:** [App Service Deployment Console or Web Shell Path Used From an Unexpected Address](../detections/rules/soc_azure_app_service_kudu_or_webshell.yaml) (`T1505.003, T1651`)
+- **Detection:** [Azure Database or Cache Opened to the Internet or Local Authentication Enabled](../detections/rules/soc_azure_database_exposed.yaml) (`T1686.001`)
+- **Detection:** [Defender for Cloud Alert on a Storage, Key Vault or Database Resource](../detections/rules/soc_azure_defender_data_service_alert.yaml) (`T1530, T1555.006`)
 - **Detection:** [High-Severity Microsoft Defender for Cloud Alert](../detections/rules/soc_azure_defender_for_cloud_high_alert.yaml) (`T1190, T1078.004`)
 - **Detection:** [Virtual Machine Disk or Snapshot Exported](../detections/rules/soc_azure_disk_export.yaml) (`T1537, T1578.001`)
-- **Detection:** [Key Vault Access Changed or Vault Deleted](../detections/rules/soc_azure_key_vault_access_changed.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Access Changed, Protection Weakened or Vault Deleted](../detections/rules/soc_azure_key_vault_access_changed.yaml) (`T1555.006, T1686.001`)
 - **Detection:** [Bulk Reading of Key Vault Secrets](../detections/rules/soc_azure_key_vault_bulk_read.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Secrets or Keys Read by a New Principal](../detections/rules/soc_azure_key_vault_new_reader.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Secrets Read Soon After a Risky Sign-In](../detections/rules/soc_azure_key_vault_read_after_risky_signin.yaml) (`T1555.006, T1078.004`)
 - **Detection:** [Key Vault Secret, Key or Certificate Deleted or Purged](../detections/rules/soc_azure_key_vault_secret_deleted.yaml) (`T1485`)
 - **Detection:** [Unusual Virtual Machine Creation, New GPU Size or Compute Quota Increase](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
+- **Detection:** [Service Keys or Connection Strings Listed by a New Caller](../detections/rules/soc_azure_service_keys_listed_new_caller.yaml) (`T1552`)
 - **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
-- **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
+- **Detection:** [Storage Account Keys Listed or SAS Generated by a New Caller](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552, T1530`)
 - **Detection:** [Virtual Machine Password or SSH Key Reset Through Azure](../detections/rules/soc_azure_vm_access_reset.yaml) (`T1098, T1098.004`)
 - **Detection:** [Medium-Severity Defender for Cloud Workload Alert](../detections/rules/soc_azure_vm_defender_workload_alert.yaml) (`T1651, T1609`)
 - **Detection:** [Managed Identity Token Requested From the Instance Metadata Service by a Command](../detections/rules/soc_azure_vm_imds_token_theft.yaml) (`T1552.005`)
@@ -678,31 +702,50 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Kubernetes Secrets Enumerated or Service Account Token Requested](../detections/rules/soc_azure_aks_secret_enumeration.yaml) (`T1552.007, T1528`)
 - **Detection:** [Azure App Service or Function App Secrets Retrieved or Publishing Access Changed](../detections/rules/soc_azure_app_service_credentials_accessed.yaml) (`T1552.001, T1098.001`)
 - **Detection:** [App Service Deployment Console or Web Shell Path Used From an Unexpected Address](../detections/rules/soc_azure_app_service_kudu_or_webshell.yaml) (`T1505.003, T1651`)
+- **Detection:** [Azure Resource Manager Changes From an Address New for That Identity](../detections/rules/soc_azure_arm_new_caller_ip.yaml) (`T1078.004`)
+- **Detection:** [Azure Resource Manager Reconnaissance Burst by One Identity](../detections/rules/soc_azure_arm_recon_burst.yaml) (`T1580, T1526`)
 - **Detection:** [Automation Runbook, Webhook or Logic App Workflow Changed](../detections/rules/soc_azure_automation_runbook.yaml) (`T1546, T1651, T1053`)
-- **Detection:** [Azure Backup Security Settings Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
+- **Detection:** [Azure Backup Security Settings Weakened or Policy Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
 - **Detection:** [Azure Backup Protection Removed](../detections/rules/soc_azure_backup_deleted.yaml) (`T1490`)
+- **Detection:** [Azure Cloud Shell Used From a New IP Address](../detections/rules/soc_azure_cloud_shell_new_ip.yaml) (`T1078.004, T1651`)
+- **Detection:** [Azure Container Registry Admin User, Anonymous Pull, Token or Image Import Change](../detections/rules/soc_azure_container_registry_exposed.yaml) (`T1525, T1098.001`)
+- **Detection:** [Azure Custom Role Created or Updated With Dangerous Permissions](../detections/rules/soc_azure_custom_role_dangerous_actions.yaml) (`T1098.003`)
+- **Detection:** [Azure Database or Cache Opened to the Internet or Local Authentication Enabled](../detections/rules/soc_azure_database_exposed.yaml) (`T1686.001`)
 - **Detection:** [Azure DDoS Protection Plan or Policy Deleted](../detections/rules/soc_azure_ddos_protection_removed.yaml) (`T1686.001`)
+- **Detection:** [Defender for Cloud Alert on a Storage, Key Vault or Database Resource](../detections/rules/soc_azure_defender_data_service_alert.yaml) (`T1530, T1555.006`)
 - **Detection:** [High-Severity Microsoft Defender for Cloud Alert](../detections/rules/soc_azure_defender_for_cloud_high_alert.yaml) (`T1190, T1078.004`)
-- **Detection:** [Defender for Cloud Plan or Alerting Changed](../detections/rules/soc_azure_defender_for_cloud_weakened.yaml) (`T1685`)
+- **Detection:** [Defender for Cloud Plan, Protection or Alerting Weakened](../detections/rules/soc_azure_defender_for_cloud_weakened.yaml) (`T1685`)
 - **Detection:** [Defender for Cloud JIT Access, Connector or Automation Changed](../detections/rules/soc_azure_defender_jit_or_automation_changed.yaml) (`T1685, T1133`)
-- **Detection:** [Azure Diagnostic Settings Deleted](../detections/rules/soc_azure_diagnostic_settings_deleted.yaml) (`T1685.002`)
+- **Detection:** [Azure Deployment Submitted With an Inline Script or Role Assignment](../detections/rules/soc_azure_deployment_script_or_role_template.yaml) (`T1651, T1098.003`)
+- **Detection:** [Azure Diagnostic Settings Deleted or Logging Turned Off](../detections/rules/soc_azure_diagnostic_settings_deleted.yaml) (`T1685.002`)
 - **Detection:** [Virtual Machine Disk or Snapshot Exported](../detections/rules/soc_azure_disk_export.yaml) (`T1537, T1578.001`)
 - **Detection:** [Credential Added to a Managed Identity](../detections/rules/soc_azure_federated_credential_added.yaml) (`T1098.001`)
-- **Detection:** [Key Vault Access Changed or Vault Deleted](../detections/rules/soc_azure_key_vault_access_changed.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Access Changed, Protection Weakened or Vault Deleted](../detections/rules/soc_azure_key_vault_access_changed.yaml) (`T1555.006, T1686.001`)
+- **Detection:** [Key Vault Access Denied Spike for One Principal](../detections/rules/soc_azure_key_vault_access_denied_spike.yaml) (`T1526, T1555.006`)
 - **Detection:** [Bulk Reading of Key Vault Secrets](../detections/rules/soc_azure_key_vault_bulk_read.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Secrets or Keys Read by a New Principal](../detections/rules/soc_azure_key_vault_new_reader.yaml) (`T1555.006`)
+- **Detection:** [Key Vault Secrets Read Soon After a Risky Sign-In](../detections/rules/soc_azure_key_vault_read_after_risky_signin.yaml) (`T1555.006, T1078.004`)
 - **Detection:** [Key Vault Secret, Key or Certificate Deleted or Purged](../detections/rules/soc_azure_key_vault_secret_deleted.yaml) (`T1485`)
-- **Detection:** [Azure Resource Lock or Policy Assignment Deleted](../detections/rules/soc_azure_lock_or_policy_deleted.yaml) (`T1685`)
+- **Detection:** [Azure Lighthouse Cross-Tenant Delegation Created or Removed](../detections/rules/soc_azure_lighthouse_delegation.yaml) (`T1199, T1098.003`)
+- **Detection:** [Azure Resource Lock or Policy Assignment Removed or Not Enforced](../detections/rules/soc_azure_lock_or_policy_deleted.yaml) (`T1685`)
 - **Detection:** [Log Analytics Workspace, Table or Data Purged](../detections/rules/soc_azure_log_workspace_deleted.yaml) (`T1685.002, T1485`)
 - **Detection:** [Mass Deletion of Azure Resources](../detections/rules/soc_azure_mass_resource_deletion.yaml) (`T1485`)
 - **Detection:** [Unusual Virtual Machine Creation, New GPU Size or Compute Quota Increase](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
+- **Detection:** [Azure Monitoring, Alerting or Data Collection Removed](../detections/rules/soc_azure_monitoring_removed.yaml) (`T1685, T1685.002`)
 - **Detection:** [Azure Network Security Rule or Firewall Changed](../detections/rules/soc_azure_nsg_or_firewall_changed.yaml) (`T1686.001`)
-- **Detection:** [Owner or Access Administrator Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
-- **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685`)
+- **Detection:** [Privileged Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
+- **Detection:** [Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled](../detections/rules/soc_azure_sentinel_content_deleted.yaml) (`T1685`)
+- **Detection:** [Service Keys or Connection Strings Listed by a New Caller](../detections/rules/soc_azure_service_keys_listed_new_caller.yaml) (`T1552`)
 - **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Anonymous Download of Many Storage Blobs](../detections/rules/soc_azure_storage_anonymous_read.yaml) (`T1530`)
-- **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
-- **Detection:** [Mass Deletion of Azure Storage Blobs](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485`)
-- **Detection:** [Azure Storage Account Firewall or Public Access Weakened](../detections/rules/soc_azure_storage_public_access_enabled.yaml) (`T1686.001, T1530`)
+- **Detection:** [Storage Data Copied to or From Another Storage Account](../detections/rules/soc_azure_storage_external_copy.yaml) (`T1537`)
+- **Detection:** [Storage Accessed With an Account Key or SAS From a New Address](../detections/rules/soc_azure_storage_key_sas_new_ip.yaml) (`T1530`)
+- **Detection:** [Storage Account Keys Listed or SAS Generated by a New Caller](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552, T1530`)
+- **Detection:** [Mass Deletion or Overwrite of Azure Storage Data](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485, T1486`)
+- **Detection:** [Mass Blob Download or Copy Above the Caller's Baseline](../detections/rules/soc_azure_storage_mass_download.yaml) (`T1530, T1567`)
+- **Detection:** [Bulk Transfer Tool Used Against a Storage Account for the First Time](../detections/rules/soc_azure_storage_new_transfer_tool.yaml) (`T1567, T1530`)
+- **Detection:** [Azure Storage Account Security Configuration Weakened](../detections/rules/soc_azure_storage_public_access_enabled.yaml) (`T1686.001, T1530`)
+- **Detection:** [Azure Subscription or Management Group Moved, Transferred or Cancelled](../detections/rules/soc_azure_subscription_hijack.yaml) (`T1666, T1484.002, T1485`)
 - **Detection:** [Virtual Machine Password or SSH Key Reset Through Azure](../detections/rules/soc_azure_vm_access_reset.yaml) (`T1098, T1098.004`)
 - **Detection:** [Serial Console, Boot Diagnostics or Image Capture Used on a Virtual Machine](../detections/rules/soc_azure_vm_console_or_image_access.yaml) (`T1651, T1021.008`)
 - **Detection:** [Medium-Severity Defender for Cloud Workload Alert](../detections/rules/soc_azure_vm_defender_workload_alert.yaml) (`T1651, T1609`)
@@ -803,12 +846,12 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Device Starts Using WinRM Against Several Hosts for the First Time](../detections/rules/soc_endpoint_winrm_new_source.yaml) (`T1021, T1021.006`)
 - **Detection:** [WMI Event Subscription Used for Persistence](../detections/rules/soc_endpoint_wmi_event_subscription.yaml) (`T1546.003`)
 - **Detection:** [Server Monitoring Agent Stopped Reporting](../detections/rules/soc_health_agent_heartbeat_lost.yaml) (`T1685.002`)
-- **Detection:** [Microsoft Sentinel Data Connector Failing](../detections/rules/soc_health_connector_failing.yaml) (`T1685.002`)
+- **Detection:** [Microsoft Sentinel Data Connector or Data Collection Rule Failing](../detections/rules/soc_health_connector_failing.yaml) (`T1685.002`)
 - **Detection:** [Large Volume of Logs Read From the Workspace](../detections/rules/soc_health_large_log_export.yaml) (`T1213`)
-- **Detection:** [Log Source Stopped Sending Data](../detections/rules/soc_health_log_source_silent.yaml) (`T1685.002`)
+- **Detection:** [Log Source Silent or Ingestion Dropped Against Its Baseline](../detections/rules/soc_health_log_source_silent.yaml) (`T1685.002`)
 - **Detection:** [Same Entity Alerted by Several Security Products](../detections/rules/soc_health_multi_product_alerts.yaml) (`T1204, T1078`)
-- **Detection:** [Microsoft Sentinel Analytics Rule Failing](../detections/rules/soc_health_rule_failing.yaml) (`T1685.002`)
-- **Detection:** [Microsoft Sentinel Analytics Rule Changed or Deleted](../detections/rules/soc_health_sentinel_rule_changed.yaml) (`T1685`)
+- **Detection:** [Microsoft Sentinel Analytics Rule, Automation Rule or Playbook Failing](../detections/rules/soc_health_rule_failing.yaml) (`T1685.002`)
+- **Detection:** [Microsoft Sentinel Analytics Rule Deleted, Disabled or Changed by a Person](../detections/rules/soc_health_sentinel_rule_changed.yaml) (`T1685`)
 - **Detection:** [Administrator Changed Another User's Authentication Methods, Password or Sessions](../detections/rules/soc_identity_admin_changed_user_auth.yaml) (`T1098, T1556.006`)
 - **Detection:** [Admin Portal or Management Tool Sign-In Without Conditional Access Enforcement](../detections/rules/soc_identity_admin_portal_no_ca.yaml) (`T1078.004, T1556.009`)
 - **Detection:** [Successful Sign-In From an Anonymising Network](../detections/rules/soc_identity_anonymous_ip_success.yaml) (`T1078.004, T1090.003`)
@@ -1000,10 +1043,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 #### `ISM-1511`: Backups performed and retained to meet business continuity needs
 
 - **Detection:** [Volume Shadow Copy Deletion via Native Utilities](../detections/rules/lotl_vssadmin_shadow_delete.yaml) (`T1490`)
-- **Detection:** [Azure Backup Security Settings Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
+- **Detection:** [Azure Backup Security Settings Weakened or Policy Changed](../detections/rules/soc_azure_backup_config_changed.yaml) (`T1490`)
 - **Detection:** [Azure Backup Protection Removed](../detections/rules/soc_azure_backup_deleted.yaml) (`T1490`)
 - **Detection:** [Mass Deletion of Azure Resources](../detections/rules/soc_azure_mass_resource_deletion.yaml) (`T1485`)
-- **Detection:** [Mass Deletion of Azure Storage Blobs](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485`)
+- **Detection:** [Mass Deletion or Overwrite of Azure Storage Data](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485, T1486`)
 - **Detection:** [Azure DevOps Repositories, Projects or Pipelines Deleted in Bulk](../detections/rules/soc_devops_bulk_deletion.yaml) (`T1485`)
 - **Detection:** [VMware ESXi Virtual Machines Killed, Snapshots Removed or Host Hardening Disabled](../detections/rules/soc_endpoint_esxi_ransomware_commands.yaml) (`T1489, T1490, T1685`)
 - **Detection:** [Ransom Note Written to Many Folders](../detections/rules/soc_endpoint_ransom_note.yaml) (`T1486`)
@@ -1037,8 +1080,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Shadow Credentials: Key Credential Written to an Account by Another Account](../detections/rules/soc_ad_shadow_credentials.yaml) (`T1556, T1098`)
 - **Detection:** [SID History Added to an Active Directory Account](../detections/rules/soc_ad_sid_history_added.yaml) (`T1134, T1134.005`)
 - **Detection:** [Cluster Administrator or Wildcard Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
+- **Detection:** [Azure Custom Role Created or Updated With Dangerous Permissions](../detections/rules/soc_azure_custom_role_dangerous_actions.yaml) (`T1098.003`)
 - **Detection:** [Credential Added to a Managed Identity](../detections/rules/soc_azure_federated_credential_added.yaml) (`T1098.001`)
-- **Detection:** [Owner or Access Administrator Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
+- **Detection:** [Azure Lighthouse Cross-Tenant Delegation Created or Removed](../detections/rules/soc_azure_lighthouse_delegation.yaml) (`T1199, T1098.003`)
+- **Detection:** [Privileged Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
 - **Detection:** [Virtual Machine Password or SSH Key Reset Through Azure](../detections/rules/soc_azure_vm_access_reset.yaml) (`T1098, T1098.004`)
 - **Detection:** [Managed Identity Newly Attached to an Azure Compute Resource](../detections/rules/soc_azure_vm_managed_identity_attached.yaml) (`T1098, T1078.004`)
 - **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
@@ -1184,7 +1229,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1072` | Software Deployment Tools | execution, lateral-movement | 4 |
 | `T1078` | Valid Accounts | initial-access, persistence, privilege-escalation, stealth | 3 |
 | `T1078.002` | Domain Accounts | initial-access, persistence, privilege-escalation, stealth | 1 |
-| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 47 |
+| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 50 |
 | `T1080` | Taint Shared Content | lateral-movement | 1 |
 | `T1082` | System Information Discovery | discovery | 1 |
 | `T1083` | File and Directory Discovery | discovery | 1 |
@@ -1195,9 +1240,9 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1090.001` | Internal Proxy | command-and-control | 1 |
 | `T1090.003` | Multi-hop Proxy | command-and-control | 1 |
 | `T1098` | Account Manipulation | persistence, privilege-escalation | 15 |
-| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 12 |
+| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 13 |
 | `T1098.002` | Additional Email Delegate Permissions | persistence, privilege-escalation | 1 |
-| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 15 |
+| `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 18 |
 | `T1098.004` | SSH Authorized Keys | persistence, privilege-escalation | 2 |
 | `T1098.005` | Device Registration | persistence, privilege-escalation | 2 |
 | `T1098.006` | Additional Container Cluster Roles | persistence, privilege-escalation | 1 |
@@ -1224,7 +1269,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1190` | Exploit Public-Facing Application | initial-access | 16 |
 | `T1195.002` | Compromise Software Supply Chain | initial-access | 3 |
 | `T1197` | BITS Jobs | execution, persistence, stealth | 1 |
-| `T1199` | Trusted Relationship | initial-access | 3 |
+| `T1199` | Trusted Relationship | initial-access | 4 |
 | `T1204` | User Execution | execution | 4 |
 | `T1204.001` | Malicious Link | execution | 1 |
 | `T1204.002` | Malicious File | execution | 4 |
@@ -1241,20 +1286,21 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1482` | Domain Trust Discovery | discovery | 1 |
 | `T1484` | Domain or Tenant Policy Modification | defense-impairment, privilege-escalation | 5 |
 | `T1484.001` | Group Policy Modification | defense-impairment, privilege-escalation | 1 |
-| `T1484.002` | Trust Modification | defense-impairment, privilege-escalation | 2 |
-| `T1485` | Data Destruction | impact | 7 |
-| `T1486` | Data Encrypted for Impact | impact | 3 |
+| `T1484.002` | Trust Modification | defense-impairment, privilege-escalation | 3 |
+| `T1485` | Data Destruction | impact | 8 |
+| `T1486` | Data Encrypted for Impact | impact | 4 |
 | `T1489` | Service Stop | impact | 3 |
 | `T1490` | Inhibit System Recovery | impact | 5 |
 | `T1496.001` | Compute Hijacking | impact | 2 |
 | `T1498` | Network Denial of Service | impact | 1 |
 | `T1505.003` | Web Shell | persistence | 5 |
-| `T1526` | Cloud Service Discovery | discovery | 1 |
+| `T1525` | Implant Internal Image | persistence | 1 |
+| `T1526` | Cloud Service Discovery | discovery | 3 |
 | `T1528` | Steal Application Access Token | credential-access | 8 |
-| `T1530` | Data from Cloud Storage | collection | 5 |
+| `T1530` | Data from Cloud Storage | collection | 10 |
 | `T1531` | Account Access Removal | impact | 2 |
 | `T1534` | Internal Spearphishing | lateral-movement | 3 |
-| `T1537` | Transfer Data to Cloud Account | exfiltration | 2 |
+| `T1537` | Transfer Data to Cloud Account | exfiltration | 3 |
 | `T1539` | Steal Web Session Cookie | credential-access | 7 |
 | `T1543` | Create or Modify System Process | persistence, privilege-escalation | 1 |
 | `T1543.001` | Launch Agent | persistence, privilege-escalation | 1 |
@@ -1269,14 +1315,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1548.002` | Bypass User Account Control | privilege-escalation | 1 |
 | `T1550.001` | Application Access Token | lateral-movement | 6 |
 | `T1550.004` | Web Session Cookie | lateral-movement | 1 |
-| `T1552` | Unsecured Credentials | credential-access | 5 |
+| `T1552` | Unsecured Credentials | credential-access | 6 |
 | `T1552.001` | Credentials In Files | credential-access | 4 |
 | `T1552.004` | Private Keys | credential-access | 3 |
 | `T1552.005` | Cloud Instance Metadata API | credential-access | 1 |
 | `T1552.007` | Container API | credential-access | 2 |
 | `T1555` | Credentials from Password Stores | credential-access | 1 |
 | `T1555.003` | Credentials from Web Browsers | credential-access | 2 |
-| `T1555.006` | Cloud Secrets Management Stores | credential-access | 3 |
+| `T1555.006` | Cloud Secrets Management Stores | credential-access | 7 |
 | `T1556` | Modify Authentication Process | credential-access, defense-impairment, persistence | 3 |
 | `T1556.006` | Multi-Factor Authentication | credential-access, defense-impairment, persistence | 5 |
 | `T1556.007` | Hybrid Identity | credential-access, defense-impairment, persistence | 1 |
@@ -1294,7 +1340,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1566.002` | Spearphishing Link | initial-access | 6 |
 | `T1566.003` | Spearphishing via Service | initial-access | 3 |
 | `T1566.004` | Spearphishing Voice | initial-access | 1 |
-| `T1567` | Exfiltration Over Web Service | exfiltration | 3 |
+| `T1567` | Exfiltration Over Web Service | exfiltration | 5 |
 | `T1567.002` | Exfiltration to Cloud Storage | exfiltration | 1 |
 | `T1569` | System Services | execution | 1 |
 | `T1569.002` | Service Execution | execution | 2 |
@@ -1303,6 +1349,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1578.001` | Create Snapshot | defense-impairment | 1 |
 | `T1578.002` | Create Cloud Instance | defense-impairment | 1 |
 | `T1578.005` | Modify Cloud Compute Configurations | defense-impairment | 1 |
+| `T1580` | Cloud Infrastructure Discovery | discovery | 1 |
 | `T1595.002` | Vulnerability Scanning | reconnaissance | 9 |
 | `T1595.003` | Wordlist Scanning | reconnaissance | 4 |
 | `T1606` | Forge Web Credentials | credential-access | 1 |
@@ -1313,13 +1360,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1613` | Container and Resource Discovery | discovery | 1 |
 | `T1621` | Multi-Factor Authentication Request Generation | credential-access | 2 |
 | `T1649` | Steal or Forge Authentication Certificates | credential-access | 3 |
-| `T1651` | Cloud Administration Command | execution | 6 |
+| `T1651` | Cloud Administration Command | execution | 8 |
+| `T1666` | Modify Cloud Resource Hierarchy | defense-impairment | 1 |
 | `T1667` | Email Bombing | impact | 1 |
 | `T1684.001` | Impersonation | stealth | 2 |
 | `T1684.002` | Email Spoofing | stealth | 1 |
-| `T1685` | Disable or Modify Tools | defense-impairment | 25 |
+| `T1685` | Disable or Modify Tools | defense-impairment | 26 |
 | `T1685.001` | Disable or Modify Windows Event Log | defense-impairment | 2 |
-| `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 9 |
+| `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 10 |
 | `T1685.005` | Clear Windows Event Logs | defense-impairment | 3 |
-| `T1686.001` | Cloud Firewall | defense-impairment | 5 |
+| `T1686.001` | Cloud Firewall | defense-impairment | 7 |
 | `T1686.003` | Windows Host Firewall | defense-impairment | 1 |

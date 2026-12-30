@@ -1,19 +1,26 @@
 id: 1bb3bfcf-b14b-5f29-ae85-2902b8e50bf9
-name: Microsoft Sentinel Analytics Rule Failing
-description: Detects an analytics rule that failed to run three or more times in a day, so its detections
-  are missing.
+name: Microsoft Sentinel Analytics Rule, Automation Rule or Playbook Failing
+description: Detects Microsoft Sentinel detections and response failing silently. It alerts when a
+  scheduled analytics rule skips a query window because every retry failed, when a rule is disabled
+  automatically after repeated failures, when a near real time rule cannot run because a table is
+  missing, permissions are wrong or the query is invalid, and when an automation rule or playbook
+  trigger fails. A single failed run that later succeeds does not alert. There is one alert for each
+  failing resource, with the last failure, the last success and the reason. Needs Sentinel auditing and
+  health monitoring turned on. Data connector and data collection rule failures are covered by the
+  Microsoft Sentinel Data Connector or Data Collection Rule Failing rule.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: production
 targets:
   - sentinel
-query_frequency: P1D
+query_frequency: PT1H
 query_period: P1D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
   - DefenseEvasion
+  - Impact
 techniques:
   - T1685.002
 ism_controls:
@@ -21,15 +28,51 @@ ism_controls:
   - ISM-1405
 tables:
   - SentinelHealth
+entity_mappings:
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  ResourceName: ResourceName
+  ResourceType: ResourceType
+  ResourceKind: ResourceKind
+  LastFailure: LastFailure
+  FailureCount: FailureCount
+  LastSuccess: LastSuccess
+  Reason: Reason
+event_grouping: AlertPerResult
 query: |
-  SentinelHealth
-  | where SentinelResourceType =~ "Analytics Rule"
-  | where Status =~ "Failure"
-  | summarize Failures = count(), Reasons = make_set(Reason, 5), arg_max(TimeGenerated, Description) by SentinelResourceName, SentinelResourceKind
-  | where Failures >= 3
-  | project TimeGenerated, SentinelResourceName, SentinelResourceKind, Failures, Reasons, Description
+  let Health = SentinelHealth
+  | where TimeGenerated > ago(1d)
+  | where SentinelResourceType in~ ("Analytics rule", "Automation rule", "Playbook");
+  let LastSuccess = Health
+  | where Status =~ "Success"
+  | summarize LastSuccess = max(TimeGenerated) by ResourceId = SentinelResourceId;
+  // A scheduled rule retries a failed window up to six times. Six failed attempts means the window was skipped.
+  let SkippedWindows = Health
+  | where SentinelResourceType =~ "Analytics rule" and SentinelResourceKind =~ "Scheduled" and Status !~ "Success"
+  | extend WindowStart = tostring(ExtendedProperties.QueryStartTimeUTC)
+  | summarize Attempts = count(), LastFailure = max(TimeGenerated), Reason = take_any(coalesce(Reason, Description)), ResourceName = take_any(SentinelResourceName) by ResourceId = SentinelResourceId, WindowStart
+  | where Attempts >= 6 and LastFailure > ago(1h)
+  | summarize LastFailure = max(LastFailure), FailureCount = count(), Reason = take_any(Reason), ResourceName = take_any(ResourceName) by ResourceId
+  | extend ResourceType = "Analytics rule", ResourceKind = "Scheduled (window skipped)";
+  let OtherFailures = Health
+  | where TimeGenerated > ago(1h)
+  | where (SentinelResourceType =~ "Analytics rule" and (Reason has "disabled and was not executed" or (SentinelResourceKind =~ "NRT" and Status =~ "Failure" and Description has_any ("wasn't found", "permissions", "syntax error", "semantic error", "too many system resources"))))
+      or (SentinelResourceType =~ "Automation rule" and Status in~ ("Failure", "Partial success"))
+      or (SentinelResourceType =~ "Playbook" and Status =~ "Failure")
+  | summarize LastFailure = max(TimeGenerated), FailureCount = count(), Reason = take_any(coalesce(Reason, Description)), ResourceName = take_any(SentinelResourceName), ResourceType = take_any(SentinelResourceType), ResourceKind = take_any(SentinelResourceKind) by ResourceId = SentinelResourceId;
+  union SkippedWindows, OtherFailures
+  | lookup kind=leftouter LastSuccess on ResourceId
+  | extend Reason = substring(Reason, 0, 500), HoursSinceSuccess = iff(isnull(LastSuccess), real(null), round((now() - LastSuccess) / 1h, 1))
+  | project TimeGenerated = LastFailure, LastFailure, ResourceType, ResourceKind, ResourceName, ResourceId, FailureCount, LastSuccess, HoursSinceSuccess, Reason
 false_positives:
-  - Short service outages.
+  - Short service outages that make every retry in a window fail.
+  - A playbook whose connection or managed identity has expired.
 references:
+  - https://learn.microsoft.com/en-us/azure/sentinel/health-audit
+  - https://learn.microsoft.com/en-us/azure/sentinel/monitor-analytics-rule-integrity
+  - https://learn.microsoft.com/en-us/azure/sentinel/monitor-automation-health
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/sentinelhealth
   - https://attack.mitre.org/techniques/T1685/002/

@@ -1,0 +1,76 @@
+id: f335a106-9c06-52de-9b7d-a9db480ea2f8
+name: Azure Lighthouse Cross-Tenant Delegation Created or Removed
+description: Detects an Azure Lighthouse registration definition or registration assignment being
+  written or deleted. A delegation gives users in another tenant lasting access to a subscription or
+  resource group with the roles in the definition, and it does not show up as a normal role assignment
+  in the customer tenant. Attackers who reach Owner can use it to keep access from their own tenant.
+  The managing tenant and delegated roles come from the request body. Add the tenant ids of your
+  approved managed service providers to ApprovedTenants. The alert is raised once, in the hour the
+  successful result arrives.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - Persistence
+techniques:
+  - T1199
+  - T1098.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  ManagedByTenant: ManagedByTenant
+  DelegatedRoles: DelegatedRoles
+  Operation: OperationNameValue
+  SubscriptionId: SubscriptionId
+event_grouping: AlertPerResult
+query: |
+  // Add the tenant ids of approved managed service providers.
+  let ApprovedTenants = dynamic([]);
+  AzureActivity
+  | where OperationNameValue in~ ("Microsoft.ManagedServices/registrationDefinitions/write", "Microsoft.ManagedServices/registrationAssignments/write", "Microsoft.ManagedServices/registrationAssignments/delete")
+  | extend Details = todynamic(Properties)
+  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))
+  | extend Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time()
+  // The request body is often only in the Start record, and the outcome only in a later one, so read them together.
+  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)
+  // Alert once, in the hour the successful result arrives.
+  | where CompletedIngestedAt > ago(1h)
+  | extend ManagedByTenant = extract(@'"managedByTenantId"\s*:\s*"([^"]+)"', 1, RawBody), DelegatedRoles = strcat_array(set_union(extract_all(@'roleDefinitions/([0-9a-fA-F-]{36})', RawBody), extract_all(@'"roleDefinitionId"\s*:\s*"([0-9a-fA-F-]{36})"', RawBody)), ", ")
+  | where isempty(ManagedByTenant) or ManagedByTenant !in~ (ApprovedTenants)
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceId, ManagedByTenant, DelegatedRoles, CorrelationId
+false_positives:
+  - Onboarding a new managed service provider. Add its tenant to ApprovedTenants once approved.
+references:
+  - https://learn.microsoft.com/en-us/azure/lighthouse/concepts/architecture
+  - https://learn.microsoft.com/en-us/azure/lighthouse/how-to/view-service-provider-activity
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://attack.mitre.org/techniques/T1199/

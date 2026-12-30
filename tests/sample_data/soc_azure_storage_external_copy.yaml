@@ -1,0 +1,86 @@
+rule: detections/rules/soc_azure_storage_external_copy.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+- name: Blob copied to another account
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: CopyBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.30:4000
+      AuthenticationType: OAuth
+      RequesterUpn: app@contoso.example
+      ResponseBodySize: 1000
+      UserAgentHeader: azsdk-net-Storage.Blobs/12.19
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+      SourceUri: https://stprod.blob.core.windows.net/c/x.bak
+      DestinationUri: https://stexternal.blob.core.windows.net/c/x.bak
+      ContentLengthHeader: 1000
+- name: Object replication policy to an external account
+  tables:
+    AzureActivity:
+    - TimeGenerated: '2026-12-01T02:59:50Z'
+      Caller: admin@contoso.example
+      CallerIpAddress: 203.0.113.20
+      ActivityStatusValue: Start
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod/objectReplicationPolicies/default
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: c-or
+      Properties: '{"requestbody":"{\"properties\":{\"sourceAccount\":\"stprod\",\"destinationAccount\":\"/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/stexternal\",\"rules\":[]}}"}'
+      OperationNameValue: Microsoft.Storage/storageAccounts/objectReplicationPolicies/write
+      CategoryValue: Administrative
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      Caller: admin@contoso.example
+      CallerIpAddress: 203.0.113.20
+      ActivityStatusValue: Success
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod/objectReplicationPolicies/default
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: c-or
+      Properties: '{}'
+      OperationNameValue: Microsoft.Storage/storageAccounts/objectReplicationPolicies/write
+      CategoryValue: Administrative
+negative_cases:
+- name: Blob copied within the same account
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: CopyBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.30:4000
+      AuthenticationType: OAuth
+      RequesterUpn: app@contoso.example
+      ResponseBodySize: 1000
+      UserAgentHeader: azsdk-net-Storage.Blobs/12.19
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+      SourceUri: https://stprod.blob.core.windows.net/c/x.bak
+      DestinationUri: https://stprod.blob.core.windows.net/c/x.bak
+      ContentLengthHeader: 1000
+- name: Ordinary download
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.30:4000
+      AuthenticationType: OAuth
+      RequesterUpn: app@contoso.example
+      ResponseBodySize: 1000
+      UserAgentHeader: azsdk-net-Storage.Blobs/12.19
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''

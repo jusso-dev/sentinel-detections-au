@@ -1,14 +1,20 @@
 id: d4210795-7e4f-57c6-9bfc-3d98e56f7f1f
-name: Azure Backup Security Settings Changed
-description: Detects changes to vault security settings, which include soft delete and immutability.
+name: Azure Backup Security Settings Weakened or Policy Changed
+description: Detects changes that weaken Azure Backup before data is destroyed, a common step before
+  ransomware. It alerts on every Recovery Services vault security configuration write, on Recovery
+  Services or Backup vault updates that turn off soft delete, immutability or enhanced security, on
+  backup policy writes in either vault type, which can cut retention, and on the removal of multi-user
+  authorisation through a resource guard proxy or resource guard deletion. Vault settings are read from
+  the parsed request body, so ordinary vault updates do not alert. The alert is raised once, in the hour
+  the successful result arrives. The Azure Backup Protection Removed rule covers deletions.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P1D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -34,13 +40,45 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Change: Change
+  Operation: OperationNameValue
+  SoftDelete: SoftDelete
+  Immutability: Immutability
+event_grouping: AlertPerResult
 query: |
   AzureActivity
-  | where OperationNameValue in~ ("Microsoft.RecoveryServices/vaults/backupconfig/write", "Microsoft.RecoveryServices/vaults/backupResourceGuardProxies/delete")
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | where OperationNameValue in~ ("Microsoft.RecoveryServices/vaults/backupconfig/write", "Microsoft.RecoveryServices/vaults/write", "Microsoft.RecoveryServices/vaults/backupPolicies/write", "Microsoft.RecoveryServices/vaults/backupResourceGuardProxies/delete", "Microsoft.DataProtection/backupVaults/write", "Microsoft.DataProtection/backupVaults/backupPolicies/write", "Microsoft.DataProtection/backupVaults/backupResourceGuardProxies/delete", "Microsoft.DataProtection/resourceGuards/delete")
+  | extend Details = todynamic(Properties)
+  | extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
+  | extend Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time()
+  // The request body is often only in the Start record, and the outcome only in a later one, so read them together.
+  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)
+  // Alert once, in the hour the successful result arrives.
+  | where CompletedIngestedAt > ago(1h)
+  | extend Props = todynamic(RequestBody).properties, Operation = tolower(OperationNameValue)
+  // Recovery Services vaults use softDeleteFeatureState or softDeleteSettings.softDeleteState; Backup vaults use softDeleteSettings.state.
+  | extend SoftDelete = coalesce(tostring(Props.softDeleteFeatureState), tostring(Props.securitySettings.softDeleteSettings.softDeleteState), tostring(Props.securitySettings.softDeleteSettings.state)),
+      Immutability = tostring(Props.securitySettings.immutabilitySettings.state),
+      EnhancedSecurity = tostring(Props.enhancedSecurityState)
+  | extend Weakened = SoftDelete in~ ("Disabled", "Off") or Immutability =~ "Disabled" or EnhancedSecurity =~ "Disabled"
+  | extend Change = case(
+      Operation endswith "backupresourceguardproxies/delete" or Operation endswith "resourceguards/delete", "Multi-user authorisation removed",
+      Weakened, "Soft delete, immutability or enhanced security turned off",
+      Operation endswith "backupconfig/write", "Vault security configuration changed",
+      Operation endswith "backuppolicies/write", "Backup policy written",
+      "")
+  | where isnotempty(Change)
+  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, SoftDelete, Immutability, EnhancedSecurity, CorrelationId
 false_positives:
-  - Approved vault configuration.
+  - Planned backup policy changes and decommissioning of vaults.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature-cloud
+  - https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept
+  - https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept
   - https://attack.mitre.org/techniques/T1490/

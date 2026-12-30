@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/0f0ca74a-b646-55dd-a561-b5ee82193e17')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/0f0ca74a-b646-55dd-a561-b5ee82193e17')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Cloud Shell Used From a New IP Address",
+        "description": "Detects a user signing in to Azure Cloud Shell from an IP address they have not used for Cloud Shell in the past fourteen days, including users who have never used it. Cloud Shell gives a ready made, authenticated command line with the Azure CLI and PowerShell, so it is a convenient way for someone with a stolen session to run commands against the estate. Review the user's other activity from the address and whether they hold privileged Azure roles. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Low",
+        "enabled": false,
+        "query": "let Known = SigninLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where AppDisplayName has \"Cloud Shell\" or ResourceDisplayName has \"Cloud Shell\"\n| where ResultType == \"0\"\n| summarize KnownIPs = make_set(IPAddress, 100) by UserPrincipalName;\nSigninLogs\n| where TimeGenerated > ago(1h)\n| where AppDisplayName has \"Cloud Shell\" or ResourceDisplayName has \"Cloud Shell\"\n| where ResultType == \"0\"\n| join kind=leftouter Known on UserPrincipalName\n| where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress))\n| summarize arg_max(TimeGenerated, AppDisplayName, UserAgent, RiskLevelDuringSignIn, LocationDetails) by UserPrincipalName, IPAddress\n| project TimeGenerated, UserPrincipalName, IPAddress, Country = tostring(LocationDetails.countryOrRegion), AppDisplayName, UserAgent, RiskLevelDuringSignIn",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Execution"
+        ],
+        "techniques": [
+          "T1078",
+          "T1651"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "Country": "Country",
+          "RiskLevel": "RiskLevelDuringSignIn"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

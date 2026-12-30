@@ -1,9 +1,16 @@
 id: aa3da4a5-4dbc-5027-8e5f-d19b6198de51
-name: Microsoft Sentinel Analytics Rule Changed or Deleted
-description: Detects a user changing or deleting an analytics rule. Attackers can disable a rule
-  instead of avoiding it.
+name: Microsoft Sentinel Analytics Rule Deleted, Disabled or Changed by a Person
+description: Detects an analytics rule being deleted or disabled, and a person changing a rule's query,
+  schedule, threshold, entity mapping, grouping or suppression. Attackers can disable or blind a rule
+  instead of avoiding it. SentinelAudit records who made the change, from where, and the rule before and
+  after, which AzureActivity does not. Changes to other properties, such as the description, do not
+  alert. Add the identities that deploy rules through CI/CD, such as the Microsoft Sentinel Repositories
+  or pipeline service principal, to ApprovedCallers so the rule fires on hands-on-keyboard changes
+  rather than normal deployments. Needs Sentinel auditing and health monitoring turned on. The Microsoft
+  Sentinel Rule, Connector or Automation Deleted or Disabled rule sees the same deletions in
+  AzureActivity, without the before and after state.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: experimental
 targets:
@@ -30,14 +37,43 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: RuleResourceId
+custom_details:
+  Change: Change
+  RuleName: RuleName
+  RuleKind: RuleKind
+  ChangedProperties: ChangedProperties
+event_grouping: AlertPerResult
 query: |
+  // Add the CI/CD identities that deploy rules, such as the Microsoft Sentinel Repositories or pipeline service principal.
+  let ApprovedCallers = dynamic([]);
   SentinelAudit
-  | where OperationName in~ ("Microsoft.SecurityInsights/alertRules/Write", "Microsoft.SecurityInsights/alertRules/Delete")
+  | where SentinelResourceType has "Analytic" or OperationName has "alertRules"
   | where Status =~ "Success"
   | extend InitiatingUser = tostring(ExtendedProperties.CallerName), CallerIpAddress = tostring(ExtendedProperties.CallerIpAddress)
-  | project TimeGenerated, OperationName, SentinelResourceName, InitiatingUser, CallerIpAddress, Description
+  | where InitiatingUser !in~ (ApprovedCallers)
+  | extend RuleName = coalesce(tostring(ExtendedProperties.ResourceDisplayName), SentinelResourceName)
+  | extend Changed = tolower(tostring(ExtendedProperties.ResourceDiffMemberNames))
+  | extend Before = ExtendedProperties.OriginalResourceState, After = ExtendedProperties.UpdatedResourceState
+  | extend WasEnabled = tostring(coalesce(Before.properties.enabled, Before.Properties.Enabled, Before.Enabled, Before.enabled, Before.IsEnabled)),
+      NowEnabled = tostring(coalesce(After.properties.enabled, After.Properties.Enabled, After.Enabled, After.enabled, After.IsEnabled))
+  | extend Change = case(
+      OperationName contains "delete" or Description has "deleted", "Rule deleted",
+      NowEnabled =~ "false" and WasEnabled !~ "false", "Rule disabled",
+      Changed matches regex @"\b(is_?)?enabled\b" and isempty(NowEnabled), "Rule enabled state changed",
+      Changed has_any ("query", "trigger", "threshold", "frequency", "period", "look_back", "lookback", "suppression", "grouping", "custom_details", "customdetails")
+          or Changed contains "entit", "Detection logic changed",
+      "")
+  | where Change in ("Rule deleted", "Rule disabled", "Rule enabled state changed") or (Change == "Detection logic changed" and InitiatingUser has "@")
+  | project TimeGenerated, Change, RuleName, RuleKind = SentinelResourceKind, OperationName, InitiatingUser, CallerIpAddress, ChangedProperties = substring(Changed, 0, 300), RuleResourceId = SentinelResourceId, CorrelationId, Description
 false_positives:
-  - Detection engineers and deployment pipelines. Exclude the pipeline identity.
+  - Detection engineers tuning rules by hand. Record the change in your change control system.
+  - A deployment identity that is not yet in ApprovedCallers.
 references:
+  - https://learn.microsoft.com/en-us/azure/sentinel/health-audit
+  - https://learn.microsoft.com/en-us/azure/sentinel/audit-sentinel-data
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/sentinelaudit
   - https://attack.mitre.org/techniques/T1685/

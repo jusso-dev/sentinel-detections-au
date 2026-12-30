@@ -1,0 +1,74 @@
+id: b0f616f2-4c08-518e-a7f2-4ca1f2e4784e
+name: Azure Subscription or Management Group Moved, Transferred or Cancelled
+description: Detects a subscription or management group being moved, transferred, cancelled or
+  renamed, a subscription being moved to another directory, a billing ownership transfer, subscription
+  policy changes that allow subscriptions to leave or enter the directory, and resources being moved
+  between resource groups. An attacker with Owner can move a subscription into a tenant they control,
+  out of reach of your policy, logging and Defender for Cloud, or cancel it to destroy workloads.
+  Changes by the identities in ApprovedCallers, such as a landing zone vending pipeline, are ignored.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - PrivilegeEscalation
+  - Impact
+techniques:
+  - T1666
+  - T1484.002
+  - T1485
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Operation: OperationNameValue
+  SubscriptionId: SubscriptionId
+event_grouping: AlertPerResult
+query: |
+  // Add identities that manage subscriptions, such as a landing zone vending pipeline.
+  let ApprovedCallers = dynamic([]);
+  AzureActivity
+  | where OperationNameValue in~ ("Microsoft.Subscription/aliases/write", "Microsoft.Subscription/subscriptions/cancel/action", "Microsoft.Subscription/subscriptions/rename/action", "Microsoft.Subscription/changeTenantRequest/action", "Microsoft.Subscription/policies/write", "Microsoft.Management/managementGroups/subscriptions/write", "Microsoft.Management/managementGroups/subscriptions/delete", "Microsoft.Management/managementGroups/write", "Microsoft.Management/managementGroups/delete", "Microsoft.Billing/billingAccounts/billingSubscriptions/move/action", "Microsoft.Resources/subscriptions/resourceGroups/moveResources/action")
+  | extend Details = todynamic(Properties)
+  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
+  | extend Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time()
+  // The request body is often only in the Start record, and the outcome only in a later one, so read them together.
+  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)
+  // Alert once, in the hour the successful result arrives.
+  | where CompletedIngestedAt > ago(1h)
+  | where Caller !in~ (ApprovedCallers)
+  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceId, RequestBody = substring(RawBody, 0, 1000), CorrelationId
+false_positives:
+  - Planned reorganisation of management groups, subscription vending and resource moves during a migration.
+references:
+  - https://learn.microsoft.com/en-us/azure/role-based-access-control/transfer-subscription
+  - https://learn.microsoft.com/en-us/azure/cost-management-billing/manage/manage-azure-subscription-policy
+  - https://learn.microsoft.com/en-us/azure/governance/management-groups/manage
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://attack.mitre.org/techniques/T1666/

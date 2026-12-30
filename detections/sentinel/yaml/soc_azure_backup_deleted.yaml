@@ -1,6 +1,10 @@
 id: 6d663f44-b77b-53a7-9891-eb8d057f4faa
 name: Azure Backup Protection Removed
-description: 'Detects a Recovery Services or Backup vault, protected item or backup instance being deleted.
+description: 'Detects a Recovery Services or Backup vault, protected item, protection container, backup
+  instance or backup policy being deleted. Attackers such as Storm-0501 remove backups before they delete
+  or encrypt data so it cannot be recovered. Removing a backup policy stops every item that uses it from
+  being backed up. The Azure Backup Security Settings Weakened or Policy Changed rule covers soft delete,
+  immutability and multi-user authorisation, and Mass Deletion of Azure Resources covers wider destruction.
   ISM controls: ISM-0580, ISM-1405, ISM-1511.'
 severity: High
 status: Available
@@ -17,7 +21,9 @@ relevantTechniques:
 query: 'AzureActivity
 
   | where OperationNameValue in~ ("Microsoft.RecoveryServices/vaults/delete", "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete",
-  "Microsoft.DataProtection/backupVaults/delete", "Microsoft.DataProtection/backupVaults/backupInstances/delete")
+  "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/delete", "Microsoft.RecoveryServices/vaults/backupPolicies/delete",
+  "Microsoft.DataProtection/backupVaults/delete", "Microsoft.DataProtection/backupVaults/backupInstances/delete",
+  "Microsoft.DataProtection/backupVaults/backupPolicies/delete")
 
   | where ActivityStatusValue in~ ("Success", "Succeeded")
 
@@ -25,7 +31,7 @@ query: 'AzureActivity
   ResourceId, CorrelationId
 
   '
-version: 1.0.0
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -39,3 +45,12 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  Operation: OperationNameValue
+  SubscriptionId: SubscriptionId
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

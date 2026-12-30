@@ -1,28 +1,97 @@
 rule: detections/rules/soc_azure_defender_for_cloud_weakened.yaml
 table: AzureActivity
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Operation succeeds
+  - name: Defender for Servers set to Free
     rows:
       - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Start
+        ResourceGroup: ''
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Security/pricings/VirtualMachines
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000011
+        Properties: '{"requestbody":"{\"properties\":{\"pricingTier\":\"Free\"}}"}'
+        OperationNameValue: Microsoft.Security/pricings/write
+      - TimeGenerated: '2026-12-01T03:00:03Z'
+        Caller: admin@contoso.example
         CallerIpAddress: 203.0.113.20
         ActivityStatusValue: Success
-        ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+        ResourceGroup: ''
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Security/pricings/VirtualMachines
         SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
+        CorrelationId: 00000000-0000-0000-0000-000000000011
         Properties: '{}'
-        OperationNameValue: MICROSOFT.SECURITY/PRICINGS/WRITE
+        OperationNameValue: Microsoft.Security/pricings/write
+  - name: Defender for Storage turned off on an account
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Success
+        ResourceGroup: rg-data
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod/providers/Microsoft.Security/defenderForStorageSettings/current
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000012
+        Properties: '{"requestbody":"{\"properties\":{\"isEnabled\":false,\"malwareScanning\":{\"onUpload\":{\"isEnabled\":false}}}}"}'
+        OperationNameValue: Microsoft.Security/defenderForStorageSettings/write
+  - name: Alert suppression rule written
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Success
+        ResourceGroup: ''
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Security/alertsSuppressionRules/quiet
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000013
+        Properties: '{}'
+        OperationNameValue: MICROSOFT.SECURITY/ALERTSSUPPRESSIONRULES/WRITE
 negative_cases:
-  - name: Unrelated operation
+  - name: Defender for Servers upgraded to Standard
     rows:
       - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Start
+        ResourceGroup: ''
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Security/pricings/VirtualMachines
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000014
+        Properties: '{"requestbody":"{\"properties\":{\"pricingTier\":\"Standard\",\"subPlan\":\"P2\"}}"}'
+        OperationNameValue: Microsoft.Security/pricings/write
+      - TimeGenerated: '2026-12-01T03:00:03Z'
+        Caller: admin@contoso.example
         CallerIpAddress: 203.0.113.20
         ActivityStatusValue: Success
-        ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+        ResourceGroup: ''
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Security/pricings/VirtualMachines
         SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
+        CorrelationId: 00000000-0000-0000-0000-000000000014
         Properties: '{}'
-        OperationNameValue: Microsoft.Security/assessments/write
+        OperationNameValue: Microsoft.Security/pricings/write
+  - name: Defender for Storage turned on with malware scanning off
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Success
+        ResourceGroup: rg-data
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod/providers/Microsoft.Security/defenderForStorageSettings/current
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000015
+        Properties: '{"requestbody":"{\"properties\":{\"isEnabled\":true,\"malwareScanning\":{\"onUpload\":{\"isEnabled\":false}}}}"}'
+        OperationNameValue: Microsoft.Security/defenderForStorageSettings/write
+  - name: Suppression rule write failed
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Failure
+        ResourceGroup: ''
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Security/alertsSuppressionRules/quiet
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: 00000000-0000-0000-0000-000000000016
+        Properties: '{}'
+        OperationNameValue: MICROSOFT.SECURITY/ALERTSSUPPRESSIONRULES/WRITE

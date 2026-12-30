@@ -1,0 +1,115 @@
+rule: detections/rules/soc_azure_storage_key_sas_new_ip.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+- name: Account key used from a new address
+  tables:
+    StorageBlobLogs:
+    - &id001
+      TimeGenerated: '2026-11-25T03:00:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 203.0.113.10:5000
+      AuthenticationType: AccountKey
+      RequesterUpn: ''
+      ResponseBodySize: 1000
+      UserAgentHeader: azsdk-net-Storage.Blobs/12.19
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.99:6000
+      AuthenticationType: AccountKey
+      RequesterUpn: ''
+      ResponseBodySize: 1000
+      UserAgentHeader: azsdk-net-Storage.Blobs/12.19
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+      _repeat: 5
+- name: SAS used from a new address in threat intelligence
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.99:6000
+      AuthenticationType: SAS
+      RequesterUpn: ''
+      ResponseBodySize: 1000
+      UserAgentHeader: azsdk-net-Storage.Blobs/12.19
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T00:00:00Z'
+      Id: indicator--3
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.99
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-01-30T00:00:00Z'
+negative_cases:
+- name: Account key used from the usual address
+  tables:
+    StorageBlobLogs:
+    - *id001
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 203.0.113.10:5001
+      AuthenticationType: AccountKey
+      RequesterUpn: ''
+      ResponseBodySize: 1000
+      UserAgentHeader: azsdk-net-Storage.Blobs/12.19
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+- name: Account key used from a private address
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 10.1.2.3:5000
+      AuthenticationType: AccountKey
+      RequesterUpn: ''
+      ResponseBodySize: 1000
+      UserAgentHeader: azsdk-net-Storage.Blobs/12.19
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+- name: Entra ID token used from a new address
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.99:6000
+      AuthenticationType: OAuth
+      RequesterUpn: app@contoso.example
+      ResponseBodySize: 1000
+      UserAgentHeader: azsdk-net-Storage.Blobs/12.19
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''

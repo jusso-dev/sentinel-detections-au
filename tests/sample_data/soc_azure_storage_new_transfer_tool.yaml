@@ -1,0 +1,86 @@
+rule: detections/rules/soc_azure_storage_new_transfer_tool.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+- name: rclone seen for the first time
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-11-25T03:00:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.30:4000
+      AuthenticationType: OAuth
+      RequesterUpn: app@contoso.example
+      ResponseBodySize: 1000
+      UserAgentHeader: AzCopy/10.25.0
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.30:4000
+      AuthenticationType: SAS
+      RequesterUpn: ''
+      ResponseBodySize: 1000
+      UserAgentHeader: rclone/v1.66.0
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+      _repeat: 20
+negative_cases:
+- name: AzCopy already used last week
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-11-25T03:00:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.30:4000
+      AuthenticationType: OAuth
+      RequesterUpn: app@contoso.example
+      ResponseBodySize: 1000
+      UserAgentHeader: AzCopy/10.25.0
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.30:4000
+      AuthenticationType: OAuth
+      RequesterUpn: app@contoso.example
+      ResponseBodySize: 1000
+      UserAgentHeader: AzCopy/10.26.0
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+      _repeat: 20
+- name: Normal SDK traffic
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusText: Success
+      StatusCode: '200'
+      CallerIpAddress: 198.51.100.30:4000
+      AuthenticationType: OAuth
+      RequesterUpn: app@contoso.example
+      ResponseBodySize: 1000
+      UserAgentHeader: azsdk-net-Storage.Blobs/12.19
+      ObjectKey: /stprod/c/{i}
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      SasExpiryStatus: ''
+      _repeat: 20

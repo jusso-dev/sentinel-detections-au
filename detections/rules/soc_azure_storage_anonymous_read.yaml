@@ -1,15 +1,20 @@
 id: e167975c-bc77-567f-a738-928e07627018
 name: Anonymous Download of Many Storage Blobs
-description: Detects many blobs being downloaded or listed without authentication, so the container
-  is public.
+description: Detects one address downloading or listing fifty or more blobs in an hour without
+  authentication, which means a container allows public access. Any successful anonymous read shows a
+  container is public, so lower MinBlobs to 1 for storage accounts that should never be public, and
+  exclude containers that host public website content. The caller address is normalised so different
+  source ports are counted together, and the containers, operations and sample objects are listed. If a
+  threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to
+  ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -21,24 +26,52 @@ ism_controls:
   - ISM-1405
 tables:
   - StorageBlobLogs
-required_data_connectors:
-  - connector_id: AzureStorageAccount
-    data_types:
-      - StorageBlobLogs
+  - ThreatIntelIndicators
 entity_mappings:
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: StorageResourceId
+custom_details:
+  StorageAccount: StorageAccount
+  Containers: ContainerList
+  Blobs: Blobs
+  BytesSent: BytesSent
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
 query: |
+  // Lower to 1 for storage accounts that should never be public.
+  let MinBlobs = 50;
+  // Containers that intentionally host public content, such as $web.
+  let PublicContainers = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
   StorageBlobLogs
+  | where TimeGenerated > ago(1h)
   | where AuthenticationType =~ "Anonymous" and OperationName in ("GetBlob", "ListBlobs", "ListContainers")
   | where StatusCode in ("200", "206")
-  | summarize Blobs = dcount(Uri), BytesSent = sum(ResponseBodySize), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress, UserAgentHeader
-  | where Blobs >= 50
-  | project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, UserAgentHeader, Blobs, BytesSent
+  | extend Container = extract(@"^https?://[^/]+/([^/?]+)", 1, Uri)
+  | where Container !in~ (PublicContainers)
+  | extend NormalizedIp = case(CallerIpAddress startswith "[", extract("^\\[([^\\]]+)\\]", 1, CallerIpAddress), CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):", 1, CallerIpAddress), CallerIpAddress)
+  | summarize Blobs = dcount(Uri), BytesSent = sum(ResponseBodySize), Containers = make_set(Container, 10), Operations = make_set(OperationName, 5), SampleObjects = make_set(ObjectKey, 10), UserAgents = make_set(UserAgentHeader, 5), StorageResourceId = take_any(_ResourceId), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress = NormalizedIp
+  | where Blobs >= MinBlobs
+  | extend ContainerList = strcat_array(Containers, ", "), IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated = LastSeen, StorageAccount, StorageResourceId, CallerIpAddress, ContainerList, Containers, Operations, SampleObjects, UserAgents, Blobs, BytesSent, ThreatIntelMatch
 false_positives:
-  - Storage accounts that host public website content.
+  - Containers that host public website content or public downloads. Add them to PublicContainers.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagebloblogs
+  - https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent
   - https://attack.mitre.org/techniques/T1530/

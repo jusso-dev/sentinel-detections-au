@@ -1,0 +1,91 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/42fe8e74-da10-5684-9cc4-38f0a61d0c4b')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/42fe8e74-da10-5684-9cc4-38f0a61d0c4b')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Database or Cache Opened to the Internet or Local Authentication Enabled",
+        "description": "Detects a change that exposes an Azure database or cache. It alerts when a firewall rule on Azure SQL, Azure Database for PostgreSQL or MySQL flexible server, Azure Cache for Redis or Azure Synapse allows the whole internet (0.0.0.0 to 255.255.255.255) or all Azure services (0.0.0.0 to 0.0.0.0), when public network access is enabled, when a Cosmos DB account has no IP rules and no virtual network filter, when local or SQL authentication is turned back on, and when Redis allows its non-TLS port. Settings are read from the request body, so a full redeployment that writes these values also alerts. The Azure SQL Firewall Opened or Security Auditing Changed rule covers every SQL firewall, auditing and administrator change. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Sql/servers/firewallRules/write\", \"Microsoft.Sql/servers/write\", \"Microsoft.Sql/managedInstances/write\", \"Microsoft.Sql/servers/azureADOnlyAuthentications/write\", \"Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/write\", \"Microsoft.DBforMySQL/flexibleServers/firewallRules/write\", \"Microsoft.DocumentDB/databaseAccounts/write\", \"Microsoft.Cache/redis/firewallRules/write\", \"Microsoft.Cache/redis/write\", \"Microsoft.Synapse/workspaces/firewallRules/write\")\n| extend Details = todynamic(Properties)\n| extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| extend Req = replace_regex(RequestBody, @'[\\\\\" ]', \"\")\n| extend Reasons = array_concat(\n    iff(Req matches regex @\"(?i)startIpAddress:0\\.0\\.0\\.0[,}]\" and Req matches regex @\"(?i)endIpAddress:255\\.255\\.255\\.255[,}]\", dynamic([\"AllowAllInternet\"]), dynamic([])),\n    iff(Req matches regex @\"(?i)startIpAddress:0\\.0\\.0\\.0[,}]\" and Req matches regex @\"(?i)endIpAddress:0\\.0\\.0\\.0[,}]\", dynamic([\"AllowAllAzureServices\"]), dynamic([])),\n    iff(Req contains \"publicNetworkAccess:Enabled\", dynamic([\"PublicNetworkAccessEnabled\"]), dynamic([])),\n    iff(Req contains \"ipRules:[]\" and Req contains \"isVirtualNetworkFilterEnabled:false\", dynamic([\"CosmosOpenToAll\"]), dynamic([])),\n    iff(Req contains \"disableLocalAuth:false\" or Req contains \"azureADOnlyAuthentication:false\", dynamic([\"LocalAuthEnabled\"]), dynamic([])),\n    iff(Req contains \"enableNonSslPort:true\", dynamic([\"RedisNonTls\"]), dynamic([])))\n| where array_length(Reasons) > 0\n| extend ReasonList = strcat_array(Reasons, \", \")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, ReasonList, Reasons, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.007"
+        ],
+        "customDetails": {
+          "Reasons": "ReasonList",
+          "Operation": "OperationNameValue"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

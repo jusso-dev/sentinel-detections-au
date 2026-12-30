@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Anonymous Download of Many Storage Blobs",
-        "description": "Detects many blobs being downloaded or listed without authentication, so the container is public. ISM controls: ISM-0580, ISM-1405.",
+        "description": "Detects one address downloading or listing fifty or more blobs in an hour without authentication, which means a container allows public access. Any successful anonymous read shows a container is public, so lower MinBlobs to 1 for storage accounts that should never be public, and exclude containers that host public website content. The caller address is normalised so different source ports are counted together, and the containers, operations and sample objects are listed. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": false,
-        "query": "StorageBlobLogs\n| where AuthenticationType =~ \"Anonymous\" and OperationName in (\"GetBlob\", \"ListBlobs\", \"ListContainers\")\n| where StatusCode in (\"200\", \"206\")\n| summarize Blobs = dcount(Uri), BytesSent = sum(ResponseBodySize), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress, UserAgentHeader\n| where Blobs >= 50\n| project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, UserAgentHeader, Blobs, BytesSent",
+        "query": "// Lower to 1 for storage accounts that should never be public.\nlet MinBlobs = 50;\n// Containers that intentionally host public content, such as $web.\nlet PublicContainers = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nStorageBlobLogs\n| where TimeGenerated > ago(1h)\n| where AuthenticationType =~ \"Anonymous\" and OperationName in (\"GetBlob\", \"ListBlobs\", \"ListContainers\")\n| where StatusCode in (\"200\", \"206\")\n| extend Container = extract(@\"^https?://[^/]+/([^/?]+)\", 1, Uri)\n| where Container !in~ (PublicContainers)\n| extend NormalizedIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress)\n| summarize Blobs = dcount(Uri), BytesSent = sum(ResponseBodySize), Containers = make_set(Container, 10), Operations = make_set(OperationName, 5), SampleObjects = make_set(ObjectKey, 10), UserAgents = make_set(UserAgentHeader, 5), StorageResourceId = take_any(_ResourceId), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress = NormalizedIp\n| where Blobs >= MinBlobs\n| extend ContainerList = strcat_array(Containers, \", \"), IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastSeen, StorageAccount, StorageResourceId, CallerIpAddress, ContainerList, Containers, Operations, SampleObjects, UserAgents, Blobs, BytesSent, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -47,7 +47,14 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "StorageAccount": "StorageAccount",
+          "Containers": "ContainerList",
+          "Blobs": "Blobs",
+          "BytesSent": "BytesSent",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {
@@ -56,6 +63,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "StorageResourceId"
               }
             ]
           }

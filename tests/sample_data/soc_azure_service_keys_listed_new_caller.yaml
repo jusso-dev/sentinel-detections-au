@@ -1,0 +1,57 @@
+rule: detections/rules/soc_azure_service_keys_listed_new_caller.yaml
+table: AzureActivity
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+- name: Cosmos DB keys listed by a new caller
+  rows:
+  - &id001
+    TimeGenerated: '2026-11-25T03:00:00Z'
+    Caller: pipeline@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-db/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-o
+    Properties: '{}'
+    OperationNameValue: Microsoft.DocumentDB/databaseAccounts/listKeys/action
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:10:00Z'
+    Caller: attacker@contoso.example
+    CallerIpAddress: 198.51.100.8
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-db/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-n
+    Properties: '{}'
+    OperationNameValue: Microsoft.DocumentDB/databaseAccounts/listKeys/action
+    CategoryValue: Administrative
+negative_cases:
+- name: Keys listed by the usual pipeline
+  rows:
+  - *id001
+  - TimeGenerated: '2026-12-01T03:10:00Z'
+    Caller: pipeline@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-db/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-p
+    Properties: '{}'
+    OperationNameValue: MICROSOFT.DOCUMENTDB/DATABASEACCOUNTS/LISTKEYS/ACTION
+    CategoryValue: Administrative
+- name: Key listing failed
+  rows:
+  - TimeGenerated: '2026-12-01T03:10:00Z'
+    Caller: attacker@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Failure
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-db/providers/Microsoft.DocumentDB/databaseAccounts/cosmos-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: 00000000-0000-0000-0000-000000000001
+    Properties: '{}'
+    OperationNameValue: Microsoft.DocumentDB/databaseAccounts/listKeys/action
+    CategoryValue: Administrative

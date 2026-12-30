@@ -1,0 +1,78 @@
+id: 4cce187b-ab75-5835-bc53-b2190675bcad
+name: Storage Accessed With an Account Key or SAS From a New Address
+description: Detects a storage account being accessed with an account key or a shared access signature
+  from a public IP address that has not used a key or SAS against that account in the past fourteen
+  days. Keys and SAS tokens carry no user identity and work from anywhere, so use from a new address,
+  such as a Tor exit or a host in an unexpected country, is a sign the secret was stolen. Private
+  addresses are ignored. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  indicator is added to ThreatIntelMatch; the rule fires either way. SasPolicyViolations counts requests
+  where the SAS expiry exceeded the account's SAS policy.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Collection
+techniques:
+  - T1530
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - StorageBlobLogs
+  - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIp
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: StorageResourceId
+custom_details:
+  StorageAccount: AccountName
+  AuthType: AuthenticationType
+  Requests: Requests
+  BytesOut: BytesOut
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
+  let KeyUse = StorageBlobLogs
+  | where TimeGenerated > ago(14d)
+  | where AuthenticationType in~ ("AccountKey", "SAS")
+  | extend ClientIp = case(CallerIpAddress startswith "[", extract("^\\[([^\\]]+)\\]", 1, CallerIpAddress), CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):", 1, CallerIpAddress), CallerIpAddress);
+  let Known = KeyUse
+  | where TimeGenerated < ago(1h)
+  | distinct AccountName, ClientIp;
+  KeyUse
+  | where TimeGenerated >= ago(1h)
+  | where StatusText =~ "Success" or StatusCode in ("200", "201", "202", "206")
+  | where not(ipv4_is_private(ClientIp))
+  | join kind=leftanti Known on AccountName, ClientIp
+  | summarize TimeGenerated = max(TimeGenerated), Requests = count(), BytesOut = sum(ResponseBodySize), Ops = make_set(OperationName, 10), UserAgents = make_set(UserAgentHeader, 5), SasPolicyViolations = countif(isnotempty(SasExpiryStatus)), StorageResourceId = take_any(_ResourceId) by AccountName, ClientIp, AuthenticationType
+  | extend IpKey = tolower(ClientIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | project TimeGenerated, AccountName, StorageResourceId, ClientIp, AuthenticationType, Requests, BytesOut, Ops, UserAgents, SasPolicyViolations, ThreatIntelMatch
+false_positives:
+  - Applications moved to new hosting or new outbound addresses, and SAS links shared with partners.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagebloblogs
+  - https://learn.microsoft.com/en-us/azure/storage/common/storage-sas-overview
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1530/

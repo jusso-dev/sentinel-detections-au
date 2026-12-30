@@ -1,0 +1,82 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e403499e-e35c-57a5-bb3f-c84c09f38d17')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e403499e-e35c-57a5-bb3f-c84c09f38d17')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Storage Data Copied to or From Another Storage Account",
+        "description": "Detects blob copy operations between a storage account and a different storage account that is not in OwnAccounts, and object replication policies being written, with the destination account taken from the request body. Copying straight from storage to storage keeps the data off the attacker's network and can move it to an account in another tenant, and an object replication policy keeps copying new data after the attacker leaves. Add your own storage account names to OwnAccounts so internal copies do not alert. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "// Your own storage account names, so copies between them do not alert.\nlet OwnAccounts = dynamic([]);\nlet Copies = StorageBlobLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in (\"CopyBlob\", \"StartCopyFromURL\", \"CopyBlobFromURL\", \"PutBlockFromURL\", \"PutBlobFromURL\")\n| where StatusText =~ \"Success\" or StatusCode in (\"200\", \"201\", \"202\")\n| extend SrcAccount = tolower(tostring(split(tostring(parse_url(SourceUri).Host), \".\")[0])), DstAccount = tolower(tostring(split(tostring(parse_url(coalesce(DestinationUri, Uri)).Host), \".\")[0]))\n| where isnotempty(SrcAccount) and SrcAccount != DstAccount\n| where not(SrcAccount in (OwnAccounts) and DstAccount in (OwnAccounts))\n| project TimeGenerated, AccountName, ResourceId = _ResourceId, Kind = \"BlobCopy\", SrcAccount, DstAccount, Caller = coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, AuthenticationType), ClientIp = tostring(split(CallerIpAddress, \":\")[0]), Bytes = ContentLengthHeader;\nlet Replication = AzureActivity\n| where OperationNameValue =~ \"Microsoft.Storage/storageAccounts/objectReplicationPolicies/write\"\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), Caller = take_anyif(Caller, isnotempty(Caller)), ClientIp = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n| where CompletedIngestedAt > ago(1h)\n| extend AccountName = extract(@\"(?i)/storageAccounts/([^/]+)\", 1, ResourceId), DstAccount = extract(@'\"destinationAccount\"\\s*:\\s*\"([^\"]+)\"', 1, RawBody), SrcAccount = extract(@'\"sourceAccount\"\\s*:\\s*\"([^\"]+)\"', 1, RawBody)\n| where not(tolower(tostring(split(DstAccount, \"/\")[-1])) in (OwnAccounts))\n| project TimeGenerated, AccountName, ResourceId, Kind = \"ReplicationPolicy\", SrcAccount, DstAccount, Caller, ClientIp, Bytes = long(null);\nunion Copies, Replication\n| summarize TimeGenerated = max(TimeGenerated), Events = count(), Bytes = sum(Bytes), Callers = make_set(Caller, 5), IPs = make_set(ClientIp, 5), ResourceId = take_any(ResourceId) by AccountName, Kind, SrcAccount, DstAccount\n| extend PrimaryIP = tostring(IPs[0]), CallerList = strcat_array(Callers, \", \")\n| project TimeGenerated, AccountName, ResourceId, Kind, SrcAccount, DstAccount, Events, Bytes, PrimaryIP, CallerList, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Exfiltration"
+        ],
+        "techniques": [
+          "T1537"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "StorageAccount": "AccountName",
+          "Kind": "Kind",
+          "SourceAccount": "SrcAccount",
+          "DestAccount": "DstAccount",
+          "Callers": "CallerList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

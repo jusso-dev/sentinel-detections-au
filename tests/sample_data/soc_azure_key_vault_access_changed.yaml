@@ -1,28 +1,127 @@
 rule: detections/rules/soc_azure_key_vault_access_changed.yaml
 table: AzureActivity
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Operation succeeds
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
-        CallerIpAddress: 203.0.113.20
-        ActivityStatusValue: Success
-        ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
-        Properties: '{}'
-        OperationNameValue: MICROSOFT.KEYVAULT/VAULTS/ACCESSPOLICIES/WRITE
+- name: Access policy written
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod/accessPolicies/add
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: 00000000-0000-0000-0000-000000000001
+    Properties: '{"requestbody":"{\"properties\":{\"accessPolicies\":[{\"objectId\":\"x\",\"permissions\":{\"secrets\":[\"all\"]}}]}}"}'
+    OperationNameValue: MICROSOFT.KEYVAULT/VAULTS/ACCESSPOLICIES/WRITE
+    CategoryValue: Administrative
+- name: Vault opened to public networks
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-2
+    Properties: '{"requestbody":"{\"properties\":{\"publicNetworkAccess\":\"Enabled\",\"networkAcls\":{\"defaultAction\":\"Allow\"}}}"}'
+    OperationNameValue: Microsoft.KeyVault/vaults/write
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-2
+    Properties: '{}'
+    OperationNameValue: Microsoft.KeyVault/vaults/write
+    CategoryValue: Administrative
+- name: Role assigned on a vault
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod/providers/Microsoft.Authorization/roleAssignments/99999999-9999-9999-9999-999999999999
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-3
+    Properties: '{"requestbody":"{\"Properties\":{\"RoleDefinitionId\":\"/providers/Microsoft.Authorization/roleDefinitions/4633458b-17de-408a-b874-0445c86b69e6\"}}"}'
+    OperationNameValue: Microsoft.Authorization/roleAssignments/write
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod/providers/Microsoft.Authorization/roleAssignments/99999999-9999-9999-9999-999999999999
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-3
+    Properties: '{}'
+    OperationNameValue: Microsoft.Authorization/roleAssignments/write
+    CategoryValue: Administrative
 negative_cases:
-  - name: Unrelated operation
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
-        CallerIpAddress: 203.0.113.20
-        ActivityStatusValue: Success
-        ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
-        Properties: '{}'
-        OperationNameValue: Microsoft.KeyVault/vaults/read
+- name: Vault tags updated, response shows public access default
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-4
+    Properties: '{"requestbody":"{\"tags\":{\"owner\":\"app\"}}"}'
+    OperationNameValue: Microsoft.KeyVault/vaults/write
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-4
+    Properties: '{"responseBody":"{\"properties\":{\"publicNetworkAccess\":\"Enabled\",\"enableSoftDelete\":true}}"}'
+    OperationNameValue: Microsoft.KeyVault/vaults/write
+    CategoryValue: Administrative
+- name: Role assigned on a storage account
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.Storage/storageAccounts/st/providers/Microsoft.Authorization/roleAssignments/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-5
+    Properties: '{"requestbody":"{\"Properties\":{}}"}'
+    OperationNameValue: Microsoft.Authorization/roleAssignments/write
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.Storage/storageAccounts/st/providers/Microsoft.Authorization/roleAssignments/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-5
+    Properties: '{}'
+    OperationNameValue: Microsoft.Authorization/roleAssignments/write
+    CategoryValue: Administrative
+- name: Vault read
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: 00000000-0000-0000-0000-000000000001
+    Properties: '{}'
+    OperationNameValue: Microsoft.KeyVault/vaults/read
+    CategoryValue: Administrative

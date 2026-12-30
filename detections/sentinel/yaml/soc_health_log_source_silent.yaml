@@ -1,30 +1,78 @@
 id: 2b5704e6-931b-5fe0-80df-9e7bef860675
-name: Log Source Stopped Sending Data
-description: 'Detects a table that received data in the past fortnight and has now been silent for a day.
-  ISM controls: ISM-0580, ISM-1405.'
+name: Log Source Silent or Ingestion Dropped Against Its Baseline
+description: 'Detects any table that normally receives data going quiet, measured against its own history
+  rather than a fixed list, so it covers connectors that SentinelHealth cannot report on. The three complete
+  hours ending an hour ago are compared, so late Usage records do not cause false alarms. A table that
+  had data in at least 95% of hours over the previous week alerts when it has had no data for four hours,
+  or when its volume fell 80% or more below both the same three hours yesterday and the same three hours
+  a week ago, so quiet nights and weekends are compared with quiet nights and weekends. A table fed in
+  daily batches, with data on at least six of the past seven days, alerts after 26 silent hours. A fall
+  of 30% or more in the number of machines sending Heartbeat, against the same hour yesterday and a week
+  ago, catches an Azure Monitor Agent or data collection rule problem that affects many servers at once.
+  The Server Monitoring Agent Stopped Reporting rule covers single machines. Add tables that are expected
+  to be bursty or event driven to IgnoredTables. ISM controls: ISM-0580, ISM-1405.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
-queryFrequency: P1D
-queryPeriod: P14D
+queryFrequency: PT1H
+queryPeriod: P8D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - DefenseEvasion
+- Impact
 relevantTechniques:
 - T1562.008
-query: 'Usage
-
-  | where TimeGenerated >= ago(14d)
-
-  | summarize LastSeen = max(TimeGenerated), ActiveHours = count() by DataType
-
-  | where ActiveHours >= 100
-
-  | where LastSeen < ago(1d) and LastSeen >= ago(2d)
-
-  | project TimeGenerated = LastSeen, DataType, ActiveHours
-
-  '
-version: 1.0.0
+query: "// Add tables that are expected to be bursty or event driven.\nlet IgnoredTables = dynamic([\"\
+  SentinelHealth\", \"SentinelAudit\", \"SecurityAlert\", \"SecurityIncident\", \"Operation\", \"Usage\"\
+  , \"DCRLogErrors\"]);\nlet WindowEnd = bin(now(), 1h) - 1h;\nlet WindowStart = WindowEnd - 3h;\nlet\
+  \ BaselineHours = 160.0;\nlet Workspace = toscalar(Usage | where TimeGenerated > ago(1d) and isnotempty(ResourceUri)\
+  \ | summarize take_any(ResourceUri));\nlet Tables = Usage\n| where TimeGenerated > ago(8d)\n| where\
+  \ DataType !in (IgnoredTables)\n| summarize RecentMB = sumif(Quantity, TimeGenerated >= WindowStart\
+  \ and TimeGenerated < WindowEnd),\n    YesterdayMB = sumif(Quantity, TimeGenerated >= WindowStart -\
+  \ 1d and TimeGenerated < WindowEnd - 1d),\n    LastWeekMB = sumif(Quantity, TimeGenerated >= WindowStart\
+  \ - 7d and TimeGenerated < WindowEnd - 7d),\n    BaselineMB = sumif(Quantity, TimeGenerated >= WindowStart\
+  \ - 7d and TimeGenerated < WindowStart),\n    ActiveHours = dcountif(bin(TimeGenerated, 1h), TimeGenerated\
+  \ >= WindowStart - 7d and TimeGenerated < WindowStart),\n    ActiveDays = dcountif(bin(TimeGenerated,\
+  \ 1d), TimeGenerated >= ago(7d) and TimeGenerated < ago(1d)),\n    LastRecord = max(TimeGenerated) by\
+  \ DataType\n| extend RecentPerHour = round(RecentMB / 3.0, 3), BaselinePerHour = round(BaselineMB /\
+  \ BaselineHours, 3),\n    ComparablePerHour = round(min_of(YesterdayMB, LastWeekMB) / 3.0, 3), HoursSilent\
+  \ = round((now() - LastRecord) / 1h, 1)\n| extend DropPct = iff(ComparablePerHour > 0, round(100.0 *\
+  \ (ComparablePerHour - RecentPerHour) / ComparablePerHour, 1), 0.0)\n| extend Continuous = ActiveHours\
+  \ >= 0.95 * BaselineHours\n| extend Signal = case(\n    Continuous and RecentMB == 0 and HoursSilent\
+  \ >= 4, \"Silent\",\n    Continuous and ComparablePerHour >= 0.5 and DropPct >= 80, \"Dropped\",\n \
+  \   not(Continuous) and ActiveDays >= 6 and HoursSilent >= 26, \"Daily feed missing\",\n    \"\")\n\
+  | where isnotempty(Signal)\n| project DataType, Signal, LastRecord, HoursSilent, BaselinePerHour = iff(Signal\
+  \ == \"Dropped\", ComparablePerHour, BaselinePerHour), RecentPerHour, Unit = \"MB per hour\", DropPct;\n\
+  let Agents = Heartbeat\n| where TimeGenerated > ago(8d)\n| where (TimeGenerated >= WindowEnd - 1h and\
+  \ TimeGenerated < WindowEnd)\n    or (TimeGenerated >= WindowEnd - 1h - 1d and TimeGenerated < WindowEnd\
+  \ - 1d)\n    or (TimeGenerated >= WindowEnd - 1h - 7d and TimeGenerated < WindowEnd - 7d)\n| extend\
+  \ Slot = case(TimeGenerated >= WindowEnd - 1h, \"Recent\", TimeGenerated >= WindowEnd - 1h - 1d and\
+  \ TimeGenerated < WindowEnd - 1d, \"Yesterday\", \"LastWeek\")\n| summarize Machines = dcount(Computer),\
+  \ LastRecord = max(TimeGenerated) by Slot\n| summarize RecentPerHour = todouble(sumif(Machines, Slot\
+  \ == \"Recent\")), Yesterday = todouble(sumif(Machines, Slot == \"Yesterday\")), LastWeek = todouble(sumif(Machines,\
+  \ Slot == \"LastWeek\")), LastRecord = max(LastRecord)\n| extend BaselinePerHour = min_of(Yesterday,\
+  \ LastWeek)\n| where BaselinePerHour >= 5\n| extend DropPct = round(100.0 * (BaselinePerHour - RecentPerHour)\
+  \ / BaselinePerHour, 1)\n| where DropPct >= 30\n| project DataType = \"Heartbeat\", Signal = \"Fewer\
+  \ agents reporting\", LastRecord, HoursSilent = round((now() - LastRecord) / 1h, 1), BaselinePerHour,\
+  \ RecentPerHour, Unit = \"machines per hour\", DropPct;\nunion Tables, Agents\n| extend WorkspaceResourceId\
+  \ = tostring(Workspace)\n| project TimeGenerated = LastRecord, LastRecord, DataType, Signal, HoursSilent,\
+  \ BaselinePerHour, RecentPerHour, Unit, DropPct, WorkspaceResourceId\n"
+version: 1.1.0
+entityMappings:
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: WorkspaceResourceId
+customDetails:
+  DataType: DataType
+  Signal: Signal
+  LastRecord: LastRecord
+  HoursSilent: HoursSilent
+  BaselinePerHour: BaselinePerHour
+  RecentPerHour: RecentPerHour
+  Unit: Unit
+  DropPct: DropPct
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

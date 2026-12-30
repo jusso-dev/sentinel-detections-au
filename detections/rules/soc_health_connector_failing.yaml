@@ -1,18 +1,28 @@
 id: fbd13e03-d818-56cc-88d9-aaf05d6feb59
-name: Microsoft Sentinel Data Connector Failing
-description: Detects a data connector that reports a failure to collect data.
+name: Microsoft Sentinel Data Connector or Data Collection Rule Failing
+description: Detects a Microsoft Sentinel data connector whose latest health status changed to Failure
+  in the past hour, and a data collection rule that rejected ten or more records in an hour. There is
+  one alert for each failing resource, with the last failure, the last success and the reason, so a
+  connector that keeps failing alerts once rather than every hour. Needs Sentinel auditing and health
+  monitoring turned on. SentinelHealth reports connector health only for some connectors, such as
+  Office 365, Defender for Endpoint, Threat Intelligence and Codeless Connector Framework connectors, so
+  use the Log Source Silent or Ingestion Dropped Against Its Baseline rule for every other source. The
+  data collection rule branch needs DCR error logs turned on and is skipped when the DCRLogErrors table
+  does not exist. Analytics rule, automation rule and playbook failures are covered by the Microsoft
+  Sentinel Analytics Rule, Automation Rule or Playbook Failing rule.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P1D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
   - DefenseEvasion
+  - Impact
 techniques:
   - T1685.002
 ism_controls:
@@ -20,14 +30,49 @@ ism_controls:
   - ISM-1405
 tables:
   - SentinelHealth
+  - DCRLogErrors
+entity_mappings:
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  ResourceName: ResourceName
+  ResourceType: ResourceType
+  ResourceKind: ResourceKind
+  LastFailure: LastFailure
+  FailureCount: FailureCount
+  LastSuccess: LastSuccess
+  Reason: Reason
+event_grouping: AlertPerResult
 query: |
-  SentinelHealth
-  | where SentinelResourceType =~ "Data connector"
-  | where Status =~ "Failure"
-  | summarize Failures = count(), Reasons = make_set(Reason, 5), arg_max(TimeGenerated, Description) by SentinelResourceName, SentinelResourceKind
-  | project TimeGenerated, SentinelResourceName, SentinelResourceKind, Failures, Reasons, Description
+  let Health = SentinelHealth
+  | where TimeGenerated > ago(1d)
+  | where SentinelResourceType =~ "Data connector";
+  let LastSuccess = Health
+  | where Status =~ "Success"
+  | summarize LastSuccess = max(TimeGenerated) by ResourceId = SentinelResourceId;
+  // Status change records are written only when the status changes, so the latest one is the current state.
+  let Connectors = Health
+  | where OperationName =~ "Data fetch status change"
+  | summarize arg_max(TimeGenerated, Status, Reason, Description, SentinelResourceName, SentinelResourceKind), FailureCount = countif(Status =~ "Failure") by ResourceId = SentinelResourceId
+  | where Status =~ "Failure" and TimeGenerated > ago(1h)
+  | project ResourceId, ResourceName = SentinelResourceName, ResourceType = "Data connector", ResourceKind = SentinelResourceKind, LastFailure = TimeGenerated, FailureCount, Reason = coalesce(Reason, Description);
+  union isfuzzy=true Connectors,
+      (DCRLogErrors
+      | where TimeGenerated > ago(1h)
+      | summarize LastFailure = max(TimeGenerated), FailureCount = count(), Reason = take_any(strcat(InputStreamId, ": ", Message)) by ResourceId = _ResourceId
+      | where FailureCount >= 10
+      | extend ResourceName = tostring(split(ResourceId, "/")[-1]), ResourceType = "Data collection rule", ResourceKind = "DCR error logs")
+  | lookup kind=leftouter LastSuccess on ResourceId
+  | extend Reason = substring(Reason, 0, 500), HoursSinceSuccess = iff(isnull(LastSuccess), real(null), round((now() - LastSuccess) / 1h, 1))
+  | project TimeGenerated = LastFailure, LastFailure, ResourceType, ResourceKind, ResourceName, ResourceId, FailureCount, LastSuccess, HoursSinceSuccess, Reason
 false_positives:
-  - Short service outages.
+  - Short service outages and expired connector credentials that are being renewed.
+  - A data collection rule that drops malformed records from a misconfigured source.
 references:
+  - https://learn.microsoft.com/en-us/azure/sentinel/health-audit
+  - https://learn.microsoft.com/en-us/azure/sentinel/monitor-data-connector-health
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/sentinelhealth
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/dcrlogerrors
   - https://attack.mitre.org/techniques/T1685/002/
