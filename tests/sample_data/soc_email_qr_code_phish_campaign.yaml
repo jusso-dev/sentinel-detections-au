@@ -1,0 +1,69 @@
+rule: detections/rules/soc_email_qr_code_phish_campaign.yaml
+positive_cases:
+  - name: QR code link delivered to three first-contact recipients
+    tables:
+      EmailEvents:
+        - _repeat: 3
+          Timestamp: '2026-12-01T03:00:00Z'
+          NetworkMessageId: 00000000-0000-0000-0000-0000000000e{i}
+          ReportId: e-{i}
+          SenderFromAddress: payroll@malicious.example
+          SenderIPv4: 203.0.113.90
+          RecipientEmailAddress: user{i}@contoso.example
+          Subject: Update your payroll details
+          EmailDirection: Inbound
+          DeliveryAction: Delivered
+          IsFirstContact: true
+      EmailUrlInfo:
+        - _repeat: 3
+          Timestamp: '2026-12-01T03:00:00Z'
+          NetworkMessageId: 00000000-0000-0000-0000-0000000000e{i}
+          ReportId: u-{i}
+          Url: https://qr.malicious.example/p
+          UrlDomain: qr.malicious.example
+          UrlLocation: QRCode
+negative_cases:
+  - name: Same message with the link in the body, not a QR code
+    tables:
+      EmailEvents:
+        - _repeat: 3
+          Timestamp: '2026-12-01T03:00:00Z'
+          NetworkMessageId: 00000000-0000-0000-0000-0000000000e{i}
+          ReportId: e-{i}
+          SenderFromAddress: news@supplier.example
+          SenderIPv4: 203.0.113.91
+          RecipientEmailAddress: user{i}@contoso.example
+          Subject: Event invitation
+          EmailDirection: Inbound
+          DeliveryAction: Delivered
+          IsFirstContact: true
+      EmailUrlInfo:
+        - _repeat: 3
+          Timestamp: '2026-12-01T03:00:00Z'
+          NetworkMessageId: 00000000-0000-0000-0000-0000000000e{i}
+          ReportId: u-{i}
+          Url: https://events.supplier.example/register
+          UrlDomain: events.supplier.example
+          UrlLocation: Body
+  - name: QR code from a known sender
+    tables:
+      EmailEvents:
+        - _repeat: 3
+          Timestamp: '2026-12-01T03:00:00Z'
+          NetworkMessageId: 00000000-0000-0000-0000-0000000000e{i}
+          ReportId: e-{i}
+          SenderFromAddress: events@supplier.example
+          SenderIPv4: 203.0.113.91
+          RecipientEmailAddress: user{i}@contoso.example
+          Subject: Event check-in
+          EmailDirection: Inbound
+          DeliveryAction: Delivered
+          IsFirstContact: false
+      EmailUrlInfo:
+        - _repeat: 3
+          Timestamp: '2026-12-01T03:00:00Z'
+          NetworkMessageId: 00000000-0000-0000-0000-0000000000e{i}
+          ReportId: u-{i}
+          Url: https://events.supplier.example/checkin
+          UrlDomain: events.supplier.example
+          UrlLocation: QRCode

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ed2311b1-2940-539c-8ebb-78e700b5be9c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ed2311b1-2940-539c-8ebb-78e700b5be9c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Phishing Link Click Followed by a Sign-In From a New Network",
+        "description": "Detects a click on a link that Safe Links rated as phishing, or one reached past the warning page, followed within two hours by a successful sign-in for the same user from a network (autonomous system) that user has not signed in from in the previous 14 days. This is what an adversary in the middle phishing kit looks like when it replays the captured session or password. It narrows User Opened a Phishing or Malware Link to the clicks that were most likely followed by account takeover. Treat the session as stolen: revoke sessions, reset the password, and review MFA methods and inbox rules. ThreatIntelMatch lists threat intelligence indicators that match the sign-in address, when a feed writes to ThreatIntelIndicators. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nlet Clicks = UrlClickEvents\n| where TimeGenerated > ago(4h)\n| where IsClickedThrough == true or ThreatTypes has \"Phish\"\n| project ClickTime = TimeGenerated, User = tolower(AccountUpn), Url, ClickAction = ActionType, Workload;\nlet Users = Clicks | distinct User;\nlet Signins = SigninLogs\n| where TimeGenerated > ago(14d)\n| where ResultType == \"0\"\n| extend User = tolower(UserPrincipalName)\n| where User in (Users) and isnotempty(tostring(AutonomousSystemNumber));\nlet KnownNetworks = Signins\n| where TimeGenerated < ago(4h)\n| distinct User, AutonomousSystemNumber;\nSignins\n| where TimeGenerated > ago(4h)\n| join kind=leftanti KnownNetworks on User, AutonomousSystemNumber\n| project SigninTime = TimeGenerated, User, IPAddress, AutonomousSystemNumber, Country = Location, AppDisplayName, RiskLevelDuringSignIn, UserAgent\n| join kind=inner Clicks on User\n| where SigninTime between (ClickTime .. (ClickTime + 2h)) and SigninTime > ago(75m)\n| summarize ClickTime = min(ClickTime), SigninTime = min(SigninTime), Url = take_any(Url), Apps = make_set(AppDisplayName, 10), UserAgents = make_set(UserAgent, 5), Risk = take_any(RiskLevelDuringSignIn)\n    by User, IPAddress, NetworkAsn = tostring(AutonomousSystemNumber), Country\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| extend ThreatIntelMatch = coalesce(ThreatIntelMatch, \"\")\n| project-away IpKey",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1566",
+          "T1557",
+          "T1539"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1566.002"
+        ],
+        "customDetails": {
+          "Country": "Country",
+          "NetworkAsn": "NetworkAsn",
+          "Risk": "Risk",
+          "ClickTime": "ClickTime",
+          "SigninTime": "SigninTime",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "User"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "URL",
+            "fieldMappings": [
+              {
+                "identifier": "Url",
+                "columnName": "Url"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

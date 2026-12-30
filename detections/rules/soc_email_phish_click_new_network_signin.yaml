@@ -1,0 +1,109 @@
+id: ed2311b1-2940-539c-8ebb-78e700b5be9c
+name: Phishing Link Click Followed by a Sign-In From a New Network
+description: >-
+  Detects a click on a link that Safe Links rated as phishing, or one reached past the warning page,
+  followed within two hours by a successful sign-in for the same user from a network (autonomous
+  system) that user has not signed in from in the previous 14 days. This is what an adversary in
+  the middle phishing kit looks like when it replays the captured session or password. It narrows
+  User Opened a Phishing or Malware Link to the clicks that were most likely followed by account
+  takeover. Treat the session as stolen: revoke sessions, reset the password, and review MFA
+  methods and inbox rules. ThreatIntelMatch lists threat intelligence indicators that match the
+  sign-in address, when a feed writes to ThreatIntelIndicators.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - CredentialAccess
+techniques:
+  - T1566.002
+  - T1557
+  - T1539
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1228
+tables:
+  - UrlClickEvents
+  - SigninLogs
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - UrlClickEvents
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: User
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+  - entity_type: URL
+    field_mappings:
+      - identifier: Url
+        column_name: Url
+custom_details:
+  Country: Country
+  NetworkAsn: NetworkAsn
+  Risk: Risk
+  ClickTime: ClickTime
+  SigninTime: SigninTime
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
+  let Clicks = UrlClickEvents
+  | where TimeGenerated > ago(4h)
+  | where IsClickedThrough == true or ThreatTypes has "Phish"
+  | project ClickTime = TimeGenerated, User = tolower(AccountUpn), Url, ClickAction = ActionType, Workload;
+  let Users = Clicks | distinct User;
+  let Signins = SigninLogs
+  | where TimeGenerated > ago(14d)
+  | where ResultType == "0"
+  | extend User = tolower(UserPrincipalName)
+  | where User in (Users) and isnotempty(tostring(AutonomousSystemNumber));
+  let KnownNetworks = Signins
+  | where TimeGenerated < ago(4h)
+  | distinct User, AutonomousSystemNumber;
+  Signins
+  | where TimeGenerated > ago(4h)
+  | join kind=leftanti KnownNetworks on User, AutonomousSystemNumber
+  | project SigninTime = TimeGenerated, User, IPAddress, AutonomousSystemNumber, Country = Location, AppDisplayName, RiskLevelDuringSignIn, UserAgent
+  | join kind=inner Clicks on User
+  | where SigninTime between (ClickTime .. (ClickTime + 2h)) and SigninTime > ago(75m)
+  | summarize ClickTime = min(ClickTime), SigninTime = min(SigninTime), Url = take_any(Url), Apps = make_set(AppDisplayName, 10), UserAgents = make_set(UserAgent, 5), Risk = take_any(RiskLevelDuringSignIn)
+      by User, IPAddress, NetworkAsn = tostring(AutonomousSystemNumber), Country
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | extend ThreatIntelMatch = coalesce(ThreatIntelMatch, "")
+  | project-away IpKey
+false_positives:
+  - A user who clicks a flagged link and then signs in from a new mobile network or while
+    travelling. Check the user agent and whether the sign-in passed a compliant device check.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-urlclickevents-table
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://learn.microsoft.com/en-us/security/operations/token-theft-playbook
+  - https://attack.mitre.org/techniques/T1557/
+  - https://attack.mitre.org/techniques/T1539/

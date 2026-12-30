@@ -32,6 +32,9 @@ Some of this data is off by default or needs a licence. Without it the rule impo
 | `soc_identity_risky_user_still_signing_in`, `soc_identity_risk_dismissed` | [Microsoft Entra ID Protection](https://learn.microsoft.com/en-us/entra/id-protection/howto-export-risk-data) risky user and risk detection logs (`AADRiskyUsers`, `AADUserRiskEvents`) are sent to the workspace. They need Microsoft Entra ID P2. |
 | `soc_identity_device_code_*`, `soc_identity_session_multiple_networks`, `soc_identity_legacy_auth_success`, `soc_identity_low_slow_password_spray` and other rules that read non-interactive sign-ins | Entra ID diagnostic settings send [non-interactive user sign-in logs](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-noninteractive-sign-ins) (`AADNonInteractiveUserSignInLogs`) to the workspace |
 | `soc_identity_graph_*`, `soc_identity_spn_new_country` | Entra ID diagnostic settings send Microsoft Graph activity and service principal sign-in logs to the workspace |
+| `soc_email_send_burst_baseline`, `soc_email_teams_guest_first_contact`, `soc_m365_download_spike_baseline`, `soc_m365_new_app_reading_mail` | The [Microsoft 365 connector](https://learn.microsoft.com/en-us/azure/sentinel/data-connectors/office-365) sends Exchange, SharePoint and Teams activity to `OfficeActivity` |
+| `soc_m365_intune_*` | [Intune diagnostic settings](https://learn.microsoft.com/en-us/intune/intune-service/fundamentals/review-logs-using-azure-monitor) send `AuditLogs` to the workspace (the `IntuneAuditLogs` table) |
+| `soc_m365_oauth_app_read_spike`, `soc_m365_new_app_reading_mail` | Entra ID diagnostic settings send Microsoft Graph activity logs and service principal sign-in logs; `CloudAppEvents` comes from the Defender XDR connector. Either source alone is enough, and neither needs the Sentinel data lake. |
 | `soc_azure_key_vault_bulk_read`, `soc_azure_key_vault_secret_deleted`, `soc_azure_storage_anonymous_read`, `soc_azure_storage_mass_deletion`, `soc_azure_aks_*`, `soc_network_waf_*`, `soc_network_azure_firewall_*` | Diagnostic settings on each resource use resource-specific tables, not `AzureDiagnostics` |
 | `soc_azure_storage_keys_listed`, `soc_azure_storage_public_access_enabled`, `soc_azure_waf_or_frontdoor_changed`, `soc_azure_ddos_protection_removed`, `soc_azure_app_service_credentials_accessed`, `soc_azure_sql_firewall_or_audit_changed`, `soc_azure_defender_jit_or_automation_changed` | Azure Activity connector streams subscription activity logs into `AzureActivity` |
 | `soc_network_frontdoor_*`, `soc_network_ddos_attack_detected` | [Azure Front Door](https://learn.microsoft.com/en-us/azure/frontdoor/standard-premium/how-to-logs) and [Azure DDoS Protection](https://learn.microsoft.com/en-us/azure/ddos-protection/diagnostic-logging) diagnostic settings send resource logs to `AzureDiagnostics` |
@@ -60,6 +63,10 @@ See [deploy/README.md](../deploy/README.md). Every method imports rules disabled
    - `soc_identity_admin_portal_no_ca`, `soc_identity_signin_no_ca_applied`, `soc_identity_guest_granted_privilege`, `soc_identity_privileged_no_phish_resistant_mfa`: their exclusion lists.
    - `soc_endpoint_remote_access_tool`: remove the tools you have approved.
    - `soc_m365_mail_items_accessed_app`: exclude approved applications.
+   - `soc_m365_oauth_app_read_spike`: `ExcludedApps`, approved backup, archiving and eDiscovery apps.
+   - `soc_email_teams_external_then_remote_tool`: `ApprovedSenderDomains`, your real external support providers.
+   - `soc_email_bombing`: `SharedMailboxes` that normally receive mail from many senders.
+   - `soc_email_phish_url_click`: `SimulationDomains` used by your phishing simulation provider.
 4. Add exclusions for scanners, deployment pipelines and backup products.
 
 Defender XDR sets the lookback from the frequency, so an [hourly rule reads the past four hours](https://learn.microsoft.com/en-us/defender-xdr/custom-detection-rules#lookback). Thresholds are therefore easier to reach there than in Sentinel, where the same rule reads one hour.

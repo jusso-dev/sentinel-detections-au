@@ -1,9 +1,13 @@
 id: d813fe5b-fcb6-569b-a3a5-15caf5a3b00f
-name: eDiscovery Search Started or Exported
-description: Detects an eDiscovery or content search being started or exported. It can read every
-  mailbox and site.
+name: eDiscovery Search, Case or Export Activity
+description: >-
+  Detects eDiscovery and content search activity in Microsoft Purview: searches created or started,
+  results previewed, exported or downloaded, cases created, members added to a case or to an
+  eDiscovery role group, and compliance security filters created. An attacker with a compliance
+  role can search every mailbox and site and export the results. Export is true for exports,
+  downloads and search actions, which deserve the fastest review.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: experimental
 targets:
@@ -18,6 +22,7 @@ tactics:
 techniques:
   - T1114.002
   - T1213
+  - T1119
 ism_controls:
   - ISM-0580
   - ISM-1405
@@ -37,17 +42,25 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: IPAddress
+custom_details:
+  Operation: ActionType
+  CaseOrSearch: ObjectName
+  Export: Export
+event_grouping: AlertPerResult
 defender_xdr:
   recommended_actions: Confirm the case with the legal or records team. If it is unknown, remove
     the role and review the search results.
 query: |
   CloudAppEvents
-  | where ActionType in ("SearchCreated", "SearchStarted", "SearchExported", "SearchExportDownloaded", "New-ComplianceSearch", "Start-ComplianceSearch", "New-ComplianceSearchAction")
+  | where ActionType in ("SearchCreated", "SearchStarted", "SearchExported", "SearchExportDownloaded", "ViewedSearchExported", "SearchPreviewed", "PreviewItemDownloaded", "CaseAdded", "CaseMemberAdded", "New-ComplianceSearch", "Start-ComplianceSearch", "New-ComplianceSearchAction", "Add-ComplianceCaseMember", "New-ComplianceSecurityFilter")
+      or (ActionType == "Add-RoleGroupMember" and tostring(RawEventData) contains "eDiscovery")
   | extend Details = tostring(RawEventData)
-  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
+  | extend Export = ActionType contains "Export" or ActionType contains "Download" or ActionType == "New-ComplianceSearchAction"
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Export, Details
 false_positives:
   - Legal, privacy and records staff doing approved searches.
 references:
   - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://learn.microsoft.com/en-us/purview/audit-log-activities
   - https://attack.mitre.org/techniques/T1114/002/
   - https://attack.mitre.org/techniques/T1213/

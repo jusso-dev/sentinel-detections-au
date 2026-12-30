@@ -1,0 +1,41 @@
+id: 2061bf75-a9a5-5995-bb9d-56e26396231a
+name: Several Intune Devices Wiped, Retired or Deleted by One Administrator
+description: 'Detects one identity issuing five or more wipe, retire, clean or delete actions against
+  Intune managed devices within 45 minutes. An attacker who takes over an Intune administrator account
+  can wipe the organisation''s own fleet in minutes. Disable the account first, then cancel any pending
+  device actions. Turn on Intune Multi Admin Approval for device wipe and retire so that one stolen account
+  cannot do this alone. Raise the threshold if your service desk routinely retires devices in bulk. ISM
+  controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT15M
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1561
+- T1485
+query: "let Threshold = 5;\nIntuneAuditLogs\n| where TimeGenerated > ago(45m)\n| where OperationName has\
+  \ \"ManagedDevice\" and OperationName has_any (\"wipe\", \"retire\", \"delete\", \"cleanWindowsDevice\"\
+  )\n| extend Details = todynamic(Properties)\n| extend Actor = coalesce(tostring(Details.Actor.UPN),\
+  \ tostring(Details.Actor.ApplicationName), Identity), DeviceNames = tostring(Details.TargetDisplayNames),\
+  \ DeviceIds = tostring(Details.TargetObjectIds)\n| summarize StartTime = min(TimeGenerated), EndTime\
+  \ = max(TimeGenerated), Actions = dcount(CorrelationId), Devices = dcount(DeviceIds), Operations = make_set(OperationName,\
+  \ 5), DeviceNames = make_set(DeviceNames, 50)\n    by Actor\n| where max_of(Actions, Devices) >= Threshold\n"
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+customDetails:
+  Actions: Actions
+  Devices: Devices
+  StartTime: StartTime
+  EndTime: EndTime
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

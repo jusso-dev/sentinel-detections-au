@@ -1,0 +1,36 @@
+rule: detections/rules/soc_email_send_burst_baseline.yaml
+table: OfficeActivity
+now: '2026-12-15T04:20:00Z'
+positive_cases:
+  - name: Quiet mailbox sends 80 messages in an hour
+    rows:
+      - _repeat: 4
+        TimeGenerated: '2026-12-10T02:10:00Z'
+        OfficeWorkload: Exchange
+        Operation: Send
+        UserId: jcitizen@contoso.example
+      - _repeat: 80
+        TimeGenerated: '2026-12-15T03:30:00Z'
+        OfficeWorkload: Exchange
+        Operation: Send
+        UserId: jcitizen@contoso.example
+negative_cases:
+  - name: Busy mailbox at its usual volume
+    rows:
+      - _repeat: 70
+        TimeGenerated: '2026-12-10T02:10:00Z'
+        OfficeWorkload: Exchange
+        Operation: SendAs
+        UserId: reception@contoso.example
+      - _repeat: 80
+        TimeGenerated: '2026-12-15T03:30:00Z'
+        OfficeWorkload: Exchange
+        Operation: SendAs
+        UserId: reception@contoso.example
+  - name: Small burst below the floor
+    rows:
+      - _repeat: 30
+        TimeGenerated: '2026-12-15T03:30:00Z'
+        OfficeWorkload: Exchange
+        Operation: Send
+        UserId: jcitizen@contoso.example

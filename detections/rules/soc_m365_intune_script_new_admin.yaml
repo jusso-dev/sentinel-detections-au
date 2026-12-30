@@ -1,0 +1,60 @@
+id: 92046137-4b99-5e4f-913b-322d1aaed445
+name: Intune Script, Remediation or App Pushed by an Identity New to It
+description: >-
+  Detects an Intune platform script, remediation script or application being created, changed or
+  assigned by an identity that has not done so in the previous 14 days. Intune runs these as SYSTEM
+  on every assigned device, so a stolen administrator account becomes code execution across the
+  fleet. Confirm the change with the administrator, review the script content and its assignments,
+  and pause the assignment if it is not expected.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+  - LateralMovement
+techniques:
+  - T1072
+  - T1059.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - IntuneAuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+custom_details:
+  Changes: Changes
+  StartTime: StartTime
+  EndTime: EndTime
+event_grouping: AlertPerResult
+query: |
+  let Changes = IntuneAuditLogs
+  | where TimeGenerated > ago(14d)
+  | where OperationName matches regex @"(?i)(DeviceManagementScript|DeviceHealthScript|DeviceShellScript|DeviceCustomAttributeShellScript|MobileApp|Win32LobApp)"
+  | where OperationName matches regex @"(?i)\b(create|patch|assign|update)"
+  | extend Details = todynamic(Properties)
+  | extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity), Target = tostring(Details.TargetDisplayNames);
+  let KnownActors = Changes | where TimeGenerated < ago(75m) | distinct Actor;
+  Changes
+  | where TimeGenerated > ago(75m) and Actor !in (KnownActors)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Changes = count(), Operations = make_set(OperationName, 10), Targets = make_set(Target, 20)
+      by Actor
+false_positives:
+  - A new member of the endpoint team, or an administrator returning from leave.
+  - Automation accounts that only publish applications every few weeks.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/intuneauditlogs
+  - https://learn.microsoft.com/en-us/intune/intune-service/apps/powershell-scripts
+  - https://learn.microsoft.com/en-us/intune/intune-service/fundamentals/remediations
+  - https://attack.mitre.org/techniques/T1072/

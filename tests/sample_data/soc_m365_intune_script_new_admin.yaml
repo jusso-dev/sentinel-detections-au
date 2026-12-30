@@ -1,0 +1,39 @@
+rule: detections/rules/soc_m365_intune_script_new_admin.yaml
+table: IntuneAuditLogs
+now: '2026-12-15T03:30:00Z'
+positive_cases:
+  - name: Identity with no history assigns a platform script
+    rows:
+      - TimeGenerated: '2026-12-05T01:00:00Z'
+        OperationName: Patch DeviceManagementScript
+        Identity: endpoint.admin@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000b001
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"endpoint.admin@contoso.example"},"TargetDisplayNames":["Printer mapping"]}'
+      - TimeGenerated: '2026-12-15T03:10:00Z'
+        OperationName: Create DeviceManagementScript
+        Identity: helpdesk.lead@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000b002
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"helpdesk.lead@contoso.example"},"TargetDisplayNames":["Update helper"]}'
+      - TimeGenerated: '2026-12-15T03:12:00Z'
+        OperationName: Assign DeviceManagementScript
+        Identity: helpdesk.lead@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000b003
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"helpdesk.lead@contoso.example"},"TargetDisplayNames":["Update helper"]}'
+negative_cases:
+  - name: Usual endpoint administrator updates a script
+    rows:
+      - TimeGenerated: '2026-12-05T01:00:00Z'
+        OperationName: Patch DeviceManagementScript
+        Identity: endpoint.admin@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000b001
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"endpoint.admin@contoso.example"},"TargetDisplayNames":["Printer mapping"]}'
+      - TimeGenerated: '2026-12-15T03:10:00Z'
+        OperationName: Patch DeviceManagementScript
+        Identity: endpoint.admin@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000b002
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"endpoint.admin@contoso.example"},"TargetDisplayNames":["Printer mapping"]}'

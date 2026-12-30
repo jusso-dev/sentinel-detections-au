@@ -2,10 +2,10 @@
   "@odata.type": "#microsoft.graph.security.detectionRule",
   "id": "6d4e0e1b-8b6a-4f3d-9c2a-1a0b3c4d5e16",
   "displayName": "Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created",
-  "description": "Detects creation or modification of Exchange Online inbox rules that forward email externally or hide messages in RSS or Deleted Items folders following credential phishing. ISM controls: ISM-0580, ISM-1405, ISM-1504. Advisories: acsc-2026-09-08-russian-state-phishing-zimbra.",
+  "description": "Detects creation or modification of Exchange Online inbox rules, and mailbox forwarding, typical of business email compromise after credential phishing. It always fires when mail is forwarded or redirected, or moved to the RSS, Conversation History or Deleted Items folders. It also scores one point for each of these traits and fires on two or more: deletes mail, moves it to a rarely used folder, marks it read, forwards it, has a meaningless name, or filters on payment and security words. Remove the rule, then check the user's sign-ins and revoke their sessions. ISM controls: ISM-0580, ISM-1405, ISM-1504. Advisories: acsc-2026-09-08-russian-state-phishing-zimbra.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "CloudAppEvents\n| where ActionType in (\"New-InboxRule\", \"Set-InboxRule\", \"Set-Mailbox\")\n| extend RuleData = tostring(RawEventData)\n| where RuleData has_any (\"ForwardTo\", \"ForwardAsAttachmentTo\", \"RedirectTo\", \"ForwardingSmtpAddress\", \"MarkAsRead\", \"MoveToFolder\")\n| where RuleData has_any (\"ForwardTo\", \"ForwardAsAttachmentTo\", \"RedirectTo\", \"ForwardingSmtpAddress\", \"RSS Feeds\", \"Deleted Items\", \"Conversation History\")\n| project Timestamp, AccountObjectId, AccountDisplayName, ActionType, IPAddress, CountryCode, RuleData, ReportId"
+    "queryText": "let HidingFolders = dynamic([\"RSS\", \"Conversation History\", \"Archive\", \"Junk\", \"Notes\", \"Deleted Items\", \"Sync Issues\"]);\nlet AlwaysAlertFolders = dynamic([\"RSS\", \"Conversation History\", \"Deleted Items\"]);\nlet Keywords = dynamic([\"invoice\", \"payment\", \"bank\", \"remittance\", \"payroll\", \"wire\", \"eft\", \"password\", \"phish\", \"hacked\", \"spam\", \"suspicious\", \"helpdesk\", \"mfa\", \"docusign\", \"security alert\"]);\nCloudAppEvents\n| where ActionType in (\"New-InboxRule\", \"Set-InboxRule\", \"Enable-InboxRule\", \"Set-Mailbox\")\n| where tostring(RawEventData.ResultStatus) !in~ (\"False\", \"Failed\")\n| mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Settings = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))\n| extend RuleName = tostring(Settings.Name), MoveTo = tostring(Settings.MoveToFolder),\n    ForwardTo = strcat_delim(\";\", tostring(Settings.ForwardTo), tostring(Settings.RedirectTo), tostring(Settings.ForwardAsAttachmentTo), tostring(Settings.ForwardingSmtpAddress), tostring(Settings.ForwardingAddress)),\n    Filters = strcat_delim(\";\", tostring(Settings.SubjectContainsWords), tostring(Settings.BodyContainsWords), tostring(Settings.SubjectOrBodyContainsWords), tostring(Settings.From))\n| extend Deletes = tostring(Settings.DeleteMessage) =~ \"True\", MarksRead = tostring(Settings.MarkAsRead) =~ \"True\",\n    Hides = MoveTo has_any (HidingFolders), Forwards = ForwardTo contains \"@\" or ForwardTo contains \"smtp\",\n    OddName = isnotempty(RuleName) and (RuleName matches regex @\"^[\\W_\\d]*$\" or strlen(RuleName) <= 2), KeywordFilter = Filters has_any (Keywords)\n| extend Score = toint(Deletes) + toint(MarksRead) + toint(Hides) + toint(Forwards) + toint(OddName) + toint(KeywordFilter)\n| where Forwards or MoveTo has_any (AlwaysAlertFolders) or Score >= 2\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, UserId = tostring(RawEventData.UserId), ActionType, IPAddress, CountryCode, RuleName, MoveTo, ForwardTo, Filters, Deletes, MarksRead, Score, Parameters = tostring(RawEventData.Parameters)"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -13,7 +13,7 @@
   "detectionAction": {
     "alertTemplate": {
       "title": "Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created",
-      "description": "Detects creation or modification of Exchange Online inbox rules that forward email externally or hide messages in RSS or Deleted Items folders following credential phishing. ISM controls: ISM-0580, ISM-1405, ISM-1504. Advisories: acsc-2026-09-08-russian-state-phishing-zimbra.",
+      "description": "Detects creation or modification of Exchange Online inbox rules, and mailbox forwarding, typical of business email compromise after credential phishing. It always fires when mail is forwarded or redirected, or moved to the RSS, Conversation History or Deleted Items folders. It also scores one point for each of these traits and fires on two or more: deletes mail, moves it to a rarely used folder, marks it read, forwards it, has a meaningless name, or filters on payment and security words. Remove the rule, then check the user's sign-ins and revoke their sessions. ISM controls: ISM-0580, ISM-1405, ISM-1504. Advisories: acsc-2026-09-08-russian-state-phishing-zimbra.",
       "severity": "high",
       "recommendedActions": "Review the mailbox rule parameters, check recent sign-ins for the user account, remove unauthorised forwarding rules, and revoke active refresh tokens (ISM controls: ISM-0580, ISM-1405, ISM-1504; Advisories: acsc-2026-09-08-russian-state-phishing-zimbra).",
       "tactics": [
@@ -35,6 +35,17 @@
               "technique": "T1566",
               "subTechniques": [
                 "T1566.002"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1564",
+              "subTechniques": [
+                "T1564.008"
               ]
             }
           ]

@@ -1,28 +1,76 @@
 rule: detections/rules/soc_m365_ediscovery_search.yaml
 table: CloudAppEvents
 positive_cases:
-  - name: Search started
-    rows:
-      - Timestamp: '2026-12-01T03:00:00Z'
-        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
-        AccountDisplayName: Jane Citizen
-        Application: Microsoft Exchange Online
-        IPAddress: 203.0.113.88
-        CountryCode: AU
-        ObjectName: ''
-        RawEventData: {}
-        ReportId: x-1
-        ActionType: SearchStarted
+- name: Search started
+  rows:
+  - Timestamp: '2026-12-01T03:00:00Z'
+    AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+    AccountDisplayName: Jane Citizen
+    Application: Microsoft 365
+    IPAddress: 203.0.113.88
+    CountryCode: AU
+    ObjectName: All mailboxes
+    RawEventData: &id001 {}
+    ReportId: x-1
+    ActionType: SearchStarted
+- name: Search export downloaded
+  rows:
+  - Timestamp: '2026-12-01T03:00:00Z'
+    AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+    AccountDisplayName: Jane Citizen
+    Application: Microsoft 365
+    IPAddress: 203.0.113.88
+    CountryCode: AU
+    ObjectName: All mailboxes_Export
+    RawEventData: *id001
+    ReportId: x-1
+    ActionType: SearchExportDownloaded
+- name: User added to the eDiscovery Manager role group
+  rows:
+  - Timestamp: '2026-12-01T03:00:00Z'
+    AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+    AccountDisplayName: Jane Citizen
+    Application: Microsoft Exchange Online
+    IPAddress: 203.0.113.88
+    CountryCode: AU
+    ObjectName: eDiscoveryManager
+    RawEventData:
+      ObjectId: eDiscoveryManager
+      Parameters:
+      - Name: Identity
+        Value: eDiscoveryManager
+      - Name: Member
+        Value: attacker@contoso.example
+    ReportId: x-1
+    ActionType: Add-RoleGroupMember
 negative_cases:
-  - name: File viewed
-    rows:
-      - Timestamp: '2026-12-01T03:00:00Z'
-        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
-        AccountDisplayName: Jane Citizen
-        Application: Microsoft Exchange Online
-        IPAddress: 203.0.113.88
-        CountryCode: AU
-        ObjectName: ''
-        RawEventData: {}
-        ReportId: x-1
-        ActionType: FileAccessed
+- name: File viewed
+  rows:
+  - Timestamp: '2026-12-01T03:00:00Z'
+    AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+    AccountDisplayName: Jane Citizen
+    Application: Microsoft SharePoint Online
+    IPAddress: 203.0.113.88
+    CountryCode: AU
+    ObjectName: ''
+    RawEventData: *id001
+    ReportId: x-1
+    ActionType: FileAccessed
+- name: User added to the Help Desk role group
+  rows:
+  - Timestamp: '2026-12-01T03:00:00Z'
+    AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+    AccountDisplayName: Jane Citizen
+    Application: Microsoft Exchange Online
+    IPAddress: 203.0.113.88
+    CountryCode: AU
+    ObjectName: HelpDesk
+    RawEventData:
+      ObjectId: HelpDesk
+      Parameters:
+      - Name: Identity
+        Value: HelpDesk
+      - Name: Member
+        Value: newstarter@contoso.example
+    ReportId: x-1
+    ActionType: Add-RoleGroupMember

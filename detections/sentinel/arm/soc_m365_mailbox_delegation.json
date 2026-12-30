@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Full Access or Send As Granted on a Mailbox",
-        "description": "Detects a user being given full access or send as rights on a mailbox. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "description": "Detects someone being given full access, send as, send on behalf, or owner or editor rights on a mailbox or mailbox folder, including send as granted through Add-ADPermission. Attackers grant a mailbox they control access to an executive or finance mailbox so they can keep reading it after a password reset. Treat executive mailboxes as high severity. Mailbox forwarding set with Set-Mailbox is covered by Suspicious Exchange Online Inbox Forwarding or Hiding Rule Created. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "Medium",
         "enabled": false,
-        "query": "CloudAppEvents\n| where ActionType in (\"Add-MailboxPermission\", \"Add-RecipientPermission\", \"Add-MailboxFolderPermission\")\n| extend Details = tostring(RawEventData)\n| where Details has_any (\"FullAccess\", \"SendAs\", \"Owner\", \"Editor\")\n| where Details !has \"NT AUTHORITY\"\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
+        "query": "let HighRights = dynamic([\"FullAccess\", \"SendAs\", \"Send-As\", \"Owner\", \"Editor\", \"PublishingEditor\"]);\nCloudAppEvents\n| where ActionType in (\"Add-MailboxPermission\", \"Add-RecipientPermission\", \"Add-MailboxFolderPermission\", \"Set-MailboxFolderPermission\", \"Add-ADPermission\", \"Set-Mailbox\")\n| where tostring(RawEventData.ResultStatus) !in~ (\"False\", \"Failed\")\n| mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Params = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))\n| extend TargetMailbox = coalesce(tostring(Params.Identity), ObjectName),\n    Grantee = coalesce(tostring(Params.User), tostring(Params.Trustee), tostring(Params.GrantSendOnBehalfTo)),\n    Rights = coalesce(tostring(Params.AccessRights), tostring(Params.ExtendedRights), iff(isnotempty(tostring(Params.GrantSendOnBehalfTo)), \"SendOnBehalf\", \"\"))\n| where (ActionType == \"Set-Mailbox\" and isnotempty(tostring(Params.GrantSendOnBehalfTo)))\n    or (ActionType != \"Set-Mailbox\" and Rights has_any (HighRights))\n| where Grantee !has \"NT AUTHORITY\"\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, TargetMailbox, Grantee, Rights, Details = tostring(RawEventData.Parameters)",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -30,10 +30,12 @@
         "suppressionEnabled": false,
         "tactics": [
           "Persistence",
-          "PrivilegeEscalation"
+          "PrivilegeEscalation",
+          "Collection"
         ],
         "techniques": [
-          "T1098"
+          "T1098",
+          "T1114"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -48,11 +50,18 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
-          "T1098.002"
+          "T1098.002",
+          "T1114.002"
         ],
+        "customDetails": {
+          "Operation": "ActionType",
+          "TargetMailbox": "TargetMailbox",
+          "Grantee": "Grantee",
+          "Rights": "Rights"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -69,6 +78,15 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "Mailbox",
+            "fieldMappings": [
+              {
+                "identifier": "MailboxPrimaryAddress",
+                "columnName": "TargetMailbox"
               }
             ]
           }

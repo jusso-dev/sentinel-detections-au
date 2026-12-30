@@ -1,0 +1,45 @@
+rule: detections/rules/soc_m365_intune_guardrail_removed.yaml
+table: IntuneAuditLogs
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+  - name: Compliance policy deleted
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        OperationName: Delete DeviceCompliancePolicy
+        Identity: intune.admin@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000c001
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"intune.admin@contoso.example"},"TargetDisplayNames":["Windows baseline compliance"]}'
+  - name: Multi Admin Approval policy changed
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        OperationName: Patch OperationApprovalPolicy
+        Identity: intune.admin@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000c002
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"intune.admin@contoso.example"},"TargetDisplayNames":["Wipe approval"]}'
+  - name: Intune role assignment created
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        OperationName: Create DeviceAndAppManagementRoleAssignment
+        Identity: intune.admin@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000c005
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"intune.admin@contoso.example"},"TargetDisplayNames":["Intune Administrator"]}'
+negative_cases:
+  - name: Compliance policy created
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        OperationName: Create DeviceCompliancePolicy
+        Identity: intune.admin@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000c003
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"intune.admin@contoso.example"},"TargetDisplayNames":["Windows baseline compliance"]}'
+  - name: Configuration profile assigned to a group
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        OperationName: Assign DeviceConfiguration
+        Identity: intune.admin@contoso.example
+        CorrelationId: 00000000-0000-0000-0000-00000000c004
+        ResultType: Success
+        Properties: '{"Actor":{"UPN":"intune.admin@contoso.example"},"TargetDisplayNames":["Windows security baseline"]}'
