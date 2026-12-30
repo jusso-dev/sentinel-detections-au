@@ -1,0 +1,54 @@
+id: 64a8897f-7cef-52d4-a43d-902086219f25
+name: 'AD CS: Requester-Supplied Subject Alternative Name or Certificate Template Change'
+description: 'Detects a certificate request that supplies its own subject alternative name in the request
+  attributes (the ESC6 setting), and any change to a certificate template or its permissions (ESC4 leading
+  to ESC1). Each lets a normal user obtain a certificate that authenticates as a domain administrator.
+  Needs Certification Services auditing on every certificate authority (certutil -setreg CA\AuditFilter
+  127, then restart the service) and the Audit Certification Services subcategory. A subject alternative
+  name embedded only in the certificate signing request does not appear in these attributes, so pair this
+  rule with First Certificate-Based Kerberos Logon for an Account. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT2H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+- CredentialAccess
+relevantTechniques:
+- T1649
+query: "SecurityEvent\n| where TimeGenerated > ago(75m)\n| where EventID in (4886, 4887, 4899, 4900)\n\
+  | extend RequestAttributes = coalesce(Attributes, extract(@'Name=\"Attributes\">([^<]*)<', 1, EventData)),\
+  \ RequestedBy = coalesce(Requester, extract(@'Name=\"Requester\">([^<]*)<', 1, EventData), SubjectUserName),\n\
+  \    Template = coalesce(TemplateInternalName, extract(@'Name=\"TemplateInternalName\">([^<]*)<', 1,\
+  \ EventData))\n| extend Finding = case(\n    EventID in (4886, 4887) and RequestAttributes has \"SAN\"\
+  , \"Request supplied its own subject alternative name\",\n    EventID == 4899, \"Certificate template\
+  \ changed\",\n    EventID == 4900, \"Certificate template permissions changed\",\n    \"\")\n| where\
+  \ isnotempty(Finding)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events\
+  \ = count(), Issued = countif(EventID == 4887), RequestAttributes = make_set(RequestAttributes, 10)\n\
+  \    by Finding, RequestedBy, Template, CertificateAuthority = Computer\n| extend AccountName = tostring(split(RequestedBy,\
+  \ \"\\\\\")[-1])\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: CertificateAuthority
+customDetails:
+  Finding: Finding
+  Template: Template
+  Issued: Issued
+  RequestedBy: RequestedBy
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

@@ -17,11 +17,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Exchange Mail Flow Rule Created or Changed",
-        "description": "Detects a new or changed Exchange mail flow rule. A malicious rule can copy mail out of the organisation or bypass filtering. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "displayName": "Exchange Mail Flow Rule, Connector or Forwarding Setting Changed",
+        "description": "Detects organisation-wide Exchange Online mail flow changes: mail flow (transport) rules, inbound and outbound connectors and journal rules being created, changed or enabled, and remote domain or outbound spam policy changes that turn on automatic forwarding. A malicious rule or connector can copy all mail out of the organisation, route it through an attacker's server, or bypass filtering. HighRisk is true when the change copies, redirects or deletes mail, sets the spam confidence level, or allows automatic forwarding. Changes to protection policies, the Tenant Allow List and audit settings are covered by their own rules. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": false,
-        "query": "CloudAppEvents\n| where ActionType in (\"New-TransportRule\", \"Set-TransportRule\", \"Enable-TransportRule\", \"New-InboundConnector\", \"New-OutboundConnector\")\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details",
+        "query": "let ForwardingPolicyOps = dynamic([\"New-RemoteDomain\", \"Set-RemoteDomain\", \"New-HostedOutboundSpamFilterPolicy\", \"Set-HostedOutboundSpamFilterPolicy\"]);\nlet RiskyParameters = dynamic([\"RedirectMessageTo\", \"BlindCopyTo\", \"CopyTo\", \"AddToRecipients\", \"AddManagerAsRecipientType\", \"SetSCL\", \"DeleteMessage\", \"TreatMessagesAsInternal\", \"SmartHosts\", \"RouteAllMessagesViaOnPremises\"]);\nCloudAppEvents\n| where ActionType in (\"New-TransportRule\", \"Set-TransportRule\", \"Enable-TransportRule\", \"New-InboundConnector\", \"Set-InboundConnector\", \"New-OutboundConnector\", \"Set-OutboundConnector\", \"New-JournalRule\", \"Set-JournalRule\", \"Enable-JournalRule\")\n    or ActionType in (ForwardingPolicyOps)\n| where tostring(RawEventData.ResultStatus) !in~ (\"False\", \"Failed\")\n| mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Params = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))\n| extend AllowsAutoForward = tostring(Params.AutoForwardEnabled) =~ \"True\" or tostring(Params.AutoForwardingMode) =~ \"On\"\n| where ActionType !in (ForwardingPolicyOps) or AllowsAutoForward\n| extend Details = tostring(Params)\n| extend HighRisk = AllowsAutoForward or Details has_any (RiskyParameters)\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, HighRisk, Details",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -49,12 +49,17 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1114.003",
           "T1564.008"
         ],
+        "customDetails": {
+          "Operation": "ActionType",
+          "RuleOrConnector": "ObjectName",
+          "HighRisk": "HighRisk"
+        },
         "entityMappings": [
           {
             "entityType": "Account",

@@ -1,0 +1,63 @@
+id: ef37bd84-3d5c-5109-a632-074e5d643993
+name: AdminSDHolder or Domain Root Permissions Changed
+description: 'Detects a permission (nTSecurityDescriptor) change on the AdminSDHolder object, whose permissions
+  are copied to every protected account and group about once an hour, or on the domain root, where DCSync
+  replication rights are granted. GrantsReplication is true when the new descriptor contains the DS-Replication-Get-Changes-All
+  right. Needs the Audit Directory Service Changes subcategory and the default auditing entries on these
+  objects. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT2H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+- DefenseEvasion
+relevantTechniques:
+- T1222
+- T1222.001
+- T1098
+query: 'SecurityEvent
+
+  | where TimeGenerated > ago(75m)
+
+  | where EventID == 5136
+
+  | where EventData has "nTSecurityDescriptor" and EventData has "%%14674"  // value added
+
+  | extend TargetDN = extract(@''Name="ObjectDN">([^<]*)<'', 1, EventData), TargetClass = extract(@''Name="ObjectClass">([^<]*)<'',
+  1, EventData), NewDescriptor = extract(@''Name="AttributeValue">([^<]*)<'', 1, EventData)
+
+  | where TargetDN startswith "CN=AdminSDHolder," or TargetClass =~ "domainDNS"
+
+  | extend GrantsReplication = NewDescriptor has "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2"
+
+  | project TimeGenerated, SubjectUserName, SubjectDomainName, SubjectLogonId, TargetDN, GrantsReplication,
+  NewDescriptor = substring(NewDescriptor, 0, 2000), DomainController = Computer
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: SubjectUserName
+  - identifier: NTDomain
+    columnName: SubjectDomainName
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DomainController
+customDetails:
+  TargetDN: TargetDN
+  GrantsReplication: GrantsReplication
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

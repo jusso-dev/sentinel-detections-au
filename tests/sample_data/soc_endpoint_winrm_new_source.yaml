@@ -1,0 +1,41 @@
+rule: detections/rules/soc_endpoint_winrm_new_source.yaml
+table: DeviceNetworkEvents
+now: '2026-12-15T03:30:00Z'
+positive_cases:
+  - name: Workstation reaches four servers over WinRM for the first time
+    rows:
+      - _repeat: 4
+        TimeGenerated: '2026-12-15T03:1{i}:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.contoso.example
+        ActionType: ConnectionSuccess
+        RemoteIP: 192.0.2.1{i}
+        RemotePort: 5985
+        RemoteUrl: ''
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: powershell.exe
+        InitiatingProcessCommandLine: powershell Invoke-Command -ComputerName srv0{i}
+negative_cases:
+  - name: Management server that uses WinRM every day
+    rows:
+      - TimeGenerated: '2026-12-08T03:10:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000a9
+        DeviceName: mgmt-au-01.contoso.example
+        ActionType: ConnectionSuccess
+        RemoteIP: 192.0.2.10
+        RemotePort: 5985
+        RemoteUrl: ''
+        InitiatingProcessAccountName: svc-automation
+        InitiatingProcessFileName: powershell.exe
+        InitiatingProcessCommandLine: powershell.exe
+      - _repeat: 4
+        TimeGenerated: '2026-12-15T03:1{i}:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000a9
+        DeviceName: mgmt-au-01.contoso.example
+        ActionType: ConnectionSuccess
+        RemoteIP: 192.0.2.1{i}
+        RemotePort: 5985
+        RemoteUrl: ''
+        InitiatingProcessAccountName: svc-automation
+        InitiatingProcessFileName: powershell.exe
+        InitiatingProcessCommandLine: powershell.exe

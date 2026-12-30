@@ -1,0 +1,63 @@
+id: 30240bbb-1fd4-59c4-bf03-d1468d476556
+name: AD FS Token Signing Key Container Read by a New Account
+description: >-
+  Detects an account reading the attribute where AD FS keeps its distributed key manager (DKM)
+  key, the thumbnailPhoto attribute of the contact object under the AD FS container, for the
+  first time in 14 days. With that key an attacker can decrypt the token signing certificate and
+  forge SAML tokens for any user, including in Microsoft 365 (Golden SAML). The AD FS service
+  account is absorbed by the baseline. Only useful if the organisation runs AD FS. Needs the Audit
+  Directory Service Access subcategory and a read auditing entry (SACL) on the AD FS DKM
+  container.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1552
+  - T1552.004
+  - T1606
+  - T1606.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+      - identifier: NTDomain
+        column_name: SubjectDomainName
+custom_details:
+  Reads: Reads
+  FirstObject: FirstObject
+event_grouping: AlertPerResult
+query: |
+  SecurityEvent
+  | where TimeGenerated > ago(14d)
+  | where EventID == 4662 and ObjectServer =~ "DS"
+  | where Properties has "8d3bca50-1d7e-11d0-a081-00aa006c33ed"  // thumbnailPhoto, where AD FS keeps the DKM key
+  | summarize FirstSeen = min(TimeGenerated), Reads = count(), Objects = make_set(ObjectName, 10), DomainControllers = make_set(Computer, 10)
+      by SubjectUserName, SubjectDomainName
+  | where FirstSeen > ago(75m)
+  | extend FirstObject = tostring(Objects[0])
+false_positives:
+  - A new AD FS service account or farm server, and directory backup or migration tools that read every attribute.
+references:
+  - https://learn.microsoft.com/en-us/windows-server/identity/ad-fs/deployment/best-practices-securing-ad-fs
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4662
+  - https://attack.mitre.org/techniques/T1606/002/

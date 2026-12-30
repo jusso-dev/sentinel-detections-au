@@ -1,0 +1,51 @@
+rule: detections/rules/soc_endpoint_vulnerable_driver.yaml
+positive_cases:
+  - name: Zemana driver loaded from the drivers folder
+    tables:
+      DeviceEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 6001
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: DriverLoad
+          FileName: zam64.sys
+          FolderPath: C:\Windows\System32\drivers\zam64.sys
+          SHA256: 0000000000000000000000000000000000000000000000000000000000000001
+          InitiatingProcessAccountName: system
+      DeviceRegistryEvents: []
+  - name: Driver service registered from a public folder
+    tables:
+      DeviceEvents: []
+      DeviceRegistryEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 6002
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: RegistryValueSet
+          RegistryKey: HKEY_LOCAL_MACHINE\SYSTEM\ControlSet001\Services\kd
+          RegistryValueName: ImagePath
+          RegistryValueData: \??\C:\Users\Public\kd.sys
+          InitiatingProcessAccountName: jcitizen
+negative_cases:
+  - name: Ordinary driver loaded and Defender driver registered
+    tables:
+      DeviceEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 6003
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: DriverLoad
+          FileName: e1d68x64.sys
+          FolderPath: C:\Windows\System32\drivers\e1d68x64.sys
+          SHA256: 0000000000000000000000000000000000000000000000000000000000000002
+          InitiatingProcessAccountName: system
+      DeviceRegistryEvents:
+        - Timestamp: '2026-12-01T03:00:00Z'
+          ReportId: 6004
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: RegistryValueSet
+          RegistryKey: HKEY_LOCAL_MACHINE\SYSTEM\ControlSet001\Services\WdBoot
+          RegistryValueName: ImagePath
+          RegistryValueData: \??\C:\ProgramData\Microsoft\Windows Defender\Definition Updates\{00000000-0000-0000-0000-000000000000}\WdBoot.sys
+          InitiatingProcessAccountName: system

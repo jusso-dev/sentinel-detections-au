@@ -1,0 +1,70 @@
+id: b345fabf-7edd-5dad-8dad-743636334519
+name: First Teams Chat Activity Involving a Guest Account
+description: >-
+  Detects Microsoft Teams chat activity, including links and files, by or with a guest (#ext#)
+  account when the acting account has not been active in Teams chats in the previous 14 days.
+  Attackers who pose as IT support or a supplier start with a first chat, often followed by a link
+  or file. External Teams Message Posing as the Help Desk covers federated senders seen in
+  MessageEvents; this rule uses the Office 365 audit log so it also works without Defender for
+  Office 365. Review the chat with the internal participant before they act on it.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1566.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - OfficeActivity
+required_data_connectors:
+  - connector_id: Office365
+    data_types:
+      - OfficeActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: ExternalSender
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIP
+custom_details:
+  ChatName: ChatName
+  Chats: Chats
+  Events: Events
+  Operations: OperationList
+event_grouping: AlertPerResult
+query: |
+  let KnownActors = OfficeActivity
+  | where TimeGenerated between (ago(14d) .. ago(1h))
+  | where OfficeWorkload =~ "MicrosoftTeams" and Operation in~ ("ChatCreated", "MessageSent")
+  | where CommunicationType has_any ("OneOnOne", "GroupChat")
+  | distinct UserId;
+  OfficeActivity
+  | where TimeGenerated > ago(1h)
+  | where OfficeWorkload =~ "MicrosoftTeams"
+  | where Operation in~ ("ChatCreated", "MessageSent", "MessageCreatedHasLink", "MessageCreatedHasFile", "MemberAdded")
+  | where UserId contains "#ext#" or tostring(Members) contains "#ext#"
+  | where UserId !in (KnownActors)
+  | summarize Events = count(), Chats = dcount(ChatThreadId), Operations = make_set(Operation, 10), MemberList = make_set(tostring(Members), 5), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated)
+      by ExternalSender = UserId, ChatName
+  | extend PrimaryIP = tostring(IPs[0]), OperationList = strcat_array(Operations, ", ")
+  | project TimeGenerated = LastSeen, ExternalSender, ChatName, Chats, Events, OperationList, MemberList, PrimaryIP, IPs
+false_positives:
+  - New guests from partner organisations starting a project chat.
+references:
+  - https://learn.microsoft.com/en-us/purview/audit-teams-audit-log-events
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/officeactivity
+  - https://attack.mitre.org/techniques/T1566/003/

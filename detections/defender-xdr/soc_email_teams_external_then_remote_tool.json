@@ -1,0 +1,57 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "a43be702-e183-587f-994a-c6a93ab72052",
+  "displayName": "External Teams Contact Followed by a Remote Access Tool",
+  "description": "Detects a user receiving a Microsoft Teams message in an external thread and then starting Quick Assist or another remote access tool on their device within an hour. This is the fake help desk pattern: the attacker messages as IT support and talks the user into giving them remote control, and data can be lost within minutes. External Teams Message Posing as the Help Desk alerts on the message alone; this rule fires when the user has acted on it. Call the user and isolate the device. Add your real external support providers to ApprovedSenderDomains. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "let ApprovedSenderDomains = dynamic([]);  // your real external support providers\nlet RemoteTools = dynamic([\"quickassist.exe\", \"anydesk.exe\", \"teamviewer.exe\", \"rustdesk.exe\", \"screenconnect.windowsclient.exe\", \"ultraviewer_desktop.exe\", \"supremo.exe\"]);\nlet Contacts = MessageEvents\n| where Timestamp > ago(3h)\n| where IsExternalThread == true\n| extend SenderDomain = tolower(tostring(split(SenderEmailAddress, \"@\")[1]))\n| where SenderDomain !in (ApprovedSenderDomains)\n| mv-expand Recipient = RecipientDetails\n| extend RecipientId = tostring(Recipient.RecipientObjectId)\n| where isnotempty(RecipientId) and RecipientId != SenderObjectId\n| project MessageTime = Timestamp, RecipientId, SenderEmailAddress, SenderDisplayName, SenderDomain, ThreadId;\nDeviceProcessEvents\n| where Timestamp > ago(75m)\n| where FileName in~ (RemoteTools) and isnotempty(AccountObjectId)\n| project ToolTime = Timestamp, ReportId, DeviceId, DeviceName, AccountName, AccountUpn, RecipientId = AccountObjectId, RemoteTool = FileName\n| join kind=inner Contacts on RecipientId\n| where ToolTime between (MessageTime .. (MessageTime + 1h))\n| summarize MessageTime = min(MessageTime), Messages = count(), SenderNames = make_set(SenderDisplayName, 5), arg_min(ToolTime, ReportId)\n    by DeviceId, DeviceName, AccountUpn, AccountName, AccountObjectId = RecipientId, RemoteTool, SenderEmailAddress, SenderDomain, ThreadId\n| project Timestamp = ToolTime, ToolTime, ReportId, DeviceId, DeviceName, AccountUpn, AccountName, AccountObjectId, RemoteTool, SenderEmailAddress, SenderDomain, SenderNames, ThreadId, MessageTime, Messages"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "External Teams Contact Followed by a Remote Access Tool",
+      "description": "Detects a user receiving a Microsoft Teams message in an external thread and then starting Quick Assist or another remote access tool on their device within an hour. This is the fake help desk pattern: the attacker messages as IT support and talks the user into giving them remote control, and data can be lost within minutes. External Teams Message Posing as the Help Desk alerts on the message alone; this rule fires when the user has acted on it. Call the user and isolate the device. Add your real external support providers to ApprovedSenderDomains. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+      "severity": "high",
+      "recommendedActions": "Call the user, isolate the device, end the remote session, and block the external sender domain in Teams (ISM controls: ISM-0580, ISM-1405, ISM-1228).",
+      "tactics": [
+        {
+          "tactic": "InitialAccess",
+          "techniques": [
+            {
+              "technique": "T1566",
+              "subTechniques": [
+                "T1566.003"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "CommandAndControl",
+          "techniques": [
+            {
+              "technique": "T1219"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "aadUserIdColumn": "AccountObjectId",
+            "upnColumn": "AccountUpn",
+            "nameColumn": "AccountName"
+          }
+        ]
+      }
+    }
+  }
+}

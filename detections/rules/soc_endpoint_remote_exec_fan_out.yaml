@@ -1,0 +1,83 @@
+id: 6726c8fa-dae4-5eed-91ae-d54c5399e008
+name: One Account Running Remote Commands on Many Devices
+description: >-
+  Detects one account starting shells or script hosts on five or more devices within the query
+  window through a PsExec-style service, WMI, WinRM or an Impacket-style command that writes its
+  output to a local administrative share. Ransomware operators push their payload this way before
+  encryption. PsExec or Similar Remote Service Execution and Remote PowerShell or WinRM Started a
+  Shell alert on single events; this rule alerts on the spread. Add software deployment and
+  monitoring accounts to ApprovedAccounts.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - LateralMovement
+  - Execution
+techniques:
+  - T1021
+  - T1021.002
+  - T1021.006
+  - T1047
+  - T1569
+  - T1569.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+custom_details:
+  Devices: Devices
+  Methods: Methods
+  SampleDevices: SampleDevices
+defender_xdr:
+  recommended_actions: Disable the account, reset its password, and check each listed device for
+    the commands it ran.
+query: |
+  let ApprovedAccounts = dynamic([]);  // software deployment and monitoring accounts
+  let Shells = dynamic(["cmd.exe", "powershell.exe", "pwsh.exe", "rundll32.exe", "regsvr32.exe", "mshta.exe", "wscript.exe", "cscript.exe", "msiexec.exe"]);
+  DeviceProcessEvents
+  | where FileName in~ (Shells)
+  | where AccountName !in~ ("system", "local service", "network service") and AccountName !in~ (ApprovedAccounts)
+  | extend Method = case(
+      InitiatingProcessFileName in~ ("psexesvc.exe", "paexec.exe", "remcomsvc.exe", "csexecsvc.exe"), "PsExec-style service",
+      InitiatingProcessFileName =~ "wmiprvse.exe", "WMI",
+      InitiatingProcessFileName in~ ("wsmprovhost.exe", "winrshost.exe"), "WinRM",
+      ProcessCommandLine has @"\\127.0.0.1\" and ProcessCommandLine has_any ("ADMIN$", "C$"), "Impacket-style output redirect",
+      "")
+  | where isnotempty(Method)
+  | summarize arg_max(Timestamp, ReportId, DeviceId, DeviceName), StartTime = min(Timestamp), Devices = dcount(DeviceId), DeviceNames = make_set(DeviceName, 50),
+      Methods = strcat_array(make_set(Method, 5), "; "), Commands = make_set(ProcessCommandLine, 20)
+      by AccountName, AccountDomain
+  | where Devices >= 5
+  | extend SampleDevices = strcat_array(array_slice(DeviceNames, 0, 9), ", ")
+  | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, AccountDomain, StartTime, Devices, Methods, SampleDevices, Commands
+false_positives:
+  - Software deployment, monitoring and vulnerability management accounts that run commands on many devices.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1021/002/
+  - https://attack.mitre.org/techniques/T1047/

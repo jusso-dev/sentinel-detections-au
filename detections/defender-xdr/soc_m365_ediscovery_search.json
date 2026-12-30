@@ -1,19 +1,19 @@
 {
   "@odata.type": "#microsoft.graph.security.detectionRule",
   "id": "d813fe5b-fcb6-569b-a3a5-15caf5a3b00f",
-  "displayName": "eDiscovery Search Started or Exported",
-  "description": "Detects an eDiscovery or content search being started or exported. It can read every mailbox and site. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+  "displayName": "eDiscovery Search, Case or Export Activity",
+  "description": "Detects eDiscovery and content search activity in Microsoft Purview: searches created or started, results previewed, exported or downloaded, cases created, members added to a case or to an eDiscovery role group, and compliance security filters created. An attacker with a compliance role can search every mailbox and site and export the results. Export is true for exports, downloads and search actions, which deserve the fastest review. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
   "status": "disabled",
   "queryCondition": {
-    "queryText": "CloudAppEvents\n| where ActionType in (\"SearchCreated\", \"SearchStarted\", \"SearchExported\", \"SearchExportDownloaded\", \"New-ComplianceSearch\", \"Start-ComplianceSearch\", \"New-ComplianceSearchAction\")\n| extend Details = tostring(RawEventData)\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details"
+    "queryText": "CloudAppEvents\n| where ActionType in (\"SearchCreated\", \"SearchStarted\", \"SearchExported\", \"SearchExportDownloaded\", \"ViewedSearchExported\", \"SearchPreviewed\", \"PreviewItemDownloaded\", \"CaseAdded\", \"CaseMemberAdded\", \"New-ComplianceSearch\", \"Start-ComplianceSearch\", \"New-ComplianceSearchAction\", \"Add-ComplianceCaseMember\", \"New-ComplianceSecurityFilter\")\n    or (ActionType == \"Add-RoleGroupMember\" and tostring(RawEventData) contains \"eDiscovery\")\n| extend Details = tostring(RawEventData)\n| extend Export = ActionType contains \"Export\" or ActionType contains \"Download\" or ActionType == \"New-ComplianceSearchAction\"\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Export, Details"
   },
   "schedule": {
     "frequency": "PT1H"
   },
   "detectionAction": {
     "alertTemplate": {
-      "title": "eDiscovery Search Started or Exported",
-      "description": "Detects an eDiscovery or content search being started or exported. It can read every mailbox and site. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+      "title": "eDiscovery Search, Case or Export Activity",
+      "description": "Detects eDiscovery and content search activity in Microsoft Purview: searches created or started, results previewed, exported or downloaded, cases created, members added to a case or to an eDiscovery role group, and compliance security filters created. An attacker with a compliance role can search every mailbox and site and export the results. Export is true for exports, downloads and search actions, which deserve the fastest review. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
       "severity": "medium",
       "recommendedActions": "Confirm the case with the legal or records team. If it is unknown, remove the role and review the search results (ISM controls: ISM-0580, ISM-1405, ISM-1228).",
       "tactics": [
@@ -28,6 +28,9 @@
             },
             {
               "technique": "T1213"
+            },
+            {
+              "technique": "T1119"
             }
           ]
         }

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/88b0df7f-443b-5882-99ac-760d62007b63')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/88b0df7f-443b-5882-99ac-760d62007b63')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Quick Assist or Remote Support Session Followed by Reconnaissance",
+        "description": "Detects three or more different discovery commands, such as whoami, nltest, net, systeminfo or AdFind, within about 30 minutes of Quick Assist or another remote support tool starting on the same device. This is the hands-on step of the fake IT support campaigns where attackers call or message staff through Microsoft Teams and ask them to start a remote session, as described by Microsoft. Real support staff can trigger it, so confirm the session with the user by phone, not by chat. Related rules: Remote Access Tool Running and Remote Access Tool Never Seen in the Organisation Before. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let RemoteTools = dynamic([\"quickassist.exe\", \"anydesk.exe\", \"teamviewer.exe\", \"rustdesk.exe\", \"screenconnect.windowsclient.exe\", \"ultraviewer_desktop.exe\", \"supremo.exe\"]);\nlet ReconTools = dynamic([\"whoami.exe\", \"systeminfo.exe\", \"nltest.exe\", \"net.exe\", \"ipconfig.exe\", \"arp.exe\", \"route.exe\", \"quser.exe\", \"tasklist.exe\", \"nslookup.exe\", \"netstat.exe\", \"klist.exe\", \"cmdkey.exe\", \"dsquery.exe\", \"adfind.exe\", \"hostname.exe\"]);\nlet Sessions = DeviceProcessEvents\n    | where TimeGenerated > ago(2h)\n    | where FileName in~ (RemoteTools)\n    | distinct DeviceId, RemoteTool = tolower(FileName), SessionStart = bin(TimeGenerated, 10m);\nDeviceProcessEvents\n| where TimeGenerated > ago(2h)\n| where FileName in~ (ReconTools)\n| project ReconTime = TimeGenerated, DeviceId, DeviceName, AccountName, AccountUpn, ReconTool = tolower(FileName), ProcessCommandLine\n| join kind=inner Sessions on DeviceId\n| where ReconTime between (SessionStart .. (SessionStart + 40m))\n| summarize SessionStart = min(SessionStart), LastRecon = max(ReconTime), ReconTools = dcount(ReconTool), Commands = make_set(ProcessCommandLine, 30)\n    by DeviceId, DeviceName, AccountName, AccountUpn, RemoteTool\n| where ReconTools >= 3 and LastRecon > ago(75m)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "CommandAndControl",
+          "Discovery"
+        ],
+        "techniques": [
+          "T1566",
+          "T1219",
+          "T1082",
+          "T1033"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1566.004"
+        ],
+        "customDetails": {
+          "RemoteTool": "RemoteTool",
+          "ReconTools": "ReconTools",
+          "AccountUpn": "AccountUpn"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "FullName",
+                "columnName": "AccountUpn"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

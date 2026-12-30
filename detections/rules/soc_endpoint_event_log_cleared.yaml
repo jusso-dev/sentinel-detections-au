@@ -1,8 +1,13 @@
 id: 31ddb14b-66be-50f8-aaaa-32ada3ce5f88
 name: Windows Event Log Cleared or Disabled by Command
-description: Detects commands that clear or disable Windows event logs.
+description: >-
+  Detects commands that clear or disable Windows event logs with wevtutil, the PowerShell event
+  log cmdlets, or the .NET EventLogSession ClearLog method. USN change journal and PowerShell
+  history deletion are covered by USN Change Journal or PowerShell History Deleted to Hide
+  Activity, and Security log clearing seen in Windows Security events by Windows Security Log
+  Cleared or Audit Policy Subcategory Disabled.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
@@ -50,7 +55,7 @@ defender_xdr:
 query: |
   DeviceProcessEvents
   | where (FileName =~ "wevtutil.exe" and ProcessCommandLine has_any ("cl", "clear-log", "/e:false", "/enabled:false"))
-      or ProcessCommandLine has_any ("Clear-EventLog", "Remove-EventLog", "Limit-EventLog")
+      or ProcessCommandLine has_any ("Clear-EventLog", "Remove-EventLog", "Limit-EventLog", "ClearLog")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
 false_positives:
   - Image preparation scripts.

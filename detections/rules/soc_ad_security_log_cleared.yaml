@@ -1,0 +1,62 @@
+id: 73d021ff-c934-5377-9e0b-93cb5db82b00
+name: Windows Security Log Cleared or Audit Policy Subcategory Disabled
+description: >-
+  Detects the Windows Security log being cleared (event 1102) and success or failure auditing
+  being removed from an audit policy subcategory (event 4719) on any server that sends Security
+  events, including domain controllers, AD CS and AD FS servers. Either one blinds the other
+  Active Directory rules. The rule Windows Event Log Cleared or Disabled by Command covers the
+  same intent through Defender for Endpoint process events.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT15M
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685
+  - T1685.001
+  - T1685.005
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: Actor
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+custom_details:
+  Finding: Finding
+  Events: Events
+event_grouping: AlertPerResult
+query: |
+  SecurityEvent
+  | where TimeGenerated > ago(25m)
+  | where (EventID == 1102 and EventSourceName =~ "Microsoft-Windows-Eventlog")
+      or (EventID == 4719 and coalesce(AuditPolicyChanges, EventData) has_any ("8448", "8450"))  // %%8448 success removed, %%8450 failure removed
+  | extend Actor = coalesce(SubjectUserName, extract(@'Name="SubjectUserName">([^<]*)<', 1, EventData), extract(@"<SubjectUserName>([^<]*)<", 1, EventData), Account)
+  | extend Finding = iff(EventID == 1102, "Security log cleared", "Audit policy subcategory disabled")
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Subcategories = make_set(SubcategoryGuid, 20)
+      by Computer, Actor, Finding
+false_positives:
+  - Planned audit policy changes through Group Policy, and lab or image build servers.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-1102
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4719
+  - https://attack.mitre.org/techniques/T1685/005/

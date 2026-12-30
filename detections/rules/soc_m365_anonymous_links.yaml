@@ -1,8 +1,14 @@
 id: 104ad16b-8b2d-50a1-957d-1708b02c0665
-name: Many Anonymous Sharing Links Created
-description: Detects one account creating ten or more sharing links that work without signing in.
+name: Burst of Anonymous Links or External Sharing in SharePoint or OneDrive
+description: >-
+  Detects one account sharing an unusual amount of SharePoint or OneDrive content in the window:
+  anonymous (Anyone) links to ten or more different files, twenty or more shares with guests or
+  external users, or sharing of fifty or more different files of any kind. Attackers use sharing
+  links to take data out without downloading it from a corporate device. Contact the user and
+  remove the links if they do not recognise the activity. Tune the thresholds for teams that
+  publish files externally.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: experimental
 targets:
@@ -34,17 +40,28 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: IPAddress
+custom_details:
+  AnonymousFiles: AnonymousFiles
+  ExternalShares: ExternalShares
+  Files: Files
+  Shares: Shares
+event_grouping: AlertPerResult
 defender_xdr:
   recommended_actions: Contact the user, review where the activity came from, and revoke sessions
     if they do not recognise it. Preserve the audit log for a data breach assessment.
 query: |
   CloudAppEvents
-  | where ActionType in ("AnonymousLinkCreated")
-  | summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(Timestamp, ReportId, IPAddress, CountryCode) by AccountObjectId, AccountDisplayName
-  | where Items >= 10
-  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items, Samples
+  | where ActionType in ("AnonymousLinkCreated", "AnonymousLinkUpdated", "SharingInvitationCreated", "AddedToSecureLink", "SecureLinkCreated", "SharingSet", "CompanyLinkCreated")
+  | extend TargetType = tostring(RawEventData.TargetUserOrGroupType), SharedWith = coalesce(tostring(RawEventData.TargetUserOrGroupName), tostring(RawEventData.UserSharedWith))
+  | extend Anonymous = ActionType startswith "Anonymous", External = ActionType startswith "Anonymous" or TargetType in~ ("Guest", "Partner") or SharedWith contains "#ext#"
+  | summarize Shares = count(), ExternalShares = countif(External), AnonymousFiles = dcountif(ObjectName, Anonymous), Files = dcount(ObjectName), Samples = make_set(ObjectName, 20), Recipients = make_set(SharedWith, 15), arg_max(Timestamp, ReportId, IPAddress, CountryCode)
+      by AccountObjectId, AccountDisplayName
+  | where AnonymousFiles >= 10 or ExternalShares >= 20 or Files >= 50
+  | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, AnonymousFiles, ExternalShares, Files, Shares, Samples, Recipients
 false_positives:
   - Communications teams publishing files.
+  - Project teams sharing a library with a partner organisation.
 references:
   - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table
+  - https://learn.microsoft.com/en-us/purview/audit-log-sharing
   - https://attack.mitre.org/techniques/T1567/

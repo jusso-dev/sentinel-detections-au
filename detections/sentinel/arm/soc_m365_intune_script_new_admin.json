@@ -1,0 +1,76 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/92046137-4b99-5e4f-913b-322d1aaed445')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/92046137-4b99-5e4f-913b-322d1aaed445')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Intune Script, Remediation or App Pushed by an Identity New to It",
+        "description": "Detects an Intune platform script, remediation script or application being created, changed or assigned by an identity that has not done so in the previous 14 days. Intune runs these as SYSTEM on every assigned device, so a stolen administrator account becomes code execution across the fleet. Confirm the change with the administrator, review the script content and its assignments, and pause the assignment if it is not expected. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Changes = IntuneAuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName matches regex @\"(?i)(DeviceManagementScript|DeviceHealthScript|DeviceShellScript|DeviceCustomAttributeShellScript|MobileApp|Win32LobApp)\"\n| where OperationName matches regex @\"(?i)\\b(create|patch|assign|update)\"\n| extend Details = todynamic(Properties)\n| extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity), Target = tostring(Details.TargetDisplayNames);\nlet KnownActors = Changes | where TimeGenerated < ago(75m) | distinct Actor;\nChanges\n| where TimeGenerated > ago(75m) and Actor !in (KnownActors)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Changes = count(), Operations = make_set(OperationName, 10), Targets = make_set(Target, 20)\n    by Actor",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "LateralMovement"
+        ],
+        "techniques": [
+          "T1072",
+          "T1059"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1059.001"
+        ],
+        "customDetails": {
+          "Changes": "Changes",
+          "StartTime": "StartTime",
+          "EndTime": "EndTime"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

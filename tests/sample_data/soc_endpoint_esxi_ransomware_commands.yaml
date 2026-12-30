@@ -1,0 +1,29 @@
+rule: detections/rules/soc_endpoint_esxi_ransomware_commands.yaml
+table: Syslog
+now: '2026-12-01T03:20:00Z'
+positive_cases:
+  - name: Virtual machines killed and unsigned binaries allowed
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        HostName: esx01
+        Computer: esx01.contoso.example
+        HostIP: 192.0.2.30
+        SyslogMessage: 'shell[2100123]: [root]: esxcli vm process kill --type=force --world-id=1052233'
+      - TimeGenerated: '2026-12-01T03:06:00Z'
+        HostName: esx01
+        Computer: esx01.contoso.example
+        HostIP: 192.0.2.30
+        SyslogMessage: 'shell[2100123]: [root]: esxcli system settings kernel set -s execInstalledOnly -v FALSE'
+negative_cases:
+  - name: Administrator lists virtual machines
+    rows:
+      - TimeGenerated: '2026-12-01T03:05:00Z'
+        HostName: esx01
+        Computer: esx01.contoso.example
+        HostIP: 192.0.2.30
+        SyslogMessage: 'shell[2100123]: [root]: esxcli vm process list'
+      - TimeGenerated: '2026-12-01T03:06:00Z'
+        HostName: esx01
+        Computer: esx01.contoso.example
+        HostIP: 192.0.2.30
+        SyslogMessage: 'shell[2100123]: [root]: vim-cmd vmsvc/getallvms'

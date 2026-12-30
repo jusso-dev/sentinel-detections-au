@@ -1,0 +1,37 @@
+rule: detections/rules/soc_endpoint_mass_service_stop.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: Twelve services stopped in two minutes
+    rows:
+      - _repeat: 12
+        Timestamp: '2026-12-01T03:01:00Z'
+        ReportId: 70{i}
+        DeviceId: 00000000-0000-0000-0000-0000000000a2
+        DeviceName: srv-au-01.contoso.example
+        AccountName: jcitizen
+        FileName: net.exe
+        InitiatingProcessFileName: cmd.exe
+        ProcessCommandLine: net stop svc{i} /y
+negative_cases:
+  - name: Three services stopped during patching
+    rows:
+      - _repeat: 3
+        Timestamp: '2026-12-01T03:01:00Z'
+        ReportId: 70{i}
+        DeviceId: 00000000-0000-0000-0000-0000000000a2
+        DeviceName: srv-au-01.contoso.example
+        AccountName: svc-patch
+        FileName: sc.exe
+        InitiatingProcessFileName: cmd.exe
+        ProcessCommandLine: sc stop svc{i}
+  - name: Twelve services queried
+    rows:
+      - _repeat: 12
+        Timestamp: '2026-12-01T03:01:00Z'
+        ReportId: 70{i}
+        DeviceId: 00000000-0000-0000-0000-0000000000a2
+        DeviceName: srv-au-01.contoso.example
+        AccountName: jcitizen
+        FileName: sc.exe
+        InitiatingProcessFileName: cmd.exe
+        ProcessCommandLine: sc query svc{i}

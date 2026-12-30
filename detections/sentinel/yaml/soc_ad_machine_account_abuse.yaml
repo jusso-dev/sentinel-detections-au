@@ -1,0 +1,55 @@
+id: 3505f5e7-afdb-522f-bb9d-0440b78aaf08
+name: Computer Account Created by an Unusual User or Renamed Without a Trailing Dollar Sign
+description: 'Detects a computer account created by a user who has not created one in the previous 14
+  days, which is how attackers abuse the machine account quota as the first step of delegation attacks,
+  and a computer account renamed so that it no longer ends in $, the noPac technique (CVE-2021-42278 and
+  CVE-2021-42287). Set ms-DS-MachineAccountQuota to 0 to prevent the first. Needs the Audit Computer Account
+  Management and Audit User Account Management subcategories on domain controllers. ISM controls: ISM-0580,
+  ISM-1405, ISM-1228, ISM-1650.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1136
+- T1136.002
+- T1078
+- T1078.002
+query: "let Creations = SecurityEvent\n    | where TimeGenerated > ago(14d)\n    | where EventID == 4741\
+  \ and SubjectUserName !endswith \"$\";\nlet KnownCreators = Creations | where TimeGenerated < ago(75m)\
+  \ | distinct SubjectUserName;\nlet NewCreators = Creations\n    | where TimeGenerated > ago(75m) and\
+  \ SubjectUserName !in (KnownCreators)\n    | project TimeGenerated, SubjectUserName, Computer, ComputerAccount\
+  \ = TargetUserName, Finding = \"Computer account created by a user who does not normally create them\"\
+  ;\nlet Renames = SecurityEvent\n    | where TimeGenerated > ago(75m)\n    | where EventID == 4781\n\
+  \    | extend OldName = extract(@'Name=\"OldTargetUserName\">([^<]*)<', 1, EventData), NewName = extract(@'Name=\"\
+  NewTargetUserName\">([^<]*)<', 1, EventData)\n    | where OldName endswith \"$\" and NewName !endswith\
+  \ \"$\"\n    | project TimeGenerated, SubjectUserName, Computer, ComputerAccount = strcat(OldName, \"\
+  \ -> \", NewName), Finding = \"Computer account renamed without $ (noPac)\";\nunion NewCreators, Renames\n\
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), ComputerAccounts = strcat_array(make_set(ComputerAccount,\
+  \ 25), \"; \")\n    by SubjectUserName, Finding, DomainController = Computer\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: SubjectUserName
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DomainController
+customDetails:
+  Finding: Finding
+  ComputerAccounts: ComputerAccounts
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

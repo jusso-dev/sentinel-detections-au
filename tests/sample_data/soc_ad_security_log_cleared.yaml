@@ -1,0 +1,30 @@
+rule: detections/rules/soc_ad_security_log_cleared.yaml
+now: '2026-12-01T03:20:00Z'
+positive_cases:
+  - name: Security log cleared on a domain controller
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 1102
+          EventSourceName: Microsoft-Windows-Eventlog
+          Computer: DC01.contoso.example
+          EventData: '<UserData><LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog"><SubjectUserSid>S-1-5-21-1-1-1-1105</SubjectUserSid><SubjectUserName>jcitizen</SubjectUserName><SubjectDomainName>CONTOSO</SubjectDomainName></LogFileCleared></UserData>'
+  - name: Success auditing removed from a subcategory
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:12:00Z'
+          EventID: 4719
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubcategoryGuid: '{0CCE923C-69AE-11D9-BED3-505054503030}'
+          AuditPolicyChanges: '%%8448'
+negative_cases:
+  - name: Failure auditing added to a subcategory
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:12:00Z'
+          EventID: 4719
+          Computer: DC01.contoso.example
+          SubjectUserName: DC01$
+          SubcategoryGuid: '{0CCE923C-69AE-11D9-BED3-505054503030}'
+          AuditPolicyChanges: '%%8451'

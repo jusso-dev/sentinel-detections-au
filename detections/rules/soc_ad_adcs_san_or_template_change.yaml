@@ -1,0 +1,74 @@
+id: 64a8897f-7cef-52d4-a43d-902086219f25
+name: 'AD CS: Requester-Supplied Subject Alternative Name or Certificate Template Change'
+description: >-
+  Detects a certificate request that supplies its own subject alternative name in the request
+  attributes (the ESC6 setting), and any change to a certificate template or its permissions
+  (ESC4 leading to ESC1). Each lets a normal user obtain a certificate that authenticates as a
+  domain administrator. Needs Certification Services auditing on every certificate authority
+  (certutil -setreg CA\AuditFilter 127, then restart the service) and the Audit Certification
+  Services subcategory. A subject alternative name embedded only in the certificate signing request
+  does not appear in these attributes, so pair this rule with First Certificate-Based Kerberos
+  Logon for an Account.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT2H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - PrivilegeEscalation
+  - CredentialAccess
+techniques:
+  - T1649
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: CertificateAuthority
+custom_details:
+  Finding: Finding
+  Template: Template
+  Issued: Issued
+  RequestedBy: RequestedBy
+event_grouping: AlertPerResult
+query: |
+  SecurityEvent
+  | where TimeGenerated > ago(75m)
+  | where EventID in (4886, 4887, 4899, 4900)
+  | extend RequestAttributes = coalesce(Attributes, extract(@'Name="Attributes">([^<]*)<', 1, EventData)), RequestedBy = coalesce(Requester, extract(@'Name="Requester">([^<]*)<', 1, EventData), SubjectUserName),
+      Template = coalesce(TemplateInternalName, extract(@'Name="TemplateInternalName">([^<]*)<', 1, EventData))
+  | extend Finding = case(
+      EventID in (4886, 4887) and RequestAttributes has "SAN", "Request supplied its own subject alternative name",
+      EventID == 4899, "Certificate template changed",
+      EventID == 4900, "Certificate template permissions changed",
+      "")
+  | where isnotempty(Finding)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Issued = countif(EventID == 4887), RequestAttributes = make_set(RequestAttributes, 10)
+      by Finding, RequestedBy, Template, CertificateAuthority = Computer
+  | extend AccountName = tostring(split(RequestedBy, "\\")[-1])
+false_positives:
+  - Planned certificate template changes by PKI administrators.
+  - Certificate authorities where administrators deliberately accept requester-supplied names. Remove EDITF_ATTRIBUTESUBJECTALTNAME2 instead of excluding them.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-certification-services
+  - https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/certificate-template-concepts
+  - https://attack.mitre.org/techniques/T1649/
+  - https://www.cyber.gov.au/sites/default/files/2026-10/Detecting%20and%20mitigating%20Active%20Directory%20compromises%20(August%202026).pdf

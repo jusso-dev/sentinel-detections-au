@@ -1,7 +1,11 @@
 id: 104ad16b-8b2d-50a1-957d-1708b02c0665
-name: Many Anonymous Sharing Links Created
-description: 'Detects one account creating ten or more sharing links that work without signing in. ISM
-  controls: ISM-0580, ISM-1405.'
+name: Burst of Anonymous Links or External Sharing in SharePoint or OneDrive
+description: 'Detects one account sharing an unusual amount of SharePoint or OneDrive content in the window:
+  anonymous (Anyone) links to ten or more different files, twenty or more shares with guests or external
+  users, or sharing of fifty or more different files of any kind. Attackers use sharing links to take
+  data out without downloading it from a corporate device. Contact the user and remove the links if they
+  do not recognise the activity. Tune the thresholds for teams that publish files externally. ISM controls:
+  ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -14,20 +18,18 @@ tactics:
 - Exfiltration
 relevantTechniques:
 - T1567
-query: 'CloudAppEvents
-
-  | where ActionType in ("AnonymousLinkCreated")
-
-  | summarize Items = dcount(ObjectName), Samples = make_set(ObjectName, 20), arg_max(TimeGenerated, ReportId,
-  IPAddress, CountryCode) by AccountObjectId, AccountDisplayName
-
-  | where Items >= 10
-
-  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode, Items,
-  Samples
-
-  '
-version: 1.0.0
+query: "CloudAppEvents\n| where ActionType in (\"AnonymousLinkCreated\", \"AnonymousLinkUpdated\", \"\
+  SharingInvitationCreated\", \"AddedToSecureLink\", \"SecureLinkCreated\", \"SharingSet\", \"CompanyLinkCreated\"\
+  )\n| extend TargetType = tostring(RawEventData.TargetUserOrGroupType), SharedWith = coalesce(tostring(RawEventData.TargetUserOrGroupName),\
+  \ tostring(RawEventData.UserSharedWith))\n| extend Anonymous = ActionType startswith \"Anonymous\",\
+  \ External = ActionType startswith \"Anonymous\" or TargetType in~ (\"Guest\", \"Partner\") or SharedWith\
+  \ contains \"#ext#\"\n| summarize Shares = count(), ExternalShares = countif(External), AnonymousFiles\
+  \ = dcountif(ObjectName, Anonymous), Files = dcount(ObjectName), Samples = make_set(ObjectName, 20),\
+  \ Recipients = make_set(SharedWith, 15), arg_max(TimeGenerated, ReportId, IPAddress, CountryCode)\n\
+  \    by AccountObjectId, AccountDisplayName\n| where AnonymousFiles >= 10 or ExternalShares >= 20 or\
+  \ Files >= 50\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, IPAddress, CountryCode,\
+  \ AnonymousFiles, ExternalShares, Files, Shares, Samples, Recipients\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -41,3 +43,10 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  AnonymousFiles: AnonymousFiles
+  ExternalShares: ExternalShares
+  Files: Files
+  Shares: Shares
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

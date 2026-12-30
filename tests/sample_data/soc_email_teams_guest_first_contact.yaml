@@ -1,0 +1,47 @@
+rule: detections/rules/soc_email_teams_guest_first_contact.yaml
+table: OfficeActivity
+now: '2026-12-15T04:00:00Z'
+positive_cases:
+  - name: New guest account sends a link in a chat
+    rows:
+      - TimeGenerated: '2026-12-15T03:20:00Z'
+        OfficeWorkload: MicrosoftTeams
+        Operation: MessageCreatedHasLink
+        UserId: it.support_outlook.example#ext#@contoso.onmicrosoft.com
+        Members: '[{"UPN":"jcitizen@contoso.example"},{"UPN":"it.support_outlook.example#ext#@contoso.onmicrosoft.com"}]'
+        ChatThreadId: '19:chat-1@unq.gbl.spaces'
+        ChatName: IT Support
+        CommunicationType: OneOnOne
+        ClientIP: 203.0.113.30
+negative_cases:
+  - name: Guest who has chatted before
+    rows:
+      - TimeGenerated: '2026-12-05T03:20:00Z'
+        OfficeWorkload: MicrosoftTeams
+        Operation: MessageSent
+        UserId: alex_partner.example#ext#@contoso.onmicrosoft.com
+        Members: '[{"UPN":"jcitizen@contoso.example"},{"UPN":"alex_partner.example#ext#@contoso.onmicrosoft.com"}]'
+        ChatThreadId: '19:chat-2@unq.gbl.spaces'
+        ChatName: Project
+        CommunicationType: GroupChat
+        ClientIP: 203.0.113.31
+      - TimeGenerated: '2026-12-15T03:20:00Z'
+        OfficeWorkload: MicrosoftTeams
+        Operation: MessageCreatedHasLink
+        UserId: alex_partner.example#ext#@contoso.onmicrosoft.com
+        Members: '[{"UPN":"jcitizen@contoso.example"},{"UPN":"alex_partner.example#ext#@contoso.onmicrosoft.com"}]'
+        ChatThreadId: '19:chat-2@unq.gbl.spaces'
+        ChatName: Project
+        CommunicationType: GroupChat
+        ClientIP: 203.0.113.31
+  - name: Internal chat with no guests
+    rows:
+      - TimeGenerated: '2026-12-15T03:20:00Z'
+        OfficeWorkload: MicrosoftTeams
+        Operation: MessageSent
+        UserId: newstarter@contoso.example
+        Members: '[{"UPN":"jcitizen@contoso.example"},{"UPN":"newstarter@contoso.example"}]'
+        ChatThreadId: '19:chat-3@unq.gbl.spaces'
+        ChatName: Welcome
+        CommunicationType: OneOnOne
+        ClientIP: 198.51.100.20

@@ -1,19 +1,19 @@
 {
   "@odata.type": "#microsoft.graph.security.detectionRule",
   "id": "de156468-4322-5ee6-804a-a826df8885c5",
-  "displayName": "Exchange Mail Flow Rule Created or Changed",
-  "description": "Detects a new or changed Exchange mail flow rule. A malicious rule can copy mail out of the organisation or bypass filtering. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+  "displayName": "Exchange Mail Flow Rule, Connector or Forwarding Setting Changed",
+  "description": "Detects organisation-wide Exchange Online mail flow changes: mail flow (transport) rules, inbound and outbound connectors and journal rules being created, changed or enabled, and remote domain or outbound spam policy changes that turn on automatic forwarding. A malicious rule or connector can copy all mail out of the organisation, route it through an attacker's server, or bypass filtering. HighRisk is true when the change copies, redirects or deletes mail, sets the spam confidence level, or allows automatic forwarding. Changes to protection policies, the Tenant Allow List and audit settings are covered by their own rules. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
   "status": "disabled",
   "queryCondition": {
-    "queryText": "CloudAppEvents\n| where ActionType in (\"New-TransportRule\", \"Set-TransportRule\", \"Enable-TransportRule\", \"New-InboundConnector\", \"New-OutboundConnector\")\n| extend Details = tostring(RawEventData)\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details"
+    "queryText": "let ForwardingPolicyOps = dynamic([\"New-RemoteDomain\", \"Set-RemoteDomain\", \"New-HostedOutboundSpamFilterPolicy\", \"Set-HostedOutboundSpamFilterPolicy\"]);\nlet RiskyParameters = dynamic([\"RedirectMessageTo\", \"BlindCopyTo\", \"CopyTo\", \"AddToRecipients\", \"AddManagerAsRecipientType\", \"SetSCL\", \"DeleteMessage\", \"TreatMessagesAsInternal\", \"SmartHosts\", \"RouteAllMessagesViaOnPremises\"]);\nCloudAppEvents\n| where ActionType in (\"New-TransportRule\", \"Set-TransportRule\", \"Enable-TransportRule\", \"New-InboundConnector\", \"Set-InboundConnector\", \"New-OutboundConnector\", \"Set-OutboundConnector\", \"New-JournalRule\", \"Set-JournalRule\", \"Enable-JournalRule\")\n    or ActionType in (ForwardingPolicyOps)\n| where tostring(RawEventData.ResultStatus) !in~ (\"False\", \"Failed\")\n| mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Params = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))\n| extend AllowsAutoForward = tostring(Params.AutoForwardEnabled) =~ \"True\" or tostring(Params.AutoForwardingMode) =~ \"On\"\n| where ActionType !in (ForwardingPolicyOps) or AllowsAutoForward\n| extend Details = tostring(Params)\n| extend HighRisk = AllowsAutoForward or Details has_any (RiskyParameters)\n| project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, HighRisk, Details"
   },
   "schedule": {
     "frequency": "PT1H"
   },
   "detectionAction": {
     "alertTemplate": {
-      "title": "Exchange Mail Flow Rule Created or Changed",
-      "description": "Detects a new or changed Exchange mail flow rule. A malicious rule can copy mail out of the organisation or bypass filtering. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+      "title": "Exchange Mail Flow Rule, Connector or Forwarding Setting Changed",
+      "description": "Detects organisation-wide Exchange Online mail flow changes: mail flow (transport) rules, inbound and outbound connectors and journal rules being created, changed or enabled, and remote domain or outbound spam policy changes that turn on automatic forwarding. A malicious rule or connector can copy all mail out of the organisation, route it through an attacker's server, or bypass filtering. HighRisk is true when the change copies, redirects or deletes mail, sets the spam confidence level, or allows automatic forwarding. Changes to protection policies, the Tenant Allow List and audit settings are covered by their own rules. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
       "severity": "high",
       "recommendedActions": "Confirm the change with the account owner by phone. If they did not make it, undo it, disable the account and revoke its sessions (ISM controls: ISM-0580, ISM-1405, ISM-1228).",
       "tactics": [

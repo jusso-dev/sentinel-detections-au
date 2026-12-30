@@ -1,0 +1,55 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "62925208-17ce-5a62-a757-3c8559848425",
+  "displayName": "Ransomware Precursor: Many Services or Processes Stopped Within Minutes",
+  "description": "Detects 10 or more different stop, disable or kill commands (net, sc, taskkill, Stop-Service or Stop-Process) on one device within 5 minutes. Encryptors do this to release locked database, mail and backup files and to stop security tools. Security or Backup Service Stopped or Deleted alerts on named services one at a time; this rule catches the burst whatever the service names. Add patching or backup tools that stop services in bulk to ApprovedParents. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "let ApprovedParents = dynamic([]);  // patching or backup tools that stop services in bulk\nDeviceProcessEvents\n| where (FileName in~ (\"net.exe\", \"net1.exe\", \"sc.exe\") and ProcessCommandLine has_any (\"stop\", \"disabled\"))\n    or (FileName =~ \"taskkill.exe\" and ProcessCommandLine has_any (\"/f\", \"/im\", \"-im\"))\n    or (FileName in~ (\"powershell.exe\", \"pwsh.exe\") and ProcessCommandLine has_any (\"Stop-Service\", \"Stop-Process\"))\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| summarize arg_max(Timestamp, ReportId), StartTime = min(Timestamp), DistinctCommands = dcount(ProcessCommandLine), Commands = make_set(ProcessCommandLine, 40),\n    Parents = strcat_array(make_set(InitiatingProcessFileName, 10), \"; \")\n    by DeviceId, DeviceName, AccountName, Window = bin(Timestamp, 5m)\n| where DistinctCommands >= 10\n| extend SampleCommand = tostring(Commands[0])\n| project Timestamp, ReportId, DeviceId, DeviceName, AccountName, StartTime, DistinctCommands, Parents, SampleCommand, Commands"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Ransomware Precursor: Many Services or Processes Stopped Within Minutes",
+      "description": "Detects 10 or more different stop, disable or kill commands (net, sc, taskkill, Stop-Service or Stop-Process) on one device within 5 minutes. Encryptors do this to release locked database, mail and backup files and to stop security tools. Security or Backup Service Stopped or Deleted alerts on named services one at a time; this rule catches the burst whatever the service names. Add patching or backup tools that stop services in bulk to ApprovedParents. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device now. Check for shadow copy deletion and mass file renames on the same device and on devices the account reached (ISM controls: ISM-0580, ISM-1405, ISM-1228).",
+      "tactics": [
+        {
+          "tactic": "Impact",
+          "techniques": [
+            {
+              "technique": "T1489"
+            }
+          ]
+        },
+        {
+          "tactic": "DefenseEvasion",
+          "techniques": [
+            {
+              "technique": "T1562",
+              "subTechniques": [
+                "T1562.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName"
+          }
+        ]
+      }
+    }
+  }
+}

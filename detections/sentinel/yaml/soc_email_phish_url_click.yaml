@@ -1,7 +1,11 @@
 id: a7760419-e8ce-5c07-adeb-15e6ea5bce85
 name: User Opened a Phishing or Malware Link
-description: 'Detects a user who reached a link that Safe Links classed as phishing or malware, including
-  by continuing past the warning page. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
+description: 'Detects a user who reached a link that Safe Links classed as phishing or malware, or who
+  clicked past the Safe Links warning page, in email, Teams or Office apps. Clicks are grouped by user,
+  link domain and workload so that repeated clicks raise one alert. Treat the user''s password and session
+  as exposed until checked. Add the domains of your phishing simulation provider to SimulationDomains.
+  Phishing Link Click Followed by a Sign-In From a New Network fires when the click is followed by a sign-in
+  from an unfamiliar network. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.'
 severity: High
 status: Available
 kind: Scheduled
@@ -16,17 +20,14 @@ tactics:
 relevantTechniques:
 - T1204.001
 - T1566.002
-query: 'UrlClickEvents
-
-  | where ThreatTypes has_any ("Phish", "Malware")
-
-  | where ActionType == "ClickAllowed" or IsClickedThrough == true
-
-  | project TimeGenerated, ReportId, AccountUpn, Url, ActionType, IsClickedThrough, ThreatTypes, Workload,
-  IPAddress, NetworkMessageId
-
-  '
-version: 1.0.0
+query: "let SimulationDomains = dynamic([]);  // phishing simulation domains\nUrlClickEvents\n| where\
+  \ IsClickedThrough == true or (ActionType == \"ClickAllowed\" and ThreatTypes has_any (\"Phish\", \"\
+  Malware\"))\n| extend UrlDomain = tostring(parse_url(Url).Host)\n| where not(UrlDomain has_any (SimulationDomains))\n\
+  | summarize Clicks = count(), ClickedThrough = max(toint(IsClickedThrough)), arg_max(TimeGenerated,\
+  \ ReportId, Url, ActionType, ThreatTypes, NetworkMessageId)\n    by AccountUpn, IPAddress, UrlDomain,\
+  \ Workload\n| project TimeGenerated, ReportId, AccountUpn, IPAddress, Url, UrlDomain, Workload, ActionType,\
+  \ ThreatTypes, ClickedThrough, Clicks, NetworkMessageId\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -48,3 +49,11 @@ entityMappings:
   fieldMappings:
   - identifier: NetworkMessageId
     columnName: NetworkMessageId
+customDetails:
+  Workload: Workload
+  ThreatTypes: ThreatTypes
+  ClickedThrough: ClickedThrough
+  UrlDomain: UrlDomain
+  Clicks: Clicks
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

@@ -1,0 +1,61 @@
+id: 1fb5583c-c530-5def-92f1-3a2dfa5e0eb7
+name: Intune Approval Policy, Administrator Role or Security Policy Changed
+description: >-
+  Detects changes to Intune Multi Admin Approval policies, changes to Intune role assignments or
+  role definitions, and deletion of compliance, configuration or endpoint security policies. These
+  changes often come before a mass action, or they weaken the device checks that Conditional Access
+  relies on. Confirm the change with the administrator and the change record.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT2H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1484
+  - T1098
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+tables:
+  - IntuneAuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+custom_details:
+  Finding: Finding
+  Changes: Changes
+  StartTime: StartTime
+event_grouping: AlertPerResult
+query: |
+  IntuneAuditLogs
+  | where TimeGenerated > ago(75m)
+  | extend Finding = case(
+      OperationName contains "OperationApproval", "Multi Admin Approval policy or request changed",
+      OperationName matches regex @"(?i)Role(Assignment|Definition)", "Intune admin role changed",
+      OperationName has "delete" and OperationName matches regex @"(?i)(DeviceCompliancePolicy|DeviceConfiguration|DeviceManagementConfigurationPolicy|DeviceManagementIntent)", "Security policy deleted",
+      "")
+  | where isnotempty(Finding)
+  | extend Details = todynamic(Properties)
+  | extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity), Target = tostring(Details.TargetDisplayNames)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Changes = count(), Operations = make_set(OperationName, 10), Targets = make_set(Target, 20)
+      by Actor, Finding
+false_positives:
+  - Planned clean-up of old policies and approved changes to Intune role assignments.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/intuneauditlogs
+  - https://learn.microsoft.com/en-us/intune/intune-service/fundamentals/multi-admin-approval
+  - https://learn.microsoft.com/en-us/intune/intune-service/fundamentals/role-based-access-control
+  - https://attack.mitre.org/techniques/T1484/
+  - https://attack.mitre.org/techniques/T1098/

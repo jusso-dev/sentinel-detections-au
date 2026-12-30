@@ -1,7 +1,10 @@
 id: d813fe5b-fcb6-569b-a3a5-15caf5a3b00f
-name: eDiscovery Search Started or Exported
-description: 'Detects an eDiscovery or content search being started or exported. It can read every mailbox
-  and site. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+name: eDiscovery Search, Case or Export Activity
+description: 'Detects eDiscovery and content search activity in Microsoft Purview: searches created or
+  started, results previewed, exported or downloaded, cases created, members added to a case or to an
+  eDiscovery role group, and compliance security filters created. An attacker with a compliance role can
+  search every mailbox and site and export the results. Export is true for exports, downloads and search
+  actions, which deserve the fastest review. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -15,18 +18,16 @@ tactics:
 relevantTechniques:
 - T1114.002
 - T1213
-query: 'CloudAppEvents
-
-  | where ActionType in ("SearchCreated", "SearchStarted", "SearchExported", "SearchExportDownloaded",
-  "New-ComplianceSearch", "Start-ComplianceSearch", "New-ComplianceSearchAction")
-
-  | extend Details = tostring(RawEventData)
-
-  | project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress,
-  CountryCode, ObjectName, Details
-
-  '
-version: 1.0.0
+- T1119
+query: "CloudAppEvents\n| where ActionType in (\"SearchCreated\", \"SearchStarted\", \"SearchExported\"\
+  , \"SearchExportDownloaded\", \"ViewedSearchExported\", \"SearchPreviewed\", \"PreviewItemDownloaded\"\
+  , \"CaseAdded\", \"CaseMemberAdded\", \"New-ComplianceSearch\", \"Start-ComplianceSearch\", \"New-ComplianceSearchAction\"\
+  , \"Add-ComplianceCaseMember\", \"New-ComplianceSecurityFilter\")\n    or (ActionType == \"Add-RoleGroupMember\"\
+  \ and tostring(RawEventData) contains \"eDiscovery\")\n| extend Details = tostring(RawEventData)\n|\
+  \ extend Export = ActionType contains \"Export\" or ActionType contains \"Download\" or ActionType ==\
+  \ \"New-ComplianceSearchAction\"\n| project TimeGenerated, ReportId, AccountObjectId, AccountDisplayName,\
+  \ Application, ActionType, IPAddress, CountryCode, ObjectName, Export, Details\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
@@ -40,3 +41,9 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  Operation: ActionType
+  CaseOrSearch: ObjectName
+  Export: Export
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

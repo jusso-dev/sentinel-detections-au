@@ -1,0 +1,78 @@
+id: 88b0df7f-443b-5882-99ac-760d62007b63
+name: Quick Assist or Remote Support Session Followed by Reconnaissance
+description: >-
+  Detects three or more different discovery commands, such as whoami, nltest, net, systeminfo or
+  AdFind, within about 30 minutes of Quick Assist or another remote support tool starting on the
+  same device. This is the hands-on step of the fake IT support campaigns where attackers call or
+  message staff through Microsoft Teams and ask them to start a remote session, as described by
+  Microsoft. Real support staff can trigger it, so confirm the session with the
+  user by phone, not by chat. Related rules: Remote Access Tool Running and Remote Access Tool
+  Never Seen in the Organisation Before.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT3H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - CommandAndControl
+  - Discovery
+techniques:
+  - T1566
+  - T1566.004
+  - T1219
+  - T1082
+  - T1033
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+      - identifier: FullName
+        column_name: AccountUpn
+custom_details:
+  RemoteTool: RemoteTool
+  ReconTools: ReconTools
+  AccountUpn: AccountUpn
+event_grouping: AlertPerResult
+query: |
+  let RemoteTools = dynamic(["quickassist.exe", "anydesk.exe", "teamviewer.exe", "rustdesk.exe", "screenconnect.windowsclient.exe", "ultraviewer_desktop.exe", "supremo.exe"]);
+  let ReconTools = dynamic(["whoami.exe", "systeminfo.exe", "nltest.exe", "net.exe", "ipconfig.exe", "arp.exe", "route.exe", "quser.exe", "tasklist.exe", "nslookup.exe", "netstat.exe", "klist.exe", "cmdkey.exe", "dsquery.exe", "adfind.exe", "hostname.exe"]);
+  let Sessions = DeviceProcessEvents
+      | where TimeGenerated > ago(2h)
+      | where FileName in~ (RemoteTools)
+      | distinct DeviceId, RemoteTool = tolower(FileName), SessionStart = bin(TimeGenerated, 10m);
+  DeviceProcessEvents
+  | where TimeGenerated > ago(2h)
+  | where FileName in~ (ReconTools)
+  | project ReconTime = TimeGenerated, DeviceId, DeviceName, AccountName, AccountUpn, ReconTool = tolower(FileName), ProcessCommandLine
+  | join kind=inner Sessions on DeviceId
+  | where ReconTime between (SessionStart .. (SessionStart + 40m))
+  | summarize SessionStart = min(SessionStart), LastRecon = max(ReconTime), ReconTools = dcount(ReconTool), Commands = make_set(ProcessCommandLine, 30)
+      by DeviceId, DeviceName, AccountName, AccountUpn, RemoteTool
+  | where ReconTools >= 3 and LastRecon > ago(75m)
+false_positives:
+  - Help desk staff troubleshooting network or account problems during a genuine support session.
+references:
+  - https://learn.microsoft.com/en-us/windows/client-management/client-tools/quick-assist
+  - https://www.microsoft.com/en-us/security/blog/2026/09/02/impersonating-it-support-threat-actors-turn-remote-session-into-enterprise-wide-access/
+  - https://attack.mitre.org/techniques/T1566/004/
