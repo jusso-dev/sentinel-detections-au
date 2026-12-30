@@ -1,0 +1,81 @@
+id: bb53e0f1-b7e7-5cd0-9ab4-6b724329e873
+name: Portable Node.js Implant or Fake EdgeUpdate Run Key
+description: >-
+  Detects a Node.js runtime, including a renamed copy, started from a user-writable folder by a
+  script host, shell or installer, and a Run key named like EdgeUpdate that does not point to
+  the real Microsoft Edge updater. Both were used in the help desk impersonation intrusions
+  Microsoft described in 2026, where a portable Node.js runtime runs a JavaScript backdoor.
+  Developer tools that bundle Node.js are excluded by path. Extend DeveloperPaths for developer
+  machines.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+  - Persistence
+  - DefenseEvasion
+techniques:
+  - T1059
+  - T1059.007
+  - T1547
+  - T1547.001
+  - T1036
+  - T1036.005
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+  - ISM-1228
+tables:
+  - DeviceProcessEvents
+  - DeviceRegistryEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+      - DeviceRegistryEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+custom_details:
+  Findings: Findings
+  Evidence: Evidence
+defender_xdr:
+  recommended_actions: Isolate the device, collect the Node.js folder and the scripts it ran, and
+    remove the Run key.
+query: |
+  let DeveloperPaths = dynamic(["Microsoft VS Code", "cursor", "nvm", "fnm", "volta", "npm-cache", "JetBrains", "Postman", "GitHubDesktop", "node_modules", "ms-playwright", "Programs\\nodejs"]);
+  let Node = DeviceProcessEvents
+      | where ProcessVersionInfoOriginalFileName =~ "node.exe" or FileName =~ "node.exe"
+      | where FolderPath matches regex @"(?i)\\(appdata|programdata|temp|users\\public)\\" and not(FolderPath has_any (DeveloperPaths))
+      | where InitiatingProcessFileName in~ ("wscript.exe", "cscript.exe", "cmd.exe", "powershell.exe", "msiexec.exe", "mshta.exe", "explorer.exe")
+      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, Finding = iff(FileName =~ "node.exe", "Portable Node.js", "Renamed Node.js"),
+          Evidence = strcat(FolderPath, " | ", ProcessCommandLine, " | parent ", InitiatingProcessFileName);
+  let RunKey = DeviceRegistryEvents
+      | where ActionType == "RegistryValueSet" and RegistryKey has @"\CurrentVersion\Run" and RegistryValueName contains "EdgeUpdate"
+      | where RegistryValueData !has @"\Microsoft\EdgeUpdate\"
+      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Finding = "Fake EdgeUpdate Run key", Evidence = RegistryValueData;
+  union Node, RunKey
+  | summarize arg_max(Timestamp, ReportId), StartTime = min(Timestamp), Findings = strcat_array(make_set(Finding, 5), "; "), Evidence = strcat_array(make_set(Evidence, 15), " || ")
+      by DeviceId, DeviceName, AccountName
+  | extend Evidence = substring(Evidence, 0, 1500)
+false_positives:
+  - Portable developer tools or line-of-business applications that bundle Node.js under AppData or ProgramData.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/09/02/impersonating-it-support-threat-actors-turn-remote-session-into-enterprise-wide-access/
+  - https://attack.mitre.org/techniques/T1059/007/
+  - https://attack.mitre.org/techniques/T1547/001/

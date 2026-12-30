@@ -1,0 +1,87 @@
+id: f13db9ed-4680-559f-b1c2-26de9853bb88
+name: Machine-Speed WAF Probing Across Several Attack Categories From One Address
+description: >-
+  Detects one client address that triggers 10 or more Application Gateway or Azure Front Door WAF
+  rule matches across three or more attack categories (for example SQL injection, path traversal,
+  remote code execution and cross-site scripting) against one site within 10 minutes. LLM-guided
+  agents try one category after another at machine speed while they read the responses, which
+  produces this tight multi-category burst. Rule categories come from the core rule set number
+  (942 for SQL injection, 930 for local file inclusion and so on). The anomaly scoring,
+  outbound evaluation and correlation groups (949, 959 and 980) are not counted, because they fire
+  alongside every real match. The public rules 'Web Application Attack From One Address' and
+  'Azure Front Door Web Application Attack From One Address' look at a full hour and a rule count;
+  this rule looks for the short machine-speed burst. Tuning: list authorised external DAST scanner
+  addresses in ApprovedScanners.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - Reconnaissance
+  - InitialAccess
+techniques:
+  - T1595.002
+  - T1190
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-2185
+tables:
+  - AGWFirewallLogs
+  - AzureDiagnostics
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AGWFirewallLogs
+      - AzureDiagnostics
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIP
+custom_details:
+  TargetResource: TargetResource
+  AlertCount: AlertCount
+  DistinctRuleGroups: DistinctRuleGroups
+  RuleGroups: RuleGroups
+  SampleUris: SampleUris
+query: |
+  // Authorised external DAST scanner addresses. Empty by default.
+  let ApprovedScanners = dynamic([]);
+  union isfuzzy=true
+      (AGWFirewallLogs
+      | project TimeGenerated, ClientIP = ClientIp, TargetResource = Hostname, RuleRef = RuleId, RequestUri),
+      (AzureDiagnostics
+      | where Category == "ApplicationGatewayFirewallLog"
+      | project TimeGenerated, ClientIP = coalesce(clientIp_s, clientIP_s), TargetResource = Resource,
+          RuleRef = coalesce(tostring(column_ifexists("ruleGroup_s", "")), tostring(column_ifexists("ruleId_s", ""))), RequestUri = requestUri_s),
+      (AzureDiagnostics
+      | where Category in~ ("FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
+      | project TimeGenerated, ClientIP = coalesce(clientIP_s, clientIp_s), TargetResource = coalesce(host_s, Resource),
+          RuleRef = ruleName_s, RequestUri = requestUri_s)
+  | where isnotempty(ClientIP) and isnotempty(RuleRef) and ClientIP !in (ApprovedScanners)
+  // Rule set category: the first three digits of a six-digit rule id, or the number inside a REQUEST-942-... group name.
+  | extend RuleGroup = coalesce(extract(@"(\d{3})\d{3}$", 1, RuleRef), extract(@"-(\d{3})-", 1, RuleRef), RuleRef)
+  | where RuleGroup !in ("949", "959", "980")
+  | summarize AlertCount = count(), DistinctRuleGroups = dcount(RuleGroup), RuleGroupSet = make_set(RuleGroup, 15),
+      UriSet = make_set(RequestUri, 10), LastSeen = max(TimeGenerated)
+      by ClientIP, TargetResource, Window = bin(TimeGenerated, 10m)
+  | where DistinctRuleGroups >= 3 and AlertCount >= 10
+  | project TimeGenerated = LastSeen, ClientIP, TargetResource, AlertCount, DistinctRuleGroups,
+      RuleGroups = strcat_array(RuleGroupSet, ", "), SampleUris = strcat_array(UriSet, ", ")
+false_positives:
+  - Authorised DAST scanners and penetration tests.
+  - A shared proxy or NAT address in front of many users when a WAF rule is too sensitive.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
+  - https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/application-gateway-crs-rulegroups-rules
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwfirewalllogs
+  - https://attack.mitre.org/techniques/T1190/

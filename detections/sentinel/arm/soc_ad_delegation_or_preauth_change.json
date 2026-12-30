@@ -1,0 +1,86 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1d68640d-657b-5249-a6c0-ca5f26d35340')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1d68640d-657b-5249-a6c0-ca5f26d35340')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Kerberos Delegation Granted or Pre-Authentication Disabled on an Account",
+        "description": "Detects resource-based or constrained delegation being written to an object (msDS-AllowedToActOnBehalfOfOtherIdentity or msDS-AllowedToDelegateTo), and user or computer accounts switched to unconstrained delegation, protocol transition, or no Kerberos pre-authentication (events 4738 and 4742). Attackers use these to impersonate a domain administrator to a service, or to make an account's password crackable offline. Promoting a domain controller also raises this alert. Needs the Audit Directory Service Changes and Audit User Account Management and Computer Account Management subcategories on domain controllers. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let AttributeWrites = SecurityEvent\n    | where TimeGenerated > ago(75m)\n    | where EventID == 5136 and EventData has \"%%14674\"  // value added\n    | where EventData has_any (\"msDS-AllowedToActOnBehalfOfOtherIdentity\", \"msDS-AllowedToDelegateTo\")\n    | project TimeGenerated, SubjectUserName, Computer, Target = extract(@'Name=\"ObjectDN\">([^<]*)<', 1, EventData),\n        Change = strcat(\"Delegation attribute written: \", extract(@'Name=\"AttributeLDAPDisplayName\">([^<]*)<', 1, EventData));\nlet FlagChanges = SecurityEvent\n    | where TimeGenerated > ago(75m)\n    | where EventID in (4738, 4742)\n    | extend Flags = coalesce(UserAccountControl, extract(@'Name=\"UserAccountControl\">([^<]*)<', 1, EventData))\n    | extend Change = case(\n        Flags has \"2093\", \"Trusted for unconstrained delegation\",          // %%2093 'Trusted For Delegation' enabled\n        Flags has \"2098\", \"Trusted to authenticate for delegation\",        // %%2098 protocol transition enabled\n        Flags has \"2096\", \"Kerberos pre-authentication disabled\",          // %%2096 'Don't Require Preauth' enabled\n        \"\")\n    | where isnotempty(Change)\n    | project TimeGenerated, SubjectUserName, Computer, Target = TargetUserName, Change;\nunion AttributeWrites, FlagChanges\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Targets = make_set(Target, 25)\n    by SubjectUserName, Change, DomainController = Computer\n| extend FirstTarget = tostring(Targets[0])",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT2H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "Persistence",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1098",
+          "T1558",
+          "T1134"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1134.001"
+        ],
+        "customDetails": {
+          "Change": "Change",
+          "FirstTarget": "FirstTarget"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "SubjectUserName"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DomainController"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

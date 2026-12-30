@@ -1,0 +1,88 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/bb53e0f1-b7e7-5cd0-9ab4-6b724329e873')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/bb53e0f1-b7e7-5cd0-9ab4-6b724329e873')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Portable Node.js Implant or Fake EdgeUpdate Run Key",
+        "description": "Detects a Node.js runtime, including a renamed copy, started from a user-writable folder by a script host, shell or installer, and a Run key named like EdgeUpdate that does not point to the real Microsoft Edge updater. Both were used in the help desk impersonation intrusions Microsoft described in 2026, where a portable Node.js runtime runs a JavaScript backdoor. Developer tools that bundle Node.js are excluded by path. Extend DeveloperPaths for developer machines. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let DeveloperPaths = dynamic([\"Microsoft VS Code\", \"cursor\", \"nvm\", \"fnm\", \"volta\", \"npm-cache\", \"JetBrains\", \"Postman\", \"GitHubDesktop\", \"node_modules\", \"ms-playwright\", \"Programs\\\\nodejs\"]);\nlet Node = DeviceProcessEvents\n    | where ProcessVersionInfoOriginalFileName =~ \"node.exe\" or FileName =~ \"node.exe\"\n    | where FolderPath matches regex @\"(?i)\\\\(appdata|programdata|temp|users\\\\public)\\\\\" and not(FolderPath has_any (DeveloperPaths))\n    | where InitiatingProcessFileName in~ (\"wscript.exe\", \"cscript.exe\", \"cmd.exe\", \"powershell.exe\", \"msiexec.exe\", \"mshta.exe\", \"explorer.exe\")\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, Finding = iff(FileName =~ \"node.exe\", \"Portable Node.js\", \"Renamed Node.js\"),\n        Evidence = strcat(FolderPath, \" | \", ProcessCommandLine, \" | parent \", InitiatingProcessFileName);\nlet RunKey = DeviceRegistryEvents\n    | where ActionType == \"RegistryValueSet\" and RegistryKey has @\"\\CurrentVersion\\Run\" and RegistryValueName contains \"EdgeUpdate\"\n    | where RegistryValueData !has @\"\\Microsoft\\EdgeUpdate\\\"\n    | project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Finding = \"Fake EdgeUpdate Run key\", Evidence = RegistryValueData;\nunion Node, RunKey\n| summarize arg_max(TimeGenerated, ReportId), StartTime = min(TimeGenerated), Findings = strcat_array(make_set(Finding, 5), \"; \"), Evidence = strcat_array(make_set(Evidence, 15), \" || \")\n    by DeviceId, DeviceName, AccountName\n| extend Evidence = substring(Evidence, 0, 1500)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "Persistence",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1059",
+          "T1547",
+          "T1036"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.007",
+          "T1547.001",
+          "T1036.005"
+        ],
+        "customDetails": {
+          "Findings": "Findings",
+          "Evidence": "Evidence"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

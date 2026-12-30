@@ -1,0 +1,47 @@
+id: df751fba-5f60-5470-aea2-9ed6fee4a13c
+name: Azure DevOps Organisation Security Policy Changed
+description: 'Detects a change to an Azure DevOps organisation policy or ownership: third-party OAuth
+  access, SSH authentication, public projects, guest access, token limits, Conditional Access policy validation,
+  pipeline organisation settings, a change of owner or the organisation being disconnected from Microsoft
+  Entra ID. These rarely change, so each one should match a change record. Audit logging changes are also
+  covered by ''Azure DevOps Audit Stream Disabled, Deleted or Changed''. ISM controls: ISM-0580, ISM-1405,
+  ISM-1650.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT3H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+- Persistence
+relevantTechniques:
+- T1556
+- T1562.001
+query: "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"OrganizationPolicy.PolicyValueUpdated\"\
+  , \"OrganizationPolicy.EnforcePolicyRemoved\", \"Pipelines.OrganizationSettings\", \"Organization.UnlinkFromAAD\"\
+  , \"Organization.Update.Owner\", \"Organization.Update.ForceUpdateOwner\")\n| extend Actor = coalesce(ActorUPN,\
+  \ ActorDisplayName, ActorClientId),\n    Setting = coalesce(tostring(Data.PolicyName), tostring(Data.EnforcePolicyName),\
+  \ tostring(Data.SettingName)),\n    NewSetting = coalesce(tostring(Data.PolicyValue), tostring(Data.NewValue))\n\
+  | project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation\
+  \ = ScopeDisplayName, ProjectName, Details, Setting, NewSetting\n"
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+customDetails:
+  OperationName: OperationName
+  Organisation: Organisation
+  ProjectName: ProjectName
+  Setting: Setting
+  NewSetting: NewSetting
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

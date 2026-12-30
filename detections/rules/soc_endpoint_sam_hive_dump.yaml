@@ -1,8 +1,11 @@
 id: e22e9516-0571-5ec2-bb7a-44c567d0056e
 name: Registry Hive Saved to Steal Password Hashes
-description: Detects the SAM, SECURITY or SYSTEM registry hive being saved to a file.
+description: >-
+  Detects the SAM, SECURITY or SYSTEM registry hive being saved or exported to a file, from
+  which local password hashes and LSA secrets can be extracted offline. Renamed copies of reg.exe
+  are matched by their original file name.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
@@ -50,7 +53,7 @@ defender_xdr:
     of those accounts on other devices.
 query: |
   DeviceProcessEvents
-  | where FileName =~ "reg.exe"
+  | where tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName)) == "reg.exe"
   | where ProcessCommandLine has_any ("save", "export")
   | where ProcessCommandLine matches regex "(?i)(hklm|hkey_local_machine)\\\\(sam|security|system)(\\s|\"|$)"
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/694970c5-d65a-5e49-89cb-23319b191816')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/694970c5-d65a-5e49-89cb-23319b191816')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Deployment Approval or Check Removed",
+        "description": "Detects an approval or check being deleted or disabled on an environment, service connection or other protected resource, and shows whether a deployment completed in the same project afterwards. A removed check followed by a deployment means a change reached its target without the review the check was meant to enforce. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Deployments = AzureDevOpsAuditing\n    | where TimeGenerated > ago(3h)\n    | where OperationName in (\"Pipelines.DeploymentJobCompleted\", \"Release.DeploymentCompleted\")\n    | summarize LastDeployment = max(TimeGenerated), Deployments = count() by ProjectId;\nAzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"CheckConfiguration.Deleted\", \"CheckConfiguration.Disabled\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), CheckType = tostring(Data.Type),\n    ProtectedResource = strcat(tostring(Data.ResourceType), \" \", tostring(Data.ResourceName))\n| lookup kind=leftouter Deployments on ProjectId\n| extend DeployedAfterwards = isnotempty(LastDeployment) and LastDeployment > TimeGenerated\n| project TimeGenerated, Actor, IpAddress, UserAgent, OperationName, CheckType, ProtectedResource, DeployedAfterwards, LastDeployment, Deployments, Organisation = ScopeDisplayName, ProjectName, Details",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Execution"
+        ],
+        "techniques": [
+          "T1562",
+          "T1072"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.001"
+        ],
+        "customDetails": {
+          "OperationName": "OperationName",
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "CheckType": "CheckType",
+          "ProtectedResource": "ProtectedResource",
+          "DeployedAfterwards": "DeployedAfterwards"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+id: 8c88a930-36a3-5730-9715-752b57947634
+name: Azure DevOps Repositories, Projects or Pipelines Deleted in Bulk
+description: 'Detects one account deleting three or more repositories, projects, pipelines or service
+  connections in two hours, or permanently destroying any repository, project or the organisation. Deleted
+  repositories and projects can usually be restored for a limited time, so act quickly. The rule alerts
+  only when new deletions arrived in the last hour, so a continuing run of deletions is not reported twice
+  for the same events. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1511.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT3H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Impact
+relevantTechniques:
+- T1485
+query: "AzureDevOpsAuditing\n| where TimeGenerated > ago(2h)\n| where OperationName in (\"Git.RepositoryDeleted\"\
+  , \"Git.RepositoryDestroyed\", \"Project.SoftDeleteCompleted\", \"Project.HardDeleteCompleted\", \"\
+  Pipelines.PipelineDeleted\", \"Release.ReleasePipelineDeleted\", \"Library.ServiceConnectionDeleted\"\
+  , \"Organization.Update.Delete\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),\
+  \ IngestedAt = ingestion_time(),\n    Permanent = OperationName in (\"Git.RepositoryDestroyed\", \"\
+  Project.HardDeleteCompleted\", \"Organization.Update.Delete\")\n| summarize StartTime = min(TimeGenerated),\
+  \ EndTime = max(TimeGenerated), LastIngested = max(IngestedAt), Deletions = count(), PermanentDeletions\
+  \ = countif(Permanent), Operations = make_set(OperationName, 10), Descriptions = make_set(Details, 30)\n\
+  \    by Actor, IpAddress, Organisation = ScopeDisplayName\n| where (Deletions >= 3 or PermanentDeletions\
+  \ >= 1) and LastIngested > ago(1h)\n| extend OperationList = strcat_array(Operations, \", \")\n| project\
+  \ TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Deletions, PermanentDeletions,\
+  \ OperationList, Descriptions\n"
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+customDetails:
+  Organisation: Organisation
+  Deletions: Deletions
+  PermanentDeletions: PermanentDeletions
+  Operations: OperationList
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

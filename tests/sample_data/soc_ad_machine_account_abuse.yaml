@@ -1,0 +1,41 @@
+rule: detections/rules/soc_ad_machine_account_abuse.yaml
+now: '2026-12-15T03:30:00Z'
+positive_cases:
+  - name: Ordinary user creates a computer account
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 4741
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          TargetUserName: EVIL01$
+  - name: Computer account renamed to look like a domain controller
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-15T03:12:00Z'
+          EventID: 4781
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          EventData: '<EventData><Data Name="OldTargetUserName">EVIL01$</Data><Data Name="NewTargetUserName">DC01</Data></EventData>'
+negative_cases:
+  - name: Deployment account that joins computers every week
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-08T03:10:00Z'
+          EventID: 4741
+          Computer: DC01.contoso.example
+          SubjectUserName: svc-deploy
+          TargetUserName: WS040$
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 4741
+          Computer: DC01.contoso.example
+          SubjectUserName: svc-deploy
+          TargetUserName: WS041$
+  - name: Computer renamed and keeps its dollar sign
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-15T03:12:00Z'
+          EventID: 4781
+          Computer: DC01.contoso.example
+          SubjectUserName: svc-deploy
+          EventData: '<EventData><Data Name="OldTargetUserName">WS041$</Data><Data Name="NewTargetUserName">WS-FIN-041$</Data></EventData>'

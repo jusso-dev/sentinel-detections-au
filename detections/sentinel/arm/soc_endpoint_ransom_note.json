@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Ransom Note Written to Many Folders",
-        "description": "Detects a file named like a ransom note being created in several folders. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+        "description": "Detects a text, HTML, HTA or RTF file named like a ransom note (for example readme, restore, decrypt, how to or instructions) being created by one process in 10 or more folders. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "High",
         "enabled": true,
-        "query": "DeviceFileEvents\n| where ActionType == \"FileCreated\"\n| where FileName matches regex \"(?i)(readme|recover|restore|decrypt|how[_ -]?to|ransom|unlock|your[_ -]?files).*\\\\.(txt|hta|html)$\"\n| summarize Folders = dcount(FolderPath), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, FileName, InitiatingProcessFileName\n| where Folders >= 10\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, FileName, InitiatingProcessFileName, Folders",
+        "query": "DeviceFileEvents\n| where ActionType == \"FileCreated\"\n| where FileName matches regex \"(?i)(readme|recover|restore|decrypt|how[_ -]?to|ransom|unlock|your[_ -]?files|instruction).*\\\\.(txt|hta|html?|rtf)$\"\n| summarize Folders = dcount(FolderPath), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName) by DeviceId, DeviceName, FileName, InitiatingProcessFileName\n| where Folders >= 10\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, FileName, InitiatingProcessFileName, Folders",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

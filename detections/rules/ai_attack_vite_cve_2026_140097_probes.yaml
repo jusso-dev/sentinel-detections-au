@@ -1,0 +1,110 @@
+id: 0e3d2721-384b-5040-8365-b141e60adafd
+name: Vite Dev Server CVE-2026-140097 Exploitation Attempt in Web Logs
+description: >-
+  Detects web requests that try to exploit CVE-2026-140097, a Vite development server flaw on the
+  CISA Known Exploited Vulnerabilities catalogue. Vite builds JavaScript from request-derived
+  __vite-browser-external: and __vite-optional-peer-dep: virtual module names without escaping
+  them, so a remote attacker can read local files and run code in the development server process.
+  The rule matches those prefixes, raw or URL encoded, and getBuiltinModule payloads in IIS,
+  Application Gateway and Azure Front Door logs. Only development servers exposed to the network
+  (vite --host or server.host) are affected; fixed releases are 6.4.6, 7.3.8, 8.1.7, 8.2.5 and
+  8.3.7. A ThreatIntelMatch detail shows whether the client address matches an active threat
+  intelligence indicator. A dev server should never sit behind a public front end, so find and fix
+  the exposure as well as the scanner. Tuning: list authorised scanners in ApprovedScanners.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - InitialAccess
+  - Execution
+techniques:
+  - T1190
+  - T1059.007
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-2185
+tables:
+  - W3CIISLog
+  - AGWAccessLogs
+  - AGWFirewallLogs
+  - AzureDiagnostics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AGWAccessLogs
+      - AGWFirewallLogs
+      - AzureDiagnostics
+  - connector_id: ThreatIntelligence
+    data_types:
+      - ThreatIntelIndicators
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIP
+  - entity_type: URL
+    field_mappings:
+      - identifier: Url
+        column_name: RequestUri
+custom_details:
+  LogSource: LogSource
+  TargetResource: TargetResource
+  StatusOrAction: StatusOrAction
+  UserAgent: UserAgent
+  ThreatIntelMatch: ThreatIntelMatch
+  TIConfidence: ThreatIntelConfidence
+query: |
+  // Authorised external scanner addresses. Empty by default.
+  let ApprovedScanners = dynamic([]);
+  let Indicators = ThreatIntelIndicators
+      | where TimeGenerated > ago(14d)
+      | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+      | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil, Confidence) by Id
+      | where IsActive and not(Revoked) and not(IsDeleted)
+      | where isnull(ValidUntil) or ValidUntil > now()
+      | summarize ThreatIntelConfidence = max(Confidence) by IndicatorIP = tolower(ObservableValue);
+  union isfuzzy=true
+      (W3CIISLog
+      | where TimeGenerated > ago(1h)
+      | project TimeGenerated, LogSource = "IIS", ClientIP = cIP, TargetResource = Computer,
+          RequestUri = strcat(csUriStem, "?", csUriQuery), StatusOrAction = tostring(scStatus), UserAgent = csUserAgent),
+      (AGWAccessLogs
+      | where TimeGenerated > ago(1h)
+      | project TimeGenerated, LogSource = "Application Gateway", ClientIP = ClientIp, TargetResource = Host,
+          RequestUri = coalesce(OriginalRequestUriWithArgs, strcat(RequestUri, "?", RequestQuery)), StatusOrAction = tostring(HttpStatus), UserAgent),
+      (AGWFirewallLogs
+      | where TimeGenerated > ago(1h)
+      | project TimeGenerated, LogSource = "Application Gateway WAF", ClientIP = ClientIp, TargetResource = Hostname,
+          RequestUri, StatusOrAction = Action, UserAgent = ""),
+      (AzureDiagnostics
+      | where TimeGenerated > ago(1h)
+      | where Category in~ ("ApplicationGatewayAccessLog", "ApplicationGatewayFirewallLog", "FrontDoorAccessLog", "FrontdoorAccessLog",
+          "FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
+      | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetResource = coalesce(host_s, Resource),
+          RequestUri = coalesce(requestUri_s, tostring(column_ifexists("originalRequestUriWithArgs_s", ""))),
+          StatusOrAction = coalesce(httpStatusCode_s, tostring(toint(httpStatus_d)), action_s), UserAgent = tostring(column_ifexists("userAgent_s", "")))
+  | where RequestUri matches regex @"(?i)__vite-(browser-external|optional-peer-dep)(:|%3a)|getBuiltinModule"
+  | where ClientIP !in (ApprovedScanners)
+  | extend IndicatorIP = tolower(ClientIP)
+  | lookup kind=leftouter Indicators on IndicatorIP
+  | extend ThreatIntelMatch = isnotnull(ThreatIntelConfidence)
+  | project TimeGenerated, LogSource, TargetResource, ClientIP, RequestUri, StatusOrAction, UserAgent, ThreatIntelMatch, ThreatIntelConfidence
+false_positives:
+  - Authorised vulnerability scanners running the public CVE-2026-140097 check.
+references:
+  - https://nvd.nist.gov/vuln/detail/CVE-2026-140097
+  - https://github.com/advisories/GHSA-p4f5-76q4-ffq7
+  - https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+  - https://attack.mitre.org/techniques/T1190/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators

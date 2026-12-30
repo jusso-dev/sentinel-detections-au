@@ -1,0 +1,58 @@
+rule: detections/rules/soc_ad_privileged_group_member_added.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+  - name: User added to a renamed Domain Admins group
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4728
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          TargetUserName: Tier0 Admins
+          TargetSid: S-1-5-21-1-1-1-512
+          MemberName: CN=Svc Backup,OU=Service,DC=contoso,DC=example
+          MemberSid: S-1-5-21-1-1-1-1220
+  - name: Built-in Backup Operators changed on a domain controller
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC01.contoso.example
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4732
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          TargetUserName: Backup Operators
+          TargetSid: S-1-5-32-551
+          MemberName: '-'
+          MemberSid: S-1-5-21-1-1-1-1220
+negative_cases:
+  - name: Local Administrators changed on a member server
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC01.contoso.example
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4732
+          Computer: FS01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          TargetUserName: Administrators
+          TargetSid: S-1-5-32-544
+          MemberName: '-'
+          MemberSid: S-1-5-21-1-1-1-1220
+  - name: Member added to an ordinary group
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4728
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          TargetUserName: Finance Team
+          TargetSid: S-1-5-21-1-1-1-3120
+          MemberName: CN=Jane Citizen,OU=Staff,DC=contoso,DC=example
+          MemberSid: S-1-5-21-1-1-1-1105

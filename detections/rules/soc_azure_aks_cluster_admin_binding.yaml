@@ -1,8 +1,13 @@
 id: 01dee4dc-29ad-5233-87d1-ab8ecaacb4b4
-name: Cluster Administrator Role Bound in Kubernetes
-description: Detects a role binding to cluster-admin being created or changed in an AKS cluster.
+name: Cluster Administrator or Wildcard Role Bound in Kubernetes
+description: Detects a person or non-system identity creating or changing Kubernetes RBAC in an AKS
+  cluster so that it grants cluster-wide control. It alerts on a binding to the cluster-admin role, a
+  cluster role binding to the admin role, a role or cluster role that grants every verb, resource or API
+  group with a wildcard, and any binding to the system:anonymous, system:unauthenticated or
+  system:authenticated groups, which can open the cluster to anyone who can reach the API server or to
+  every user in the tenant. Only successful requests are reported.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
@@ -27,19 +32,44 @@ required_data_connectors:
     data_types:
       - AKSAudit
 entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserName
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: SourceIP
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Cluster
+custom_details:
+  Object: ObjectName
+  Kind: Resource
+  Role: RoleName
+  Subjects: SubjectList
+  Wildcard: Wildcard
+  BroadSubject: BroadSubject
+event_grouping: AlertPerResult
 query: |
   AKSAudit
   | where Verb in ("create", "update", "patch")
+  | where Stage == "ResponseComplete" and toint(ResponseStatus.code) between (200 .. 299)
   | extend Resource = tostring(ObjectRef.resource), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0]), RoleName = tostring(RequestObject.roleRef.name)
-  | where Resource in ("clusterrolebindings", "rolebindings") and RoleName == "cluster-admin"
-  | where UserName !startswith "system:"
-  | project TimeGenerated, UserName, SourceIP, Verb, Resource, RoleName, RequestObject
+  | where Resource in ("clusterrolebindings", "rolebindings", "clusterroles", "roles")
+  | where UserName !startswith "system:" and UserName !in ("aksService", "masterclient")
+  | extend Spec = tostring(RequestObject)
+  | extend Wildcard = Spec matches regex @'"(verbs|resources|apiGroups)"\s*:\s*\[[^\]]*"\*"', BroadSubject = Spec matches regex @'"system:(anonymous|unauthenticated|authenticated)"'
+  | extend AdminRole = RoleName == "cluster-admin" or (Resource == "clusterrolebindings" and RoleName == "admin")
+  | where AdminRole or Wildcard or BroadSubject
+  | extend SubjectList = strcat_array(extract_all(@'"name"\s*:\s*"([^"]+)"', tostring(RequestObject.subjects)), ", "), ObjectName = iff(isempty(tostring(ObjectRef.namespace)), tostring(ObjectRef.name), strcat(tostring(ObjectRef.namespace), "/", tostring(ObjectRef.name)))
+  | project TimeGenerated, UserName, SourceIP, Cluster = _ResourceId, Verb, Resource, ObjectName, RoleName, SubjectList, Wildcard, BroadSubject, UserAgent, RequestObject
 false_positives:
-  - Cluster build pipelines.
+  - Cluster build pipelines and Helm charts for operators that install their own wildcard roles.
+  - Platform engineers granting cluster administrator access through Kubernetes RBAC rather than Azure RBAC.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aksaudit
+  - https://learn.microsoft.com/en-us/azure/aks/concepts-identity
+  - https://kubernetes.io/docs/concepts/security/rbac-good-practices/
   - https://attack.mitre.org/techniques/T1098/006/

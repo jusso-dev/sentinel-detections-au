@@ -19,6 +19,8 @@ RULES = {
 SCENARIOS = {
     "risk", "credential", "grant", "location", "resource", "owner", "rbac",
     "spray", "bruteforce", "tisignin", "tiactivity", "disabled", "probing",
+    "riskongoing", "newcredential", "blocked", "dormant", "graphwrite", "score", "replay",
+    "volume", "useragent", "graphlocation",
 }
 
 

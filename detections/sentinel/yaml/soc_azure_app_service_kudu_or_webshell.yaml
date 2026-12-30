@@ -1,0 +1,70 @@
+id: fabf4793-fddb-5eb0-8757-579acddb36be
+name: App Service Deployment Console or Web Shell Path Used From an Unexpected Address
+description: 'Detects successful requests to an Azure App Service or Function App that reach code deployment
+  and management paths, or that look like a web shell, from an address outside your deployment pipelines.
+  On the Kudu (SCM) site this covers zip deploy, publish, the virtual file system, the command and debug
+  consoles, web SSH, settings and Web Deploy. On any host it covers the Functions admin and host key endpoints,
+  and POST requests to script pages with web shell names such as cmd, shell, upload, eval, wso, AntSword,
+  Godzilla or Behinder. An attacker with stolen publishing credentials or a function key uses these to
+  change code or run commands. Add the egress ranges of your build agents to CicdRanges. If a threat intelligence
+  feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires
+  either way. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- Execution
+relevantTechniques:
+- T1505.003
+- T1651
+query: "// Egress ranges of your build agents and deployment pipelines, for example \"198.51.100.0/24\"\
+  .\nlet CicdRanges = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n\
+  | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated,\
+  \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked\
+  \ != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds\
+  \ = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds,\
+  \ \", \")\n| project IpKey, ThreatIntelMatch;\nAppServiceHTTPLogs\n| where TimeGenerated > ago(1h)\n\
+  | extend ScmSite = CsHost has \"scm\"\n| where (ScmSite and CsUriStem matches regex @\"(?i)^/(api/(zipdeploy|publish|vfs/|command|settings|deployments|functions/admin)|debugconsole|webssh|msdeploy\\\
+  .axd)\")\n    or CsUriStem matches regex @\"(?i)^/admin/(host/keys|host/systemkeys|functions)\"\n  \
+  \  or (CsMethod == \"POST\" and CsUriStem matches regex @\"(?i)\\.(aspx|ashx|asmx|jsp|jspx|php|cfm)$\"\
+  \ and CsUriStem matches regex @\"(?i)(shell|cmd|upload|exec|eval|c99|r57|wso|china|antsword|godzilla|behinder)\"\
+  )\n| where not(ipv4_is_in_any_range(CIp, CicdRanges))\n| summarize TimeGenerated = max(TimeGenerated),\
+  \ Requests = count(), Successes = countif(ScStatus between (200 .. 299)), Paths = make_set(CsUriStem,\
+  \ 15), Methods = make_set(CsMethod, 5), UserAgents = make_set(UserAgent, 5) by CIp, CsHost, App = _ResourceId\n\
+  | where Successes > 0\n| extend IpKey = tolower(CIp)\n| lookup kind=leftouter Indicators on IpKey\n\
+  | extend PrimaryUrl = strcat(\"https://\", CsHost, tostring(Paths[0])), PathList = strcat_array(Paths,\
+  \ \", \"), UserAgentList = strcat_array(UserAgents, \", \")\n| project TimeGenerated, CIp, CsHost, App,\
+  \ PrimaryUrl, Requests, Successes, PathList, UserAgentList, ThreatIntelMatch, Methods\n| order by Successes\
+  \ desc\n"
+version: 1.0.0
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: CsHost
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: PrimaryUrl
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: App
+customDetails:
+  Requests: Requests
+  Successes: Successes
+  Paths: PathList
+  UserAgents: UserAgentList
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

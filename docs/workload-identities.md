@@ -6,7 +6,7 @@ The `workload_*` rules detect compromised, misused or risky service principals, 
 
 ## Rules
 
-Every rule runs hourly and alerts on any result (threshold: more than 0). Each result is its own alert. All of them are `experimental` until you have run them against a client's own data.
+Rules 1 to 13 run hourly. Rules 14 to 23 run hourly too, except rules 14, 17 and 19, which run daily. Every rule alerts on any result (threshold: more than 0). Each result is its own alert. All of them are `experimental` until you have run them against a client's own data.
 
 | # | Rule | Severity | ATT&CK | Lookback | Alerts when |
 | --- | --- | --- | --- | --- | --- |
@@ -23,6 +23,16 @@ Every rule runs hourly and alerts on any result (threshold: more than 0). Each r
 | 11 | [Activity from a malicious address](../detections/rules/workload_ti_activity.yaml) | High | Initial Access, Persistence, Privilege Escalation: T1078.004 | 14 days | Graph, Azure or Key Vault is used from an address in threat intelligence |
 | 12 | [Disabled service principal](../detections/rules/workload_disabled_signin.yaml) | Medium | Initial Access, Persistence: T1078.004 | 14 days | An address first tries to use a disabled service principal |
 | 13 | [Graph permission probing](../detections/rules/workload_graph_permission_probing.yaml) | Medium | Discovery: T1526 | 2 days | Graph newly refuses 5 or more kinds of resource in an hour |
+| 14 | [Risky Service Principal Still Signing In](../detections/rules/workload_risky_signin_continues.yaml) | High | Initial Access, Persistence: T1078.004 | 14 days | A service principal with open risk keeps signing in more than 4 hours after the risk was raised |
+| 15 | [Service Principal Signed In With a New Credential From a New Network or Credential Type](../detections/rules/workload_new_credential_signin.yaml) | High | Persistence, Initial Access: T1098.001, T1078.004 | 14 days | A credential never used before signs in from a new network or with a new credential type, with who added it |
+| 16 | [Service Principal Blocked by Conditional Access From a New Address](../detections/rules/workload_conditional_access_blocked.yaml) | Medium | Initial Access: T1078.004 | 14 days | Workload identity Conditional Access blocks a sign-in from an address it has not blocked before |
+| 17 | [Dormant or First-Seen Third-Party Service Principal Signed In](../detections/rules/workload_dormant_signin.yaml) | Medium | Initial Access, Persistence: T1078.004, T1199 | 14 days | A service principal with no sign-in for 14 days, or a third-party one seen for the first time, signs in |
+| 18 | [Service Principal Made a New Kind of Privileged Change Through Microsoft Graph](../detections/rules/workload_graph_privileged_write.yaml) | High | Persistence, Privilege Escalation: T1098.001, T1098.003 | 7 days | An application makes a kind of privileged Graph change it has not made in 7 days |
+| 19 | [Service Principal With Several Signs of Compromise](../detections/rules/workload_compromise_score.yaml) | High | Initial Access, Credential Access, Persistence: T1078.004, T1110.001 | 14 days | Two or more weaker signals (risk, new network, new credential, threat intelligence, attack tools) line up for one application |
+| 20 | [Service Principal Credential Used From a New Network While Still in Use](../detections/rules/workload_credential_replay.yaml) | High | Initial Access, Persistence: T1078.004 | 14 days | One credential is used from a new network and a known one at the same time |
+| 21 | [Service Principal Sign-In Volume Far Above Its Baseline](../detections/rules/workload_signin_volume_spike.yaml) | Medium | Initial Access, Persistence: T1078.004 | 14 days | Sign-ins in the last complete hour are far above the application's own baseline |
+| 22 | [Service Principal Signed In With an Attack Tool or a New Scripting Client](../detections/rules/workload_suspicious_user_agent.yaml) | Medium | Initial Access, Persistence: T1078.004 | 14 days | A named attack tool signs in, or an established application starts using a scripting client |
+| 23 | [Service Principal Used Microsoft Graph From a New Network](../detections/rules/workload_new_network_graph_activity.yaml) | High | Initial Access, Persistence, Discovery, Collection: T1078.004, T1098.001, T1087.004, T1114.002 | 14 days | An application calls Microsoft Graph from a network it has not used before |
 
 Each file holds the commented query, entity mappings, custom details and false positives. The hourly rules select records by `ingestion_time()`, so [records that arrive late](https://learn.microsoft.com/en-us/azure/sentinel/ingestion-delay) are still checked once.
 
@@ -66,7 +76,7 @@ Create a watchlist with the alias `WorkloadIdentities` and the search key `AppId
 | `AppId`, `AppObjectId`, `ServicePrincipalId` | The three ids of an application. Fill in all of them, because each log records a different one. A managed identity has no `AppObjectId`. |
 | `Tier` | `CrownJewel` for applications that hold high privileges or sensitive data |
 | `Owners` | Sign-in names of approved owners, separated by `;`. Leave it blank to skip the owner check. |
-| `ExemptRules` | Rules to turn off for this application, separated by `;`: `risk`, `credential`, `grant`, `location`, `resource`, `owner`, `rbac`, `spray`, `bruteforce`, `tisignin`, `tiactivity`, `disabled`, `probing` |
+| `ExemptRules` | Rules to turn off for this application, separated by `;`: `risk`, `credential`, `grant`, `location`, `resource`, `owner`, `rbac`, `spray`, `bruteforce`, `tisignin`, `tiactivity`, `disabled`, `probing`, `riskongoing`, `newcredential`, `blocked`, `dormant`, `graphwrite`, `score`, `replay`, `volume`, `useragent`, `graphlocation` (rules 14 to 23 in order) |
 
 **Exempt as little as you can.** A build pipeline is a valuable target, so exempt it only from the rules it sets off. For `credential`, `grant`, `owner` and `rbac`, an exemption covers changes made *by* the application as well as changes made *to* it.
 
@@ -201,6 +211,17 @@ You cannot remove a credential from a managed identity, because Azure manages it
 - Look at the requests that succeeded in `MicrosoftGraphActivityLogs`, not only the refusals.
 - Contain: rotate the credential, and remove permissions the application does not need.
 
+### 14 to 23. Rules added from the imported pack
+
+Each rule's description lists its triage steps. In short:
+
+- **Risky sign-in continues, new credential sign-in, credential replay:** treat as a probable compromise. Find who added the credential, remove credentials the owner does not recognise, and revoke sessions.
+- **Conditional Access blocked, new network Graph activity, volume spike:** check whether the application moved hosting or a release changed its behaviour, then look at what it accessed from the new address.
+- **Dormant sign-in:** confirm the owner expected the application to run. Third-party applications seen for the first time need a consent review.
+- **Privileged Graph write, compromise score, suspicious user agent:** read the custom details for the change or signals, compare with the owner's release notes, and contain as in rule 3.
+
+`workload_new_network_graph_activity` treats any `/users` call as directory reconnaissance, so it behaves close to "new network for any application that uses Graph". Exempt applications that call Graph from many networks by design.
+
 ## Differences and limits to know about
 
 - **Threat intelligence matches need the exact address.** Rules 10 and 11 do not match address ranges, and they ignore indicators with a confidence below 50. They check new events only, so an indicator that arrives after the event does not match it.
@@ -228,6 +249,7 @@ These rules cover some of the same events with less context. Enable one or the o
 | `workload_privileged_grant` | `soc_identity_high_privilege_app_role` |
 | `workload_rare_signin_location` | `soc_identity_spn_new_country` |
 | `workload_owner_added` | `soc_identity_app_owner_added` |
+| `workload_graph_permission_probing` and `workload_suspicious_user_agent` | Neither: `soc_identity_graph_directory_enumeration` and `soc_identity_graph_recon_tool` also cover users, so keep them on |
 
 Keep `soc_azure_privileged_role_assignment` and `soc_identity_privileged_role_outside_pim` on, because they also cover users. They alert as well when a service principal gets one of the same roles.
 

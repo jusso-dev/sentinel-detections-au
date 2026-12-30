@@ -18,12 +18,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Interactive Command Run in a Kubernetes Pod",
-        "description": "Detects a user opening a shell in, or attaching to, a pod in an AKS cluster. ISM controls: ISM-0580, ISM-1405.",
+        "description": "Detects a user opening a shell in, attaching to, or port forwarding to a pod in an AKS cluster. This gives direct access to the container's files, secrets and service account token, and is how an attacker moves from cluster credentials to running code. There is one alert for each user, cluster and type of access, listing the pods, the commands from the request and the source addresses. NewUser is true when the user has not done this in the cluster logs for the past fourteen days, and KubeSystem is true when a pod in the kube-system namespace was touched; both deserve priority. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": false,
-        "query": "AKSAudit\n| where Verb in (\"create\", \"get\")\n| extend Resource = tostring(ObjectRef.resource), Subresource = tostring(ObjectRef.subresource), Namespace = tostring(ObjectRef.namespace), Pod = tostring(ObjectRef.name), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0])\n| where Resource == \"pods\" and Subresource in (\"exec\", \"attach\")\n| where UserName !startswith \"system:\"\n| project TimeGenerated, UserName, SourceIP, Namespace, Pod, Subresource, UserAgent",
+        "query": "let Interactive = dynamic([\"exec\", \"attach\", \"portforward\"]);\nlet Known = AKSAudit\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where tostring(ObjectRef.resource) == \"pods\" and tostring(ObjectRef.subresource) in (Interactive)\n| distinct UserName = tostring(User.username);\nAKSAudit\n| where TimeGenerated > ago(1h)\n| where Verb in (\"create\", \"get\")\n| extend Resource = tostring(ObjectRef.resource), Subresource = tostring(ObjectRef.subresource), Namespace = tostring(ObjectRef.namespace), Pod = tostring(ObjectRef.name), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0])\n| where Resource == \"pods\" and Subresource in (Interactive)\n| where UserName !startswith \"system:\"\n| extend Command = url_decode(strcat_array(extract_all(@\"[?&]command=([^&]+)\", RequestUri), \" \"))\n| summarize TimeGenerated = max(TimeGenerated), Sessions = dcount(AuditId), Pods = make_set(strcat(Namespace, \"/\", Pod), 20), Commands = make_set_if(Command, isnotempty(Command), 10), SourceIPs = make_set(SourceIP, 5), UserAgents = make_set(UserAgent, 5) by UserName, Cluster = _ResourceId, Subresource\n| extend NewUser = not(UserName in (Known)), KubeSystem = strcat_array(Pods, \" \") contains \"kube-system/\"\n| extend SourceIP = tostring(SourceIPs[0]), PodList = strcat_array(Pods, \", \"), CommandList = substring(strcat_array(Commands, \" | \"), 0, 1000)\n| project TimeGenerated, UserName, SourceIP, Cluster, Subresource, NewUser, KubeSystem, Sessions, PodList, CommandList, SourceIPs, UserAgents\n| order by NewUser desc, KubeSystem desc",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -47,15 +47,40 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Access": "Subresource",
+          "NewUser": "NewUser",
+          "KubeSystem": "KubeSystem",
+          "Pods": "PodList",
+          "Commands": "CommandList"
         },
         "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserName"
+              }
+            ]
+          },
           {
             "entityType": "IP",
             "fieldMappings": [
               {
                 "identifier": "Address",
                 "columnName": "SourceIP"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Cluster"
               }
             ]
           }

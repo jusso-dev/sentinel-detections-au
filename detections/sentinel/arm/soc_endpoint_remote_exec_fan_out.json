@@ -1,0 +1,92 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6726c8fa-dae4-5eed-91ae-d54c5399e008')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6726c8fa-dae4-5eed-91ae-d54c5399e008')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "One Account Running Remote Commands on Many Devices",
+        "description": "Detects one account starting shells or script hosts on five or more devices within the query window through a PsExec-style service, WMI, WinRM or an Impacket-style command that writes its output to a local administrative share. Ransomware operators push their payload this way before encryption. PsExec or Similar Remote Service Execution and Remote PowerShell or WinRM Started a Shell alert on single events; this rule alerts on the spread. Add software deployment and monitoring accounts to ApprovedAccounts. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let ApprovedAccounts = dynamic([]);  // software deployment and monitoring accounts\nlet Shells = dynamic([\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"rundll32.exe\", \"regsvr32.exe\", \"mshta.exe\", \"wscript.exe\", \"cscript.exe\", \"msiexec.exe\"]);\nDeviceProcessEvents\n| where FileName in~ (Shells)\n| where AccountName !in~ (\"system\", \"local service\", \"network service\") and AccountName !in~ (ApprovedAccounts)\n| extend Method = case(\n    InitiatingProcessFileName in~ (\"psexesvc.exe\", \"paexec.exe\", \"remcomsvc.exe\", \"csexecsvc.exe\"), \"PsExec-style service\",\n    InitiatingProcessFileName =~ \"wmiprvse.exe\", \"WMI\",\n    InitiatingProcessFileName in~ (\"wsmprovhost.exe\", \"winrshost.exe\"), \"WinRM\",\n    ProcessCommandLine has @\"\\\\127.0.0.1\\\" and ProcessCommandLine has_any (\"ADMIN$\", \"C$\"), \"Impacket-style output redirect\",\n    \"\")\n| where isnotempty(Method)\n| summarize arg_max(TimeGenerated, ReportId, DeviceId, DeviceName), StartTime = min(TimeGenerated), Devices = dcount(DeviceId), DeviceNames = make_set(DeviceName, 50),\n    Methods = strcat_array(make_set(Method, 5), \"; \"), Commands = make_set(ProcessCommandLine, 20)\n    by AccountName, AccountDomain\n| where Devices >= 5\n| extend SampleDevices = strcat_array(array_slice(DeviceNames, 0, 9), \", \")\n| project TimeGenerated, ReportId, DeviceId, DeviceName, AccountName, AccountDomain, StartTime, Devices, Methods, SampleDevices, Commands",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "LateralMovement",
+          "Execution"
+        ],
+        "techniques": [
+          "T1021",
+          "T1047",
+          "T1569"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1021.002",
+          "T1021.006",
+          "T1569.002"
+        ],
+        "customDetails": {
+          "Devices": "Devices",
+          "Methods": "Methods",
+          "SampleDevices": "SampleDevices"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

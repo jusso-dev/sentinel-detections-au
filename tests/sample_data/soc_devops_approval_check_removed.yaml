@@ -1,0 +1,90 @@
+rule: detections/rules/soc_devops_approval_check_removed.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: Approval deleted then a deployment completed
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:10:00Z'
+      OperationName: CheckConfiguration.Deleted
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        Type: Approval
+        ResourceType: environment
+        ResourceName: production
+    - TimeGenerated: '2026-12-20T11:40:00Z'
+      OperationName: Pipelines.DeploymentJobCompleted
+      ActorUPN: Project Collection Build Service
+      ActorDisplayName: Project Collection Build Service
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data: {}
+- name: Check disabled with no deployment yet
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:10:00Z'
+      OperationName: CheckConfiguration.Disabled
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        Type: Branch control
+        ResourceType: endpoint
+        ResourceName: azure-prod
+negative_cases:
+- name: Approval added
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:10:00Z'
+      OperationName: CheckConfiguration.Created
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        Type: Approval
+        ResourceType: environment
+        ResourceName: production
+- name: Deployment with no check change
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:40:00Z'
+      OperationName: Pipelines.DeploymentJobCompleted
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data: {}

@@ -1,0 +1,118 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d4b53719-f969-5b69-88c5-f9124cfc0e8e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d4b53719-f969-5b69-88c5-f9124cfc0e8e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Autonomous AI Pentest Framework Files or Working Directories Written",
+        "description": "Detects files created or changed in the working directories, scripts and probe markers of autonomous AI penetration testing frameworks such as ARTEX (ProgramData\\artx and artex- files), HexStrike, Strix, Shannon, PentAGI, CyberStrikeAI and PentestGPT. Files often land before the framework first runs, so this can catch staging. Add approved red-team devices to ApprovedDevices. Related rule: 'Autonomous AI Pentest Framework Run on an Endpoint'. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Approved red-team devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nDeviceFileEvents\n| where FolderPath has_any (@\"\\ProgramData\\artx\\\", \"/.local/share/hexstrike/\", \"/opt/strix/\", \"/tmp/shannon/\", \"hexstrike\", \"pentagi\", \"cyberstrike\", \"cyberstrikeai\", \"pentestgpt\")\n    or FileName startswith \"artex-\"\n    or FileName in~ (\"hexstrike_server.py\", \"hexstrike_mcp.py\", \"pentestgpt.py\", \"strix_agent.py\", \"shannon_core.py\")\n| where DeviceName !in~ (ApprovedDevices)\n| extend HashAlgorithm = \"SHA256\"\n| project TimeGenerated, DeviceId, DeviceName, ActionType, FileName, FolderPath, SHA256, HashAlgorithm, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "Persistence",
+          "Collection"
+        ],
+        "techniques": [
+          "T1059",
+          "T1543",
+          "T1005"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1543.001",
+          "T1543.002"
+        ],
+        "customDetails": {
+          "ActionType": "ActionType",
+          "InitiatingProcess": "InitiatingProcessFileName",
+          "SHA256": "SHA256"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

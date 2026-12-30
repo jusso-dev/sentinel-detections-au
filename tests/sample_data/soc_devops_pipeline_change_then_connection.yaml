@@ -1,0 +1,122 @@
+rule: detections/rules/soc_devops_pipeline_change_then_connection.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: New account edits a pipeline and a service connection runs
+  tables:
+    AzureDevOpsAuditing:
+    - &id001
+      TimeGenerated: '2026-12-10T09:00:00Z'
+      OperationName: Pipelines.PipelineModified
+      ActorUPN: lead.dev@contoso.example
+      ActorDisplayName: lead.dev
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PipelineName: payments-ci
+    - TimeGenerated: '2026-12-20T10:50:00Z'
+      OperationName: Pipelines.PipelineModified
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PipelineName: payments-cd
+    - &id002
+      TimeGenerated: '2026-12-20T11:20:00Z'
+      OperationName: Library.ServiceConnectionExecuted
+      ActorUPN: Project Collection Build Service
+      ActorDisplayName: Project Collection Build Service
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        ConnectionName: azure-prod
+        ConnectionType: azurerm
+negative_cases:
+- name: Known editor changes a pipeline
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T10:50:00Z'
+      OperationName: Pipelines.PipelineModified
+      ActorUPN: lead.dev@contoso.example
+      ActorDisplayName: lead.dev
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PipelineName: payments-cd
+    - *id002
+- name: New editor but the connection runs in another project
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T10:50:00Z'
+      OperationName: Pipelines.PipelineModified
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PipelineName: payments-cd
+    - TimeGenerated: '2026-12-20T11:20:00Z'
+      OperationName: Library.ServiceConnectionExecuted
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: HR
+      ProjectId: 11111111-0000-0000-0000-000000000002
+      Details: ''
+      Data:
+        ConnectionName: azure-hr
+- name: Connection ran more than two hours after the edit
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T08:10:00Z'
+      OperationName: Pipelines.PipelineModified
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PipelineName: payments-cd
+    - *id002

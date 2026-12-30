@@ -1,0 +1,43 @@
+rule: detections/rules/ai_attack_mcp_offensive_server.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: HexStrike MCP server bound to all interfaces
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        FileName: python3
+        FolderPath: /usr/bin/python3
+        ProcessCommandLine: python3 hexstrike_server.py --host 0.0.0.0 --port 8888
+        InitiatingProcessFileName: bash
+        InitiatingProcessCommandLine: bash
+        ReportId: 1
+negative_cases:
+  - name: Ordinary web server with no MCP terms
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        FileName: python3
+        FolderPath: /usr/bin/python3
+        ProcessCommandLine: python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+        InitiatingProcessFileName: bash
+        InitiatingProcessCommandLine: bash
+        ReportId: 1
+  - name: Local stdio MCP server with no listener
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        FileName: node
+        FolderPath: /usr/local/bin/node
+        ProcessCommandLine: node /home/jcitizen/tools/mcp/docs-index.js --stdio
+        InitiatingProcessFileName: code
+        InitiatingProcessCommandLine: code
+        ReportId: 1

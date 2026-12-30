@@ -1,0 +1,72 @@
+id: b966bf14-c695-5e6b-bd40-2d7d06e4b012
+name: Azure DevOps Token Used From a New Address or Created in Bulk
+description: >-
+  Detects audited activity through a personal access token from an IP address not seen for that
+  account in the previous 14 days, and one account creating five or more personal access tokens
+  or SSH keys in two hours. Azure DevOps does not audit every token read, so a quiet result does
+  not prove a token is safe. See also 'Azure DevOps Personal Access Token Found in a Public
+  Repository'.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - LateralMovement
+  - Persistence
+techniques:
+  - T1550.001
+  - T1098.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureDevOpsAuditing
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IpAddress
+custom_details:
+  Finding: Finding
+  Organisation: Organisation
+  Events: Events
+  Operations: OperationList
+  UserAgents: UserAgentList
+query: |
+  let Activity = AzureDevOpsAuditing
+      | where TimeGenerated > ago(14d)
+      | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time()
+      | where isnotempty(IpAddress) and isnotempty(Actor);
+  let KnownAddresses = Activity | where IngestedAt <= ago(1h) | distinct Actor, IpAddress;
+  let NewAddress = Activity
+      | where IngestedAt > ago(1h) and AuthenticationMechanism startswith "PAT"
+      | join kind=leftanti KnownAddresses on Actor, IpAddress
+      | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Operations = make_set(OperationName, 20), UserAgents = make_set(UserAgent, 5) by Actor, IpAddress, Organisation = ScopeDisplayName
+      | extend Finding = "Token used from a new address";
+  let Bulk = Activity
+      | where TimeGenerated > ago(2h) and OperationName in ("Token.PatCreateEvent", "Token.SshCreateEvent")
+      | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(IngestedAt), Events = count(), Operations = make_set(OperationName, 20), UserAgents = make_set(UserAgent, 5) by Actor, IpAddress, Organisation = ScopeDisplayName
+      | where Events >= 5 and LastIngested > ago(1h)
+      | extend Finding = "Tokens created in bulk";
+  union NewAddress, Bulk
+  | extend OperationList = strcat_array(Operations, ", "), UserAgentList = strcat_array(UserAgents, ", ")
+  | project TimeGenerated = EndTime, StartTime, Finding, Actor, IpAddress, Organisation, Events, OperationList, UserAgentList
+false_positives:
+  - Developers working from a new network, such as travel or a new home connection.
+  - Automation that rotates many tokens at once.
+references:
+  - https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
+  - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
+  - https://attack.mitre.org/techniques/T1550/001/

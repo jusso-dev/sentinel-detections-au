@@ -1,0 +1,92 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f5b5e39d-bff0-5556-b740-05eeb661f587')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f5b5e39d-bff0-5556-b740-05eeb661f587')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Vite Dev Server Started on a Network Interface",
+        "description": "Detects a Vite development server started so that it listens on the network (--host with no value or a non-loopback value, -H, 0.0.0.0, :: or HOST=0.0.0.0) on a workstation, Dev Box or server. CVE-2026-140097, which is on the CISA Known Exploited Vulnerabilities catalogue, only affects development servers exposed this way, and attackers have used it to run code and steal AI coding agent, cloud and SSH credentials from developer machines. Loopback hosts, vite build and vite preview do not match. Check the installed Vite version (fixed in 6.4.6, 7.3.8, 8.1.7, 8.2.5 and 8.3.7) and whether the port is reachable from outside the device. Tuning: exclude isolated CI build containers with no inbound network access. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "DeviceProcessEvents\n| where FileName in~ (\"node.exe\", \"node\", \"bun.exe\", \"bun\", \"deno.exe\", \"deno\", \"pnpm.exe\", \"npm.cmd\")\n| where ProcessCommandLine has \"vite\"\n| where ProcessCommandLine has_any (\"--host\", \"0.0.0.0\", \"HOST=0.0.0.0\")\n    or ProcessCommandLine matches regex @\"(\\s-H\\s|\\s\\[?::\\]?(\\s|$))\"\n| where not(ProcessCommandLine has_any (\"--host localhost\", \"--host 127.0.0.1\", \"vite build\", \"vite preview\"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1190"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "RuntimeBinary": "FileName",
+          "ParentProcess": "InitiatingProcessFileName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

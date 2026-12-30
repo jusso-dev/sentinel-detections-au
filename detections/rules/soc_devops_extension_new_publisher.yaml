@@ -1,0 +1,62 @@
+id: 2d37df42-cbc8-5465-9e00-470bdf35922b
+name: Azure DevOps Extension Installed From a New Publisher
+description: >-
+  Detects a Marketplace extension installed from a publisher the organisation has not installed,
+  updated or enabled an extension from in the previous 14 days. Extensions can run inside
+  pipelines and can read code, tokens and variables. Microsoft publishers are excluded, and
+  trusted publishers can be added to ApprovedPublishers.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - Persistence
+  - InitialAccess
+techniques:
+  - T1176
+  - T1195.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureDevOpsAuditing
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IpAddress
+custom_details:
+  Organisation: Organisation
+  Publisher: Publisher
+  ExtensionName: ExtensionName
+query: |
+  // Trusted Marketplace publishers in addition to Microsoft, by publisher name.
+  let ApprovedPublishers = dynamic([]);
+  let Installs = AzureDevOpsAuditing
+      | where TimeGenerated > ago(14d)
+      | where OperationName in ("Extension.Installed", "Extension.VersionUpdated", "Extension.Enabled")
+      | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), Publisher = tostring(Data.PublisherName),
+          ExtensionName = tostring(Data.ExtensionName), IngestedAt = ingestion_time();
+  let KnownPublishers = Installs | where IngestedAt <= ago(1h) | distinct Publisher;
+  Installs
+  | where IngestedAt > ago(1h) and OperationName == "Extension.Installed"
+  | where Publisher !in (KnownPublishers) and Publisher !in~ ("Microsoft", "Microsoft DevLabs", "ms") and Publisher !in~ (ApprovedPublishers)
+  | project TimeGenerated, Actor, IpAddress, UserAgent, OperationName, Publisher, ExtensionName, Organisation = ScopeDisplayName, Details
+false_positives:
+  - A new, approved tool from a publisher not used before.
+references:
+  - https://learn.microsoft.com/en-us/azure/devops/marketplace/install-extension
+  - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
+  - https://attack.mitre.org/techniques/T1195/002/

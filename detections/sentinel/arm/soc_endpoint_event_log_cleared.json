@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Windows Event Log Cleared or Disabled by Command",
-        "description": "Detects commands that clear or disable Windows event logs. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+        "description": "Detects commands that clear or disable Windows event logs with wevtutil, the PowerShell event log cmdlets, or the .NET EventLogSession ClearLog method. USN change journal and PowerShell history deletion are covered by USN Change Journal or PowerShell History Deleted to Hide Activity, and Security log clearing seen in Windows Security events by Windows Security Log Cleared or Audit Policy Subcategory Disabled. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
         "severity": "High",
         "enabled": true,
-        "query": "DeviceProcessEvents\n| where (FileName =~ \"wevtutil.exe\" and ProcessCommandLine has_any (\"cl\", \"clear-log\", \"/e:false\", \"/enabled:false\"))\n    or ProcessCommandLine has_any (\"Clear-EventLog\", \"Remove-EventLog\", \"Limit-EventLog\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where (FileName =~ \"wevtutil.exe\" and ProcessCommandLine has_any (\"cl\", \"clear-log\", \"/e:false\", \"/enabled:false\"))\n    or ProcessCommandLine has_any (\"Clear-EventLog\", \"Remove-EventLog\", \"Limit-EventLog\", \"ClearLog\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountSid, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

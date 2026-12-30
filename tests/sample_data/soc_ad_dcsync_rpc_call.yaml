@@ -1,0 +1,64 @@
+rule: detections/rules/soc_ad_dcsync_rpc_call.yaml
+now: '2026-12-15T03:30:00Z'
+positive_cases:
+  - name: User account calls the replication interface
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 5712
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          InterfaceUuid: '{e3514235-4b06-11d1-ab04-00c04fc2dcd2}'
+          RemoteIpAddress: 192.0.2.44
+          EventData: '<EventData><Data Name="SubjectUserName">jcitizen</Data><Data Name="InterfaceUuid">{e3514235-4b06-11d1-ab04-00c04fc2dcd2}</Data><Data Name="OpNum">3</Data></EventData>'
+  - name: Entra Connect account replicates from a new address
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-05T03:10:00Z'
+          EventID: 5712
+          Computer: DC01.contoso.example
+          SubjectUserName: MSOL_0a1b2c3d4e5f
+          SubjectDomainName: CONTOSO
+          InterfaceUuid: '{e3514235-4b06-11d1-ab04-00c04fc2dcd2}'
+          RemoteIpAddress: 192.0.2.20
+          EventData: '<EventData><Data Name="OpNum">3</Data></EventData>'
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 5712
+          Computer: DC01.contoso.example
+          SubjectUserName: MSOL_0a1b2c3d4e5f
+          SubjectDomainName: CONTOSO
+          InterfaceUuid: '{e3514235-4b06-11d1-ab04-00c04fc2dcd2}'
+          RemoteIpAddress: 198.51.100.9
+          EventData: '<EventData><Data Name="OpNum">3</Data></EventData>'
+negative_cases:
+  - name: Domain controller pair seen before
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-05T03:10:00Z'
+          EventID: 5712
+          Computer: DC01.contoso.example
+          SubjectUserName: DC02$
+          SubjectDomainName: CONTOSO
+          InterfaceUuid: '{e3514235-4b06-11d1-ab04-00c04fc2dcd2}'
+          RemoteIpAddress: 192.0.2.11
+          EventData: '<EventData><Data Name="OpNum">3</Data></EventData>'
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 5712
+          Computer: DC01.contoso.example
+          SubjectUserName: DC02$
+          SubjectDomainName: CONTOSO
+          InterfaceUuid: '{e3514235-4b06-11d1-ab04-00c04fc2dcd2}'
+          RemoteIpAddress: 192.0.2.11
+          EventData: '<EventData><Data Name="OpNum">3</Data></EventData>'
+  - name: User calls a different operation on the interface
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-15T03:10:00Z'
+          EventID: 5712
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          InterfaceUuid: '{e3514235-4b06-11d1-ab04-00c04fc2dcd2}'
+          RemoteIpAddress: 192.0.2.44
+          EventData: '<EventData><Data Name="OpNum">0</Data></EventData>'

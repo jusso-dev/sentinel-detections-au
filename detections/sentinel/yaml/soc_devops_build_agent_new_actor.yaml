@@ -1,0 +1,46 @@
+id: 4ba038b2-820a-5405-9552-d4ee1112a691
+name: Azure DevOps Build Agent or Pool Added by a New Account
+description: 'Detects a self-hosted agent or agent pool added by an account that has not added one in
+  the previous 14 days. A rogue agent receives pipeline jobs along with their secrets and source code.
+  Scale set agents register constantly under the same identity, so they are learned from the baseline.
+  ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- InitialAccess
+relevantTechniques:
+- T1072
+- T1195.002
+query: "let Changes = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName\
+  \ in (\"Library.AgentAdded\", \"Library.AgentPoolCreated\")\n    | extend Actor = coalesce(ActorUPN,\
+  \ ActorDisplayName, ActorClientId), IngestedAt = ingestion_time();\nlet KnownActors = Changes | where\
+  \ IngestedAt <= ago(1h) | distinct Actor;\nChanges\n| where IngestedAt > ago(1h) and Actor !in (KnownActors)\n\
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Agents =\
+  \ make_set(tostring(Data.AgentName), 20), Pools = make_set(tostring(Data.AgentPoolName), 20)\n    by\
+  \ Actor, IpAddress, Organisation = ScopeDisplayName\n| extend AgentList = strcat_array(Agents, \", \"\
+  ), PoolList = strcat_array(Pools, \", \")\n| project TimeGenerated = EndTime, StartTime, Actor, IpAddress,\
+  \ Organisation, Events, AgentList, PoolList\n"
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+customDetails:
+  Organisation: Organisation
+  Events: Events
+  Agents: AgentList
+  Pools: PoolList
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

@@ -1,0 +1,40 @@
+rule: detections/rules/ai_attack_coding_agent_offensive_tools.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: Claude Code runs nmap
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: claude
+        InitiatingProcessCommandLine: claude --dangerously-skip-permissions
+        FileName: nmap
+        ProcessCommandLine: nmap -sV 198.51.100.0/24
+        ReportId: 1
+negative_cases:
+  - name: Claude Code runs the test suite
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: claude
+        InitiatingProcessCommandLine: claude
+        FileName: npm
+        ProcessCommandLine: npm test
+        ReportId: 1
+  - name: Coding agent works in a folder owned by a user called john
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: john
+        AccountDomain: contoso
+        InitiatingProcessFileName: codex
+        InitiatingProcessCommandLine: codex
+        FileName: git
+        ProcessCommandLine: git -C /home/john/repo status
+        ReportId: 1

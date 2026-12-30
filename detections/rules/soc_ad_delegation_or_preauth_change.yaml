@@ -1,0 +1,82 @@
+id: 1d68640d-657b-5249-a6c0-ca5f26d35340
+name: Kerberos Delegation Granted or Pre-Authentication Disabled on an Account
+description: >-
+  Detects resource-based or constrained delegation being written to an object
+  (msDS-AllowedToActOnBehalfOfOtherIdentity or msDS-AllowedToDelegateTo), and user or computer
+  accounts switched to unconstrained delegation, protocol transition, or no Kerberos
+  pre-authentication (events 4738 and 4742). Attackers use these to impersonate a domain
+  administrator to a service, or to make an account's password crackable offline. Promoting a
+  domain controller also raises this alert. Needs the Audit Directory Service Changes and Audit
+  User Account Management and Computer Account Management subcategories on domain controllers.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT2H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - PrivilegeEscalation
+  - Persistence
+  - CredentialAccess
+techniques:
+  - T1098
+  - T1558
+  - T1134
+  - T1134.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-1650
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DomainController
+custom_details:
+  Change: Change
+  FirstTarget: FirstTarget
+event_grouping: AlertPerResult
+query: |
+  let AttributeWrites = SecurityEvent
+      | where TimeGenerated > ago(75m)
+      | where EventID == 5136 and EventData has "%%14674"  // value added
+      | where EventData has_any ("msDS-AllowedToActOnBehalfOfOtherIdentity", "msDS-AllowedToDelegateTo")
+      | project TimeGenerated, SubjectUserName, Computer, Target = extract(@'Name="ObjectDN">([^<]*)<', 1, EventData),
+          Change = strcat("Delegation attribute written: ", extract(@'Name="AttributeLDAPDisplayName">([^<]*)<', 1, EventData));
+  let FlagChanges = SecurityEvent
+      | where TimeGenerated > ago(75m)
+      | where EventID in (4738, 4742)
+      | extend Flags = coalesce(UserAccountControl, extract(@'Name="UserAccountControl">([^<]*)<', 1, EventData))
+      | extend Change = case(
+          Flags has "2093", "Trusted for unconstrained delegation",          // %%2093 'Trusted For Delegation' enabled
+          Flags has "2098", "Trusted to authenticate for delegation",        // %%2098 protocol transition enabled
+          Flags has "2096", "Kerberos pre-authentication disabled",          // %%2096 'Don't Require Preauth' enabled
+          "")
+      | where isnotempty(Change)
+      | project TimeGenerated, SubjectUserName, Computer, Target = TargetUserName, Change;
+  union AttributeWrites, FlagChanges
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Targets = make_set(Target, 25)
+      by SubjectUserName, Change, DomainController = Computer
+  | extend FirstTarget = tostring(Targets[0])
+false_positives:
+  - Domain controller promotion, and planned delegation for application servers.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4742
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4738
+  - https://learn.microsoft.com/en-us/windows-server/security/kerberos/kerberos-constrained-delegation-overview
+  - https://attack.mitre.org/techniques/T1134/001/

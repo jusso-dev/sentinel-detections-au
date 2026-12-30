@@ -5,7 +5,7 @@ description: >-
   within an hour, none of which refused it in the previous two days. Attackers do this to find
   out what a stolen application can reach.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -66,7 +66,7 @@ query: |
   | where EndpointCount >= MinimumEndpoints
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "probing"
-  | project TimeGenerated = LastDenied, ServicePrincipalId = Id, AppId, IPAddress, EndpointCount, DeniedEndpoints, Requests, UserAgents, Tier
+  | project TimeGenerated = LastDenied, ServicePrincipalId = Id, AppId, IPAddress, EndpointCount, DeniedEndpoints = strcat_array(DeniedEndpoints, ", "), Requests, UserAgents = strcat_array(UserAgents, ", "), Tier
 false_positives:
   - A new release that calls Microsoft Graph before its permissions are approved.
   - Security posture tools that check many resources.

@@ -1,0 +1,57 @@
+rule: detections/rules/soc_azure_app_service_kudu_or_webshell.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+  - name: Kudu command console used from the internet
+    tables:
+      AppServiceHTTPLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          CIp: 203.0.113.80
+          CsHost: app-prod-au.scm.azurewebsites.net
+          CsMethod: POST
+          CsUriStem: /api/command
+          ScStatus: 200
+          UserAgent: python-requests/2.32
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Web/sites/app-prod-au
+  - name: Web shell posted to from an address in threat intelligence
+    tables:
+      AppServiceHTTPLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          CIp: 198.51.100.66
+          CsHost: app-prod-au.azurewebsites.net
+          CsMethod: POST
+          CsUriStem: /uploads/cmd.aspx
+          ScStatus: 200
+          UserAgent: Mozilla/5.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Web/sites/app-prod-au
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--1
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.66
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
+negative_cases:
+  - name: Application API route with the same name on the main site
+    tables:
+      AppServiceHTTPLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          CIp: 203.0.113.80
+          CsHost: app-prod-au.azurewebsites.net
+          CsMethod: GET
+          CsUriStem: /api/settings
+          ScStatus: 200
+          UserAgent: Mozilla/5.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Web/sites/app-prod-au
+  - name: Probe for a web shell that does not exist
+    tables:
+      AppServiceHTTPLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          CIp: 203.0.113.80
+          CsHost: app-prod-au.azurewebsites.net
+          CsMethod: POST
+          CsUriStem: /wso.php
+          ScStatus: 404
+          UserAgent: Mozilla/5.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Web/sites/app-prod-au

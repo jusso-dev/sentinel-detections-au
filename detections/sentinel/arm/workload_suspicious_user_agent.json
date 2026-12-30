@@ -1,0 +1,100 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e09')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e09')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Principal Signed In With an Attack Tool or a New Scripting Client",
+        "description": "Detects a service principal signing in with a user agent that names a known Entra ID attack or reconnaissance tool, such as ROADtools, AzureHound or AADInternals, or an established service principal starting to sign in with a scripting or HTTP client it has not used in the previous 14 days, such as curl, Postman or Python. An application built on one SDK that suddenly signs in from a script suggests someone is using its credential by hand. Only the client name is compared, not the version, because SDK updates change the full user agent all the time. Directory Reconnaissance Tool Calling Microsoft Graph (soc_identity_graph_recon_tool) looks for the same tools in Microsoft Graph requests. Exempt an application with the `useragent` keyword in the WorkloadIdentities watchlist. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\nlet Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\", \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\", \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Entra ID attack and reconnaissance tools. These alert for any service principal.\nlet AttackTools = \"roadtools|roadrecon|azurehound|graphrunner|aadinternals|tokentactics|token-tactics|microburst|stormspotter\";\n// Scripting and HTTP clients. MSAL for Python sends python-requests, so these alert only when the client is new for the application.\nlet ScriptClients = dynamic([\"python-requests\", \"python-urllib\", \"python\", \"aiohttp\", \"curl\", \"wget\", \"postmanruntime\", \"postman\", \"insomnia\", \"httpie\", \"go-http-client\"]);\n// Compare the client name before the first slash, space or bracket. The full string changes with every SDK update.\nlet Usage = materialize(AADServicePrincipalSignInLogs\n    | where ResultType == \"0\" and isnotempty(UserAgent)\n    | extend Family = tolower(extract(\"^([^/ ;(]+)\", 1, UserAgent)), IsTool = tolower(UserAgent) matches regex AttackTools, IngestedAt = ingestion_time(), Recent = ingestion_time() > ago(1h)\n    | summarize FirstSeen = min(IngestedAt), ToolFirstSeen = minif(IngestedAt, IsTool), LastSignIn = max(TimeGenerated), SignIns = countif(Recent), ToolUserAgent = take_anyif(UserAgent, IsTool), RecentUserAgent = take_anyif(UserAgent, Recent), IPAddress = take_anyif(IPAddress, Recent), Country = take_anyif(Location, Recent), Resources = make_set_if(ResourceDisplayName, Recent, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId) by ServicePrincipalId, Family);\n// Clients used before this hour. A week of history is needed before a new client counts.\nlet History = Usage\n    | where FirstSeen <= ago(1h)\n    | summarize HistoryStart = min(FirstSeen), KnownFamilies = make_set(Family, 50) by ServicePrincipalId;\n// Each service principal and client alerts once, in the hour it first appears.\nUsage\n| join kind=leftouter History on ServicePrincipalId\n| extend IsEstablished = isnotnull(HistoryStart) and HistoryStart <= ago(7d)\n| extend NewTool = isnotnull(ToolFirstSeen) and ToolFirstSeen > ago(1h), NewScriptClient = FirstSeen > ago(1h) and IsEstablished and Family in (ScriptClients)\n| where NewTool or NewScriptClient\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"useragent\"\n| extend UserAgent = coalesce(iff(NewTool, ToolUserAgent, \"\"), RecentUserAgent), Reason = iff(NewTool, \"Attack tool in the user agent\", \"New scripting client for an established application\"), KnownFamilyList = iff(isnull(HistoryStart), \"\", strcat_array(KnownFamilies, \", \")), ResourceList = strcat_array(Resources, \", \")\n| project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, UserAgent, Family, Reason, KnownFamilyList, Country, SignIns, ResourceList, Tier",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "AppId": "AppId",
+          "ServicePrincipalId": "ServicePrincipalId",
+          "UserAgent": "UserAgent",
+          "Family": "Family",
+          "Reason": "Reason",
+          "KnownFamilies": "KnownFamilyList",
+          "Country": "Country",
+          "SignIns": "SignIns",
+          "Resources": "ResourceList",
+          "Tier": "Tier"
+        },
+        "entityMappings": [
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ServicePrincipalId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+rule: detections/rules/soc_endpoint_remote_exec_fan_out.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: One account runs WMI commands on six devices
+    rows:
+      - _repeat: 6
+        Timestamp: '2026-12-01T03:0{i}:00Z'
+        ReportId: 80{i}
+        DeviceId: 00000000-0000-0000-0000-00000000000{i}
+        DeviceName: srv-au-0{i}.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        FileName: cmd.exe
+        InitiatingProcessFileName: wmiprvse.exe
+        ProcessCommandLine: cmd.exe /Q /c cd \ 1> \\127.0.0.1\ADMIN$\__1700000000.0 2>&1
+negative_cases:
+  - name: Administrator uses WinRM on two servers
+    rows:
+      - _repeat: 2
+        Timestamp: '2026-12-01T03:0{i}:00Z'
+        ReportId: 80{i}
+        DeviceId: 00000000-0000-0000-0000-00000000000{i}
+        DeviceName: srv-au-0{i}.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        FileName: powershell.exe
+        InitiatingProcessFileName: wsmprovhost.exe
+        ProcessCommandLine: powershell.exe
+  - name: User opens command prompts on six devices locally
+    rows:
+      - _repeat: 6
+        Timestamp: '2026-12-01T03:0{i}:00Z'
+        ReportId: 80{i}
+        DeviceId: 00000000-0000-0000-0000-00000000000{i}
+        DeviceName: ws-au-0{i}.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        FileName: cmd.exe
+        InitiatingProcessFileName: explorer.exe
+        ProcessCommandLine: cmd.exe

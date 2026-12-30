@@ -1,0 +1,48 @@
+rule: detections/rules/soc_azure_vm_console_or_image_access.yaml
+table: AzureActivity
+positive_cases:
+  - name: Serial Console connection
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Succeeded
+        ResourceGroup: rg-prod
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.Compute/virtualMachines/vm-dc01/providers/Microsoft.SerialConsole/serialPorts/0
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: c-1
+        OperationNameValue: Microsoft.SerialConsole/serialPorts/connect/action
+  - name: Machine captured
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Start
+        ResourceGroup: rg-prod
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.Compute/virtualMachines/vm-app01
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: c-2
+        OperationNameValue: MICROSOFT.COMPUTE/VIRTUALMACHINES/CAPTURE/ACTION
+negative_cases:
+  - name: Machine restarted
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Succeeded
+        ResourceGroup: rg-prod
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.Compute/virtualMachines/vm-app01
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: c-3
+        OperationNameValue: Microsoft.Compute/virtualMachines/restart/action
+  - name: JIT access request, reported by the Defender for Cloud JIT rule
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Caller: admin@contoso.example
+        CallerIpAddress: 203.0.113.20
+        ActivityStatusValue: Succeeded
+        ResourceGroup: rg-prod
+        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.Security/locations/australiaeast/jitNetworkAccessPolicies/default
+        SubscriptionId: 00000000-0000-0000-0000-000000000000
+        CorrelationId: c-4
+        OperationNameValue: Microsoft.Security/locations/jitNetworkAccessPolicies/initiate/action

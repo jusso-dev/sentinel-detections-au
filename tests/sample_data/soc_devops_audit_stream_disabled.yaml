@@ -1,0 +1,105 @@
+rule: detections/rules/soc_devops_audit_stream_disabled.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: User disables the audit stream
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: AuditLog.StreamDisabledByUser
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: Disabled audit stream to Azure Monitor Logs
+      Data: {}
+- name: Audit logging policy switched off
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:35:00Z'
+      OperationName: OrganizationPolicy.PolicyValueUpdated
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: Log Audit Events policy turned off
+      Data:
+        PolicyName: Policy.LogAuditEvents
+        PolicyValue: 'OFF'
+- name: Late event disabling the stream still alerts once
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T09:40:00Z'
+      OperationName: AuditLog.StreamDeleted
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: Deleted audit stream
+      Data: {}
+      _IngestionTime: '2026-12-20T11:50:00Z'
+negative_cases:
+- name: New stream created
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: AuditLog.StreamCreated
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: Created audit stream
+      Data: {}
+- name: Unrelated policy changed
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: OrganizationPolicy.PolicyValueUpdated
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        PolicyName: Policy.AllowPublicProjects
+        PolicyValue: 'OFF'
+- name: Stream disabled event already alerted in the previous run
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T10:30:00Z'
+      OperationName: AuditLog.StreamDisabledByUser
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data: {}

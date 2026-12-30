@@ -1,0 +1,110 @@
+id: ccfe224c-9cef-5579-bfaf-d951f36034b8
+name: Managed Identity Newly Attached to an Azure Compute Resource
+description: 'Detects a user-assigned managed identity, or a system-assigned identity, being attached
+  to a virtual machine, scale set, App Service or Function App, container app, container group, Logic
+  App or Automation account when that identity was not attached to that resource in the past fourteen
+  days. An attacker who controls a compute resource can attach a privileged identity to it and then ask
+  the instance metadata service for tokens, gaining the identity''s Azure roles without ever holding its
+  credentials. RoleAssignmentsSameHour counts role assignments the same caller made in the hour, which
+  together with the attachment points to a planned privilege pivot. Resources created for the first time
+  with an identity also alert, so expect some alerts from deployment pipelines. ISM controls: ISM-0580,
+  ISM-1405, ISM-1650.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- PrivilegeEscalation
+- Persistence
+relevantTechniques:
+- T1098
+- T1078.004
+query: 'let AttachOps = dynamic(["Microsoft.Compute/virtualMachines/write", "Microsoft.Compute/virtualMachineScaleSets/write",
+  "Microsoft.Web/sites/write", "Microsoft.Web/sites/slots/write", "Microsoft.App/containerApps/write",
+  "Microsoft.Logic/workflows/write", "Microsoft.Automation/automationAccounts/write", "Microsoft.ContainerInstance/containerGroups/write"]);
+
+  let Attachments = AzureActivity
+
+  | where OperationNameValue in~ (AttachOps)
+
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted")
+
+  | extend Body = tostring(Properties_d.requestbody)
+
+  | where Body has "userAssignedIdentities" or Body has "SystemAssigned"
+
+  | extend Ids = array_concat(extract_all(@''(/subscriptions/[^"]+/userassignedidentities/[^"]+)'', tolower(Body)),
+  iff(Body has "SystemAssigned", dynamic(["systemassigned"]), dynamic([])))
+
+  | mv-expand Identity = Ids to typeof(string)
+
+  | extend Target = tolower(ResourceId);
+
+  let Known = Attachments
+
+  | where TimeGenerated between (ago(14d) .. ago(1h))
+
+  | distinct Target, Identity
+
+  | extend Seen = true;
+
+  let RoleAssign = AzureActivity
+
+  | where TimeGenerated > ago(1h)
+
+  | where OperationNameValue =~ "Microsoft.Authorization/roleAssignments/write"
+
+  | where ActivityStatusValue in~ ("Start", "Started", "Success", "Succeeded")
+
+  | summarize RoleAssignments = dcount(CorrelationId) by Caller;
+
+  Attachments
+
+  | where TimeGenerated > ago(1h)
+
+  | join kind=leftouter Known on Target, Identity
+
+  | where isnull(Seen)
+
+  | summarize TimeGenerated = max(TimeGenerated), Identities = make_set(Identity, 10), Operations = make_set(OperationNameValue,
+  5), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId, Target
+
+  | join kind=leftouter RoleAssign on Caller
+
+  | extend RoleAssignmentsSameHour = coalesce(RoleAssignments, 0), CallerIpAddress = tostring(IPs[0]),
+  IdentityList = strcat_array(Identities, ", "), OperationList = strcat_array(Operations, ", ")
+
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Target, IdentityList, OperationList,
+  RoleAssignmentsSameHour, Identities, IPs
+
+  | order by RoleAssignmentsSameHour desc
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Target
+customDetails:
+  Identities: IdentityList
+  Operations: OperationList
+  RoleAssignments: RoleAssignmentsSameHour
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
