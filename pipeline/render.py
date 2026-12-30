@@ -105,17 +105,38 @@ XDR_ENTITY_KEYS = {
 def _output_columns(query: str) -> list[str]:
     """Return the columns named by the last `project` operator of a query."""
     body = re.split(r"\|\s*project\s+", query)[-1]
+    # Stop at the next operator, so a `where` or `order by` after the projection is not
+    # read as part of the last column name.
+    body = re.split(r"\|", body, maxsplit=1)[0]
     return [part.split("=", 1)[0].strip() for part in body.split(",")]
 
 
-def _xdr_entity_mappings(query: str) -> dict[str, list[dict[str, str]]]:
-    """Map returned columns to Microsoft Graph alert entities."""
+def _xdr_entity_mappings(
+    query: str, entity_mappings: list[dict[str, Any]] | None = None
+) -> dict[str, list[dict[str, str]]]:
+    """Map returned columns to Microsoft Graph alert entities.
+
+    Sentinel-only entity types, such as AzureResource and SecurityGroup, have no Graph
+    equivalent and are left out. A Sentinel Mailbox mapped by its primary address becomes a
+    Graph mailbox when the query returns that column.
+    """
     columns = set(_output_columns(query))
     mappings: dict[str, list[dict[str, str]]] = {}
     for kind, fields in XDR_ENTITY_COLUMNS:
         found = {field: column for field, column in fields.items() if column in columns}
         if found and (kind not in XDR_ENTITY_KEYS or XDR_ENTITY_KEYS[kind] & set(found)):
             mappings.setdefault(kind, []).append(found)
+    for mapping in entity_mappings or []:
+        if mapping["entity_type"] != "Mailbox":
+            continue
+        for field in mapping["field_mappings"]:
+            found = {"primaryAddressColumn": field["column_name"]}
+            if (
+                field["identifier"] == "MailboxPrimaryAddress"
+                and field["column_name"] in columns
+                and found not in mappings.get("mailboxes", [])
+            ):
+                mappings.setdefault("mailboxes", []).append(found)
     return mappings
 
 
@@ -370,7 +391,9 @@ def render_defender_xdr(rule: dict[str, Any]) -> dict[str, Any]:
                 "severity": rule["severity"].lower(),
                 "recommendedActions": rec,
                 "tactics": _xdr_tactics(rule),
-                "entityMappings": _xdr_entity_mappings(rule["query"]),
+                "entityMappings": _xdr_entity_mappings(
+                    rule["query"], rule.get("entity_mappings")
+                ),
             },
         },
     }

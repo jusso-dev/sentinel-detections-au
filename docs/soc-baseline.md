@@ -6,7 +6,7 @@ The `soc_*` rules are a baseline that most security operations centres need to p
 
 ## Packs
 
-The file name prefix is the pack. Import only the packs whose data you collect, because a rule that reads a missing table cannot be created or will never fire.
+The file name prefix is the pack. Packs marked as coming have no rules yet. Import only the packs whose data you collect, because a rule that reads a missing table cannot be created or will never fire.
 
 | Pack | Platform | Data it needs | What it covers |
 | --- | --- | --- | --- |
@@ -16,6 +16,8 @@ The file name prefix is the pack. Import only the packs whose data you collect, 
 | `soc_m365_*` | Both | Defender for Cloud Apps with the Microsoft 365 connector | Mail flow rules, delegation, audit, protection and Tenant Allow List changes, mass download and deletion, sharing |
 | `soc_azure_*` | Sentinel | Azure activity, Defender for Cloud alerts, Key Vault, Storage and AKS audit logs | Role assignment, logging, DDoS and backup removal, WAF and Front Door changes, SQL and App Service secrets, Defender for Cloud alerts and JIT access, run command, key access and deletion, storage public access and mass deletion, disk export, cryptocurrency mining |
 | `soc_network_*` | Sentinel | Azure Firewall, Azure Front Door, Application Gateway WAF, Azure DDoS Protection, DNS, Syslog from Linux virtual machines, Defender for Endpoint, threat intelligence | Azure Firewall threat matches, Front Door and Application Gateway WAF attacks and unblocked exploits, web reconnaissance, DDoS mitigation, threat intelligence matches, DNS tunnelling, SSH brute force |
+| `soc_ad_*` (coming in [#49](https://github.com/jusso-dev/sentinel-detections-au/issues/49)) | Sentinel | Windows Security events from Active Directory domain controllers, and from AD CS and AD FS servers, in [`SecurityEvent`](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityevent) | DCSync, Kerberoasting and AS-REP roasting, shadow credentials, AD CS certificate abuse, privileged group and AdminSDHolder changes, delegation and SID history, Group Policy changes, AD FS signing key theft, NTDS.dit theft, password spray, cleared logs |
+| `soc_devops_*` (coming in [#55](https://github.com/jusso-dev/sentinel-detections-au/issues/55)) | Sentinel | [Azure DevOps audit events](https://learn.microsoft.com/en-us/azure/devops/organizations/audit/auditing-streaming) in `AzureDevOpsAuditing` | Audit stream and security policy changes, branch protection and deployment approval removal, administrator groups, service connections, build agents, extensions, personal access tokens, pipeline changes, mass deletion |
 | `soc_health_*` | Sentinel | [Sentinel health and audit](https://learn.microsoft.com/en-us/azure/sentinel/health-audit), Usage, Heartbeat, query audit logs | Failing rules and connectors, silent log sources, lost agents, changed rules, log theft |
 
 "Both" means the rule is rendered for Sentinel and Defender XDR. If your Sentinel workspace is connected to the Defender portal, import each rule on one platform only. Otherwise you get two alerts for each event.
@@ -36,6 +38,8 @@ Some of this data is off by default or needs a licence. Without it the rule impo
 | `soc_health_large_log_export` | Query auditing is on for the workspace |
 | `soc_network_dns_tunnel`, `soc_network_ti_dns_domain` | DNS logs arrive in `ASimDnsActivityLogs` |
 | `soc_network_ti_*`, `soc_network_frontdoor_ti_ip`, `soc_network_waf_ti_ip` | A threat intelligence feed writes to `ThreatIntelIndicators` |
+| `soc_ad_*` | Domain controllers send Security events to the workspace, with the [audit policy Microsoft recommends for domain controllers](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations), including Directory Service Access, Directory Service Changes and the Kerberos subcategories |
+| `soc_devops_*` | [Auditing is turned on](https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing) for the Azure DevOps organisation, which must be backed by Microsoft Entra ID, and an [audit stream](https://learn.microsoft.com/en-us/azure/devops/organizations/audit/auditing-streaming) sends events to the workspace. Auditing is off by default. |
 
 ## Import in bulk
 
@@ -61,5 +65,5 @@ Each rule has at least one sample that must match and one that must not, run in 
 ## Not covered
 
 - AWS, Google Cloud and third-party SaaS applications such as Okta, Salesforce and ServiceNow.
-- On-premises systems: Active Directory domain controllers, Defender for Identity, and firewall or VPN appliances that send CEF logs. If you run a hybrid environment, monitor these separately.
+- On-premises systems: Active Directory domain controllers until `soc_ad_*` arrives in [#49](https://github.com/jusso-dev/sentinel-detections-au/issues/49), Defender for Identity, and firewall or VPN appliances that send CEF logs. If you run a hybrid environment, monitor these separately.
 - Your own business applications, and data loss rules that depend on your sensitivity labels.
