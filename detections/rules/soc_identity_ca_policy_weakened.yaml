@@ -1,0 +1,107 @@
+id: c2a08486-1373-5d15-bc71-0105715345c8
+name: Conditional Access Policy Weakened by New Exclusions or Removed Controls
+description: >-
+  Detects a Conditional Access policy update that weakens the policy, found by comparing the old
+  and new policy in the audit record. It reports newly excluded users, groups, roles,
+  applications or locations, removed grant controls such as multi-factor authentication or a
+  compliant device, a removed authentication strength, the grant operator changed from AND to OR,
+  the user or application scope narrowed from All, and fewer client app types covered. Attackers
+  exclude their own account or location so that the policy stops applying to them while it still
+  looks enabled. Conditional Access Policy Changed or Deleted (soc_identity_ca_policy_changed)
+  alerts on every change; this rule lists what was weakened. Confirm each change against a change
+  record, and expect alerts when emergency access accounts or service accounts are excluded on
+  purpose.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT15M
+query_period: PT15M
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - DefenseEvasion
+  - Persistence
+techniques:
+  - T1556.009
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1650
+tables:
+  - AuditLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+      - identifier: AadUserId
+        column_name: ActorId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ActorIP
+custom_details:
+  PolicyName: PolicyName
+  Weakening: Weakening
+  AddedExclusions: AddedExclusions
+  RemovedItems: RemovedItems
+query: |
+  AuditLogs
+  | where OperationName =~ "Update conditional access policy"
+  | where Result =~ "success"
+  | mv-expand Target = TargetResources
+  | mv-expand Prop = Target.modifiedProperties
+  | where tostring(Prop.displayName) =~ "ConditionalAccessPolicy"
+  | extend O = parse_json(tostring(Prop.oldValue)), N = parse_json(tostring(Prop.newValue))
+  | extend PolicyName = coalesce(tostring(N.displayName), tostring(Target.displayName))
+  | extend
+      AddedExcludedUsers  = set_difference(todynamic(coalesce(N.conditions.users.excludeUsers, dynamic([]))),  todynamic(coalesce(O.conditions.users.excludeUsers, dynamic([])))),
+      AddedExcludedGroups = set_difference(todynamic(coalesce(N.conditions.users.excludeGroups, dynamic([]))), todynamic(coalesce(O.conditions.users.excludeGroups, dynamic([])))),
+      AddedExcludedRoles  = set_difference(todynamic(coalesce(N.conditions.users.excludeRoles, dynamic([]))),  todynamic(coalesce(O.conditions.users.excludeRoles, dynamic([])))),
+      AddedExcludedApps   = set_difference(todynamic(coalesce(N.conditions.applications.excludeApplications, dynamic([]))), todynamic(coalesce(O.conditions.applications.excludeApplications, dynamic([])))),
+      AddedExcludedLocs   = set_difference(todynamic(coalesce(N.conditions.locations.excludeLocations, dynamic([]))), todynamic(coalesce(O.conditions.locations.excludeLocations, dynamic([])))),
+      RemovedControls     = set_difference(todynamic(coalesce(O.grantControls.builtInControls, dynamic([]))), todynamic(coalesce(N.grantControls.builtInControls, dynamic([])))),
+      RemovedClientTypes  = set_difference(todynamic(coalesce(O.conditions.clientAppTypes, dynamic([]))), todynamic(coalesce(N.conditions.clientAppTypes, dynamic([])))),
+      OldIncludeUsers = tostring(O.conditions.users.includeUsers), NewIncludeUsers = tostring(N.conditions.users.includeUsers),
+      OldIncludeApps  = tostring(O.conditions.applications.includeApplications), NewIncludeApps = tostring(N.conditions.applications.includeApplications),
+      AuthStrengthRemoved = isnotempty(tostring(O.grantControls.authenticationStrength.id)) and isempty(tostring(N.grantControls.authenticationStrength.id)),
+      OperatorLoosened = tostring(O.grantControls.operator) =~ "AND" and tostring(N.grantControls.operator) =~ "OR"
+  | extend IncludeScopeNarrowed = (OldIncludeUsers has "All" and NewIncludeUsers !has "All") or (OldIncludeApps has "All" and NewIncludeApps !has "All")
+  | extend WeakeningReasons = array_concat(
+      iff(array_length(AddedExcludedUsers) > 0,  dynamic(["ExcludedUsersAdded"]), dynamic([])),
+      iff(array_length(AddedExcludedGroups) > 0, dynamic(["ExcludedGroupsAdded"]), dynamic([])),
+      iff(array_length(AddedExcludedRoles) > 0,  dynamic(["ExcludedRolesAdded"]), dynamic([])),
+      iff(array_length(AddedExcludedApps) > 0,   dynamic(["ExcludedAppsAdded"]), dynamic([])),
+      iff(array_length(AddedExcludedLocs) > 0,   dynamic(["ExcludedLocationsAdded"]), dynamic([])),
+      iff(array_length(RemovedControls) > 0,     dynamic(["GrantControlsRemoved"]), dynamic([])),
+      iff(array_length(RemovedClientTypes) > 0,  dynamic(["ClientAppTypesReduced"]), dynamic([])),
+      iff(AuthStrengthRemoved,                   dynamic(["AuthStrengthRemoved"]), dynamic([])),
+      iff(OperatorLoosened,                      dynamic(["GrantOperatorAndToOr"]), dynamic([])),
+      iff(IncludeScopeNarrowed,                  dynamic(["IncludeScopeNarrowedFromAll"]), dynamic([])))
+  | where array_length(WeakeningReasons) > 0
+  | extend Weakening = strcat_array(WeakeningReasons, ", ")
+  | extend AddedExclusions = substring(strcat_array(array_concat(AddedExcludedUsers, AddedExcludedGroups, AddedExcludedRoles, AddedExcludedApps, AddedExcludedLocs), ", "), 0, 1000)
+  | extend RemovedItems = strcat_array(array_concat(RemovedControls, RemovedClientTypes), ", ")
+  | extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))
+  | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))
+  | extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
+  | project TimeGenerated, Actor, ActorId, ActorIP, PolicyName, Weakening, AddedExclusions, RemovedItems, WeakeningReasons,
+      AddedExcludedUsers, AddedExcludedGroups, AddedExcludedRoles, AddedExcludedApps, AddedExcludedLocs,
+      RemovedControls, RemovedClientTypes, CorrelationId
+false_positives:
+  - Planned exclusions for emergency access accounts, service accounts or a pilot group.
+  - Policy redesigns that move a control into another policy, which removes it here but adds it elsewhere.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-users-groups
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-grant
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://attack.mitre.org/techniques/T1556/009/

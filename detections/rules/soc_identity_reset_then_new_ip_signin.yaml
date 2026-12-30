@@ -1,0 +1,93 @@
+id: a8754bcf-3d2a-5f55-89d5-fd2a36f23951
+name: Credential Reset by an Administrator Followed by Sign-In From a New IP Address
+description: >-
+  Detects an administrator resetting a user's password or registering security info for them,
+  followed within four hours by a successful sign-in by that user from an IP address the user has
+  not signed in from in the previous 14 days. This is the pattern of a helpdesk social
+  engineering attack, where the caller convinces the service desk to reset an account and then
+  signs in from their own infrastructure. New starters with no sign-in history alert on their
+  first sign-in; suppress the rule for bulk onboarding if needed. The same reset can alert on more
+  than one hourly run while the four hour window is open.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - Persistence
+  - InitialAccess
+techniques:
+  - T1098
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1650
+  - ISM-1228
+tables:
+  - AuditLogs
+  - SigninLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+      - SigninLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: TargetUser
+      - identifier: AadUserId
+        column_name: TargetUserId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIP
+custom_details:
+  Operation: ResetOperation
+  ResetTime: ResetTime
+  IPAddresses: IPList
+  Countries: CountryList
+  Apps: AppList
+query: |
+  let Resets = AuditLogs
+  | where TimeGenerated > ago(5h)
+  | where OperationName in~ ("Reset password (by admin)", "Admin registered security info", "Reset user password")
+  | where Result =~ "success"
+  | extend TargetUser = tolower(tostring(TargetResources[0].userPrincipalName)), Actor = tostring(InitiatedBy.user.userPrincipalName)
+  | project ResetTime = TimeGenerated, TargetUser, Actor, ResetOperation = OperationName;
+  let KnownIPs = SigninLogs
+  | where TimeGenerated between (ago(14d) .. ago(5h))
+  | where ResultType == "0"
+  | summarize KnownIPs = make_set(IPAddress, 500) by TargetUser = tolower(UserPrincipalName);
+  SigninLogs
+  | where TimeGenerated > ago(5h)
+  | where ResultType == "0"
+  | extend TargetUser = tolower(UserPrincipalName)
+  | join kind=inner Resets on TargetUser
+  | where TimeGenerated between (ResetTime .. (ResetTime + 4h))
+  | join kind=leftouter KnownIPs on TargetUser
+  | where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress))
+  | summarize FirstSignIn = min(TimeGenerated), IPs = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 10),
+      Countries = make_set(tostring(LocationDetails.countryOrRegion), 5), TargetUserId = take_any(UserId)
+      by TargetUser, ResetTime, Actor, ResetOperation
+  | extend PrimaryIP = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), AppList = strcat_array(Apps, ", "), CountryList = strcat_array(Countries, ", ")
+  | project TimeGenerated = FirstSignIn, TargetUser, TargetUserId, Actor, ResetOperation, ResetTime, PrimaryIP, IPList, CountryList, AppList
+false_positives:
+  - Users who call the service desk while travelling or working from a new location.
+  - New starters signing in for the first time after their initial password is set.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://attack.mitre.org/techniques/T1098/

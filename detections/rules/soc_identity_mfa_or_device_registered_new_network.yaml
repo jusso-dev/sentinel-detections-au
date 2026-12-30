@@ -1,0 +1,133 @@
+id: 715e261e-e56b-53b7-9ddc-d77019461e9e
+name: MFA Method or Device Registered From a New Network or After a Risky Sign-In
+description: >-
+  Detects a user registering or changing a security info method (authenticator app, phone, FIDO2
+  key or Temporary Access Pass), or registering, joining or becoming owner of a device, when the
+  sign-in session that made the change came from a network (autonomous system number) the user
+  has not used in 14 days, or followed a medium or high risk sign-in within four hours. This is
+  how attackers keep access after adversary-in-the-middle or device code phishing: their own MFA
+  method, or a rogue device holding a primary refresh token, survives a password reset.
+  Interactive and non-interactive sign-ins are both used, so token-only activity is seen, and the
+  IP address recorded on the audit event itself is checked too. "Add device" events that name no
+  user are skipped; the owner or user assignment that follows a device join is what is matched.
+  Users with fewer than three days of sign-in history are skipped unless a risky sign-in preceded
+  the change, so new starters enrolling MFA do not alert. Administrators registering methods for
+  someone else are covered by Administrator Changed Another User's Authentication Methods,
+  Password or Sessions (soc_identity_admin_changed_user_auth), and one account registering many
+  devices by Many Devices Registered by One Account (soc_identity_bulk_device_registration). Add
+  the organisation's own networks to TrustedAsns as strings, for example "64512".
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - Persistence
+  - CredentialAccess
+  - PrivilegeEscalation
+techniques:
+  - T1556.006
+  - T1098.005
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+  - ISM-1683
+  - ISM-1228
+tables:
+  - AuditLogs
+  - SigninLogs
+  - AADNonInteractiveUserSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AuditLogs
+      - SigninLogs
+      - AADNonInteractiveUserSignInLogs
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: User
+      - identifier: AadUserId
+        column_name: UserId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIP
+  - entity_type: Host
+    field_mappings:
+      - identifier: HostName
+        column_name: Device
+custom_details:
+  Operation: OperationName
+  Reason: Reason
+  NewNetworks: NewNetworks
+  Countries: Countries
+  RiskySignins: RiskySignins
+  Detail: Detail
+query: |
+  // The organisation's own networks, as ASN strings such as "64512".
+  let TrustedAsns = dynamic([]);
+  let Changes = materialize(AuditLogs
+  | where TimeGenerated > ago(1h)
+  | where OperationName in~ ("User registered security info", "User changed default security info", "User updated security info",
+      "Register device", "Add device", "Add registered owner to device", "Add registered users to device")
+  | where Result =~ "success"
+  | extend User = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(TargetResources[1].userPrincipalName), tostring(TargetResources[0].userPrincipalName)))
+  | where User has "@"
+  | extend UserId = coalesce(tostring(InitiatedBy.user.id), tostring(TargetResources[1].id))
+  | extend Device = iff(OperationName has "device", tostring(TargetResources[0].displayName), "")
+  | project ChangeTime = TimeGenerated, User, UserId, OperationName, Detail = coalesce(ResultReason, tostring(AdditionalDetails)), Device, AuditIP = tostring(InitiatedBy.user.ipAddress), CorrelationId);
+  let Users = Changes | distinct User;
+  let Signins = materialize(union isfuzzy=true
+      (SigninLogs | where TimeGenerated > ago(14d) | where ResultType == "0" | extend User = tolower(UserPrincipalName) | where User in (Users)
+      | project TimeGenerated, User, IPAddress, Asn = tostring(AutonomousSystemNumber), Risk = RiskLevelDuringSignIn, Country = Location),
+      (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(14d) | where ResultType == "0" | extend User = tolower(UserPrincipalName) | where User in (Users)
+      | project TimeGenerated, User, IPAddress, Asn = tostring(AutonomousSystemNumber), Risk = RiskLevelDuringSignIn, Country = Location)
+  | where isnotempty(Asn));
+  let Baseline = Signins
+  | where TimeGenerated < ago(5h)
+  | summarize KnownAsns = make_set(Asn, 200), KnownIPs = make_set(IPAddress, 1000), HistoryDays = dcount(bin(TimeGenerated, 1d)) by User;
+  let IpAsns = Signins
+  | where TimeGenerated > ago(5h)
+  | summarize AuditAsn = take_any(Asn) by User, AuditIP = IPAddress;
+  let Context = Changes
+  | join kind=inner (Signins | where TimeGenerated > ago(5h)) on User
+  | where TimeGenerated between ((ChangeTime - 4h) .. (ChangeTime + 15m))
+  | summarize SessionAsns = make_set_if(Asn, TimeGenerated >= ChangeTime - 30m, 10), SessionIPs = make_set_if(IPAddress, TimeGenerated >= ChangeTime - 30m, 10),
+      Countries = make_set(Country, 5), RiskySignins = countif(Risk in~ ("medium", "high"))
+      by ChangeTime, User, OperationName, CorrelationId;
+  Changes
+  | lookup kind=leftouter Context on ChangeTime, User, OperationName, CorrelationId
+  | lookup kind=leftouter Baseline on User
+  | lookup kind=leftouter IpAsns on User, AuditIP
+  | extend SessionAsns = coalesce(SessionAsns, dynamic([])), KnownAsns = coalesce(KnownAsns, dynamic([])), KnownIPs = coalesce(KnownIPs, dynamic([])), HistoryDays = coalesce(HistoryDays, 0), RiskySignins = coalesce(RiskySignins, 0)
+  | extend SessionAsns = iff(isnotempty(AuditAsn), set_union(SessionAsns, pack_array(AuditAsn)), SessionAsns)
+  | extend NewAsns = set_difference(set_difference(SessionAsns, KnownAsns), TrustedAsns)
+  // ipv4_is_private returns null for IPv6, so treat that as public.
+  | extend AuditIpUnknown = isnotempty(AuditIP) and isempty(AuditAsn) and not(set_has_element(KnownIPs, AuditIP)) and not(coalesce(ipv4_is_private(AuditIP), false))
+  | where RiskySignins > 0 or (HistoryDays >= 3 and (array_length(NewAsns) > 0 or AuditIpUnknown))
+  | extend Reason = case(RiskySignins > 0 and array_length(NewAsns) > 0, "Risky sign-in and new network before the change",
+      RiskySignins > 0, "Risky sign-in in the four hours before the change",
+      array_length(NewAsns) > 0, "Changed from a network not used in 14 days",
+      "Changed from an IP address with no sign-in from this user in 14 days")
+  | extend SourceIP = coalesce(AuditIP, tostring(SessionIPs[0])), NewNetworks = strcat_array(NewAsns, ", "), Countries = strcat_array(Countries, ", ")
+  | project TimeGenerated = ChangeTime, User, UserId, OperationName, Reason, Detail, Device, SourceIP, NewNetworks, Countries, RiskySignins, HistoryDays, CorrelationId
+false_positives:
+  - Users replacing a phone or security key while travelling or on a new home or mobile network.
+  - Device joins during a hardware refresh from a new office or build network; add those networks to TrustedAsns.
+  - Users who had a risky sign-in, were made to re-register MFA by the risk policy, and did so legitimately.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/authentication/howto-mfa-userdevicesettings
+  - https://learn.microsoft.com/en-us/entra/identity/devices/overview
+  - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs
+  - https://attack.mitre.org/techniques/T1556/006/
+  - https://attack.mitre.org/techniques/T1098/005/

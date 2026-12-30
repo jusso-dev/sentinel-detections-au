@@ -1,32 +1,68 @@
 rule: detections/rules/soc_identity_device_code_signin.yaml
-table: SigninLogs
 positive_cases:
   - name: Device code sign-in succeeds
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        UserPrincipalName: jcitizen@example.com.au
-        IPAddress: 203.0.113.10
-        Location: AU
-        AppDisplayName: Office 365 Exchange Online
-        ResultType: '0'
-        ClientAppUsed: Browser
-        UserType: Member
-        AuthenticationProtocol: deviceCode
-        UserAgent: Mozilla/5.0
-        RiskEventTypes: '[]'
-        ResourceDisplayName: Microsoft Graph
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          UserId: 00000000-0000-0000-0000-000000000101
+          IPAddress: 203.0.113.10
+          Location: AU
+          AutonomousSystemNumber: 64500
+          AppDisplayName: Office 365 Exchange Online
+          ResultType: '0'
+          ClientAppUsed: Browser
+          UserType: Member
+          AuthenticationProtocol: deviceCode
+          UserAgent: Mozilla/5.0
+          RiskEventTypes: '[]'
+          ResourceDisplayName: Microsoft Graph
+          ConditionalAccessStatus: notApplied
+          RiskLevelDuringSignIn: none
+      AADNonInteractiveUserSignInLogs: []
+  - name: Non-interactive sign-in recorded with the device code transfer method
+    tables:
+      SigninLogs: []
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-01T03:05:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          UserId: 00000000-0000-0000-0000-000000000101
+          IPAddress: 198.51.100.40
+          Location: US
+          AutonomousSystemNumber: 64999
+          AppDisplayName: Microsoft Office
+          ResultType: '0'
+          AuthenticationProtocol: none
+          OriginalTransferMethod: deviceCodeFlow
+          ResourceDisplayName: Microsoft Graph
+          ConditionalAccessStatus: notApplied
 negative_cases:
   - name: Ordinary browser sign-in
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        UserPrincipalName: jcitizen@example.com.au
-        IPAddress: 203.0.113.10
-        Location: AU
-        AppDisplayName: Office 365 Exchange Online
-        ResultType: '0'
-        ClientAppUsed: Browser
-        UserType: Member
-        AuthenticationProtocol: none
-        UserAgent: Mozilla/5.0
-        RiskEventTypes: '[]'
-        ResourceDisplayName: Microsoft Graph
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          IPAddress: 203.0.113.10
+          Location: AU
+          AppDisplayName: Office 365 Exchange Online
+          ResultType: '0'
+          ClientAppUsed: Browser
+          UserType: Member
+          AuthenticationProtocol: none
+          UserAgent: Mozilla/5.0
+          RiskEventTypes: '[]'
+          ResourceDisplayName: Microsoft Graph
+      AADNonInteractiveUserSignInLogs: []
+  - name: Device code attempt blocked by Conditional Access
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          IPAddress: 203.0.113.10
+          Location: AU
+          AppDisplayName: Microsoft Office
+          ResultType: '53003'
+          AuthenticationProtocol: deviceCode
+          ResourceDisplayName: Microsoft Graph
+          ConditionalAccessStatus: failure
+      AADNonInteractiveUserSignInLogs: []

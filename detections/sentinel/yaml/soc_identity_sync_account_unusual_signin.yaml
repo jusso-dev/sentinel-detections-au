@@ -1,0 +1,60 @@
+id: 5ba54942-e769-5b87-8c21-0a32030729b7
+name: Directory Synchronisation Account Signed In From a New IP Address or Application
+description: 'Detects the Microsoft Entra Connect directory synchronisation account (Sync_* or ADToAADSyncServiceAccount)
+  signing in from an IP address or to an application it has not used successfully in the previous 14 days,
+  across interactive and non-interactive sign-ins. This account should only ever sign in from the Entra
+  Connect server to the synchronisation endpoints, and it has rights to change users and reset passwords,
+  so its credentials are a common target once an attacker reaches the server or its configuration database.
+  Both successes and failures from a new IP address or application are returned. A sync account with no
+  successful sign-ins in the past 14 days alerts on every sign-in. Expect alerts after an Entra Connect
+  server is rebuilt or its public IP address changes. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- PrivilegeEscalation
+relevantTechniques:
+- T1078.004
+query: "let SyncAccounts = union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where TimeGenerated\
+  \ > ago(1h)\n| where UserPrincipalName startswith \"sync_\" or UserPrincipalName startswith \"adtoaadsyncserviceaccount\"\
+  \n    or UserDisplayName has \"On-Premises Directory Synchronization Service Account\";\nlet Known =\
+  \ union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs\n| where TimeGenerated between (ago(14d)\
+  \ .. ago(1h))\n| where UserPrincipalName startswith \"sync_\" or UserPrincipalName startswith \"adtoaadsyncserviceaccount\"\
+  \n| where ResultType == \"0\"\n| summarize KnownIPs = make_set(IPAddress, 50), KnownApps = make_set(AppDisplayName,\
+  \ 20) by UserPrincipalName;\nSyncAccounts\n| join kind=leftouter Known on UserPrincipalName\n| where\
+  \ isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress)) or not(set_has_element(KnownApps, AppDisplayName))\n\
+  | project TimeGenerated, UserPrincipalName, UserId, ResultType, IPAddress, AppDisplayName, ResourceDisplayName,\
+  \ UserAgent\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+  - AADNonInteractiveUserSignInLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+  - identifier: AadUserId
+    columnName: UserId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppDisplayName
+customDetails:
+  ResultType: ResultType
+  Resource: ResourceDisplayName
+  UserAgent: UserAgent
+eventGroupingSettings:
+  aggregationKind: SingleAlert

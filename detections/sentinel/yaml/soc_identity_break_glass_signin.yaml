@@ -1,7 +1,11 @@
 id: 1a76bcaa-8c5e-59f9-aa3c-040bcc55cf68
 name: Break-Glass Account Used
-description: 'Detects any sign-in attempt by an emergency access account. Replace the placeholder accounts
-  with your own before enabling this rule. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+description: 'Detects any sign-in attempt, successful or not, by an emergency access account in interactive
+  or non-interactive sign-in logs. Emergency access accounts are excluded from Conditional Access by design,
+  so every use must be explained, and failed attempts show someone is trying the account. Replace the
+  placeholder accounts with your own before enabling this rule, or load them from a watchlist. Microsoft
+  recommends alerting on every use of these accounts; shorten the query frequency if you need a faster
+  response. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.'
 severity: High
 status: Experimental
 kind: Scheduled
@@ -13,28 +17,40 @@ triggerThreshold: 0
 tactics:
 - InitialAccess
 - Persistence
+- PrivilegeEscalation
 relevantTechniques:
 - T1078.004
-query: 'let BreakGlassAccounts = dynamic(["breakglass1@example.com.au", "breakglass2@example.com.au"]);
-
-  SigninLogs
-
-  | where UserPrincipalName in~ (BreakGlassAccounts)
-
-  | project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType
-
-  '
-version: 1.0.0
+query: "// Replace with your emergency access accounts, or read them from a watchlist.\nlet BreakGlassAccounts\
+  \ = dynamic([\"breakglass1@example.com.au\", \"breakglass2@example.com.au\"]);\nunion isfuzzy=true\n\
+  \    (SigninLogs | extend SignInType = \"Interactive\"),\n    (AADNonInteractiveUserSignInLogs | extend\
+  \ SignInType = \"NonInteractive\")\n| where UserPrincipalName in~ (BreakGlassAccounts)\n| project TimeGenerated,\
+  \ SignInType, UserPrincipalName, UserId, ResultType, ResultDescription, IPAddress, Location, AppDisplayName,\
+  \ ResourceDisplayName, UserAgent, ConditionalAccessStatus\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
   - SigninLogs
+  - AADNonInteractiveUserSignInLogs
 entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
     columnName: UserPrincipalName
+  - identifier: AadUserId
+    columnName: UserId
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppDisplayName
+customDetails:
+  SignInType: SignInType
+  ResultType: ResultType
+  Result: ResultDescription
+  Country: Location
+  Resource: ResourceDisplayName
+  CAStatus: ConditionalAccessStatus

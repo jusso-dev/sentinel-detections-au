@@ -1,0 +1,79 @@
+id: afd0d41f-1859-54a8-bbd8-497c9f767dfd
+name: Successful Sign-Ins With No Conditional Access Policy Applied
+description: >-
+  Reports, once a day, the applications, resources and user types that had successful
+  interactive sign-ins where no Conditional Access policy applied at all. These are coverage gaps:
+  an attacker with a stolen password can use any of them without being asked for multi-factor
+  authentication or a compliant device. This is a posture rule rather than an incident, so it is
+  rated Low. Fix gaps by extending an all-users, all-resources policy, and exclude applications
+  that are deliberately out of scope (for example a public kiosk application) by adding their
+  application ids to ExcludedAppIds once reviewed. Legacy protocol sign-ins are covered separately by
+  Successful Legacy Authentication Sign-In (soc_identity_legacy_auth_success).
+author: sentinel-detections-au
+version: 1.0.0
+severity: Low
+status: experimental
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - DefenseEvasion
+  - InitialAccess
+techniques:
+  - T1556.009
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1504
+tables:
+  - SigninLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - SigninLogs
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppDisplayName
+custom_details:
+  AppId: AppId
+  Resource: ResourceDisplayName
+  UserType: UserType
+  SignIns: SignIns
+  Users: Users
+  SampleUsers: SampleUserList
+  ClientApps: ClientAppList
+  Countries: CountryList
+query: |
+  // Application ids reviewed and deliberately left outside Conditional Access.
+  let ExcludedAppIds = dynamic([]);
+  SigninLogs
+  | where ResultType == "0"
+  | where ConditionalAccessStatus =~ "notApplied"
+  | where AppId !in (ExcludedAppIds)
+  | extend Loc = parse_json(tostring(LocationDetails))
+  | summarize
+      TimeGenerated = max(TimeGenerated),
+      SignIns = count(),
+      Users = dcount(UserPrincipalName),
+      SampleUsers = make_set(UserPrincipalName, 10),
+      ClientApps = make_set(ClientAppUsed, 10),
+      Countries = make_set(tostring(Loc.countryOrRegion), 15),
+      Protocols = make_set(AuthenticationProtocol, 5)
+      by AppDisplayName, AppId, ResourceDisplayName, UserType
+  | extend SampleUserList = strcat_array(SampleUsers, ", "), ClientAppList = strcat_array(ClientApps, ", "), CountryList = strcat_array(Countries, ", ")
+false_positives:
+  - Applications deliberately left outside Conditional Access, such as a public kiosk or a sign-up page.
+  - Guest or external users when policies only target members.
+  - Microsoft first-party sign-ins that Conditional Access does not evaluate.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/plan-conditional-access
+  - https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-sign-ins
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs
+  - https://attack.mitre.org/techniques/T1078/004/

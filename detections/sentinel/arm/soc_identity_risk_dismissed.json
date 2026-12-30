@@ -1,0 +1,99 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/81569640-d189-5101-b46a-b35dfb92b029')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/81569640-d189-5101-b46a-b35dfb92b029')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "User Risk Dismissed or Confirmed Safe by an Administrator",
+        "description": "Detects an administrator or application dismissing a user's risk, confirming a sign-in or user safe, or confirming a user compromised in Microsoft Entra ID Protection. An attacker who holds an administrator role can clear risk on an account they control so that risk-based Conditional Access stops challenging it, and triage mistakes hide real compromise. Check that each action matches a ticket and that the actor is a member of the security operations team. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "AuditLogs\n| where LoggedByService =~ \"Identity Protection\" or Category =~ \"IdentityProtection\"\n| where OperationName has_any (\"Dismiss\", \"confirmSafe\", \"Confirm safe\", \"ConfirmSafe\", \"dismissUserRisk\", \"confirmCompromised\")\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))\n| extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| mv-expand Target = TargetResources\n| extend TargetUser = coalesce(tostring(Target.userPrincipalName), tostring(Target.displayName)), TargetUserId = tostring(Target.id)\n| project TimeGenerated, OperationName, Result, Actor, ActorId, ActorIP, TargetUser, TargetUserId, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1562.001"
+        ],
+        "customDetails": {
+          "Operation": "OperationName",
+          "Result": "Result"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "ActorId"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "TargetUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "TargetUserId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

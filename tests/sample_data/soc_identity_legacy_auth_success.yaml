@@ -1,30 +1,64 @@
 rule: detections/rules/soc_identity_legacy_auth_success.yaml
-table: SigninLogs
 positive_cases:
   - name: IMAP sign-in succeeds
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        UserPrincipalName: jcitizen@example.com.au
-        IPAddress: 203.0.113.10
-        Location: AU
-        AppDisplayName: Office 365 Exchange Online
-        ResultType: '0'
-        ClientAppUsed: IMAP4
-        UserType: Member
-        AuthenticationProtocol: none
-        UserAgent: Mozilla/5.0
-        RiskEventTypes: '[]'
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          IPAddress: 203.0.113.10
+          Location: AU
+          AppDisplayName: Office 365 Exchange Online
+          ResultType: '0'
+          ClientAppUsed: IMAP4
+          UserType: Member
+          AuthenticationProtocol: none
+          UserAgent: Mozilla/5.0
+          ConditionalAccessStatus: notApplied
+      AADNonInteractiveUserSignInLogs: []
+  - name: Non-interactive Exchange ActiveSync sign-ins from two addresses
+    tables:
+      SigninLogs: []
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          IPAddress: 198.51.100.20
+          Location: US
+          AppDisplayName: Office 365 Exchange Online
+          ResultType: '0'
+          ClientAppUsed: Exchange ActiveSync
+          ConditionalAccessStatus: notApplied
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          IPAddress: 198.51.100.21
+          Location: US
+          AppDisplayName: Office 365 Exchange Online
+          ResultType: '0'
+          ClientAppUsed: Exchange ActiveSync
+          ConditionalAccessStatus: notApplied
 negative_cases:
   - name: Browser sign-in succeeds
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        UserPrincipalName: jcitizen@example.com.au
-        IPAddress: 203.0.113.10
-        Location: AU
-        AppDisplayName: Office 365 Exchange Online
-        ResultType: '0'
-        ClientAppUsed: Browser
-        UserType: Member
-        AuthenticationProtocol: none
-        UserAgent: Mozilla/5.0
-        RiskEventTypes: '[]'
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          IPAddress: 203.0.113.10
+          Location: AU
+          AppDisplayName: Office 365 Exchange Online
+          ResultType: '0'
+          ClientAppUsed: Browser
+          UserType: Member
+          AuthenticationProtocol: none
+          UserAgent: Mozilla/5.0
+      AADNonInteractiveUserSignInLogs: []
+  - name: Legacy sign-in blocked by Conditional Access
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          UserPrincipalName: jcitizen@example.com.au
+          IPAddress: 198.51.100.20
+          Location: US
+          AppDisplayName: Office 365 Exchange Online
+          ResultType: '53003'
+          ClientAppUsed: IMAP4
+          ConditionalAccessStatus: failure
+      AADNonInteractiveUserSignInLogs: []

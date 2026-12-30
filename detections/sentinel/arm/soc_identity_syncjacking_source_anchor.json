@@ -1,0 +1,102 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d41be3d0-f7e6-573d-a94c-f678356f4178')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d41be3d0-f7e6-573d-a94c-f678356f4178')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Source Anchor Changed Outside Directory Sync, Hard Match Blocked or Sync Takeover Protection Changed",
+        "description": "Detects the cloud side of a directory synchronisation takeover (SyncJacking), where an attacker with control of on-premises Active Directory or the sync configuration hard-matches an on-premises object they control onto a cloud or privileged account. It alerts on four patterns: an account other than the directory sync identity setting a user's source anchor (onPremisesImmutableId), Microsoft Entra ID blocking a hard match (InvalidHardMatch, where that reason reaches the audit log; sync export errors that only appear in Entra Connect Health are not seen), the sync identity changing a source anchor followed within two hours by a password reset, role assignment or new MFA method on the same user, and the tenant directory synchronisation feature flags changing, for example BlockCloudObjectTakeoverThroughHardMatch or BlockSoftMatch being turned off. Entra Connect and Cloud Sync identities are recognised by name; add others, such as an application-based Entra Connect identity, to SyncIdentities in lower case so their routine writes do not alert. Planned tenant migrations change source anchors in bulk, so suppress the rule for the migration window rather than adding the migration account to SyncIdentities. Directory Synchronisation Account Signed In From a New IP Address or Application (soc_identity_sync_account_unusual_signin) covers the sync account signing in from somewhere other than the Entra Connect server. ISM controls: ISM-0580, ISM-1405, ISM-1650, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "// Extra directory sync identities (for example an application-based Entra Connect identity), in lower case.\nlet SyncIdentities = dynamic([]);\nlet Audit = materialize(AuditLogs\n| where OperationName in~ (\"Update user\", \"Set DirSync feature\", \"Set DirSyncEnabled flag\")\n    or OperationName has_any (\"Reset user password\", \"Reset password\", \"Change user password\", \"Add member to role\", \"Add eligible member to role\", \"registered security info\")\n    or ResultReason has \"InvalidHardMatch\" or tostring(AdditionalDetails) has \"InvalidHardMatch\"\n| extend Actor = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName)))\n| extend IsSyncActor = Actor startswith \"sync_\" or Actor has_any (\"on-premises directory synchronization\", \"directory synchronization\", \"entra connect\", \"azure ad connect\", \"aad connect\", \"cloud sync\", \"adtoaadsyncserviceaccount\") or Actor in (SyncIdentities)\n| extend ActorIP = tostring(InitiatedBy.user.ipAddress)\n| extend TargetUser = tolower(tostring(TargetResources[0].userPrincipalName)), TargetUserId = tostring(TargetResources[0].id)\n| extend Props = tostring(TargetResources[0].modifiedProperties));\nlet AnchorChanges = Audit\n| where OperationName =~ \"Update user\"\n| where Props has_any (\"ImmutableId\", \"SourceAnchor\", \"OnPremisesImmutableId\");\nlet OutsideSync = AnchorChanges\n| where TimeGenerated > ago(1h) and not(IsSyncActor) and Result =~ \"success\"\n| project TimeGenerated, Reason = \"Source anchor set by an account other than the sync identity\", Actor, ActorIP, TargetUser, TargetUserId, OperationName, Evidence = substring(Props, 0, 600);\nlet Blocked = Audit\n| where TimeGenerated > ago(1h)\n| where ResultReason has \"InvalidHardMatch\" or tostring(AdditionalDetails) has \"InvalidHardMatch\"\n| project TimeGenerated, Reason = \"Entra blocked a hard match (InvalidHardMatch)\", Actor, ActorIP, TargetUser, TargetUserId, OperationName, Evidence = substring(strcat(ResultReason, \" \", tostring(AdditionalDetails)), 0, 600);\nlet FeatureFlags = Audit\n| where TimeGenerated > ago(1h) and Result =~ \"success\"\n| where OperationName in~ (\"Set DirSync feature\", \"Set DirSyncEnabled flag\")\n| project TimeGenerated, Reason = \"Tenant directory sync feature or flag changed\", Actor, ActorIP, TargetUser = \"\", TargetUserId = \"\", OperationName, Evidence = substring(strcat(tostring(TargetResources), \" \", tostring(AdditionalDetails)), 0, 600);\nlet FollowOn = Audit\n| where TimeGenerated > ago(1h) and Result =~ \"success\"\n| where OperationName has_any (\"Reset user password\", \"Reset password\", \"Change user password\", \"Add member to role\", \"Add eligible member to role\", \"User registered security info\", \"Admin registered security info\")\n| where isnotempty(TargetUser)\n| project FollowTime = TimeGenerated, TargetUser, FollowOperation = OperationName, FollowActor = Actor, FollowIP = ActorIP;\nlet SyncThenTakeover = AnchorChanges\n| where IsSyncActor and Result =~ \"success\" and isnotempty(TargetUser)\n| project AnchorTime = TimeGenerated, TargetUser, TargetUserId, AnchorActor = Actor, Props\n| join kind=inner FollowOn on TargetUser\n| where FollowTime between (AnchorTime .. (AnchorTime + 2h))\n| summarize TimeGenerated = max(FollowTime), FollowOperations = make_set(FollowOperation, 5), Actor = take_any(FollowActor), ActorIP = take_any(FollowIP), Props = take_any(Props)\n    by TargetUser, TargetUserId, AnchorActor\n| project TimeGenerated, Reason = strcat(\"Sync changed the source anchor, then \", strcat_array(FollowOperations, \", \")), Actor, ActorIP, TargetUser, TargetUserId, OperationName = \"Update user\", Evidence = substring(Props, 0, 600);\nunion OutsideSync, Blocked, FeatureFlags, SyncThenTakeover\n| summarize TimeGenerated = max(TimeGenerated), StartTime = min(TimeGenerated), Reasons = strcat_array(make_set(Reason, 5), \"; \"), Operations = strcat_array(make_set(OperationName, 5), \", \"),\n    Evidence = take_any(Evidence), ActorIP = take_any(ActorIP), TargetUserId = take_any(TargetUserId)\n    by Actor, TargetUser",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "Persistence",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1078",
+          "T1098",
+          "T1556",
+          "T1484"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004",
+          "T1556.007"
+        ],
+        "customDetails": {
+          "Reasons": "Reasons",
+          "Operations": "Operations",
+          "Evidence": "Evidence"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "TargetUser"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "TargetUserId"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ActorIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

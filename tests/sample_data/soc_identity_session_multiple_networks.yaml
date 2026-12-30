@@ -1,0 +1,67 @@
+rule: detections/rules/soc_identity_session_multiple_networks.yaml
+positive_cases:
+  - name: Session replayed from a foreign hosting network
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T03:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          SessionId: aaaaaaaa-0000-0000-0000-000000000301
+          AutonomousSystemNumber: 64500
+          IPAddress: 203.0.113.10
+          AppDisplayName: OfficeHome
+          UserAgent: Mozilla/5.0
+          LocationDetails:
+            countryOrRegion: AU
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T03:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          SessionId: aaaaaaaa-0000-0000-0000-000000000301
+          AutonomousSystemNumber: 64999
+          IPAddress: 198.51.100.77
+          AppDisplayName: Office 365 Exchange Online
+          UserAgent: python-requests/2.31
+          LocationDetails: '{"countryOrRegion":"NL"}'
+negative_cases:
+  - name: Session moves between two networks in the same country
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T03:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          SessionId: aaaaaaaa-0000-0000-0000-000000000302
+          AutonomousSystemNumber: 64500
+          IPAddress: 203.0.113.10
+          AppDisplayName: OfficeHome
+          LocationDetails:
+            countryOrRegion: AU
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T03:20:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          SessionId: aaaaaaaa-0000-0000-0000-000000000302
+          AutonomousSystemNumber: 64501
+          IPAddress: 203.0.113.99
+          AppDisplayName: Microsoft Teams
+          LocationDetails: '{"countryOrRegion":"AU"}'
+  - name: Two different sessions from different countries
+    tables:
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T03:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          SessionId: aaaaaaaa-0000-0000-0000-000000000303
+          AutonomousSystemNumber: 64500
+          IPAddress: 203.0.113.10
+          LocationDetails:
+            countryOrRegion: AU
+        - TimeGenerated: '2026-12-20T03:30:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          SessionId: aaaaaaaa-0000-0000-0000-000000000304
+          AutonomousSystemNumber: 64999
+          IPAddress: 198.51.100.77
+          LocationDetails:
+            countryOrRegion: NZ
+      AADNonInteractiveUserSignInLogs: []

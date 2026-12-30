@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Device Code Flow Sign-In",
-        "description": "Detects a successful sign-in with the device code flow. Attackers send users a code to enter so that the attacker receives the token. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
+        "description": "Detects a successful sign-in with the device code flow, in interactive or non-interactive sign-in logs. Attackers send users a code to enter so that the attacker receives the token. A Conditional Access authentication flows policy should block device code for everyone who does not need it, so any success means that control is missing or the user is excluded from it. Device Code Sign-In From a New Network or Replayed From Another Network (soc_identity_device_code_new_network_or_replay) is the narrower, higher-confidence version of this rule. Treat a sign-in from a network the user does not normally use as more urgent. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1228.",
         "severity": "Medium",
         "enabled": false,
-        "query": "SigninLogs\n| where ResultType == \"0\"\n| where AuthenticationProtocol =~ \"deviceCode\"\n| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResourceDisplayName, UserAgent",
+        "query": "union isfuzzy=true\n    (SigninLogs | extend SignInType = \"Interactive\"),\n    (AADNonInteractiveUserSignInLogs | extend SignInType = \"NonInteractive\")\n| where ResultType == \"0\"\n| where AuthenticationProtocol =~ \"deviceCode\" or OriginalTransferMethod =~ \"deviceCodeFlow\"\n| extend Asn = tostring(AutonomousSystemNumber)\n| project TimeGenerated, SignInType, UserPrincipalName, UserId, IPAddress, Location, Asn, AppDisplayName, ResourceDisplayName, UserAgent, ConditionalAccessStatus, RiskLevelDuringSignIn",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -54,6 +54,14 @@
         "subTechniques": [
           "T1566.002"
         ],
+        "customDetails": {
+          "Resource": "ResourceDisplayName",
+          "Country": "Location",
+          "Asn": "Asn",
+          "CAStatus": "ConditionalAccessStatus",
+          "Risk": "RiskLevelDuringSignIn",
+          "SignInType": "SignInType"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -61,6 +69,10 @@
               {
                 "identifier": "FullName",
                 "columnName": "UserPrincipalName"
+              },
+              {
+                "identifier": "AadUserId",
+                "columnName": "UserId"
               }
             ]
           },
@@ -70,6 +82,15 @@
               {
                 "identifier": "Address",
                 "columnName": "IPAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "CloudApplication",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AppDisplayName"
               }
             ]
           }

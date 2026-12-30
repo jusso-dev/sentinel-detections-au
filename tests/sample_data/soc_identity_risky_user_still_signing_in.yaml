@@ -1,0 +1,70 @@
+rule: detections/rules/soc_identity_risky_user_still_signing_in.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+  - name: High-risk user keeps signing in
+    tables:
+      AADRiskyUsers:
+        - TimeGenerated: '2026-12-19T08:00:00Z'
+          UserPrincipalName: JCitizen@contoso.example
+          RiskLastUpdatedDateTime: '2026-12-19T08:00:00Z'
+          RiskLevel: high
+          RiskState: atRisk
+          RiskDetail: none
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T10:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.20
+          AppDisplayName: Office 365 Exchange Online
+          LocationDetails:
+            countryOrRegion: US
+      AADNonInteractiveUserSignInLogs:
+        - TimeGenerated: '2026-12-20T10:05:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 198.51.100.20
+          AppDisplayName: Microsoft Teams
+          LocationDetails: '{"countryOrRegion":"US"}'
+negative_cases:
+  - name: Risk remediated before the sign-ins
+    tables:
+      AADRiskyUsers:
+        - TimeGenerated: '2026-12-19T08:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          RiskLastUpdatedDateTime: '2026-12-19T08:00:00Z'
+          RiskLevel: high
+          RiskState: atRisk
+          RiskDetail: none
+        - TimeGenerated: '2026-12-19T09:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          RiskLastUpdatedDateTime: '2026-12-19T09:00:00Z'
+          RiskLevel: none
+          RiskState: remediated
+          RiskDetail: userPerformedSecuredPasswordReset
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T10:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '0'
+          IPAddress: 203.0.113.10
+          AppDisplayName: Office 365 Exchange Online
+          LocationDetails:
+            countryOrRegion: AU
+      AADNonInteractiveUserSignInLogs: []
+  - name: Risky user whose sign-ins were blocked
+    tables:
+      AADRiskyUsers:
+        - TimeGenerated: '2026-12-19T08:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          RiskLastUpdatedDateTime: '2026-12-19T08:00:00Z'
+          RiskLevel: high
+          RiskState: atRisk
+          RiskDetail: none
+      SigninLogs:
+        - TimeGenerated: '2026-12-20T10:00:00Z'
+          UserPrincipalName: jcitizen@contoso.example
+          ResultType: '53003'
+          IPAddress: 198.51.100.20
+          AppDisplayName: Office 365 Exchange Online
+          LocationDetails:
+            countryOrRegion: US
+      AADNonInteractiveUserSignInLogs: []

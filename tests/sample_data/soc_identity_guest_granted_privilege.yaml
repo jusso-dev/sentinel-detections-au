@@ -1,0 +1,48 @@
+rule: detections/rules/soc_identity_guest_granted_privilege.yaml
+table: AuditLogs
+positive_cases:
+  - name: Guest given an administrator role
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        OperationName: Add member to role
+        Result: success
+        CorrelationId: 00000000-0000-0000-0000-000000000801
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000802
+            ipAddress: 203.0.113.40
+        TargetResources:
+          - userPrincipalName: partner_example.com#EXT#@contoso.example
+            id: 00000000-0000-0000-0000-000000000803
+            modifiedProperties:
+              - displayName: Role.DisplayName
+                oldValue: ''
+                newValue: '"Exchange Administrator"'
+          - displayName: Exchange Administrator
+negative_cases:
+  - name: Member user added to a group
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        OperationName: Add member to group
+        Result: success
+        CorrelationId: 00000000-0000-0000-0000-000000000804
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+        TargetResources:
+          - userPrincipalName: jcitizen@contoso.example
+            id: 00000000-0000-0000-0000-000000000805
+          - displayName: Finance Team
+  - name: Guest invited without any grant
+    rows:
+      - TimeGenerated: '2026-12-20T03:00:00Z'
+        OperationName: Invite external user
+        Result: success
+        CorrelationId: 00000000-0000-0000-0000-000000000806
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+        TargetResources:
+          - userPrincipalName: partner_example.com#EXT#@contoso.example
+            id: 00000000-0000-0000-0000-000000000803

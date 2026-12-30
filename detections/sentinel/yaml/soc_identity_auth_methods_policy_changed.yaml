@@ -1,7 +1,15 @@
 id: 3da9a1f8-b624-5720-ac9f-26cda1987893
-name: Tenant Authentication Methods Policy Changed
-description: 'Detects changes to the tenant-wide authentication methods or authorisation policy, which
-  decide the sign-in methods and defaults users have. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.'
+name: Tenant Authentication Methods, Security Defaults or External User Policy Changed
+description: 'Detects changes to the tenant-wide authentication methods policy, the authorisation policy,
+  the external user policy or security defaults. These decide the sign-in methods and defaults every user
+  has, so an attacker can weaken them to keep access: turning on SMS, voice or email one-time passcodes,
+  enabling Temporary Access Pass, relaxing FIDO2 attestation, turning security defaults off or loosening
+  external collaboration. Changes that turn security defaults off or turn a method on are flagged as higher
+  risk in the HighRisk custom detail. Domain federation changes are covered by Domain Federation or Authentication
+  Settings Changed (soc_identity_domain_federation_changed), per-user MFA being disabled by Strong Authentication
+  Disabled or Removed for a User (soc_identity_mfa_disabled_for_user), and cross-tenant access by Cross-Tenant
+  Access, Synchronisation or Multitenant Organisation Trust Changed (soc_identity_cross_tenant_access_changed).
+  ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.'
 severity: High
 status: Available
 kind: Scheduled
@@ -15,20 +23,20 @@ tactics:
 - Persistence
 relevantTechniques:
 - T1556.006
-query: 'AuditLogs
-
-  | where OperationName in~ ("Authentication Methods Policy Update", "Authentication Methods Policy Reset",
-  "Update authorization policy")
-
-  | where Result =~ "success"
-
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
-  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
-
-  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources
-
-  '
-version: 1.0.0
+- T1484
+query: "AuditLogs\n| where OperationName in~ (\"Authentication Methods Policy Update\", \"Authentication\
+  \ Methods Policy Reset\", \"Update authentication methods policy\", \"Update authorization policy\"\
+  , \"Update external user policy\")\n    or (OperationName =~ \"Update policy\" and tostring(TargetResources)\
+  \ has_any (\"Security Defaults\", \"securityDefaults\"))\n| where Result =~ \"success\"\n| extend InitiatingUser\
+  \ = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id),\
+  \ InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress),\
+  \ tostring(InitiatedBy.app.ipAddress)), Target = tostring(TargetResources[0].displayName)\n| extend\
+  \ Changes = replace_regex(tostring(TargetResources[0].modifiedProperties), @'\\\\', \"\")\n| extend\
+  \ HighRisk = tostring(TargetResources) has_any (\"Security Defaults\", \"securityDefaults\") or Changes\
+  \ contains '\"state\":\"enabled\"'\n| extend ChangeSummary = substring(Changes, 0, 1500)\n| project\
+  \ TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Target,\
+  \ HighRisk, ChangeSummary, TargetResources\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:
@@ -38,7 +46,15 @@ entityMappings:
   fieldMappings:
   - identifier: FullName
     columnName: InitiatingUser
+  - identifier: AadUserId
+    columnName: InitiatingUserId
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: IPAddress
+customDetails:
+  Operation: OperationName
+  Target: Target
+  HighRisk: HighRisk
+  InitiatingApp: InitiatingApp
+  ChangeSummary: ChangeSummary

@@ -1,0 +1,51 @@
+rule: detections/rules/soc_identity_named_location_changed.yaml
+table: AuditLogs
+positive_cases:
+  - name: New trusted named location added
+    rows:
+      - TimeGenerated: '2026-12-20T11:50:00Z'
+        OperationName: Add named location
+        Result: success
+        CorrelationId: 11111111-0000-0000-0000-000000000021
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000201
+            ipAddress: 198.51.100.40
+        TargetResources:
+          - displayName: Branch office
+            modifiedProperties:
+              - displayName: NamedLocation
+                oldValue: ''
+                newValue: '{"displayName":"Branch office","isTrusted":true,"ipRanges":[{"cidrAddress":"192.0.2.0/24"}]}'
+negative_cases:
+  - name: Named location change that failed
+    rows:
+      - TimeGenerated: '2026-12-20T11:50:00Z'
+        OperationName: Update named location
+        Result: failure
+        CorrelationId: 11111111-0000-0000-0000-000000000022
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            id: 00000000-0000-0000-0000-000000000201
+            ipAddress: 198.51.100.40
+        TargetResources:
+          - displayName: Branch office
+            modifiedProperties:
+              - displayName: NamedLocation
+                oldValue: '{"displayName":"Branch office","isTrusted":false,"ipRanges":[]}'
+                newValue: '{"displayName":"Branch office","isTrusted":true,"ipRanges":[{"cidrAddress":"192.0.2.0/24"}]}'
+  - name: Unrelated directory change
+    rows:
+      - TimeGenerated: '2026-12-20T11:50:00Z'
+        OperationName: Update conditional access policy
+        Result: success
+        CorrelationId: 11111111-0000-0000-0000-000000000023
+        InitiatedBy:
+          user:
+            userPrincipalName: admin@contoso.example
+            ipAddress: 198.51.100.40
+        TargetResources:
+          - displayName: Require MFA for all users
+            modifiedProperties: []
