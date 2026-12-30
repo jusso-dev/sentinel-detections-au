@@ -1,0 +1,43 @@
+id: 313efd89-af31-5587-864c-27d04cb205b5
+name: Azure DevOps Member Added to an Administrator Group
+description: 'Detects an account added to Project Collection Administrators, Project Collection Service
+  Accounts, Project Collection Build Administrators, Project Administrators, Build Administrators, Release
+  Administrators or Endpoint Administrators. CollectionWide is true when the group applies to the whole
+  organisation, which deserves faster review. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT3H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1098
+query: "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName == \"Group.UpdateGroupMembership.Add\"\
+  \n| where Details has_any (\"Project Collection Administrators\", \"Project Collection Service Accounts\"\
+  , \"Project Collection Build Administrators\", \"Project Administrators\", \"Build Administrators\"\
+  , \"Release Administrators\", \"Endpoint Administrators\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName,\
+  \ ActorClientId),\n    CollectionWide = Details has \"Project Collection\"\n| project TimeGenerated,\
+  \ Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName,\
+  \ ProjectName, Details, CollectionWide\n"
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+customDetails:
+  OperationName: OperationName
+  Organisation: Organisation
+  ProjectName: ProjectName
+  CollectionWide: CollectionWide
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

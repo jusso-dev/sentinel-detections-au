@@ -1,0 +1,90 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1545e22a-f190-544d-a042-c2086fc25a84')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1545e22a-f190-544d-a042-c2086fc25a84')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Scripting Runtime Spawning Shells in a Machine-Speed Feedback Loop",
+        "description": "Detects one Python, Node or PowerShell 7 process starting 15 or more shells (cmd, PowerShell, bash, sh or zsh) in a two-minute block. Autonomous LLM agents run an observe, decide and act loop that opens a new shell for every step, much faster than a person. Build agents, test runners and developer tooling also do this, so add approved automation devices and runtimes to the allowlists and baseline before raising the severity. Related rule: 'AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed'. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Approved build agents and automation devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"python\", \"python3\", \"python.exe\", \"node\", \"node.exe\", \"pwsh.exe\")\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"bash\", \"sh\", \"zsh\")\n| where DeviceName !in~ (ApprovedDevices)\n| summarize ShellBurstCount = count(), SampleCmds = make_set(ProcessCommandLine, 15), LastSeen = max(TimeGenerated)\n    by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(TimeGenerated, 2m)\n| where ShellBurstCount >= 15\n| project TimeGenerated = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, ShellBurstCount, SampleCommands = strcat_array(SampleCmds, \" | \")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution"
+        ],
+        "techniques": [
+          "T1059"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.001",
+          "T1059.003",
+          "T1059.004",
+          "T1059.006"
+        ],
+        "customDetails": {
+          "InitiatingRuntime": "InitiatingProcessFileName",
+          "ShellBurstCount": "ShellBurstCount",
+          "SampleCommands": "SampleCommands"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+id: 8dee515e-fcf1-587a-b21a-3d416358f1d2
+name: Vite Dev Server Node Process Connected to an Unexpected Public Address
+description: 'Detects a Node.js process running a Vite development server that connects to, or accepts
+  connections from, public IP addresses other than common npm, GitHub, font and CDN endpoints. After CVE-2026-140097
+  exploitation this surfaces command and control implants, inbound exploitation sessions and uploads of
+  stolen credentials. Rows are grouped by device, account, remote address and command line. A ThreatIntelMatch
+  detail shows whether the remote address matches an active threat intelligence indicator, which makes
+  the alert much stronger. Related coverage: the rules ''Vite Dev Server Node Process Started a Shell
+  or Download Tool'' and ''Vite Dev Server Node Process Touched AI Agent or Cloud Credential Files''.
+  Tuning: list corporate proxy addresses in ApprovedAddresses and internal package mirror domains in ApprovedDomains.
+  ISM controls: ISM-0580, ISM-1405, ISM-2185.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+- Exfiltration
+relevantTechniques:
+- T1071.001
+- T1041
+query: "let DeveloperEndpoints = dynamic([\"registry.npmjs.org\", \"github.com\", \"githubusercontent.com\"\
+  , \"fonts.googleapis.com\", \"unpkg.com\", \"jsdelivr.net\"]);\n// Internal package mirror domains and\
+  \ corporate proxy addresses. Empty by default.\nlet ApprovedDomains = dynamic([]);\nlet ApprovedAddresses\
+  \ = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n    | where TimeGenerated > ago(14d)\n   \
+  \ | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n    | summarize arg_max(TimeGenerated,\
+  \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil, Confidence) by Id\n    | where IsActive\
+  \ and not(Revoked) and not(IsDeleted)\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize\
+  \ ThreatIntelConfidence = max(Confidence) by IndicatorIP = tolower(ObservableValue);\nDeviceNetworkEvents\n\
+  | where TimeGenerated > ago(1h)\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\")\n| where\
+  \ InitiatingProcessCommandLine has \"vite\"\n| where RemoteIPType == \"Public\"\n| where not(RemoteUrl\
+  \ has_any (DeveloperEndpoints)) and not(RemoteUrl has_any (ApprovedDomains)) and RemoteIP !in (ApprovedAddresses)\n\
+  | summarize Connections = count(), ActionTypeSet = make_set(ActionType, 5), PortSet = make_set(tostring(RemotePort),\
+  \ 10),\n    UrlSet = make_set(RemoteUrl, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)\n\
+  \    by DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,\
+  \ RemoteIP, InitiatingProcessCommandLine\n| extend IndicatorIP = tolower(RemoteIP)\n| lookup kind=leftouter\
+  \ Indicators on IndicatorIP\n| extend ThreatIntelMatch = isnotnull(ThreatIntelConfidence)\n| project\
+  \ TimeGenerated = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, RemoteIP, InitiatingProcessCommandLine,\
+  \ Connections,\n    ActionTypes = strcat_array(ActionTypeSet, \", \"), RemotePorts = strcat_array(PortSet,\
+  \ \", \"), SampleUrls = strcat_array(UrlSet, \", \"),\n    ThreatIntelMatch, ThreatIntelConfidence\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceNetworkEvents
+- connectorId: ThreatIntelligence
+  dataTypes:
+  - ThreatIntelIndicators
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: RemoteIP
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: InitiatingProcessCommandLine
+customDetails:
+  Connections: Connections
+  ActionTypes: ActionTypes
+  RemotePorts: RemotePorts
+  SampleUrls: SampleUrls
+  ThreatIntelMatch: ThreatIntelMatch
+  TIConfidence: ThreatIntelConfidence
+eventGroupingSettings:
+  aggregationKind: SingleAlert

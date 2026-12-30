@@ -21,7 +21,7 @@ See [deploy/README.md](deploy/README.md) for Microsoft Sentinel ARM and least-pr
 
 The `soc_*` rules are a baseline for a SOC that protects cloud native environments: identity, endpoint, email, Microsoft 365, Azure, network and SOC health. See [docs/soc-baseline.md](docs/soc-baseline.md) for the packs, the data each needs and what to tune first.
 
-The pack also has experimental rules for AI agents that use Microsoft Entra Agent ID (`agentid_*`). See [docs/isoc-test-plan.md](docs/isoc-test-plan.md) to test the pack in Microsoft Defender ISOC.
+The pack also has experimental rules for AI agents that use Microsoft Entra Agent ID (`agentid_*`), and for attacks driven by AI agents (`ai_attack_*`, see [docs/ai-threat-hunting.md](docs/ai-threat-hunting.md)). See [docs/isoc-test-plan.md](docs/isoc-test-plan.md) to test the pack in Microsoft Defender ISOC.
 
 The `workload_*` rules detect compromised or misused service principals, app registrations and managed identities, including credential spraying and threat intelligence matches. See [docs/workload-identities.md](docs/workload-identities.md) for triage, containment, licences and the watchlist they use.
 

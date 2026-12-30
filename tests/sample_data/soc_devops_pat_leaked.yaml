@@ -1,0 +1,76 @@
+rule: detections/rules/soc_devops_pat_leaked.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: Token found in a public repository
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:20:00Z'
+      OperationName: Token.PatPublicDiscoveryEvent
+      ActorUPN: ''
+      ActorDisplayName: ''
+      ActorClientId: ''
+      IpAddress: ''
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: ''
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: Personal access token build-token was found in a public GitHub repository
+      Data:
+        DisplayName: build-token
+        OwnerName: dev.user@contoso.example
+- name: Token revoked by the system
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:25:00Z'
+      OperationName: Token.PatSystemRevokeEvent
+      ActorUPN: ''
+      ActorDisplayName: ''
+      ActorClientId: ''
+      IpAddress: ''
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: ''
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        DisplayName: build-token
+        OwnerName: dev.user@contoso.example
+negative_cases:
+- name: User creates a token
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:20:00Z'
+      OperationName: Token.PatCreateEvent
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        DisplayName: build-token
+        OwnerName: dev.user@contoso.example
+- name: User revokes their own token
+  tables:
+    AzureDevOpsAuditing:
+    - TimeGenerated: '2026-12-20T11:20:00Z'
+      OperationName: Token.PatRevokeEvent
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        DisplayName: build-token
+        OwnerName: dev.user@contoso.example

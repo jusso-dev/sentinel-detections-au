@@ -1,0 +1,94 @@
+id: 33be5cbe-4d39-57ae-a727-38ba4dcf74b7
+name: Autonomous AI Pentest Framework User Agent or Canary Probe Path in Web Logs
+description: >-
+  Detects web requests that carry the default user agent of an autonomous AI penetration testing
+  framework (HexStrike, CyberStrikeAI, PentAGI, ARTEX, Strix or Shannon
+  and their telemetry clients), or that request the made-up canary paths these agents use to fingerprint
+  error handling. Covers IIS, Application Gateway, Azure Front Door and CEF proxy or firewall logs,
+  and returns one row for each client address, log source and target in each hour. Microsoft has
+  reported threat actors using agentic frameworks such as ARTEX. Many operators change the default
+  user agent, so pair this rule with the hunt 'AI Threats Machine-Speed Web Request Bursts and ARTEX
+  User Agents' and the public rules 'Web Reconnaissance or Path Probing Through Azure Front Door' and
+  'Web Application Attack From One Address'. Tuning: list authorised external scanner and red team
+  addresses in ApprovedScanners.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - Reconnaissance
+  - InitialAccess
+techniques:
+  - T1595.002
+  - T1595.003
+  - T1190
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-2185
+tables:
+  - W3CIISLog
+  - AGWAccessLogs
+  - AzureDiagnostics
+  - CommonSecurityLog
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AGWAccessLogs
+      - AzureDiagnostics
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIP
+custom_details:
+  LogSource: LogSource
+  TargetHost: TargetHost
+  Hits: Hits
+  UniqueUris: UniqueUris
+  SampleUris: SampleUris
+  UserAgents: UserAgents
+query: |
+  let AgenticUserAgents = dynamic(["HexStrike-HTTP-Framework", "HexStrike-BrowserAgent", "CyberStrikeAI-WebShell", "PentAGI",
+      "ARTEX", "Strix-Agent", "Shannon-Scanner"]);
+  let AgenticProbes = dynamic(["/zzz-nonexistent-", "notexist-xyz", "artex-probe"]);
+  // Authorised external scanner or red team addresses. Empty by default.
+  let ApprovedScanners = dynamic([]);
+  union isfuzzy=true
+      (W3CIISLog
+      | project TimeGenerated, LogSource = "IIS", ClientIP = cIP, TargetHost = Computer, Uri = csUriStem, UserAgent = csUserAgent),
+      (AGWAccessLogs
+      | project TimeGenerated, LogSource = "Application Gateway", ClientIP = ClientIp, TargetHost = Host,
+          Uri = coalesce(OriginalRequestUriWithArgs, RequestUri), UserAgent),
+      (AzureDiagnostics
+      | where Category in~ ("ApplicationGatewayAccessLog", "ApplicationGatewayFirewallLog", "FrontDoorAccessLog", "FrontdoorAccessLog",
+          "FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
+      | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetHost = coalesce(host_s, Resource),
+          Uri = coalesce(requestUri_s, tostring(column_ifexists("originalRequestUriWithArgs_s", ""))),
+          UserAgent = tostring(column_ifexists("userAgent_s", ""))),
+      (CommonSecurityLog
+      | where isnotempty(RequestURL) or isnotempty(RequestClientApplication)
+      | project TimeGenerated, LogSource = "CommonSecurityLog", ClientIP = SourceIP, TargetHost = DestinationHostName,
+          Uri = RequestURL, UserAgent = RequestClientApplication)
+  | where UserAgent has_any (AgenticUserAgents) or Uri has_any (AgenticProbes)
+  | where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)
+  | summarize Hits = count(), UniqueUris = dcount(Uri), SampleUriSet = make_set(Uri, 15), UserAgentSet = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)
+      by LogSource, ClientIP, TargetHost, Window = bin(TimeGenerated, 1h)
+  | project TimeGenerated = LastSeen, LogSource, ClientIP, TargetHost, Hits, UniqueUris,
+      SampleUris = strcat_array(SampleUriSet, ", "), UserAgents = strcat_array(UserAgentSet, ", ")
+false_positives:
+  - An authorised penetration test that uses one of these frameworks.
+  - Security researchers testing the frameworks against their own sites.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
+  - https://attack.mitre.org/techniques/T1595/002/
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/w3ciislog
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwaccesslogs
+  - https://learn.microsoft.com/en-us/azure/frontdoor/monitor-front-door

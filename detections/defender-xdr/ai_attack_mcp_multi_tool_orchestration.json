@@ -1,0 +1,58 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "396da387-1436-56a0-a5bf-ca5475796a0a",
+  "displayName": "AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed",
+  "description": "Detects one Python, Node, uv, uvicorn or shell process starting three or more distinct security or reconnaissance tools, or twelve or more offensive tool runs, in one five-minute block. Autonomous LLM agents and offensive Model Context Protocol (MCP) bridges drive tools such as nmap, sqlmap, nuclei and netexec from a scripting runtime far faster than a person types. Add approved red-team and security testing devices to ApprovedDevices, and review CI runners that run security scanners before raising the severity. Related rules: 'Offensive MCP Server or Bridge Listening for Tool Requests' and 'AI Coding Agent Starting Offensive Security Tools'. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "// Approved red-team or security testing devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nlet OffensiveBinaries = dynamic([\n    \"nmap\", \"nmap.exe\", \"masscan\", \"sqlmap\", \"nikto\", \"gobuster\", \"ffuf\",\n    \"feroxbuster\", \"nuclei\", \"httpx\", \"subfinder\", \"amass\", \"wfuzz\", \"hydra\",\n    \"msfconsole\", \"msfvenom\", \"crackmapexec\", \"netexec\", \"certipy\", \"impacket\",\n    \"curl\", \"curl.exe\", \"nc\", \"ncat\", \"socat\", \"bloodhound\", \"enum4linux\",\n    \"wafw00f\", \"arjun\", \"dirsearch\", \"interactsh-client\", \"trufflehog\", \"gitleaks\", \"sliver-client\"]);\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"python\", \"python3\", \"python.exe\", \"node\", \"node.exe\", \"uv\", \"uvicorn\", \"bash\", \"sh\", \"zsh\", \"pwsh.exe\", \"powershell.exe\", \"cmd.exe\")\n| where FileName in~ (OffensiveBinaries) or ProcessCommandLine has_any (OffensiveBinaries)\n| where DeviceName !in~ (ApprovedDevices)\n| summarize DistinctTools = dcount(FileName), Executions = count(), ToolSet = make_set(FileName, 20), SampleCmds = make_set(ProcessCommandLine, 10), FirstSeen = min(Timestamp), LastSeen = max(Timestamp)\n    by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(Timestamp, 5m)\n| where DistinctTools >= 3 or Executions >= 12\n| project Timestamp = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, FirstSeen, DistinctTools, Executions, Tools = strcat_array(ToolSet, \", \"), SampleCommands = strcat_array(SampleCmds, \" | \")"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed",
+      "description": "Detects one Python, Node, uv, uvicorn or shell process starting three or more distinct security or reconnaissance tools, or twelve or more offensive tool runs, in one five-minute block. Autonomous LLM agents and offensive Model Context Protocol (MCP) bridges drive tools such as nmap, sqlmap, nuclei and netexec from a scripting runtime far faster than a person types. Add approved red-team and security testing devices to ApprovedDevices, and review CI runners that run security scanners before raising the severity. Related rules: 'Offensive MCP Server or Bridge Listening for Tool Requests' and 'AI Coding Agent Starting Offensive Security Tools'. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Investigate the impacted device or account in Microsoft Defender XDR, verify whether the activity matches authorised administration, and review linked ASD/ACSC guidance (ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1059",
+              "subTechniques": [
+                "T1059.004",
+                "T1059.006",
+                "T1059.007"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "Discovery",
+          "techniques": [
+            {
+              "technique": "T1046"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
+          }
+        ]
+      }
+    }
+  }
+}

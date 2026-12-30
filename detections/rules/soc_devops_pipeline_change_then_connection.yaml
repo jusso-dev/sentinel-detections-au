@@ -1,0 +1,72 @@
+id: 2d052655-d416-5bd3-815f-1cdf0829b3a2
+name: Azure DevOps Pipeline Changed by a New Account, Then a Service Connection Ran
+description: >-
+  Detects an account that has not created or changed a pipeline in the previous 14 days doing so,
+  followed within two hours by a service connection running in the same project. This is how a
+  stolen developer account reaches production credentials. See also 'Azure DevOps Service
+  Connection Created, Shared or Opened by a New Account'.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - Execution
+  - CredentialAccess
+techniques:
+  - T1072
+  - T1552
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AzureDevOpsAuditing
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IpAddress
+custom_details:
+  Organisation: Organisation
+  ProjectName: ProjectName
+  EditTime: EditTime
+  RunTime: RunTime
+  Pipelines: PipelineList
+  Connections: ConnectionList
+query: |
+  let Edits = AzureDevOpsAuditing
+      | where TimeGenerated > ago(14d)
+      | where OperationName in ("Pipelines.PipelineCreated", "Pipelines.PipelineModified", "Release.ReleasePipelineCreated", "Release.ReleasePipelineModified", "Pipelines.VariablesSetAtRuntime")
+      | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId);
+  let KnownEditors = Edits | where TimeGenerated < ago(4h) | distinct Actor;
+  let NewEdits = Edits
+      | where TimeGenerated > ago(4h) and Actor !in (KnownEditors)
+      | project EditTime = TimeGenerated, Actor, IpAddress, ProjectId, ProjectName, PipelineName = tostring(Data.PipelineName), Organisation = ScopeDisplayName;
+  AzureDevOpsAuditing
+  | where TimeGenerated > ago(4h) and ingestion_time() > ago(1h)
+  | where OperationName == "Library.ServiceConnectionExecuted"
+  | project RunTime = TimeGenerated, ProjectId, ConnectionName = tostring(Data.ConnectionName), ConnectionType = tostring(Data.ConnectionType)
+  | join kind=inner NewEdits on ProjectId
+  | where RunTime between (EditTime .. (EditTime + 2h))
+  | summarize EditTime = min(EditTime), RunTime = min(RunTime), Pipelines = make_set(PipelineName, 10), Connections = make_set(ConnectionName, 10), ConnectionTypes = make_set(ConnectionType, 5)
+      by Actor, IpAddress, ProjectName, Organisation
+  | extend PipelineList = strcat_array(Pipelines, ", "), ConnectionList = strcat_array(Connections, ", ")
+  | project TimeGenerated = RunTime, EditTime, RunTime, Actor, IpAddress, ProjectName, Organisation, PipelineList, ConnectionList, ConnectionTypes
+false_positives:
+  - A developer new to a project making a first pipeline change that deploys normally.
+references:
+  - https://learn.microsoft.com/en-us/azure/devops/pipelines/library/service-endpoints
+  - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
+  - https://attack.mitre.org/techniques/T1072/

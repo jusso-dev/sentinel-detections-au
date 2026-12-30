@@ -1,0 +1,81 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/8c88a930-36a3-5730-9715-752b57947634')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/8c88a930-36a3-5730-9715-752b57947634')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Repositories, Projects or Pipelines Deleted in Bulk",
+        "description": "Detects one account deleting three or more repositories, projects, pipelines or service connections in two hours, or permanently destroying any repository, project or the organisation. Deleted repositories and projects can usually be restored for a limited time, so act quickly. The rule alerts only when new deletions arrived in the last hour, so a continuing run of deletions is not reported twice for the same events. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1511.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AzureDevOpsAuditing\n| where TimeGenerated > ago(2h)\n| where OperationName in (\"Git.RepositoryDeleted\", \"Git.RepositoryDestroyed\", \"Project.SoftDeleteCompleted\", \"Project.HardDeleteCompleted\", \"Pipelines.PipelineDeleted\", \"Release.ReleasePipelineDeleted\", \"Library.ServiceConnectionDeleted\", \"Organization.Update.Delete\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time(),\n    Permanent = OperationName in (\"Git.RepositoryDestroyed\", \"Project.HardDeleteCompleted\", \"Organization.Update.Delete\")\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(IngestedAt), Deletions = count(), PermanentDeletions = countif(Permanent), Operations = make_set(OperationName, 10), Descriptions = make_set(Details, 30)\n    by Actor, IpAddress, Organisation = ScopeDisplayName\n| where (Deletions >= 3 or PermanentDeletions >= 1) and LastIngested > ago(1h)\n| extend OperationList = strcat_array(Operations, \", \")\n| project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Deletions, PermanentDeletions, OperationList, Descriptions",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact"
+        ],
+        "techniques": [
+          "T1485"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Organisation": "Organisation",
+          "Deletions": "Deletions",
+          "PermanentDeletions": "PermanentDeletions",
+          "Operations": "OperationList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

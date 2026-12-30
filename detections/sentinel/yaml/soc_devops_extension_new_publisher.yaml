@@ -1,0 +1,46 @@
+id: 2d37df42-cbc8-5465-9e00-470bdf35922b
+name: Azure DevOps Extension Installed From a New Publisher
+description: 'Detects a Marketplace extension installed from a publisher the organisation has not installed,
+  updated or enabled an extension from in the previous 14 days. Extensions can run inside pipelines and
+  can read code, tokens and variables. Microsoft publishers are excluded, and trusted publishers can be
+  added to ApprovedPublishers. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- InitialAccess
+relevantTechniques:
+- T1176
+- T1195.002
+query: "// Trusted Marketplace publishers in addition to Microsoft, by publisher name.\nlet ApprovedPublishers\
+  \ = dynamic([]);\nlet Installs = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where\
+  \ OperationName in (\"Extension.Installed\", \"Extension.VersionUpdated\", \"Extension.Enabled\")\n\
+  \    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), Publisher = tostring(Data.PublisherName),\n\
+  \        ExtensionName = tostring(Data.ExtensionName), IngestedAt = ingestion_time();\nlet KnownPublishers\
+  \ = Installs | where IngestedAt <= ago(1h) | distinct Publisher;\nInstalls\n| where IngestedAt > ago(1h)\
+  \ and OperationName == \"Extension.Installed\"\n| where Publisher !in (KnownPublishers) and Publisher\
+  \ !in~ (\"Microsoft\", \"Microsoft DevLabs\", \"ms\") and Publisher !in~ (ApprovedPublishers)\n| project\
+  \ TimeGenerated, Actor, IpAddress, UserAgent, OperationName, Publisher, ExtensionName, Organisation\
+  \ = ScopeDisplayName, Details\n"
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+customDetails:
+  Organisation: Organisation
+  Publisher: Publisher
+  ExtensionName: ExtensionName
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

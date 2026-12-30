@@ -1,0 +1,150 @@
+rule: detections/rules/soc_devops_token_new_address_or_bulk.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: Token used from a new address
+  tables:
+    AzureDevOpsAuditing:
+    - &id001
+      TimeGenerated: '2026-12-15T09:00:00Z'
+      OperationName: Git.RepositoryCloned
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: PAT_Unscoped
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data: {}
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Git.RepositoryCloned
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 198.51.100.20
+      UserAgent: git/2.47
+      AuthenticationMechanism: PAT_Unscoped
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data: {}
+- name: Five tokens created in a burst
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - &id002
+      TimeGenerated: '2026-12-20T11:10:00Z'
+      OperationName: Token.PatCreateEvent
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        DisplayName: token-0
+    - &id003
+      TimeGenerated: '2026-12-20T11:11:00Z'
+      OperationName: Token.PatCreateEvent
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        DisplayName: token-1
+    - TimeGenerated: '2026-12-20T11:12:00Z'
+      OperationName: Token.PatCreateEvent
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        DisplayName: token-2
+    - TimeGenerated: '2026-12-20T11:13:00Z'
+      OperationName: Token.PatCreateEvent
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        DisplayName: token-3
+    - TimeGenerated: '2026-12-20T11:14:00Z'
+      OperationName: Token.PatCreateEvent
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        DisplayName: token-4
+negative_cases:
+- name: Token used from the usual address
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Git.RepositoryCloned
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: PAT_Unscoped
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data: {}
+- name: Interactive sign-in from a new address
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Git.RepositoryCloned
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 198.51.100.20
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data: {}
+- name: Two tokens created
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - *id002
+    - *id003

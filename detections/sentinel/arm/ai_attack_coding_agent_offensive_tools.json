@@ -1,0 +1,96 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/58fd3050-22b3-5be0-a68a-68671bff4b2d')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/58fd3050-22b3-5be0-a68a-68671bff4b2d')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AI Coding Agent Starting Offensive Security Tools",
+        "description": "Detects an AI coding assistant (Claude Code, Codex, Cursor, Aider, Cline or OpenCode) starting reconnaissance, exploitation, Active Directory enumeration or red-team tools such as nmap, sqlmap, nuclei, hydra, Metasploit, Impacket, BloodHound, Rubeus, Certipy, NetExec or Sliver. Coding agents act with the developer's access, so a prompt injection or a malicious instruction can turn one into an attack tool. Add approved AppSec and red-team developer devices to ApprovedDevices. Related hunt: 'AI Threats Local AI Agents With Risky Settings'. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+        "severity": "High",
+        "enabled": false,
+        "query": "// Approved AppSec or red-team developer devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nlet CodingAgents = dynamic([\"claude\", \"claude.exe\", \"codex\", \"codex.exe\", \"cursor\", \"cursor.exe\", \"aider\", \"cline\", \"opencode\"]);\nlet OffensiveTools = dynamic([\n    \"nmap\", \"nmap.exe\", \"masscan\", \"sqlmap\", \"nuclei\", \"nikto\", \"gobuster\", \"ffuf\", \"feroxbuster\", \"hydra\",\n    \"john\", \"hashcat\", \"msfconsole\", \"impacket\", \"bloodhound\", \"sharphound\", \"rubeus\", \"certipy\", \"netexec\",\n    \"crackmapexec\", \"chisel\", \"sliver-client\", \"wafw00f\",\n    \"arjun\", \"dirsearch\"]);\n// \"john\" is matched on the file name only, because it is a common user name in command-line paths.\nlet OffensiveCmdTerms = set_difference(OffensiveTools, dynamic([\"john\"]));\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (CodingAgents) or InitiatingProcessCommandLine has_any (CodingAgents)\n| where FileName in~ (OffensiveTools) or ProcessCommandLine has_any (OffensiveCmdTerms)\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, ProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "Discovery"
+        ],
+        "techniques": [
+          "T1059",
+          "T1046",
+          "T1087"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "CodingAgent": "InitiatingProcessFileName",
+          "SpawnedBinary": "FileName",
+          "InitiatingCommand": "InitiatingProcessCommandLine"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

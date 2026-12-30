@@ -1,0 +1,85 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/2d052655-d416-5bd3-815f-1cdf0829b3a2')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/2d052655-d416-5bd3-815f-1cdf0829b3a2')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Pipeline Changed by a New Account, Then a Service Connection Ran",
+        "description": "Detects an account that has not created or changed a pipeline in the previous 14 days doing so, followed within two hours by a service connection running in the same project. This is how a stolen developer account reaches production credentials. See also 'Azure DevOps Service Connection Created, Shared or Opened by a New Account'. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Edits = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName in (\"Pipelines.PipelineCreated\", \"Pipelines.PipelineModified\", \"Release.ReleasePipelineCreated\", \"Release.ReleasePipelineModified\", \"Pipelines.VariablesSetAtRuntime\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId);\nlet KnownEditors = Edits | where TimeGenerated < ago(4h) | distinct Actor;\nlet NewEdits = Edits\n    | where TimeGenerated > ago(4h) and Actor !in (KnownEditors)\n    | project EditTime = TimeGenerated, Actor, IpAddress, ProjectId, ProjectName, PipelineName = tostring(Data.PipelineName), Organisation = ScopeDisplayName;\nAzureDevOpsAuditing\n| where TimeGenerated > ago(4h) and ingestion_time() > ago(1h)\n| where OperationName == \"Library.ServiceConnectionExecuted\"\n| project RunTime = TimeGenerated, ProjectId, ConnectionName = tostring(Data.ConnectionName), ConnectionType = tostring(Data.ConnectionType)\n| join kind=inner NewEdits on ProjectId\n| where RunTime between (EditTime .. (EditTime + 2h))\n| summarize EditTime = min(EditTime), RunTime = min(RunTime), Pipelines = make_set(PipelineName, 10), Connections = make_set(ConnectionName, 10), ConnectionTypes = make_set(ConnectionType, 5)\n    by Actor, IpAddress, ProjectName, Organisation\n| extend PipelineList = strcat_array(Pipelines, \", \"), ConnectionList = strcat_array(Connections, \", \")\n| project TimeGenerated = RunTime, EditTime, RunTime, Actor, IpAddress, ProjectName, Organisation, PipelineList, ConnectionList, ConnectionTypes",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1072",
+          "T1552"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "EditTime": "EditTime",
+          "RunTime": "RunTime",
+          "Pipelines": "PipelineList",
+          "Connections": "ConnectionList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

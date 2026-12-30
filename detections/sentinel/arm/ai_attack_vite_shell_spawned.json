@@ -1,0 +1,98 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d020d91e-9bbc-5984-891a-1b69ff8df095')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d020d91e-9bbc-5984-891a-1b69ff8df095')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Vite Dev Server Node Process Started a Shell or Download Tool",
+        "description": "Detects a Node.js process running a Vite development server that starts a command shell, scripting interpreter, download tool or discovery command (cmd, PowerShell, sh, bash, curl, wget, certutil, bitsadmin, mshta, rundll32, regsvr32, Python or whoami). Exploitation of CVE-2026-140097 runs attacker JavaScript inside the dev server, and a child shell or downloader is the main sign of follow-on activity such as loading a command and control implant. Common build helpers (git rev-parse, esbuild, Tailwind CSS, PostCSS and tsc) are excluded. Related coverage: the hunt 'AI Threats Web Server Process Running Bursts of Shell Commands' and the rule 'Vite Dev Server Started on a Network Interface'. Tuning: exclude Vite plugins in your projects that legitimately start a tool, by command line. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185, ISM-0843.",
+        "severity": "High",
+        "enabled": false,
+        "query": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\")\n| where InitiatingProcessCommandLine has \"vite\"\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"sh\", \"bash\", \"zsh\", \"dash\",\n    \"curl.exe\", \"curl\", \"wget.exe\", \"wget\", \"certutil.exe\", \"bitsadmin.exe\",\n    \"mshta.exe\", \"rundll32.exe\", \"regsvr32.exe\", \"python.exe\", \"python3\", \"whoami.exe\", \"whoami\")\n| where not(ProcessCommandLine has_any (\"git rev-parse\", \"esbuild\", \"tailwindcss\", \"postcss\", \"tsc \"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessCommandLine, FileName, ProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution"
+        ],
+        "techniques": [
+          "T1059"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.001",
+          "T1059.003",
+          "T1059.004",
+          "T1059.007"
+        ],
+        "customDetails": {
+          "SpawnedBinary": "FileName",
+          "ViteCommandLine": "InitiatingProcessCommandLine"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

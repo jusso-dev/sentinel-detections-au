@@ -1,0 +1,56 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "d020d91e-9bbc-5984-891a-1b69ff8df095",
+  "displayName": "Vite Dev Server Node Process Started a Shell or Download Tool",
+  "description": "Detects a Node.js process running a Vite development server that starts a command shell, scripting interpreter, download tool or discovery command (cmd, PowerShell, sh, bash, curl, wget, certutil, bitsadmin, mshta, rundll32, regsvr32, Python or whoami). Exploitation of CVE-2026-140097 runs attacker JavaScript inside the dev server, and a child shell or downloader is the main sign of follow-on activity such as loading a command and control implant. Common build helpers (git rev-parse, esbuild, Tailwind CSS, PostCSS and tsc) are excluded. Related coverage: the hunt 'AI Threats Web Server Process Running Bursts of Shell Commands' and the rule 'Vite Dev Server Started on a Network Interface'. Tuning: exclude Vite plugins in your projects that legitimately start a tool, by command line. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\")\n| where InitiatingProcessCommandLine has \"vite\"\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"sh\", \"bash\", \"zsh\", \"dash\",\n    \"curl.exe\", \"curl\", \"wget.exe\", \"wget\", \"certutil.exe\", \"bitsadmin.exe\",\n    \"mshta.exe\", \"rundll32.exe\", \"regsvr32.exe\", \"python.exe\", \"python3\", \"whoami.exe\", \"whoami\")\n| where not(ProcessCommandLine has_any (\"git rev-parse\", \"esbuild\", \"tailwindcss\", \"postcss\", \"tsc \"))\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessCommandLine, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Vite Dev Server Node Process Started a Shell or Download Tool",
+      "description": "Detects a Node.js process running a Vite development server that starts a command shell, scripting interpreter, download tool or discovery command (cmd, PowerShell, sh, bash, curl, wget, certutil, bitsadmin, mshta, rundll32, regsvr32, Python or whoami). Exploitation of CVE-2026-140097 runs attacker JavaScript inside the dev server, and a child shell or downloader is the main sign of follow-on activity such as loading a command and control implant. Common build helpers (git rev-parse, esbuild, Tailwind CSS, PostCSS and tsc) are excluded. Related coverage: the hunt 'AI Threats Web Server Process Running Bursts of Shell Commands' and the rule 'Vite Dev Server Started on a Network Interface'. Tuning: exclude Vite plugins in your projects that legitimately start a tool, by command line. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Isolate the device, stop the dev server, patch Vite, and rotate AI coding agent, cloud, Kubernetes and SSH credentials stored on the device (ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1059",
+              "subTechniques": [
+                "T1059.001",
+                "T1059.003",
+                "T1059.004",
+                "T1059.007"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

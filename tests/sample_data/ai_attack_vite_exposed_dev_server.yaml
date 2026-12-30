@@ -1,0 +1,55 @@
+rule: detections/rules/ai_attack_vite_exposed_dev_server.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: Vite started with --host on all interfaces
+    rows:
+      - Timestamp: '2026-12-20T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000e1
+        DeviceName: dev-au-02.contoso.example
+        AccountName: dev.user
+        AccountDomain: contoso
+        FileName: node.exe
+        ProcessCommandLine: '"C:\Program Files\nodejs\node.exe" C:\src\shop\node_modules\vite\bin\vite.js --host 0.0.0.0 --port 5173'
+        InitiatingProcessFileName: cmd.exe
+        ReportId: 9001
+  - name: Vite on Linux bound to IPv6 any address
+    rows:
+      - Timestamp: '2026-12-20T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000e2
+        DeviceName: devbox-03
+        AccountName: builder
+        AccountDomain: devbox-03
+        FileName: node
+        ProcessCommandLine: 'node /srv/app/node_modules/.bin/vite --port 5173 -H ::'
+        InitiatingProcessFileName: bash
+        ReportId: 9002
+negative_cases:
+  - name: Vite on loopback and a production build
+    rows:
+      - Timestamp: '2026-12-20T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000e1
+        DeviceName: dev-au-02.contoso.example
+        AccountName: dev.user
+        AccountDomain: contoso
+        FileName: node.exe
+        ProcessCommandLine: node C:\src\shop\node_modules\vite\bin\vite.js --host localhost
+        InitiatingProcessFileName: cmd.exe
+        ReportId: 9003
+      - Timestamp: '2026-12-20T03:05:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000e1
+        DeviceName: dev-au-02.contoso.example
+        AccountName: dev.user
+        AccountDomain: contoso
+        FileName: node.exe
+        ProcessCommandLine: node C:\src\shop\node_modules\.bin\vite build --host 0.0.0.0
+        InitiatingProcessFileName: cmd.exe
+        ReportId: 9004
+      - Timestamp: '2026-12-20T03:06:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000e1
+        DeviceName: dev-au-02.contoso.example
+        AccountName: dev.user
+        AccountDomain: contoso
+        FileName: node.exe
+        ProcessCommandLine: node C:\src\shop\node_modules\vitest\vitest.mjs run
+        InitiatingProcessFileName: cmd.exe
+        ReportId: 9005

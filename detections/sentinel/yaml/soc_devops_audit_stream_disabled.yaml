@@ -1,0 +1,43 @@
+id: 9d5d4224-bf02-57f9-bca1-8bac4148cdb2
+name: Azure DevOps Audit Stream Disabled, Deleted or Changed
+description: 'Detects the Azure DevOps audit stream being turned off, deleted or redirected, or audit
+  logging being switched off in organisation policy. Every other Azure DevOps rule goes blind when this
+  happens, so confirm each event against a change record. Azure DevOps disables a stream itself when it
+  cannot deliver events for a long time, so a system disable usually means the workspace key or the target
+  changed. Events are read by ingestion time so that each one alerts once even when it arrives late. ISM
+  controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT3H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.008
+query: "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"AuditLog.StreamDeleted\"\
+  , \"AuditLog.StreamDisabledByUser\", \"AuditLog.StreamDisabledBySystem\", \"AuditLog.StreamModified\"\
+  )\n    or (OperationName == \"OrganizationPolicy.PolicyValueUpdated\" and tostring(Data.PolicyName)\
+  \ contains \"Audit\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId)\n| project\
+  \ TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation =\
+  \ ScopeDisplayName, ProjectName, Details\n"
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+customDetails:
+  OperationName: OperationName
+  Organisation: Organisation
+  ProjectName: ProjectName
+  AuthMechanism: AuthenticationMechanism
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

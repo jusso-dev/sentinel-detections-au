@@ -1,0 +1,66 @@
+id: 1f65f72f-bc3f-5efb-83fc-3a75f75574bf
+name: Offensive MCP Server or Bridge Listening for Tool Requests
+description: 'Detects a Model Context Protocol (MCP) server or bridge that exposes security tooling being
+  started with a network listener or HTTP, SSE or streamable HTTP transport. Examples are HexStrike on
+  port 8888, Ghidra MCP bridges on 8082 or 8089, and Kali, Burp, Nmap or Metasploit MCP servers run through
+  FastMCP or uvicorn. Such a server lets an LLM agent drive offensive tools on the device. The generic
+  terms (mcp, serve, sse) also match ordinary developer MCP servers, so add approved developer and red-team
+  devices to ApprovedDevices before enabling. Related hunt: ''AI Threats Local AI Agents With Risky Settings''.
+  ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- CommandAndControl
+relevantTechniques:
+- T1059
+- T1071.001
+query: '// Approved developer or red-team devices, by DeviceName. Empty by default.
+
+  let ApprovedDevices = dynamic([]);
+
+  DeviceProcessEvents
+
+  | where ProcessCommandLine has_any ("mcp", "fastmcp", "hexstrike", "kali-mcp", "burp-mcp", "nmap-mcp",
+  "metasploit-mcp", "obscura mcp", "rea-mcp", "rea_service.py")
+
+  | where ProcessCommandLine has_any ("--host", "0.0.0.0", "8888", "8765", "8082", "8089", "sse", "streamable-http",
+  "--http", "uvicorn", "serve")
+
+  | where DeviceName !in~ (ApprovedDevices)
+
+  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, FolderPath, ProcessCommandLine,
+  InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine
+customDetails:
+  FileName: FileName
+  InitiatingProcess: InitiatingProcessFileName
+eventGroupingSettings:
+  aggregationKind: SingleAlert

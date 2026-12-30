@@ -15,7 +15,7 @@ RULES = {
     path.stem: yaml.safe_load(path.read_text(encoding="utf-8"))
     for path in sorted((REPO_ROOT / "detections" / "rules").glob("*.yaml"))
 }
-PACKS = ("identity", "endpoint", "email", "m365", "azure", "network", "health")
+PACKS = ("identity", "endpoint", "email", "m365", "azure", "network", "health", "devops")
 
 
 @pytest.mark.parametrize("pack", PACKS)
