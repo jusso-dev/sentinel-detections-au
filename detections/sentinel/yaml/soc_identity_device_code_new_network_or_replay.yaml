@@ -50,25 +50,25 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ in (Sessions) | project TimeGenerated, SessionId, IPAddress, Asn = tostring(AutonomousSystemNumber),\
   \ ResultType),\n    (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(90m) | where SessionId\
   \ in (Sessions) | project TimeGenerated, SessionId, IPAddress, Asn = tostring(AutonomousSystemNumber),\
-  \ ResultType)\n| where ResultType == \"0\" and isnotempty(Asn);\nDeviceCode\n| join kind=leftouter (Replay)\
-  \ on SessionId\n| extend Replayed = isnotempty(Asn) and Asn != CodeAsn and Asn !in (TrustedAsns) and\
-  \ TimeGenerated between (CodeTime .. (CodeTime + 30m))\n    and not(Asn in (MicrosoftCloudAsns) and\
-  \ AppDisplayName in~ (DeveloperTools))\n| summarize ReplayAsns = make_set_if(Asn, Replayed, 10), ReplayIPs\
-  \ = make_set_if(IPAddress, Replayed, 10)\n    by CodeTime, User, UserId, SessionId, CodeIP, CodeAsn,\
-  \ CodeCountry, AppDisplayName, ResourceDisplayName, UserAgent, RiskLevelDuringSignIn\n| lookup kind=leftouter\
-  \ KnownAsns on User\n| extend NewNetwork = CodeAsn !in (TrustedAsns) and not(set_has_element(coalesce(KnownAsns,\
-  \ dynamic([])), CodeAsn))\n| where NewNetwork or array_length(ReplayAsns) > 0\n| extend Reason = case(NewNetwork\
-  \ and array_length(ReplayAsns) > 0, \"Device code from a new network and session replayed from another\
-  \ network\",\n    array_length(ReplayAsns) > 0, \"Session replayed from another network within 30 minutes\"\
-  ,\n    \"Device code from a network not used in 14 days\")\n| extend ReplayIP = tostring(ReplayIPs[0]),\
-  \ ReplayNetworks = strcat_array(ReplayAsns, \", \")\n| extend IpKey = tolower(CodeIP)\n| lookup kind=leftouter\
-  \ Indicators on IpKey\n| extend CodeThreatIntel = ThreatIntelMatch, IpKey = tolower(ReplayIP)\n| lookup\
-  \ kind=leftouter (Indicators | project IpKey, ReplayThreatIntel = ThreatIntelMatch) on IpKey\n| extend\
-  \ ThreatIntelMatch = strcat_array(array_concat(\n    iff(isnotempty(CodeThreatIntel), pack_array(strcat(CodeIP,\
-  \ \" (\", CodeThreatIntel, \")\")), dynamic([])),\n    iff(isnotempty(ReplayThreatIntel), pack_array(strcat(ReplayIP,\
-  \ \" (\", ReplayThreatIntel, \")\")), dynamic([]))), \", \")\n| project TimeGenerated = CodeTime, User,\
-  \ UserId, Reason, CodeIP, CodeAsn, CodeCountry, ReplayIP, ReplayNetworks, AppDisplayName, ResourceDisplayName,\
-  \ UserAgent, RiskLevelDuringSignIn, SessionId, ThreatIntelMatch\n"
+  \ ResultType)\n| where ResultType == \"0\" and isnotempty(Asn)\n| extend IpKey = tolower(IPAddress)\n\
+  | lookup kind=leftouter (Indicators | project IpKey, ReplayThreatIntel = ThreatIntelMatch) on IpKey;\n\
+  DeviceCode\n| join kind=leftouter (Replay) on SessionId\n| extend Replayed = isnotempty(Asn) and Asn\
+  \ != CodeAsn and Asn !in (TrustedAsns) and TimeGenerated between (CodeTime .. (CodeTime + 30m))\n  \
+  \  and not(Asn in (MicrosoftCloudAsns) and AppDisplayName in~ (DeveloperTools))\n| summarize ReplayAsns\
+  \ = make_set_if(Asn, Replayed, 10), ReplayIPs = make_set_if(IPAddress, Replayed, 10),\n    ReplayThreatIntelHits\
+  \ = make_set_if(strcat(IPAddress, \" (\", ReplayThreatIntel, \")\"), Replayed and isnotempty(ReplayThreatIntel),\
+  \ 10)\n    by CodeTime, User, UserId, SessionId, CodeIP, CodeAsn, CodeCountry, AppDisplayName, ResourceDisplayName,\
+  \ UserAgent, RiskLevelDuringSignIn\n| lookup kind=leftouter KnownAsns on User\n| extend NewNetwork =\
+  \ CodeAsn !in (TrustedAsns) and not(set_has_element(coalesce(KnownAsns, dynamic([])), CodeAsn))\n| where\
+  \ NewNetwork or array_length(ReplayAsns) > 0\n| extend Reason = case(NewNetwork and array_length(ReplayAsns)\
+  \ > 0, \"Device code from a new network and session replayed from another network\",\n    array_length(ReplayAsns)\
+  \ > 0, \"Session replayed from another network within 30 minutes\",\n    \"Device code from a network\
+  \ not used in 14 days\")\n| extend ReplayIP = tostring(ReplayIPs[0]), ReplayNetworks = strcat_array(ReplayAsns,\
+  \ \", \")\n| extend IpKey = tolower(CodeIP)\n| lookup kind=leftouter Indicators on IpKey\n| extend ThreatIntelMatch\
+  \ = strcat_array(array_concat(\n    iff(isnotempty(ThreatIntelMatch), pack_array(strcat(CodeIP, \" (\"\
+  , ThreatIntelMatch, \")\")), dynamic([])),\n    ReplayThreatIntelHits), \", \")\n| project TimeGenerated\
+  \ = CodeTime, User, UserId, Reason, CodeIP, CodeAsn, CodeCountry, ReplayIP, ReplayNetworks, AppDisplayName,\
+  \ ResourceDisplayName, UserAgent, RiskLevelDuringSignIn, SessionId, ThreatIntelMatch\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory

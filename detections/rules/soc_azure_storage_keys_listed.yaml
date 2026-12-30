@@ -39,7 +39,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -77,11 +79,14 @@ query: |
   | extend AccountId = tolower(extract(@"(?i)^(.*/providers/microsoft\.storage/storageaccounts/[^/]+)", 1, ResourceId)), IsRegenerate = OperationNameValue has "regenerateKey"
   | join kind=leftouter (Known | extend Seen = true) on Caller, AccountId
   | where IsRegenerate or isnull(Seen)
-  | summarize TimeGenerated = max(TimeGenerated), Ops = count(), Operations = make_set(OperationNameValue, 6), Accounts = make_set(AccountId, 20), IPs = make_set(CallerIpAddress, 5), Regenerated = max(toint(IsRegenerate)) by Caller, SubscriptionId
-  | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Accounts[0]), OperationList = strcat_array(Operations, ", "), AccountCount = array_length(Accounts), Regenerated = Regenerated == 1
   | extend IpKey = tolower(CallerIpAddress)
   | lookup kind=leftouter Indicators on IpKey
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, OperationList, AccountCount, Regenerated, Ops, Accounts, IPs, ThreatIntelMatch
+  | summarize TimeGenerated = max(TimeGenerated), Ops = count(), Operations = make_set(OperationNameValue, 6), Accounts = make_set(AccountId, 20), IPs = make_set(CallerIpAddress, 5), TIMatches = make_set_if(strcat(CallerIpAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), Regenerated = max(toint(IsRegenerate)) by Caller, SubscriptionId
+  | extend CallerIpAddress = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), ResourceId = tostring(Accounts[0]), OperationList = strcat_array(Operations, ", "), AccountCount = array_length(Accounts), Regenerated = Regenerated == 1
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceId, OperationList, AccountCount, Regenerated, Ops, Accounts, IPs, ThreatIntelMatch
 false_positives:
   - Administrators opening the access keys page in the Azure portal for an account they have not managed before.
   - New deployment pipelines and scheduled key rotation.

@@ -8,7 +8,7 @@ description: Detects Azure hosts sending traffic to the public endpoints of Azur
   ThreatIntelIndicators, destinations that match an indicator are added to ThreatIntelMatch; the rule
   fires either way. Scope the rule to subnets that are meant to use Private Link.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Low
 status: experimental
 targets:
@@ -59,16 +59,24 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | distinct IpKey = tolower(ObservableValue);
-  let TiIps = toscalar(Indicators | summarize make_set(IpKey));
-  NTANetAnalytics
+  | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
+  let Flows = materialize(NTANetAnalytics
   | where TimeGenerated > ago(1d) and SubType == "FlowLog"
   | where FlowType == "AzurePublic" and FlowDirection == "O" and FlowStatus == "A"
   | where DestServiceTags has_any ("Storage", "Sql", "AzureKeyVault", "AzureCosmosDB", "EventHub", "ServiceBus")
   | extend TagFromList = extract(@"\|([A-Za-z0-9\.]+)$", 1, DestServiceTags)
-  | extend ServiceTag = iff(isnotempty(TagFromList), TagFromList, DestServiceTags)
+  | extend ServiceTag = iff(isnotempty(TagFromList), TagFromList, DestServiceTags));
+  // Threat intelligence is checked against every destination entry (IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn), not only the first.
+  let TiByGroup = Flows
+  | mv-expand PubEntry = split(DestPublicIps, " ") to typeof(string)
+  | extend DestIpEntry = tostring(split(PubEntry, "|")[0])
+  | where isnotempty(DestIpEntry)
+  | extend IpKey = tolower(DestIpEntry)
+  | join kind=inner Indicators on IpKey
+  | summarize TiDests = make_set(DestIpEntry, 10), TiHits = make_set(strcat(DestIpEntry, " (", TiIds, ")"), 10) by SrcIp, SrcVm, SrcSubnet, ServiceTag, DestPort;
+  Flows
   | extend DestPublicIp = tostring(split(tostring(split(DestPublicIps, " ")[0]), "|")[0])
   | summarize
       TimeGenerated = max(TimeGenerated),
@@ -77,11 +85,11 @@ query: |
       SampleDestIPs = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 15),
       Regions = make_set_if(AzureRegion, isnotempty(AzureRegion), 10)
       by SrcIp, SrcVm, SrcSubnet, ServiceTag, DestPort
-  | extend TiHits = set_intersect(SampleDestIPs, TiIps)
+  | lookup kind=leftouter TiByGroup on SrcIp, SrcVm, SrcSubnet, ServiceTag, DestPort
   | extend
       SrcHost = tostring(split(SrcVm, "/")[1]),
-      PrimaryDestIP = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(SampleDestIPs[0])),
-      ThreatIntelMatch = strcat_array(TiHits, ", "),
+      PrimaryDestIP = iff(array_length(TiDests) > 0, tostring(TiDests[0]), tostring(SampleDestIPs[0])),
+      ThreatIntelMatch = strcat_array(TiHits, "; "),
       RegionList = strcat_array(Regions, ", ")
   | project TimeGenerated, SrcIp, SrcHost, SrcVm, SrcSubnet, ServiceTag, DestPort, Bytes, Flows, PrimaryDestIP, SampleDestIPs,
       RegionList, ThreatIntelMatch

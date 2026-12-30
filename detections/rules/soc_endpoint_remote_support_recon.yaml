@@ -69,12 +69,13 @@ query: |
   DeviceProcessEvents
   | where TimeGenerated > ago(2h)
   | where FileName in~ (ReconTools)
-  | project ReconTime = TimeGenerated, DeviceId, DeviceName, AccountName, AccountUpn, ReconTool = tolower(FileName), ProcessCommandLine
+  | project ReconTime = TimeGenerated, ReconIngested = ingestion_time(), DeviceId, DeviceName, AccountName, AccountUpn, ReconTool = tolower(FileName), ProcessCommandLine
   | join kind=inner Sessions on DeviceId
   | where ReconTime between (SessionStart .. (SessionStart + 40m))
-  | summarize SessionStart = min(SessionStart), LastRecon = max(ReconTime), ReconTools = dcount(ReconTool), Commands = make_set(ProcessCommandLine, 30)
+  | summarize SessionStart = min(SessionStart), LastRecon = max(ReconTime), LastIngested = max(ReconIngested), ReconTools = dcount(ReconTool), Commands = make_set(ProcessCommandLine, 30)
       by DeviceId, DeviceName, AccountName, AccountUpn, RemoteTool
-  | where ReconTools >= 3 and LastRecon > ago(75m)
+  // Alert once: the session must include discovery commands ingested since the last hourly run.
+  | where ReconTools >= 3 and LastIngested > ago(1h)
   | extend SampleCommand = tostring(Commands[0])
 false_positives:
   - Help desk staff troubleshooting network or account problems during a genuine support session.

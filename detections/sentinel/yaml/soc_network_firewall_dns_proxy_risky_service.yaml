@@ -37,26 +37,27 @@ query: "let Watch = dynamic([\"ngrok\", \"trycloudflare.com\", \"cfargotunnel.co
   | where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\"\
   , \"domain-name:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted,\
   \ ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil)\
-  \ or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);\n\
-  let Results = materialize(AZFWDnsQuery\n| where TimeGenerated > ago(1h)\n| where QueryName has_any (Watch)\n\
-  | extend Service = case(\n    QueryName has_any (\"ngrok\", \"trycloudflare\", \"cfargotunnel\", \"\
-  serveo\", \"localtunnel\", \"loca.lt\", \"devtunnels\", \"bore.pub\", \"playit.gg\"), \"Tunnel\",\n\
-  \    QueryName has_any (\"tailscale\", \"zerotier\", \"anydesk\", \"teamviewer\", \"rustdesk\", \"screenconnect\"\
-  , \"splashtop\", \"atera\", \"meshcentral\"), \"RemoteAccess\",\n    QueryName has_any (\"minexmr\"\
-  , \"supportxmr\", \"nanopool\", \"2miners\", \"f2pool\", \"moneroocean\", \"hashvault\", \"c3pool\"\
-  ), \"CryptoMining\",\n    QueryName has_any (\"dns.google\", \"cloudflare-dns\", \"opendns\", \"quad9\"\
-  ), \"DnsOverHttps\",\n    QueryName has_any (\"interact.sh\", \"oast.fun\", \"burpcollaborator\", \"\
-  canarytokens\", \"webhook.site\", \"pipedream\"), \"Callback\",\n    \"FileShare\")\n| summarize Queries\
-  \ = count(), Names = make_set(tolower(trim_end(@\"\\.\", QueryName)), 15), Firewall = take_any(_ResourceId),\
-  \ FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIp, Service\n| serialize RowId\
-  \ = row_number());\nlet TiHits = Results\n| extend Observables = array_concat(pack_array(SourceIp),\
-  \ Names)\n| mv-expand ObsKey = Observables to typeof(string)\n| extend ObsKey = tolower(ObsKey)\n| join\
-  \ kind=inner Indicators on ObsKey\n| summarize ThreatIntelDomain = take_anyif(ObsKey, isnull(parse_ipv4(ObsKey))\
-  \ and isempty(parse_ipv6(ObsKey))), Matches = make_set(strcat(ObsKey, \" \", strcat_array(IndicatorIds,\
-  \ \",\")), 5) by RowId\n| project RowId, ThreatIntelDomain, ThreatIntelMatch = strcat_array(Matches,\
-  \ \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend PrimaryDomain = iff(isnotempty(ThreatIntelDomain),\
-  \ ThreatIntelDomain, tostring(Names[0]))\n| project TimeGenerated = LastSeen, FirstSeen, Firewall, SourceIp,\
-  \ Service, Queries, PrimaryDomain, Names, ThreatIntelMatch\n"
+  \ or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue)\n\
+  | project ObsKey, TiIds = strcat_array(IndicatorIds, \",\");\nAZFWDnsQuery\n| where TimeGenerated >\
+  \ ago(1h)\n| where QueryName has_any (Watch)\n| extend Service = case(\n    QueryName has_any (\"ngrok\"\
+  , \"trycloudflare\", \"cfargotunnel\", \"serveo\", \"localtunnel\", \"loca.lt\", \"devtunnels\", \"\
+  bore.pub\", \"playit.gg\"), \"Tunnel\",\n    QueryName has_any (\"tailscale\", \"zerotier\", \"anydesk\"\
+  , \"teamviewer\", \"rustdesk\", \"screenconnect\", \"splashtop\", \"atera\", \"meshcentral\"), \"RemoteAccess\"\
+  ,\n    QueryName has_any (\"minexmr\", \"supportxmr\", \"nanopool\", \"2miners\", \"f2pool\", \"moneroocean\"\
+  , \"hashvault\", \"c3pool\"), \"CryptoMining\",\n    QueryName has_any (\"dns.google\", \"cloudflare-dns\"\
+  , \"opendns\", \"quad9\"), \"DnsOverHttps\",\n    QueryName has_any (\"interact.sh\", \"oast.fun\",\
+  \ \"burpcollaborator\", \"canarytokens\", \"webhook.site\", \"pipedream\"), \"Callback\",\n    \"FileShare\"\
+  )\n| extend DomainKey = tolower(trim_end(@\"\\.\", QueryName))\n| lookup kind=leftouter (Indicators\
+  \ | project DomainKey = ObsKey, DomainTi = TiIds) on DomainKey\n| summarize Queries = count(), Names\
+  \ = make_set(DomainKey, 15), TiDomains = make_set_if(DomainKey, isnotempty(DomainTi), 10), TiDomainMatches\
+  \ = make_set_if(strcat(DomainKey, \" (\", DomainTi, \")\"), isnotempty(DomainTi), 10), Firewall = take_any(_ResourceId),\
+  \ FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIp, Service\n| extend IpKey\
+  \ = tolower(SourceIp)\n| lookup kind=leftouter (Indicators | project IpKey = ObsKey, IpTi = TiIds) on\
+  \ IpKey\n| extend TiMatches = iff(isnotempty(IpTi), array_concat(pack_array(strcat(SourceIp, \" (\"\
+  , IpTi, \")\")), TiDomainMatches), TiDomainMatches)\n| extend PrimaryDomain = iff(array_length(TiDomains)\
+  \ > 0, tostring(TiDomains[0]), tostring(Names[0])), ThreatIntelMatch = strcat_array(TiMatches, \"; \"\
+  )\n| project TimeGenerated = LastSeen, FirstSeen, Firewall, SourceIp, Service, Queries, PrimaryDomain,\
+  \ Names, ThreatIntelMatch\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall

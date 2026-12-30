@@ -6,10 +6,10 @@ description: Detects a network security group rule denying 500 or more flows in 
   internal host trying to get out, or a recent change that broke legitimate traffic. The rule checks the
   complete hour that ended an hour ago so Traffic Analytics has time to process the flow logs. Sample
   source and destination addresses and virtual machines are included. If a threat intelligence feed
-  writes to ThreatIntelIndicators, sample addresses that match an indicator are added to
-  ThreatIntelMatch; the rule fires either way.
+  writes to ThreatIntelIndicators, any source or destination address in the spike hour that matches an
+  indicator is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Low
 status: experimental
 targets:
@@ -65,10 +65,9 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | distinct IpKey = tolower(ObservableValue);
-  let TiIps = toscalar(Indicators | summarize make_set(IpKey));
+  | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
   let TargetHour = bin(ago(2h), 1h);
   let Hourly = NTANetAnalytics
   | where TimeGenerated > ago(8d) and SubType == "FlowLog"
@@ -76,10 +75,11 @@ query: |
   let Baseline = Hourly
   | where Hour < TargetHour
   | summarize Avg = avg(Denied), Std = stdev(Denied) by AclGroup, AclRule;
-  let SpikeContext = NTANetAnalytics
+  let SpikeRows = materialize(NTANetAnalytics
   | where TimeGenerated > ago(3h) and SubType == "FlowLog"
   | where DeniedInFlows + DeniedOutFlows > 0
-  | where bin(FlowStartTime, 1h) == TargetHour
+  | where bin(FlowStartTime, 1h) == TargetHour);
+  let SpikeContext = SpikeRows
   | extend
       SourceIpVal = iff(isnotempty(SrcIp), SrcIp, tostring(split(tostring(split(SrcPublicIps, " ")[0]), "|")[0])),
       DestIpVal = iff(isnotempty(DestIp), DestIp, tostring(split(tostring(split(DestPublicIps, " ")[0]), "|")[0])),
@@ -89,25 +89,36 @@ query: |
       SampleDestIPs = make_set_if(DestIpVal, isnotempty(DestIpVal), 20),
       SampleVms = make_set_if(VmVal, isnotempty(VmVal), 10)
       by AclGroup, AclRule;
+  // Threat intelligence is checked against every source and destination address in the spike hour, including
+  // every entry of SrcPublicIps and DestPublicIps (IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn).
+  let SpikeTi = union
+      (SpikeRows | project AclGroup, AclRule, Side = "Source", Ip = SrcIp),
+      (SpikeRows | project AclGroup, AclRule, Side = "Destination", Ip = DestIp),
+      (SpikeRows | mv-expand PubEntry = split(SrcPublicIps, " ") to typeof(string) | project AclGroup, AclRule, Side = "Source", Ip = tostring(split(PubEntry, "|")[0])),
+      (SpikeRows | mv-expand PubEntry = split(DestPublicIps, " ") to typeof(string) | project AclGroup, AclRule, Side = "Destination", Ip = tostring(split(PubEntry, "|")[0]))
+  | where isnotempty(Ip)
+  | extend IpKey = tolower(Ip)
+  | join kind=inner Indicators on IpKey
+  | summarize TiSources = make_set_if(Ip, Side == "Source", 10), TiDests = make_set_if(Ip, Side == "Destination", 10), TiHits = make_set(strcat(Ip, " (", TiIds, ")"), 10) by AclGroup, AclRule;
   Hourly
   | where Hour == TargetHour
   | join kind=inner Baseline on AclGroup, AclRule
   | extend ZScore = round((Denied - Avg) / iff(Std == 0, 1.0, Std), 1)
   | where Denied >= 500 and ZScore >= 4
   | join kind=leftouter SpikeContext on AclGroup, AclRule
+  | lookup kind=leftouter SpikeTi on AclGroup, AclRule
   // AclGroup is SubscriptionId/ResourceGroup/NsgName.
   | extend AclParts = split(AclGroup, "/")
   | extend NsgArmId = case(
       AclGroup startswith "/subscriptions/", AclGroup,
       array_length(AclParts) == 3, strcat("/subscriptions/", tostring(AclParts[0]), "/resourceGroups/", tostring(AclParts[1]), "/providers/Microsoft.Network/networkSecurityGroups/", tostring(AclParts[2])),
       "")
-  | extend TiHits = set_union(set_intersect(SampleSourceIPs, TiIps), set_intersect(SampleDestIPs, TiIps))
   | extend
       TimeGenerated = Hour,
       BaselineAvg = round(Avg, 0),
-      ThreatIntelMatch = strcat_array(TiHits, ", "),
-      PrimarySourceIP = iff(array_length(set_intersect(SampleSourceIPs, TiIps)) > 0, tostring(set_intersect(SampleSourceIPs, TiIps)[0]), tostring(SampleSourceIPs[0])),
-      PrimaryDestIP = iff(array_length(set_intersect(SampleDestIPs, TiIps)) > 0, tostring(set_intersect(SampleDestIPs, TiIps)[0]), tostring(SampleDestIPs[0])),
+      ThreatIntelMatch = strcat_array(TiHits, "; "),
+      PrimarySourceIP = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(SampleSourceIPs[0])),
+      PrimaryDestIP = iff(array_length(TiDests) > 0, tostring(TiDests[0]), tostring(SampleDestIPs[0])),
       PrimaryHost = tostring(split(tostring(SampleVms[0]), "/")[1])
   | project TimeGenerated, AclGroup, AclRule, NsgArmId, Denied, BaselineAvg, ZScore, PrimarySourceIP, PrimaryDestIP, PrimaryHost,
       SampleSourceIPs, SampleDestIPs, SampleVms, ThreatIntelMatch

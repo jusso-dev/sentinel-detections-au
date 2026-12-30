@@ -1,7 +1,10 @@
 id: a52fa83c-102f-596e-b676-02258cc344ad
 name: Azure Network Security Rule or Firewall Changed
 description: Detects changes to network security group rules or Azure Firewall policy, or their
-  deletion. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the
+  deletion. Changes that a more specific rule reports are left out. Azure Firewall and firewall policy
+  deletions, and rule collection group writes that weaken the firewall, are reported by Azure Firewall
+  Policy Security Features Weakened. Security rules that allow inbound traffic from the internet or any
+  source are reported by Azure Network Change That Opens the Perimeter or Removes a Control. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the
   caller address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
 version: 1.0.1
@@ -31,7 +34,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -52,13 +57,45 @@ query: |
   | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
   | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
   | project IpKey, ThreatIntelMatch;
+  let NetworkOps = dynamic(["Microsoft.Network/networkSecurityGroups/securityRules/write", "Microsoft.Network/networkSecurityGroups/securityRules/delete", "Microsoft.Network/networkSecurityGroups/delete", "Microsoft.Network/azureFirewalls/delete", "Microsoft.Network/firewallPolicies/ruleCollectionGroups/write", "Microsoft.Network/firewallPolicies/delete"]);
+  // Reported by Azure Firewall Policy Security Features Weakened and Azure Network Change That Opens the Perimeter or Removes a Control.
+  let CoveredElsewhere = dynamic(["microsoft.network/azurefirewalls/delete", "microsoft.network/firewallpolicies/delete"]);
+  // The request body is only logged on the Start record of a write, so read it from there.
+  let Bodies = AzureActivity
+  | where TimeGenerated > ago(2h)
+  | where OperationNameValue in~ (NetworkOps)
+  | extend Body = tostring(Properties_d.requestbody)
+  | where isnotempty(Body)
+  | summarize Body = take_any(Body) by CorrelationId;
   AzureActivity
   | where TimeGenerated > ago(1h)
-  | where OperationNameValue in~ ("Microsoft.Network/networkSecurityGroups/securityRules/write", "Microsoft.Network/networkSecurityGroups/securityRules/delete", "Microsoft.Network/networkSecurityGroups/delete", "Microsoft.Network/azureFirewalls/delete", "Microsoft.Network/firewallPolicies/ruleCollectionGroups/write", "Microsoft.Network/firewallPolicies/delete")
+  | where OperationNameValue in~ (NetworkOps)
   | where ActivityStatusValue in~ ("Success", "Succeeded")
+  | extend Op = tolower(OperationNameValue)
+  | where not(Op in (CoveredElsewhere))
+  | lookup kind=leftouter Bodies on CorrelationId
+  // Security rules that allow inbound traffic from the internet are reported by Azure Network Change That Opens the Perimeter or Removes a Control.
+  | extend InboundFromInternet = Op endswith "/securityrules/write"
+      and (Body matches regex @'"sourceAddressPrefix"\s*:\s*"(\*|Internet|0\.0\.0\.0/0|Any)"' or Body matches regex @'"sourceAddressPrefixes"\s*:\s*\[[^\]]*"(\*|Internet|0\.0\.0\.0/0|Any)"')
+      and Body matches regex @'"access"\s*:\s*"Allow"' and Body matches regex @'"direction"\s*:\s*"Inbound"'
+  // Rule collection groups that weaken the firewall are reported by Azure Firewall Policy Security Features Weakened.
+  | extend FirewallWeakened = Op endswith "/rulecollectiongroups/write" and (
+      Body matches regex @'"threatIntelMode"\s*:\s*"(Off|Alert)"'
+      or Body matches regex @'"intrusionDetection"\s*:\s*\{\s*"mode"\s*:\s*"(Off|Alert)"'
+      or Body matches regex @'"bypassTrafficSettings"\s*:\s*\[\s*\{'
+      or Body matches regex @'"signatureOverrides"\s*:\s*\[[^\]]*"mode"\s*:\s*"(Off|Alert)"'
+      or Body matches regex @'"enableProxy"\s*:\s*false'
+      or (Body matches regex @'"sourceAddresses"\s*:\s*\[\s*"\*"' and Body matches regex @'"destinationAddresses"\s*:\s*\[\s*"\*"')
+      or Body matches regex @'"destinationPorts"\s*:\s*\[\s*"\*"'
+      or Body matches regex @'"targetFqdns"\s*:\s*\[\s*"\*"'
+      or (Body matches regex @'"ruleType"\s*:\s*"NatRule"' and Body matches regex @'"translatedPort"\s*:\s*"(22|3389|445|5985|5986|1433)"'))
+  | where not(InboundFromInternet or FirewallWeakened)
   | extend IpKey = tolower(CallerIpAddress)
   | lookup kind=leftouter Indicators on IpKey
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch
 false_positives:
   - Infrastructure deployment pipelines.
 references:

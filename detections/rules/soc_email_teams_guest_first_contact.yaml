@@ -70,11 +70,13 @@ query: |
   | where Operation in~ ("ChatCreated", "MessageSent", "MessageCreatedHasLink", "MessageCreatedHasFile", "MemberAdded")
   | where UserId contains "#ext#" or tostring(Members) contains "#ext#"
   | where UserId !in (KnownActors)
-  | summarize Events = count(), Chats = dcount(ChatThreadId), Operations = make_set(Operation, 10), MemberList = make_set(tostring(Members), 5), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated)
-      by ExternalSender = UserId, ChatName
-  | extend PrimaryIP = tostring(IPs[0]), OperationList = strcat_array(Operations, ", ")
-  | extend IpKey = tolower(case(PrimaryIP startswith "[", extract(@"^\[([^\]]+)\]", 1, PrimaryIP), countof(PrimaryIP, ":") == 1, tostring(split(PrimaryIP, ":")[0]), PrimaryIP))
+  // Every source address is checked against threat intelligence, not only the first.
+  | extend IpKey = tolower(case(ClientIP startswith "[", extract(@"^\[([^\]]+)\]", 1, ClientIP), countof(ClientIP, ":") == 1, tostring(split(ClientIP, ":")[0]), ClientIP))
   | lookup kind=leftouter Indicators on IpKey
+  | summarize Events = count(), Chats = dcount(ChatThreadId), Operations = make_set(Operation, 10), MemberList = make_set(tostring(Members), 5), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated),
+      ThreatIntelMatches = make_set_if(strcat(IpKey, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10)
+      by ExternalSender = UserId, ChatName
+  | extend PrimaryIP = tostring(IPs[0]), OperationList = strcat_array(Operations, ", "), ThreatIntelMatch = strcat_array(ThreatIntelMatches, ", ")
   | project TimeGenerated = LastSeen, ExternalSender, ChatName, Chats, Events, OperationList, MemberList, PrimaryIP, IPs, ThreatIntelMatch
 false_positives:
   - New guests from partner organisations starting a project chat.

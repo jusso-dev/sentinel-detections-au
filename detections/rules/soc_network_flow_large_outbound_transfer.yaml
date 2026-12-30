@@ -8,7 +8,7 @@ description: Detects an Azure host sending more than 1 GB to internet addresses 
   that match an indicator are added to ThreatIntelMatch; the rule fires either way. Raise the thresholds
   for hosts that legitimately upload large amounts, such as backup or replication servers.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -59,10 +59,9 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | distinct IpKey = tolower(ObservableValue);
-  let TiIps = toscalar(Indicators | summarize make_set(IpKey));
+  | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
   let TargetHour = bin(ago(2h), 1h);
   let Hourly = NTANetAnalytics
   | where TimeGenerated > ago(8d) and SubType == "FlowLog"
@@ -83,19 +82,31 @@ query: |
   let Baseline = Hourly
   | where Hour < TargetHour
   | summarize P95 = percentile(OutBytes, 95) by SrcIp;
+  // Threat intelligence is checked against every destination in the target hour, not only the sampled ones.
+  let TiByHost = NTANetAnalytics
+  | where TimeGenerated >= TargetHour and SubType == "FlowLog"
+  | where FlowType in ("ExternalPublic", "MaliciousFlow") and FlowDirection == "O" and FlowStatus == "A"
+  | where bin(FlowStartTime, 1h) == TargetHour
+  | mv-expand PubEntry = split(DestPublicIps, " ") to typeof(string)
+  | extend RawPubIp = tostring(split(PubEntry, "|")[0])
+  | extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)
+  | where isnotempty(DestPublicIp)
+  | extend IpKey = tolower(DestPublicIp)
+  | join kind=inner Indicators on IpKey
+  | summarize TiDests = make_set(DestPublicIp, 10), TiHits = make_set(strcat(DestPublicIp, " (", TiIds, ")"), 10) by SrcIp, SrcVm;
   Hourly
   | where Hour == TargetHour
   | join kind=leftouter Baseline on SrcIp
   | extend P95 = coalesce(P95, 0.0)
   | where OutBytes > 1073741824 or (OutBytes > 104857600 and OutBytes > 5 * P95)
-  | extend TiHits = set_intersect(Dests, TiIps)
+  | lookup kind=leftouter TiByHost on SrcIp, SrcVm
   | extend
       TimeGenerated = Hour,
       OutMB = round(OutBytes / 1048576.0, 1),
       BaselineP95MB = round(P95 / 1048576.0, 1),
       SrcHost = tostring(split(SrcVm, "/")[1]),
-      PrimaryDestIP = iff(array_length(TiHits) > 0, tostring(TiHits[0]), tostring(Dests[0])),
-      ThreatIntelMatch = strcat_array(TiHits, ", "),
+      PrimaryDestIP = iff(array_length(TiDests) > 0, tostring(TiDests[0]), tostring(Dests[0])),
+      ThreatIntelMatch = strcat_array(TiHits, "; "),
       DestList = strcat_array(Dests, ", "),
       PortList = strcat_array(Ports, ", "),
       CountryList = strcat_array(Countries, ", ")

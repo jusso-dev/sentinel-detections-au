@@ -61,6 +61,8 @@ query: |
       | distinct Computer;
   SecurityEvent
   | where TimeGenerated > ago(75m)
+  // Alert once: only events ingested since the last hourly run.
+  | where ingestion_time() > ago(1h)
   | where EventID in (4728, 4732, 4756)
   | where TargetSid matches regex @"^S-1-5-21-.+-(512|516|518|519|520|526|527)$"
       or TargetUserName =~ "DnsAdmins"

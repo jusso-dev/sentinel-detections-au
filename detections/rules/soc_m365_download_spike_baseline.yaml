@@ -1,8 +1,9 @@
 id: 66583c78-8035-51ef-a7de-533e8af07870
 name: SharePoint or OneDrive Download Spike Against the User's Own Baseline
 description: >-
-  Detects a user downloading 100 or more different files from SharePoint or OneDrive in about an
-  hour when that is at least five times their busiest hour of the previous 14 days. It catches
+  Detects a user downloading 100 or more different files from SharePoint or OneDrive in one clock
+  hour (each run checks the last completed hour) when that is at least five times their busiest
+  hour of the previous 14 days. It catches
   smaller thefts than Mass Download From SharePoint or OneDrive, which fires on a fixed count, by
   comparing each user with their own history. A first OneDrive sync on a new laptop looks the same,
   so check the ManagedDevice detail and the user agent. Raise the threshold or the multiplier if
@@ -65,26 +66,32 @@ query: |
   | project IpKey, ThreatIntelMatch;
   let Threshold = 100;
   let Multiplier = 5;
+  // Alert once: each run measures the last completed clock hour.
+  let WindowStart = bin(ago(1h), 1h);
+  let WindowEnd = WindowStart + 1h;
   let Downloads = OfficeActivity
   | where TimeGenerated > ago(14d)
   | where OfficeWorkload in~ ("SharePoint", "OneDrive")
   | where Operation in~ ("FileDownloaded", "FileSyncDownloadedFull")
   | project TimeGenerated, UserId, OfficeObjectId, ClientIP, Site_Url, UserAgent, IsManagedDevice, Operation;
   let Recent = materialize(Downloads
-  | where TimeGenerated > ago(75m)
-  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Files = dcount(OfficeObjectId), Sites = make_set(Site_Url, 10), UserAgents = make_set(UserAgent, 5), ManagedDevice = max(toint(IsManagedDevice)), ClientIP = take_any(ClientIP), SourceIPs = dcount(ClientIP) by UserId
+  | where TimeGenerated >= WindowStart and TimeGenerated < WindowEnd
+  | extend IpKey = tolower(case(ClientIP startswith "[", extract(@"^\[([^\]]+)\]", 1, ClientIP), countof(ClientIP, ":") == 1, tostring(split(ClientIP, ":")[0]), ClientIP))
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Files = dcount(OfficeObjectId), Sites = make_set(Site_Url, 10), UserAgents = make_set(UserAgent, 5), ManagedDevice = max(toint(IsManagedDevice)), ClientIP = take_any(ClientIP), SourceIPs = dcount(ClientIP),
+      ThreatIntelMatches = make_set_if(strcat(ClientIP, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10) by UserId
   | where Files >= Threshold);
   let Baseline = Downloads
-  | where TimeGenerated < ago(75m) and UserId in ((Recent | project UserId))
+  | where TimeGenerated < WindowStart and UserId in ((Recent | project UserId))
   | summarize HourlyFiles = dcount(OfficeObjectId) by UserId, bin(TimeGenerated, 1h)
   | summarize BusiestHour = max(HourlyFiles) by UserId;
   Recent
   | lookup kind=leftouter Baseline on UserId
   | extend BusiestHour = coalesce(BusiestHour, 0)
   | where Files >= Multiplier * BusiestHour
-  | extend IpKey = tolower(case(ClientIP startswith "[", extract(@"^\[([^\]]+)\]", 1, ClientIP), countof(ClientIP, ":") == 1, tostring(split(ClientIP, ":")[0]), ClientIP))
-  | lookup kind=leftouter Indicators on IpKey
-  | project-away IpKey
+  // Every source address is checked against threat intelligence, not only the one shown.
+  | extend ThreatIntelMatch = strcat_array(ThreatIntelMatches, ", ")
+  | project-away ThreatIntelMatches
 false_positives:
   - First synchronisation of a library to a new or rebuilt device.
   - Migration and backup tools that run under a user account.

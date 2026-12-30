@@ -5,8 +5,9 @@ description: 'Detects an Azure Application Gateway with unhealthy backend hosts,
   to the workspace (AzureMetrics) or the v1 performance log (AGWPerformanceLogs). A sudden loss of backend
   health can be an outage, an application layer denial of service, or a backend that was changed or compromised
   and no longer answers health probes. Send Application Gateway metrics to the workspace through a diagnostic
-  setting, otherwise the rule only works for v1 gateways with the performance log. ISM controls: ISM-0580,
-  ISM-1405.'
+  setting, otherwise the rule only works for v1 gateways with the performance log. Each run checks one
+  completed five minute window that ended five to ten minutes earlier, so a degraded window alerts once
+  and late metrics have time to arrive. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -19,19 +20,22 @@ tactics:
 - Impact
 relevantTechniques:
 - T1499
-query: "union isfuzzy=true\n    (AGWPerformanceLogs\n    | where TimeGenerated > ago(15m)\n    | summarize\
-  \ Unhealthy = todouble(max(UnHealthyHostCount)), Healthy = todouble(min(HealthyHostCount)), Failed =\
-  \ todouble(sum(FailedRequestCount)), Requests = todouble(sum(RequestCount)) by Gateway = _ResourceId,\
-  \ TimeGenerated = bin(TimeGenerated, 5m)\n    | extend Source = \"AGWPerformanceLogs\"),\n    (AzureMetrics\n\
-  \    | where TimeGenerated > ago(15m)\n    | where ResourceId has \"/APPLICATIONGATEWAYS/\"\n    | where\
-  \ MetricName in (\"UnhealthyHostCount\", \"HealthyHostCount\", \"FailedRequests\", \"TotalRequests\"\
-  )\n    | summarize Unhealthy = maxif(Maximum, MetricName == \"UnhealthyHostCount\"), Healthy = minif(Minimum,\
-  \ MetricName == \"HealthyHostCount\"), Failed = sumif(Total, MetricName == \"FailedRequests\"), Requests\
-  \ = sumif(Total, MetricName == \"TotalRequests\") by Gateway = ResourceId, TimeGenerated = bin(TimeGenerated,\
-  \ 5m)\n    | extend Source = \"AzureMetrics\")\n| where Unhealthy > 0 or Healthy == 0 or (Requests >\
-  \ 100 and Failed > 0.2 * Requests)\n| project TimeGenerated, Gateway, Source, Unhealthy, Healthy, Failed,\
-  \ Requests\n"
-version: 1.0.0
+query: "// Evaluate one completed five-minute window per run, ten to fifteen minutes back, so each window\
+  \ alerts once and late metrics have time to arrive.\nlet WindowStart = bin(ago(10m), 5m);\nunion isfuzzy=true\n\
+  \    (AGWPerformanceLogs\n    | where TimeGenerated > ago(15m)\n    | where TimeGenerated >= WindowStart\
+  \ and TimeGenerated < WindowStart + 5m\n    | summarize Unhealthy = todouble(max(UnHealthyHostCount)),\
+  \ Healthy = todouble(min(HealthyHostCount)), Failed = todouble(sum(FailedRequestCount)), Requests =\
+  \ todouble(sum(RequestCount)) by Gateway = _ResourceId, TimeGenerated = bin(TimeGenerated, 5m)\n   \
+  \ | extend Source = \"AGWPerformanceLogs\"),\n    (AzureMetrics\n    | where TimeGenerated > ago(15m)\n\
+  \    | where TimeGenerated >= WindowStart and TimeGenerated < WindowStart + 5m\n    | where ResourceId\
+  \ has \"/APPLICATIONGATEWAYS/\"\n    | where MetricName in (\"UnhealthyHostCount\", \"HealthyHostCount\"\
+  , \"FailedRequests\", \"TotalRequests\")\n    | summarize Unhealthy = maxif(Maximum, MetricName == \"\
+  UnhealthyHostCount\"), Healthy = minif(Minimum, MetricName == \"HealthyHostCount\"), Failed = sumif(Total,\
+  \ MetricName == \"FailedRequests\"), Requests = sumif(Total, MetricName == \"TotalRequests\") by Gateway\
+  \ = ResourceId, TimeGenerated = bin(TimeGenerated, 5m)\n    | extend Source = \"AzureMetrics\")\n| where\
+  \ Unhealthy > 0 or Healthy == 0 or (Requests > 100 and Failed > 0.2 * Requests)\n| project TimeGenerated,\
+  \ Gateway, Source, Unhealthy, Healthy, Failed, Requests\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

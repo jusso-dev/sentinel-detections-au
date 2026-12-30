@@ -1,8 +1,12 @@
 id: a52fa83c-102f-596e-b676-02258cc344ad
 name: Azure Network Security Rule or Firewall Changed
 description: 'Detects changes to network security group rules or Azure Firewall policy, or their deletion.
-  If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the caller address
-  is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
+  Changes that a more specific rule reports are left out. Azure Firewall and firewall policy deletions,
+  and rule collection group writes that weaken the firewall, are reported by Azure Firewall Policy Security
+  Features Weakened. Security rules that allow inbound traffic from the internet or any source are reported
+  by Azure Network Change That Opens the Perimeter or Removes a Control. If a threat intelligence feed
+  writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
@@ -15,42 +19,45 @@ tactics:
 - DefenseEvasion
 relevantTechniques:
 - T1562.007
-query: 'let Indicators = ThreatIntelIndicators
-
-  | where TimeGenerated > ago(14d)
-
-  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
-
-  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-
-  | where IsActive == true and Revoked != true and IsDeleted != true
-
-  | where isnull(ValidUntil) or ValidUntil > now()
-
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
-
-  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
-
-  | project IpKey, ThreatIntelMatch;
-
-  AzureActivity
-
-  | where TimeGenerated > ago(1h)
-
-  | where OperationNameValue in~ ("Microsoft.Network/networkSecurityGroups/securityRules/write", "Microsoft.Network/networkSecurityGroups/securityRules/delete",
-  "Microsoft.Network/networkSecurityGroups/delete", "Microsoft.Network/azureFirewalls/delete", "Microsoft.Network/firewallPolicies/ruleCollectionGroups/write",
-  "Microsoft.Network/firewallPolicies/delete")
-
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
-
-  | extend IpKey = tolower(CallerIpAddress)
-
-  | lookup kind=leftouter Indicators on IpKey
-
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
-  ResourceId, CorrelationId, ThreatIntelMatch
-
-  '
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet NetworkOps = dynamic([\"Microsoft.Network/networkSecurityGroups/securityRules/write\"\
+  , \"Microsoft.Network/networkSecurityGroups/securityRules/delete\", \"Microsoft.Network/networkSecurityGroups/delete\"\
+  , \"Microsoft.Network/azureFirewalls/delete\", \"Microsoft.Network/firewallPolicies/ruleCollectionGroups/write\"\
+  , \"Microsoft.Network/firewallPolicies/delete\"]);\n// Reported by Azure Firewall Policy Security Features\
+  \ Weakened and Azure Network Change That Opens the Perimeter or Removes a Control.\nlet CoveredElsewhere\
+  \ = dynamic([\"microsoft.network/azurefirewalls/delete\", \"microsoft.network/firewallpolicies/delete\"\
+  ]);\n// The request body is only logged on the Start record of a write, so read it from there.\nlet\
+  \ Bodies = AzureActivity\n| where TimeGenerated > ago(2h)\n| where OperationNameValue in~ (NetworkOps)\n\
+  | extend Body = tostring(Properties_d.requestbody)\n| where isnotempty(Body)\n| summarize Body = take_any(Body)\
+  \ by CorrelationId;\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue in~\
+  \ (NetworkOps)\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| extend Op = tolower(OperationNameValue)\n\
+  | where not(Op in (CoveredElsewhere))\n| lookup kind=leftouter Bodies on CorrelationId\n// Security\
+  \ rules that allow inbound traffic from the internet are reported by Azure Network Change That Opens\
+  \ the Perimeter or Removes a Control.\n| extend InboundFromInternet = Op endswith \"/securityrules/write\"\
+  \n    and (Body matches regex @'\"sourceAddressPrefix\"\\s*:\\s*\"(\\*|Internet|0\\.0\\.0\\.0/0|Any)\"\
+  ' or Body matches regex @'\"sourceAddressPrefixes\"\\s*:\\s*\\[[^\\]]*\"(\\*|Internet|0\\.0\\.0\\.0/0|Any)\"\
+  ')\n    and Body matches regex @'\"access\"\\s*:\\s*\"Allow\"' and Body matches regex @'\"direction\"\
+  \\s*:\\s*\"Inbound\"'\n// Rule collection groups that weaken the firewall are reported by Azure Firewall\
+  \ Policy Security Features Weakened.\n| extend FirewallWeakened = Op endswith \"/rulecollectiongroups/write\"\
+  \ and (\n    Body matches regex @'\"threatIntelMode\"\\s*:\\s*\"(Off|Alert)\"'\n    or Body matches\
+  \ regex @'\"intrusionDetection\"\\s*:\\s*\\{\\s*\"mode\"\\s*:\\s*\"(Off|Alert)\"'\n    or Body matches\
+  \ regex @'\"bypassTrafficSettings\"\\s*:\\s*\\[\\s*\\{'\n    or Body matches regex @'\"signatureOverrides\"\
+  \\s*:\\s*\\[[^\\]]*\"mode\"\\s*:\\s*\"(Off|Alert)\"'\n    or Body matches regex @'\"enableProxy\"\\\
+  s*:\\s*false'\n    or (Body matches regex @'\"sourceAddresses\"\\s*:\\s*\\[\\s*\"\\*\"' and Body matches\
+  \ regex @'\"destinationAddresses\"\\s*:\\s*\\[\\s*\"\\*\"')\n    or Body matches regex @'\"destinationPorts\"\
+  \\s*:\\s*\\[\\s*\"\\*\"'\n    or Body matches regex @'\"targetFqdns\"\\s*:\\s*\\[\\s*\"\\*\"'\n    or\
+  \ (Body matches regex @'\"ruleType\"\\s*:\\s*\"NatRule\"' and Body matches regex @'\"translatedPort\"\
+  \\s*:\\s*\"(22|3389|445|5985|5986|1433)\"'))\n| where not(InboundFromInternet or FirewallWeakened)\n\
+  | extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n// Caller is\
+  \ an object ID for service principals and managed identities, and a UPN for users.\n| extend CallerObjectId\
+  \ = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\", Caller, \"\"\
+  )\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated, OperationNameValue,\
+  \ Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId,\
+  \ ThreatIntelMatch\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActivity
@@ -60,7 +67,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address

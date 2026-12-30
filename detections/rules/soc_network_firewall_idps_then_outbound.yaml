@@ -10,7 +10,7 @@ description: Detects an internal host that was the target of a high or medium se
   ThreatIntelMatch and used for the primary entities; the rule fires either way. See also Azure Firewall
   Intrusion Detection High-Severity Match.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -76,13 +76,16 @@ query: |
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue)
+  | project ObsKey, TiIds = strcat_array(IndicatorIds, ",");
   let Alerts = AZFWIdpsSignature
   | where TimeGenerated > ago(2h)
   | where Severity <= 2
   | extend Victim = iff(ipv4_is_private(DestinationIp), DestinationIp, SourceIp), Attacker = iff(ipv4_is_private(DestinationIp), SourceIp, DestinationIp)
-  | summarize AlertTime = min(TimeGenerated), Signatures = make_set(strcat(SignatureId, " ", Description), 5), Attackers = make_set_if(Attacker, isnotempty(Attacker), 5), IdpsActions = make_set(Action, 3), Firewall = take_any(_ResourceId) by Victim;
-  let Results = materialize(union isfuzzy=true
+  | extend ObsKey = tolower(Attacker)
+  | lookup kind=leftouter Indicators on ObsKey
+  | summarize AlertTime = min(TimeGenerated), Signatures = make_set(strcat(SignatureId, " ", Description), 5), Attackers = make_set_if(Attacker, isnotempty(Attacker), 5), TiAttackers = make_set_if(Attacker, isnotempty(TiIds), 5), TiAttackerMatches = make_set_if(strcat(Attacker, " (", TiIds, ")"), isnotempty(TiIds), 5), IdpsActions = make_set(Action, 3), Firewall = take_any(_ResourceId) by Victim;
+  union isfuzzy=true
       (AZFWNetworkRule
       | where TimeGenerated > ago(2h)
       | where Action =~ "Allow"
@@ -95,21 +98,13 @@ query: |
   | where ipv4_is_private(SourceIp)
   | join kind=inner Alerts on $left.SourceIp == $right.Victim
   | where TimeGenerated between (AlertTime .. (AlertTime + 1h))
-  | where isempty(DestIp) or not(ipv4_is_private(DestIp))
-  | summarize OutboundAfter = count(), Destinations = make_set(Dest, 20), OutboundIps = make_set_if(DestIp, isnotempty(DestIp), 15), OutboundFqdns = make_set_if(DestFqdn, isnotempty(DestFqdn), 15), AttackerList = take_any(Attackers), Firewall = take_any(Firewall), FirstOutbound = min(TimeGenerated), LastOutbound = max(TimeGenerated) by Victim, AlertTime, Sigs = strcat_array(Signatures, "; "), Idps = strcat_array(IdpsActions, ", ")
+  | where isempty(DestIp) or not(coalesce(ipv4_is_private(DestIp), false))
+  | extend DestObs = iff(isnotempty(DestIp), DestIp, DestFqdn)
+  | extend ObsKey = tolower(DestObs)
+  | lookup kind=leftouter Indicators on ObsKey
+  | summarize OutboundAfter = count(), Destinations = make_set(Dest, 20), OutboundIps = make_set_if(DestIp, isnotempty(DestIp), 15), OutboundFqdns = make_set_if(DestFqdn, isnotempty(DestFqdn), 15), TiOutboundIps = make_set_if(DestIp, isnotempty(DestIp) and isnotempty(TiIds), 10), TiOutboundFqdns = make_set_if(DestFqdn, isnotempty(DestFqdn) and isnotempty(TiIds), 10), TiOutboundMatches = make_set_if(strcat(DestObs, " (", TiIds, ")"), isnotempty(TiIds), 10), AttackerList = take_any(Attackers), TiAttackers = take_any(TiAttackers), TiAttackerMatches = take_any(TiAttackerMatches), Firewall = take_any(Firewall), FirstOutbound = min(TimeGenerated), LastOutbound = max(TimeGenerated) by Victim, AlertTime, Sigs = strcat_array(Signatures, "; "), Idps = strcat_array(IdpsActions, ", ")
   | where FirstOutbound > ago(1h)
-  | serialize RowId = row_number());
-  let TiHits = Results
-  | extend Observables = array_concat(AttackerList, OutboundIps, OutboundFqdns)
-  | mv-expand ObsKey = Observables to typeof(string)
-  | extend ObsKey = tolower(ObsKey)
-  | join kind=inner Indicators on ObsKey
-  | summarize TiObservables = make_set(ObsKey, 10), Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-  | project RowId, TiObservables, ThreatIntelMatch = strcat_array(Matches, "; ");
-  Results
-  | lookup kind=leftouter TiHits on RowId
-  | extend TiAttackers = set_intersect(AttackerList, TiObservables), TiOutboundIps = set_intersect(OutboundIps, TiObservables), TiOutboundFqdns = set_intersect(OutboundFqdns, TiObservables)
-  | extend PrimaryAttackerIp = iff(array_length(TiAttackers) > 0, tostring(TiAttackers[0]), tostring(AttackerList[0])), PrimaryOutboundIp = iff(array_length(TiOutboundIps) > 0, tostring(TiOutboundIps[0]), tostring(OutboundIps[0])), PrimaryOutboundDomain = iff(array_length(TiOutboundFqdns) > 0, tostring(TiOutboundFqdns[0]), tostring(OutboundFqdns[0]))
+  | extend PrimaryAttackerIp = iff(array_length(TiAttackers) > 0, tostring(TiAttackers[0]), tostring(AttackerList[0])), PrimaryOutboundIp = iff(array_length(TiOutboundIps) > 0, tostring(TiOutboundIps[0]), tostring(OutboundIps[0])), PrimaryOutboundDomain = iff(array_length(TiOutboundFqdns) > 0, tostring(TiOutboundFqdns[0]), tostring(OutboundFqdns[0])), ThreatIntelMatch = strcat_array(array_concat(TiAttackerMatches, TiOutboundMatches), "; ")
   | project TimeGenerated = LastOutbound, Firewall, Victim, AlertTime, Sigs, Idps, PrimaryAttackerIp, AttackerList, OutboundAfter, FirstOutbound, PrimaryOutboundIp, PrimaryOutboundDomain, Destinations, ThreatIntelMatch
 false_positives:
   - Hosts that make routine outbound calls, such as update checks, shortly after a noisy signature fires.

@@ -34,15 +34,15 @@ query: "// Egress ranges of your build agents and deployment pipelines, for exam
   .axd)\")\n    or CsUriStem matches regex @\"(?i)^/admin/(host/keys|host/systemkeys|functions)\"\n  \
   \  or (CsMethod == \"POST\" and CsUriStem matches regex @\"(?i)\\.(aspx|ashx|asmx|jsp|jspx|php|cfm)$\"\
   \ and CsUriStem matches regex @\"(?i)(shell|cmd|upload|exec|eval|c99|r57|wso|china|antsword|godzilla|behinder)\"\
-  )\n| where not(ipv4_is_in_any_range(CIp, CicdRanges))\n| summarize TimeGenerated = max(TimeGenerated),\
-  \ Requests = count(), Successes = countif(ScStatus between (200 .. 299)), Paths = make_set(CsUriStem,\
-  \ 15), Methods = make_set(CsMethod, 5), UserAgents = make_set(UserAgent, 5) by CIp, CsHost, App = _ResourceId\n\
-  | where Successes > 0\n| extend IpKey = tolower(CIp)\n| lookup kind=leftouter Indicators on IpKey\n\
-  | extend PrimaryUrl = strcat(\"https://\", CsHost, tostring(Paths[0])), PathList = strcat_array(Paths,\
-  \ \", \"), UserAgentList = strcat_array(UserAgents, \", \")\n| project TimeGenerated, CIp, CsHost, App,\
-  \ PrimaryUrl, Requests, Successes, PathList, UserAgentList, ThreatIntelMatch, Methods\n| order by Successes\
-  \ desc\n"
-version: 1.0.0
+  )\n// ipv4_is_in_any_range returns null for IPv6 addresses, so they are kept.\n| where not(coalesce(ipv4_is_in_any_range(CIp,\
+  \ CicdRanges), false))\n| summarize TimeGenerated = max(TimeGenerated), Requests = count(), Successes\
+  \ = countif(ScStatus between (200 .. 299)), Paths = make_set(CsUriStem, 15), Methods = make_set(CsMethod,\
+  \ 5), UserAgents = make_set(UserAgent, 5) by CIp, CsHost, App = _ResourceId\n| where Successes > 0\n\
+  | extend IpKey = tolower(CIp)\n| lookup kind=leftouter Indicators on IpKey\n| extend PrimaryUrl = strcat(\"\
+  https://\", CsHost, tostring(Paths[0])), PathList = strcat_array(Paths, \", \"), UserAgentList = strcat_array(UserAgents,\
+  \ \", \")\n| project TimeGenerated, CIp, CsHost, App, PrimaryUrl, Requests, Successes, PathList, UserAgentList,\
+  \ ThreatIntelMatch, Methods\n| order by Successes desc\n"
+version: 1.0.1
 entityMappings:
 - entityType: IP
   fieldMappings:

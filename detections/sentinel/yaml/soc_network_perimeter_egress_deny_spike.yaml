@@ -5,8 +5,8 @@ description: 'Detects an internal host whose outbound connections Azure Firewall
   week, or the host had no denies in that week. Malware that cannot reach its command and control servers,
   worms and scanners keep retrying, which shows up as a sudden run of denies from one source. Both network
   rule and application rule denies are counted, with sample destinations. If a threat intelligence feed
-  writes to ThreatIntelIndicators, sample destinations that match an indicator are added to ThreatIntelMatch;
-  the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.'
+  writes to ThreatIntelIndicators, any denied destination that matches an indicator is added to ThreatIntelMatch
+  and used as the primary destination; the rule fires either way. ISM controls: ISM-0580, ISM-1228, ISM-1405.'
 severity: Low
 status: Experimental
 kind: Scheduled
@@ -23,30 +23,35 @@ relevantTechniques:
 - T1046
 query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
   \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"domain-name:value\")\n| summarize arg_max(TimeGenerated,\
-  \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive and not(Revoked)\
-  \ and not(IsDeleted)\n| where isnull(ValidUntil) or ValidUntil > now()\n| distinct TiKey = tolower(ObservableValue);\n\
-  let TiValues = toscalar(Indicators | summarize make_set(TiKey));\nlet Denies = union isfuzzy=true\n\
-  \    (AZFWNetworkRule\n    | where TimeGenerated > ago(8d)\n    | where Action =~ \"Deny\"\n    | project\
-  \ TimeGenerated, SourceIp, Dest = strcat(DestinationIp, \":\", tostring(DestinationPort)), DestIpVal\
-  \ = DestinationIp, DestFqdnVal = \"\"),\n    (AZFWApplicationRule\n    | where TimeGenerated > ago(8d)\n\
-  \    | where Action =~ \"Deny\"\n    | extend IsIp = isnotnull(parse_ipv4(Fqdn))\n    | project TimeGenerated,\
-  \ SourceIp, Dest = Fqdn, DestIpVal = iff(IsIp, Fqdn, \"\"), DestFqdnVal = iff(IsIp, \"\", tolower(Fqdn)));\n\
-  let Baseline = Denies\n| where TimeGenerated < ago(1h)\n| summarize HourDenies = count() by SourceIp,\
-  \ Hour = bin(TimeGenerated, 1h)\n| summarize Avg = avg(HourDenies), Std = stdev(HourDenies) by SourceIp;\n\
-  Denies\n| where TimeGenerated >= ago(1h)\n| summarize\n    TimeGenerated = max(TimeGenerated),\n   \
-  \ Denies = count(),\n    DistinctDests = dcount(Dest),\n    Samples = make_set(Dest, 15),\n    SampleDestIps\
-  \ = make_set_if(DestIpVal, isnotempty(DestIpVal), 15),\n    SampleDestFqdns = make_set_if(DestFqdnVal,\
-  \ isnotempty(DestFqdnVal), 15)\n    by SourceIp\n| join kind=leftouter Baseline on SourceIp\n| extend\
-  \ NewSource = isnull(Avg)\n| extend Avg = coalesce(Avg, 0.0), Std = coalesce(Std, 0.0)\n| extend ZScore\
-  \ = round((Denies - Avg) / iff(Std == 0, 1.0, Std), 1)\n| where Denies >= 100 and (ZScore >= 4 or NewSource)\n\
-  | extend TiIps = set_intersect(SampleDestIps, TiValues), TiDomains = set_intersect(SampleDestFqdns,\
-  \ TiValues)\n| extend\n    BaselineAvg = round(Avg, 0),\n    PrimaryDestIP = iff(array_length(TiIps)\
-  \ > 0, tostring(TiIps[0]), tostring(SampleDestIps[0])),\n    PrimaryDomain = iff(array_length(TiDomains)\
-  \ > 0, tostring(TiDomains[0]), tostring(SampleDestFqdns[0])),\n    ThreatIntelMatch = strcat_array(set_union(TiIps,\
-  \ TiDomains), \", \"),\n    SampleList = strcat_array(Samples, \", \")\n| project TimeGenerated, SourceIp,\
-  \ Denies, DistinctDests, BaselineAvg, ZScore, NewSource, PrimaryDestIP, PrimaryDomain, SampleList,\n\
-  \    SampleDestIps, SampleDestFqdns, ThreatIntelMatch\n"
-version: 1.0.0
+  \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked\
+  \ != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds\
+  \ = make_set(Id, 5) by TiKey = tolower(ObservableValue)\n| project TiKey, TiIds = strcat_array(IndicatorIds,\
+  \ \",\");\nlet Denies = union isfuzzy=true\n    (AZFWNetworkRule\n    | where TimeGenerated > ago(8d)\n\
+  \    | where Action =~ \"Deny\"\n    | project TimeGenerated, SourceIp, Dest = strcat(DestinationIp,\
+  \ \":\", tostring(DestinationPort)), DestIpVal = DestinationIp, DestFqdnVal = \"\"),\n    (AZFWApplicationRule\n\
+  \    | where TimeGenerated > ago(8d)\n    | where Action =~ \"Deny\"\n    | extend IsIp = isnotnull(parse_ipv4(Fqdn))\n\
+  \    | project TimeGenerated, SourceIp, Dest = Fqdn, DestIpVal = iff(IsIp, Fqdn, \"\"), DestFqdnVal\
+  \ = iff(IsIp, \"\", tolower(Fqdn)));\nlet Baseline = Denies\n| where TimeGenerated < ago(1h)\n| summarize\
+  \ HourDenies = count() by SourceIp, Hour = bin(TimeGenerated, 1h)\n| summarize Avg = avg(HourDenies),\
+  \ Std = stdev(HourDenies) by SourceIp;\nDenies\n| where TimeGenerated >= ago(1h)\n| extend IpKey = tolower(DestIpVal),\
+  \ DomainKey = DestFqdnVal\n| lookup kind=leftouter (Indicators | project IpKey = TiKey, IpTiIds = TiIds)\
+  \ on IpKey\n| lookup kind=leftouter (Indicators | project DomainKey = TiKey, DomainTiIds = TiIds) on\
+  \ DomainKey\n| summarize\n    TimeGenerated = max(TimeGenerated),\n    Denies = count(),\n    DistinctDests\
+  \ = dcount(Dest),\n    Samples = make_set(Dest, 15),\n    SampleDestIps = make_set_if(DestIpVal, isnotempty(DestIpVal),\
+  \ 15),\n    SampleDestFqdns = make_set_if(DestFqdnVal, isnotempty(DestFqdnVal), 15),\n    TiIps = make_set_if(DestIpVal,\
+  \ isnotempty(IpTiIds), 10),\n    TiDomains = make_set_if(DestFqdnVal, isnotempty(DomainTiIds), 10),\n\
+  \    TiIpMatches = make_set_if(strcat(DestIpVal, \" (\", IpTiIds, \")\"), isnotempty(IpTiIds), 10),\n\
+  \    TiDomainMatches = make_set_if(strcat(DestFqdnVal, \" (\", DomainTiIds, \")\"), isnotempty(DomainTiIds),\
+  \ 10)\n    by SourceIp\n| join kind=leftouter Baseline on SourceIp\n| extend NewSource = isnull(Avg)\n\
+  | extend Avg = coalesce(Avg, 0.0), Std = coalesce(Std, 0.0)\n| extend ZScore = round((Denies - Avg)\
+  \ / iff(Std == 0, 1.0, Std), 1)\n| where Denies >= 100 and (ZScore >= 4 or NewSource)\n| extend\n  \
+  \  BaselineAvg = round(Avg, 0),\n    PrimaryDestIP = iff(array_length(TiIps) > 0, tostring(TiIps[0]),\
+  \ tostring(SampleDestIps[0])),\n    PrimaryDomain = iff(array_length(TiDomains) > 0, tostring(TiDomains[0]),\
+  \ tostring(SampleDestFqdns[0])),\n    ThreatIntelMatch = strcat_array(array_concat(TiIpMatches, TiDomainMatches),\
+  \ \"; \"),\n    SampleList = strcat_array(Samples, \", \")\n| project TimeGenerated, SourceIp, Denies,\
+  \ DistinctDests, BaselineAvg, ZScore, NewSource, PrimaryDestIP, PrimaryDomain, SampleList,\n    SampleDestIps,\
+  \ SampleDestFqdns, ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:

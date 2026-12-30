@@ -33,9 +33,11 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue)
 
-  let Results = materialize(AzureDiagnostics
+  | project ObsKey, TiIds = strcat_array(IndicatorIds, ",");
+
+  AzureDiagnostics
 
   | where TimeGenerated > ago(1h)
 
@@ -47,38 +49,30 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where Result =~ "SSLMismatchedSNI" or (isnotempty(Sni) and isnotempty(Hostname) and Sni != Hostname)
 
-  | summarize Requests = count(), Clients = make_set_if(clientIp_s, isnotempty(clientIp_s), 15), Snis
-  = make_set_if(Sni, isnotempty(Sni), 10), UserAgents = make_set(UserAgent, 5), Statuses = make_set(httpStatusCode_s,
-  5), Resource = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
-  by Hostname, Endpoint
+  | extend ClientIp = tostring(clientIp_s)
 
-  | serialize RowId = row_number());
+  | extend IpKey = tolower(ClientIp), SniKey = Sni
 
-  let TiHits = Results
+  | lookup kind=leftouter (Indicators | project IpKey = ObsKey, IpTiIds = TiIds) on IpKey
 
-  | mv-expand ObsKey = array_concat(Clients, Snis) to typeof(string)
+  | lookup kind=leftouter (Indicators | project SniKey = ObsKey, SniTiIds = TiIds) on SniKey
 
-  | extend ObsKey = tolower(ObsKey)
+  | summarize Requests = count(), Clients = make_set_if(ClientIp, isnotempty(ClientIp), 15), Snis = make_set_if(Sni,
+  isnotempty(Sni), 10), UserAgents = make_set(UserAgent, 5), Statuses = make_set(httpStatusCode_s, 5),
+  Resource = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), TiClients
+  = make_set_if(ClientIp, isnotempty(IpTiIds), 10), TiIpMatches = make_set_if(strcat(ClientIp, " (", IpTiIds,
+  ")"), isnotempty(IpTiIds), 10), TiSniMatches = make_set_if(strcat(Sni, " (", SniTiIds, ")"), isnotempty(SniTiIds),
+  10) by Hostname, Endpoint
 
-  | join kind=inner Indicators on ObsKey
-
-  | summarize ThreatIntelIp = take_anyif(ObsKey, set_has_element(Clients, ObsKey)), Matches = make_set(strcat(ObsKey,
-  " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(Clients[0])), SniList =
-  strcat_array(Snis, ", ")
+  | extend PrimaryIp = iff(array_length(TiClients) > 0, tostring(TiClients[0]), tostring(Clients[0])),
+  SniList = strcat_array(Snis, ", "), ThreatIntelMatch = strcat_array(array_concat(TiIpMatches, TiSniMatches),
+  "; ")
 
   | project TimeGenerated = LastSeen, FirstSeen, Hostname, Endpoint, Resource, Requests, PrimaryIp, Clients,
   SniList, UserAgents, Statuses, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

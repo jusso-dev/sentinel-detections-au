@@ -8,7 +8,7 @@ description: Detects a storage account being accessed with an account key or a s
   indicator is added to ThreatIntelMatch; the rule fires either way. SasPolicyViolations counts requests
   where the SAS expiry exceeded the account's SAS policy.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -63,7 +63,8 @@ query: |
   KeyUse
   | where TimeGenerated >= ago(1h)
   | where StatusText =~ "Success" or StatusCode in ("200", "201", "202", "206")
-  | where not(ipv4_is_private(ClientIp))
+  // ipv4_is_private returns null for IPv6 addresses, so they count as public.
+  | where not(coalesce(ipv4_is_private(ClientIp), false))
   | join kind=leftanti Known on AccountName, ClientIp
   | summarize TimeGenerated = max(TimeGenerated), Requests = count(), BytesOut = sum(ResponseBodySize), Ops = make_set(OperationName, 10), UserAgents = make_set(UserAgentHeader, 5), SasPolicyViolations = countif(isnotempty(SasExpiryStatus)), StorageResourceId = take_any(_ResourceId) by AccountName, ClientIp, AuthenticationType
   | extend IpKey = tolower(ClientIp)

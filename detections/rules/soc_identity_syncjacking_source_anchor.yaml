@@ -117,15 +117,20 @@ query: |
   | project AnchorTime = TimeGenerated, TargetUser, TargetUserId, AnchorActor = Actor, Props
   | join kind=inner FollowOn on TargetUser
   | where FollowTime between (AnchorTime .. (AnchorTime + 2h))
-  | summarize TimeGenerated = max(FollowTime), FollowOperations = make_set(FollowOperation, 5), Actor = take_any(FollowActor), ActorIP = take_any(FollowIP), Props = take_any(Props)
+  | summarize TimeGenerated = max(FollowTime), FollowOperations = make_set(FollowOperation, 5), Actor = take_any(FollowActor), ActorIP = take_any(FollowIP), FollowIPs = make_set(FollowIP, 10), Props = take_any(Props)
       by TargetUser, TargetUserId, AnchorActor
-  | project TimeGenerated, Reason = strcat("Sync changed the source anchor, then ", strcat_array(FollowOperations, ", ")), Actor, ActorIP, TargetUser, TargetUserId, OperationName = "Update user", Evidence = substring(Props, 0, 600);
+  | project TimeGenerated, Reason = strcat("Sync changed the source anchor, then ", strcat_array(FollowOperations, ", ")), Actor, ActorIP, FollowIPs, TargetUser, TargetUserId, OperationName = "Update user", Evidence = substring(Props, 0, 600);
   union OutsideSync, Blocked, FeatureFlags, SyncThenTakeover
-  | summarize TimeGenerated = max(TimeGenerated), StartTime = min(TimeGenerated), Reasons = strcat_array(make_set(Reason, 5), "; "), Operations = strcat_array(make_set(OperationName, 5), ", "),
-      Evidence = take_any(Evidence), ActorIP = take_any(ActorIP), TargetUserId = take_any(TargetUserId)
-      by Actor, TargetUser
-  | extend IpKey = tolower(ActorIP)
+  // Check every follow-on address, not only the one shown in ActorIP.
+  | extend CheckIPs = iff(array_length(FollowIPs) > 0, FollowIPs, pack_array(ActorIP))
+  | mv-expand CheckIP = CheckIPs to typeof(string)
+  | extend IpKey = tolower(CheckIP)
   | lookup kind=leftouter Indicators on IpKey
+  | summarize TimeGenerated = max(TimeGenerated), StartTime = min(TimeGenerated), Reasons = strcat_array(make_set(Reason, 5), "; "), Operations = strcat_array(make_set(OperationName, 5), ", "),
+      Evidence = take_any(Evidence), ActorIP = take_any(ActorIP), TargetUserId = take_any(TargetUserId),
+      TIMatches = make_set_if(strcat(CheckIP, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10)
+      by Actor, TargetUser
+  | extend ThreatIntelMatch = strcat_array(TIMatches, ", ")
   | project TimeGenerated, StartTime, Actor, ActorIP, TargetUser, TargetUserId, Reasons, Operations, Evidence, ThreatIntelMatch
 false_positives:
   - Planned tenant migrations and directory consolidation that re-anchor accounts in bulk.

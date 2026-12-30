@@ -6,8 +6,9 @@ description: >-
   not signed in from in the previous 14 days. This is the pattern of a helpdesk social
   engineering attack, where the caller convinces the service desk to reset an account and then
   signs in from their own infrastructure. New starters with no sign-in history alert on their
-  first sign-in; suppress the rule for bulk onboarding if needed. The same reset can alert on more
-  than one hourly run while the four hour window is open.
+  first sign-in; suppress the rule for bulk onboarding if needed. Each new address alerts once
+  per reset, in the hourly run where its first sign-in after the reset arrives; another new
+  address later in the four hour window raises its own alert.
   If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
   added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
@@ -84,14 +85,20 @@ query: |
   | where TimeGenerated between (ago(14d) .. ago(5h))
   | where ResultType == "0"
   | summarize KnownIPs = make_set(IPAddress, 500) by TargetUser = tolower(UserPrincipalName);
-  SigninLogs
+  let NewIPSignIns = materialize(SigninLogs
   | where TimeGenerated > ago(5h)
   | where ResultType == "0"
-  | extend TargetUser = tolower(UserPrincipalName)
+  | extend TargetUser = tolower(UserPrincipalName), IngestedAt = ingestion_time()
   | join kind=inner Resets on TargetUser
   | where TimeGenerated between (ResetTime .. (ResetTime + 4h))
   | join kind=leftouter KnownIPs on TargetUser
-  | where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress))
+  | where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress)));
+  // Alert on a new address only in the run where its first sign-in after the reset arrived.
+  let FirstArrivals = NewIPSignIns
+  | summarize FirstIngested = min(IngestedAt) by TargetUser, ResetTime, IPAddress
+  | where FirstIngested > ago(1h);
+  NewIPSignIns
+  | join kind=leftsemi FirstArrivals on TargetUser, ResetTime, IPAddress
   | extend IpKey = tolower(IPAddress)
   | lookup kind=leftouter Indicators on IpKey
   | summarize FirstSignIn = min(TimeGenerated), IPs = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 10),

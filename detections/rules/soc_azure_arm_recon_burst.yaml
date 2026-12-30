@@ -39,7 +39,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -68,13 +70,16 @@ query: |
   | where OperationNameValue contains "/list" or OperationNameValue endswith "/read" or OperationNameValue has_any ("listKeys", "listSecrets", "listCredential", "listCredentials")
       or ActivityStatusValue in~ ("Failed", "Failure")
   | where isnotempty(Caller) and Caller !in~ (ApprovedCallers)
-  | summarize Ops = count(), DistinctOps = dcount(OperationNameValue), Failures = countif(ActivityStatusValue in~ ("Failed", "Failure")), Subscriptions = dcount(SubscriptionId), ResourceTypes = dcount(ResourceProviderValue), SampleOps = make_set(OperationNameValue, 20), IPs = make_set(CallerIpAddress, 5)
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize Ops = count(), DistinctOps = dcount(OperationNameValue), Failures = countif(ActivityStatusValue in~ ("Failed", "Failure")), Subscriptions = dcount(SubscriptionId), ResourceTypes = dcount(ResourceProviderValue), SampleOps = make_set(OperationNameValue, 20), IPs = make_set(CallerIpAddress, 5), TIMatches = make_set_if(strcat(CallerIpAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10)
       by Caller, Window = bin(TimeGenerated, 15m)
   | where DistinctOps >= 15 or Subscriptions >= 5 or (Failures >= 50 and ResourceTypes >= 5)
-  | extend PrimaryIP = tostring(IPs[0])
-  | extend IpKey = tolower(PrimaryIP)
-  | lookup kind=leftouter Indicators on IpKey
-  | project TimeGenerated = Window, Caller, PrimaryIP, Ops, DistinctOps, Failures, Subscriptions, ResourceTypes, SampleOps, IPs, ThreatIntelMatch
+  | extend PrimaryIP = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", ")
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated = Window, Caller, CallerUpn, CallerObjectId, PrimaryIP, Ops, DistinctOps, Failures, Subscriptions, ResourceTypes, SampleOps, IPs, ThreatIntelMatch
 false_positives:
   - Cloud security posture management, inventory, cost and backup tools that read the whole estate.
   - Administrators browsing many resource types in the Azure portal.

@@ -68,8 +68,9 @@ query: |
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
-  let Results = materialize(AZFWDnsQuery
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue)
+  | project ObsKey, TiIds = strcat_array(IndicatorIds, ",");
+  AZFWDnsQuery
   | where TimeGenerated > ago(1h)
   | where QueryName has_any (Watch)
   | extend Service = case(
@@ -79,18 +80,13 @@ query: |
       QueryName has_any ("dns.google", "cloudflare-dns", "opendns", "quad9"), "DnsOverHttps",
       QueryName has_any ("interact.sh", "oast.fun", "burpcollaborator", "canarytokens", "webhook.site", "pipedream"), "Callback",
       "FileShare")
-  | summarize Queries = count(), Names = make_set(tolower(trim_end(@"\.", QueryName)), 15), Firewall = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIp, Service
-  | serialize RowId = row_number());
-  let TiHits = Results
-  | extend Observables = array_concat(pack_array(SourceIp), Names)
-  | mv-expand ObsKey = Observables to typeof(string)
-  | extend ObsKey = tolower(ObsKey)
-  | join kind=inner Indicators on ObsKey
-  | summarize ThreatIntelDomain = take_anyif(ObsKey, isnull(parse_ipv4(ObsKey)) and isempty(parse_ipv6(ObsKey))), Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-  | project RowId, ThreatIntelDomain, ThreatIntelMatch = strcat_array(Matches, "; ");
-  Results
-  | lookup kind=leftouter TiHits on RowId
-  | extend PrimaryDomain = iff(isnotempty(ThreatIntelDomain), ThreatIntelDomain, tostring(Names[0]))
+  | extend DomainKey = tolower(trim_end(@"\.", QueryName))
+  | lookup kind=leftouter (Indicators | project DomainKey = ObsKey, DomainTi = TiIds) on DomainKey
+  | summarize Queries = count(), Names = make_set(DomainKey, 15), TiDomains = make_set_if(DomainKey, isnotempty(DomainTi), 10), TiDomainMatches = make_set_if(strcat(DomainKey, " (", DomainTi, ")"), isnotempty(DomainTi), 10), Firewall = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIp, Service
+  | extend IpKey = tolower(SourceIp)
+  | lookup kind=leftouter (Indicators | project IpKey = ObsKey, IpTi = TiIds) on IpKey
+  | extend TiMatches = iff(isnotempty(IpTi), array_concat(pack_array(strcat(SourceIp, " (", IpTi, ")")), TiDomainMatches), TiDomainMatches)
+  | extend PrimaryDomain = iff(array_length(TiDomains) > 0, tostring(TiDomains[0]), tostring(Names[0])), ThreatIntelMatch = strcat_array(TiMatches, "; ")
   | project TimeGenerated = LastSeen, FirstSeen, Firewall, SourceIp, Service, Queries, PrimaryDomain, Names, ThreatIntelMatch
 false_positives:
   - Approved remote support tools, developer tunnels and browsers using DNS over HTTPS; remove those

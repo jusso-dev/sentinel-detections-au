@@ -7,7 +7,7 @@ description: >-
   that should have "Do not require Kerberos preauthentication" cleared. Needs the Audit Kerberos
   Authentication Service subcategory on domain controllers.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -52,9 +52,10 @@ query: |
   | extend RoastedAccount = extract(@'Name="TargetUserName">([^<]*)<', 1, EventData), TicketStatus = extract(@'Name="Status">([^<]*)<', 1, EventData), Encryption = extract(@'Name="TicketEncryptionType">([^<]*)<', 1, EventData),
       SourceIP = replace_string(extract(@'Name="IpAddress">([^<]*)<', 1, EventData), "::ffff:", "")
   | where TicketStatus == "0x0" and RoastedAccount !endswith "$"
-  | summarize FirstSeen = min(TimeGenerated), Requests = count(), EncryptionTypes = make_set(Encryption, 5), DomainControllers = make_set(Computer, 10)
+  | summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Requests = count(), EncryptionTypes = make_set(Encryption, 5), DomainControllers = make_set(Computer, 10)
       by RoastedAccount, SourceIP
-  | where FirstSeen > ago(75m)
+  // Alert once: the pair's first request was ingested since the last hourly run.
+  | where FirstIngested > ago(1h)
   | extend Rc4Requested = tostring(EncryptionTypes) has "0x17"
 false_positives:
   - Legacy applications or appliances that use an account without pre-authentication from a new address.

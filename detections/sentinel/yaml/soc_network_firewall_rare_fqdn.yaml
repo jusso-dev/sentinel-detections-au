@@ -35,7 +35,9 @@ query: 'let SuspiciousTlds = dynamic(["zip", "mov", "top", "xyz", "tk", "ml", "g
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue)
+
+  | project ObsKey, TiIds = strcat_array(IndicatorIds, ",");
 
   let Known = AZFWApplicationRule
 
@@ -45,7 +47,7 @@ query: 'let SuspiciousTlds = dynamic(["zip", "mov", "top", "xyz", "tk", "ml", "g
 
   | distinct Fqdn = tolower(Fqdn);
 
-  let Results = materialize(AZFWApplicationRule
+  AZFWApplicationRule
 
   | where TimeGenerated > ago(1h)
 
@@ -57,9 +59,14 @@ query: 'let SuspiciousTlds = dynamic(["zip", "mov", "top", "xyz", "tk", "ml", "g
 
   | join kind=leftanti Known on Fqdn
 
+  | extend UrlKey = tolower(TargetUrl)
+
+  | lookup kind=leftouter (Indicators | project UrlKey = ObsKey, UrlTi = TiIds) on UrlKey
+
   | summarize Requests = count(), Hosts = dcount(SourceIp), SourceHosts = make_set(SourceIp, 5), Categories
   = make_set_if(WebCategory, isnotempty(WebCategory), 3), Urls = make_set_if(TargetUrl, isnotempty(TargetUrl),
-  5), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by Fqdn
+  5), TiUrlMatches = make_set_if(strcat(TargetUrl, " (", UrlTi, ")"), isnotempty(UrlTi), 10), Firewall
+  = take_any(_ResourceId), LastSeen = max(TimeGenerated) by Fqdn
 
   | where Hosts == 1
 
@@ -70,33 +77,18 @@ query: 'let SuspiciousTlds = dynamic(["zip", "mov", "top", "xyz", "tk", "ml", "g
 
   | extend SuspiciousTld = Tld in (SuspiciousTlds)
 
-  | serialize RowId = row_number());
+  | lookup kind=leftouter (Indicators | project Fqdn = ObsKey, FqdnTi = TiIds) on Fqdn
 
-  let TiHits = Results
+  | extend TiMatches = iff(isnotempty(FqdnTi), array_concat(pack_array(strcat(Fqdn, " (", FqdnTi, ")")),
+  TiUrlMatches), TiUrlMatches)
 
-  | extend Observables = array_concat(pack_array(Fqdn), Urls)
-
-  | mv-expand ObsKey = Observables to typeof(string)
-
-  | extend ObsKey = tolower(ObsKey)
-
-  | join kind=inner Indicators on ObsKey
-
-  | summarize Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-
-  | project RowId, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend SourceHostIp = tostring(SourceHosts[0])
+  | extend SourceHostIp = tostring(SourceHosts[0]), ThreatIntelMatch = strcat_array(TiMatches, "; ")
 
   | project TimeGenerated = LastSeen, Firewall, Fqdn, SourceHostIp, Requests, Categories, Urls, Tld, SuspiciousTld,
   LongLabel, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:

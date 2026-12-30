@@ -30,47 +30,36 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
 
-  let Results = materialize(AZFWNetworkRule
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
+
+  AZFWNetworkRule
 
   | where TimeGenerated > ago(1h)
 
-  | where ipv4_is_private(SourceIp) and not(ipv4_is_private(DestinationIp))
+  | where ipv4_is_private(SourceIp) and not(coalesce(ipv4_is_private(DestinationIp), false))
+
+  | extend IpKey = tolower(DestinationIp)
+
+  | lookup kind=leftouter Indicators on IpKey
 
   | summarize Attempts = count(), DistinctDestIps = dcount(DestinationIp), DistinctPorts = dcount(DestinationPort),
   Denied = countif(Action =~ "Deny"), SampleDestIps = make_set(DestinationIp, 25), SamplePorts = make_set(DestinationPort,
-  30), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp, Window = bin(TimeGenerated,
-  15m)
+  30), TiDests = make_set_if(DestinationIp, isnotempty(TiIds), 10), TiMatches = make_set_if(strcat(DestinationIp,
+  " (", TiIds, ")"), isnotempty(TiIds), 10), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated)
+  by SourceIp, Window = bin(TimeGenerated, 15m)
 
   | where DistinctPorts >= 100 or (DistinctDestIps >= 500 and Denied >= 100)
 
-  | serialize RowId = row_number());
-
-  let TiHits = Results
-
-  | mv-expand IpKey = SampleDestIps to typeof(string)
-
-  | extend IpKey = tolower(IpKey)
-
-  | join kind=inner Indicators on IpKey
-
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
-  ",")), 5) by RowId
-
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleDestIps[0]))
+  | extend PrimaryDestinationIp = iff(array_length(TiDests) > 0, tostring(TiDests[0]), tostring(SampleDestIps[0])),
+  ThreatIntelMatch = strcat_array(TiMatches, "; ")
 
   | project TimeGenerated = LastSeen, Window, Firewall, SourceIp, Attempts, DistinctDestIps, DistinctPorts,
   Denied, PrimaryDestinationIp, SampleDestIps, SamplePorts, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:

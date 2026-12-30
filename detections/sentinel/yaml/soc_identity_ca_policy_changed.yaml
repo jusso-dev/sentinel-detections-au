@@ -1,9 +1,17 @@
 id: b4e450a3-ec77-55a6-928a-3355f6890cb2
 name: Conditional Access Policy Changed or Deleted
-description: 'Detects a Conditional Access policy or named location being changed or deleted, which can
-  weaken sign-in controls for the whole tenant. If a threat intelligence feed writes to ThreatIntelIndicators,
-  a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
-  ISM-1405, ISM-1504, ISM-1650.'
+description: 'Detects a Conditional Access policy change that none of the specialised Conditional Access
+  rules report: an administrator who has changed Conditional Access from the same address in the past
+  14 days updating a policy without disabling or weakening it. Policy changes can still loosen sign-in
+  controls for the whole tenant in ways the specialised rules do not test for. Deleted, disabled and report-only
+  policies are reported by Conditional Access Policy Disabled, Deleted or Switched to Report-Only (soc_identity_ca_policy_disabled);
+  new exclusions, removed controls and narrowed scope by Conditional Access Policy Weakened by New Exclusions
+  or Removed Controls (soc_identity_ca_policy_weakened); changes by a new administrator or from a new
+  address by Conditional Access Changed by a New Administrator or From a New IP Address (soc_identity_ca_change_new_actor_or_ip);
+  and named location changes by Named Location or Trusted IP Range Added, Changed or Deleted (soc_identity_named_location_changed).
+  Enable those rules with this one, because this rule leaves their cases out. If a threat intelligence
+  feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires
+  either way. ISM controls: ISM-0580, ISM-1405, ISM-1504, ISM-1650.'
 severity: High
 status: Available
 kind: Scheduled
@@ -17,44 +25,49 @@ tactics:
 - Persistence
 relevantTechniques:
 - T1556.009
-query: 'let Indicators = ThreatIntelIndicators
-
-  | where TimeGenerated > ago(14d)
-
-  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
-
-  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-
-  | where IsActive == true and Revoked != true and IsDeleted != true
-
-  | where isnull(ValidUntil) or ValidUntil > now()
-
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
-
-  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
-
-  | project IpKey, ThreatIntelMatch;
-
-  AuditLogs
-
-  | where TimeGenerated > ago(1h)
-
-  | where OperationName in~ ("Update conditional access policy", "Delete conditional access policy", "Update
-  named location", "Delete named location")
-
-  | where Result =~ "success"
-
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName),
-  IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
-
-  | extend IpKey = tolower(IPAddress)
-
-  | lookup kind=leftouter Indicators on IpKey
-
-  | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources,
-  ThreatIntelMatch
-
-  '
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet CaOps = dynamic([\"Add conditional access policy\", \"\
+  Update conditional access policy\", \"Delete conditional access policy\",\n    \"Add named location\"\
+  , \"Update named location\", \"Delete named location\"]);\n// Deletes are reported by soc_identity_ca_policy_disabled\
+  \ and named location changes by\n// soc_identity_named_location_changed, so only policy updates are\
+  \ read here.\nlet Updates = materialize(AuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName\
+  \ =~ \"Update conditional access policy\"\n| where Result =~ \"success\"\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName),\
+  \ tostring(InitiatedBy.app.displayName))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress),\
+  \ tostring(InitiatedBy.app.ipAddress)));\n// Updates reported by soc_identity_ca_policy_disabled (disabled\
+  \ or report-only) and\n// soc_identity_ca_policy_weakened (new exclusions, removed controls or narrowed\
+  \ scope).\nlet CoveredElsewhere = Updates\n| mv-expand Target = TargetResources\n| mv-expand Prop =\
+  \ Target.modifiedProperties\n| where tostring(Prop.displayName) =~ \"ConditionalAccessPolicy\"\n| extend\
+  \ O = parse_json(tostring(Prop.oldValue)), N = parse_json(tostring(Prop.newValue))\n| extend Disabled\
+  \ = tostring(O.state) =~ \"enabled\" and tostring(N.state) in~ (\"disabled\", \"enabledForReportingButNotEnforced\"\
+  )\n| extend Weakened =\n    array_length(set_difference(todynamic(coalesce(N.conditions.users.excludeUsers,\
+  \ dynamic([]))), todynamic(coalesce(O.conditions.users.excludeUsers, dynamic([]))))) > 0\n    or array_length(set_difference(todynamic(coalesce(N.conditions.users.excludeGroups,\
+  \ dynamic([]))), todynamic(coalesce(O.conditions.users.excludeGroups, dynamic([]))))) > 0\n    or array_length(set_difference(todynamic(coalesce(N.conditions.users.excludeRoles,\
+  \ dynamic([]))), todynamic(coalesce(O.conditions.users.excludeRoles, dynamic([]))))) > 0\n    or array_length(set_difference(todynamic(coalesce(N.conditions.applications.excludeApplications,\
+  \ dynamic([]))), todynamic(coalesce(O.conditions.applications.excludeApplications, dynamic([]))))) >\
+  \ 0\n    or array_length(set_difference(todynamic(coalesce(N.conditions.locations.excludeLocations,\
+  \ dynamic([]))), todynamic(coalesce(O.conditions.locations.excludeLocations, dynamic([]))))) > 0\n \
+  \   or array_length(set_difference(todynamic(coalesce(O.grantControls.builtInControls, dynamic([]))),\
+  \ todynamic(coalesce(N.grantControls.builtInControls, dynamic([]))))) > 0\n    or array_length(set_difference(todynamic(coalesce(O.conditions.clientAppTypes,\
+  \ dynamic([]))), todynamic(coalesce(N.conditions.clientAppTypes, dynamic([]))))) > 0\n    or (isnotempty(tostring(O.grantControls.authenticationStrength.id))\
+  \ and isempty(tostring(N.grantControls.authenticationStrength.id)))\n    or (tostring(O.grantControls.operator)\
+  \ =~ \"AND\" and tostring(N.grantControls.operator) =~ \"OR\")\n    or (tostring(O.conditions.users.includeUsers)\
+  \ has \"All\" and tostring(N.conditions.users.includeUsers) !has \"All\")\n    or (tostring(O.conditions.applications.includeApplications)\
+  \ has \"All\" and tostring(N.conditions.applications.includeApplications) !has \"All\")\n| where Disabled\
+  \ or Weakened\n| distinct CorrelationId;\n// Changes by a new administrator or from a new address are\
+  \ reported by soc_identity_ca_change_new_actor_or_ip.\nlet Baseline = AuditLogs\n| where TimeGenerated\
+  \ between (ago(14d) .. ago(1h))\n| where OperationName in~ (CaOps)\n| extend Actor = coalesce(tostring(InitiatedBy.user.userPrincipalName),\
+  \ tostring(InitiatedBy.app.displayName))\n| extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress),\
+  \ tostring(InitiatedBy.app.ipAddress))\n| summarize KnownIPs = make_set(ActorIP, 200) by Actor;\nUpdates\n\
+  | join kind=leftanti CoveredElsewhere on CorrelationId\n| join kind=leftouter Baseline on Actor\n| where\
+  \ isnotnull(KnownIPs) and set_has_element(KnownIPs, ActorIP)\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName),\
+  \ InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress),\
+  \ Target = tostring(TargetResources[0].displayName)\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter\
+  \ Indicators on IpKey\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress,\
+  \ Target, TargetResources, ThreatIntelMatch\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory

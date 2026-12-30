@@ -23,10 +23,11 @@ relevantTechniques:
 - T1606.002
 query: "SecurityEvent\n| where TimeGenerated > ago(14d)\n| where EventID == 4662 and ObjectServer =~ \"\
   DS\"\n| where Properties has \"8d3bca50-1d7e-11d0-a081-00aa006c33ed\"  // thumbnailPhoto, where AD FS\
-  \ keeps the DKM key\n| summarize FirstSeen = min(TimeGenerated), Reads = count(), Objects = make_set(ObjectName,\
-  \ 10), DomainControllers = make_set(Computer, 10)\n    by SubjectUserName, SubjectDomainName\n| where\
-  \ FirstSeen > ago(75m)\n| extend FirstObject = tostring(Objects[0])\n"
-version: 1.0.0
+  \ keeps the DKM key\n| summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()),\
+  \ Reads = count(), Objects = make_set(ObjectName, 10), DomainControllers = make_set(Computer, 10)\n\
+  \    by SubjectUserName, SubjectDomainName\n// Alert once: the account's first read was ingested since\
+  \ the last hourly run.\n| where FirstIngested > ago(1h)\n| extend FirstObject = tostring(Objects[0])\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

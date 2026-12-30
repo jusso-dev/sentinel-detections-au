@@ -9,7 +9,7 @@ description: Detects inbound flows from the internet that a network security gro
   feed writes to ThreatIntelIndicators, matching source addresses are added to ThreatIntelMatch; the rule
   fires either way. Adjust MgmtPorts to suit your environment.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -63,7 +63,7 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
   | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
   NTANetAnalytics
@@ -72,19 +72,20 @@ query: |
   | where FlowDirection == "I" and FlowStatus == "A"
   | where DestPort in (MgmtPorts)
   | extend PubList = split(SrcPublicIps, " ")
-  | mv-expand PubEntry = PubList to typeof(string)
+  // Record-level flow and byte counts are summed once per record (PubIdx 0), not once per public address.
+  | mv-expand with_itemindex = PubIdx PubEntry = PubList to typeof(string)
   | extend RawPubIp = tostring(split(PubEntry, "|")[0])
   | extend SourcePublicIp = iff(isnotempty(RawPubIp), RawPubIp, SrcIp)
   | extend IpKey = tolower(SourcePublicIp)
   | lookup kind=leftouter Indicators on IpKey
   | summarize
       TimeGenerated = max(TimeGenerated),
-      AllowedFlows = sum(AllowedInFlows),
+      AllowedFlows = sumif(AllowedInFlows, PubIdx == 0),
       DistinctSources = dcountif(SourcePublicIp, isnotempty(SourcePublicIp)),
       SampleSources = make_set_if(SourcePublicIp, isnotempty(SourcePublicIp), 25),
       Countries = make_set_if(Country, isnotempty(Country), 15),
       NsgRules = make_set(AclRule, 5),
-      BytesIn = sum(BytesSrcToDest),
+      BytesIn = sumif(BytesSrcToDest, PubIdx == 0),
       TiSources = make_set_if(SourcePublicIp, isnotempty(TiIds), 5),
       TiHits = make_set_if(strcat(SourcePublicIp, " (", TiIds, ")"), isnotempty(TiIds), 5)
       by DestIp, DestVm, DestNic, DestSubnet, DestPort, AclGroup

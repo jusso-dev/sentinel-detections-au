@@ -113,12 +113,13 @@ query: |
   | extend Id = tolower(coalesce(ServicePrincipalId, AppId))
   | join kind=inner OpenRisk on Id
   | where TimeGenerated > RiskRaised + GracePeriod
-  | summarize LastSignIn = max(TimeGenerated), SignIns = count(), IPs = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), RiskLevel = take_any(RiskLevel), RiskState = take_any(RiskState), RiskRaised = take_any(RiskRaised), RiskEventTypes = take_any(RiskEventTypes) by Id
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize LastSignIn = max(TimeGenerated), TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), SignIns = count(), IPs = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), RiskLevel = take_any(RiskLevel), RiskState = take_any(RiskState), RiskRaised = take_any(RiskRaised), RiskEventTypes = take_any(RiskEventTypes) by Id
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "riskongoing"
   | extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), ResourceList = strcat_array(Resources, ", "), CredentialKeyIdList = strcat_array(CredentialKeyIds, ", "), RiskEventTypeList = strcat_array(RiskEventTypes, ", ")
-  | extend IpKey = tolower(IPAddress)
-  | lookup kind=leftouter Indicators on IpKey
+  | extend ThreatIntelMatch = strcat_array(TIMatches, ", ")
   | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, RiskLevel, RiskState, RiskRaised, RiskEventTypeList, SignIns, IPList, ResourceList, CredentialKeyIdList, Tier, ThreatIntelMatch
 false_positives:
   - A risk that analysts have contained in another way but not yet marked as remediated or dismissed in Entra ID Protection.

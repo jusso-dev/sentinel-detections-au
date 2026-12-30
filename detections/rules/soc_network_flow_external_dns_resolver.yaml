@@ -8,7 +8,7 @@ description: Detects an Azure host sending DNS (UDP or TCP 53) or DNS over TLS (
   writes to ThreatIntelIndicators, resolver addresses that match an indicator are added to
   ThreatIntelMatch; the rule fires either way. Exclude hosts that are approved DNS forwarders.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -60,7 +60,7 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
   | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
   NTANetAnalytics
@@ -69,7 +69,8 @@ query: |
   | where DestPort in (53, 853)
   // Each public address entry is IP|FlowsStarted|FlowsEnded|PacketsOut|PacketsIn|BytesOut|BytesIn.
   | extend PubList = split(DestPublicIps, " ")
-  | mv-expand PubEntry = PubList to typeof(string)
+  // Record-level flow and byte counts are summed once per record (PubIdx 0), not once per public address.
+  | mv-expand with_itemindex = PubIdx PubEntry = PubList to typeof(string)
   | extend P = split(PubEntry, "|")
   | extend RawPubIp = tostring(P[0]), PubOutBytes = tolong(P[5])
   | extend Resolver = iff(isnotempty(RawPubIp), RawPubIp, DestIp),
@@ -78,8 +79,8 @@ query: |
   | lookup kind=leftouter Indicators on IpKey
   | summarize
       TimeGenerated = max(TimeGenerated),
-      Flows = sum(AllowedOutFlows + DeniedOutFlows),
-      Allowed = sum(AllowedOutFlows),
+      Flows = sumif(AllowedOutFlows + DeniedOutFlows, PubIdx == 0),
+      Allowed = sumif(AllowedOutFlows, PubIdx == 0),
       BytesOut = sum(OutBytes),
       Resolvers = make_set_if(Resolver, isnotempty(Resolver), 10),
       TiResolvers = make_set_if(Resolver, isnotempty(TiIds), 5),

@@ -20,7 +20,8 @@ tactics:
 relevantTechniques:
 - T1484
 - T1098
-query: "IntuneAuditLogs\n| where TimeGenerated > ago(75m)\n| extend Finding = case(\n    OperationName\
+query: "IntuneAuditLogs\n| where TimeGenerated > ago(75m)\n// Alert once: only events ingested since the\
+  \ last hourly run.\n| where ingestion_time() > ago(1h)\n| extend Finding = case(\n    OperationName\
   \ contains \"OperationApproval\", \"Multi Admin Approval policy or request changed\",\n    OperationName\
   \ matches regex @\"(?i)Role(Assignment|Definition)\", \"Intune admin role changed\",\n    OperationName\
   \ has \"delete\" and OperationName matches regex @\"(?i)(DeviceCompliancePolicy|DeviceConfiguration|DeviceManagementConfigurationPolicy|DeviceManagementIntent)\"\
@@ -29,7 +30,7 @@ query: "IntuneAuditLogs\n| where TimeGenerated > ago(75m)\n| extend Finding = ca
   \ Target = tostring(Details.TargetDisplayNames)\n| summarize StartTime = min(TimeGenerated), EndTime\
   \ = max(TimeGenerated), Changes = count(), Operations = make_set(OperationName, 10), Targets = make_set(Target,\
   \ 20)\n    by Actor, Finding\n"
-version: 1.0.0
+version: 1.0.1
 entityMappings:
 - entityType: Account
   fieldMappings:

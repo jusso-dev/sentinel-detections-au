@@ -35,11 +35,15 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ has_any (RemoteTools) or ProcessVersionInfoCompanyName has_any (RemoteTools)\n    or FileName has_any\
   \ (\"anydesk\", \"rustdesk\", \"meshagent\", \"screenconnect\", \"ateraagent\", \"client32\", \"level-windows\"\
   , \"dwagent\", \"hoptodesk\", \"ultraviewer\", \"tacticalrmm\")\n| extend Product = coalesce(ProcessVersionInfoProductName,\
-  \ ProcessVersionInfoCompanyName, FileName)\n| summarize FirstSeen = min(TimeGenerated), Devices = dcount(DeviceId),\
+  \ ProcessVersionInfoCompanyName, FileName)\n// Every build seen is checked against threat intelligence,\
+  \ not only the first.\n| extend HashKey = tolower(SHA256)\n| lookup kind=leftouter Indicators on HashKey\n\
+  | summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Devices = dcount(DeviceId),\
   \ arg_min(TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, FolderPath, ProcessCommandLine,\
-  \ InitiatingProcessFileName, SHA256)\n    by Product\n| where FirstSeen > ago(75m)\n| project-away TimeGenerated\n\
-  | extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| extend HashKey = tolower(SHA256)\n\
-  | lookup kind=leftouter Indicators on HashKey\n| project-away HashKey\n"
+  \ InitiatingProcessFileName, SHA256),\n    ThreatIntelMatches = make_set_if(strcat(HashKey, \" (\",\
+  \ ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 10)\n    by Product\n// Alert once: the product's\
+  \ first run was ingested since the last hourly run.\n| where FirstIngested > ago(1h)\n| project-away\
+  \ TimeGenerated, FirstIngested\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\"),\
+  \ ThreatIntelMatch = strcat_array(ThreatIntelMatches, \", \")\n| project-away ThreatIntelMatches\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection

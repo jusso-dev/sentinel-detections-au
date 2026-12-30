@@ -23,10 +23,12 @@ query: "SecurityEvent\n| where TimeGenerated > ago(14d)\n| where EventID == 4768
   \ 1, EventData), TicketStatus = extract(@'Name=\"Status\">([^<]*)<', 1, EventData), Encryption = extract(@'Name=\"\
   TicketEncryptionType\">([^<]*)<', 1, EventData),\n    SourceIP = replace_string(extract(@'Name=\"IpAddress\"\
   >([^<]*)<', 1, EventData), \"::ffff:\", \"\")\n| where TicketStatus == \"0x0\" and RoastedAccount !endswith\
-  \ \"$\"\n| summarize FirstSeen = min(TimeGenerated), Requests = count(), EncryptionTypes = make_set(Encryption,\
-  \ 5), DomainControllers = make_set(Computer, 10)\n    by RoastedAccount, SourceIP\n| where FirstSeen\
-  \ > ago(75m)\n| extend Rc4Requested = tostring(EncryptionTypes) has \"0x17\"\n"
-version: 1.0.0
+  \ \"$\"\n| summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Requests\
+  \ = count(), EncryptionTypes = make_set(Encryption, 5), DomainControllers = make_set(Computer, 10)\n\
+  \    by RoastedAccount, SourceIP\n// Alert once: the pair's first request was ingested since the last\
+  \ hourly run.\n| where FirstIngested > ago(1h)\n| extend Rc4Requested = tostring(EncryptionTypes) has\
+  \ \"0x17\"\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

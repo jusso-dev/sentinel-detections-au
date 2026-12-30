@@ -67,11 +67,12 @@ query: |
       "Remove service principal", "Delete application", "Delete conditional access policy")
   | where Result =~ "success"
   | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = strcat(tostring(TargetResources[0].userPrincipalName), tostring(TargetResources[0].displayName))
-  | summarize Targets = dcount(Target), TargetList = make_set(Target, 50), Operations = make_set(OperationName, 10), InitiatingUserId = take_any(InitiatingUserId), IPAddress = take_any(IPAddress), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp
-  | where Targets >= 10
-  | extend OperationList = strcat_array(Operations, ", "), TargetSample = substring(strcat_array(TargetList, ", "), 0, 1000)
   | extend IpKey = tolower(IPAddress)
   | lookup kind=leftouter Indicators on IpKey
+  | summarize Targets = dcount(Target), TargetList = make_set(Target, 50), Operations = make_set(OperationName, 10), InitiatingUserId = take_any(InitiatingUserId), IPAddress = take_any(IPAddress),
+      TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp
+  | where Targets >= 10
+  | extend OperationList = strcat_array(Operations, ", "), TargetSample = substring(strcat_array(TargetList, ", "), 0, 1000), ThreatIntelMatch = strcat_array(TIMatches, ", ")
   | project TimeGenerated = LastSeen, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Targets, OperationList, TargetSample, TargetList, ThreatIntelMatch
 false_positives:
   - Offboarding scripts and directory synchronisation changes.

@@ -10,7 +10,7 @@ description: >-
   methods and inbox rules. ThreatIntelMatch lists threat intelligence indicators that match the
   sign-in address, when a feed writes to ThreatIntelIndicators.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -82,16 +82,18 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ResultType == "0"
   | extend User = tolower(UserPrincipalName)
-  | where User in (Users) and isnotempty(tostring(AutonomousSystemNumber));
+  | where User in (Users) and isnotempty(tostring(AutonomousSystemNumber))
+  | extend SigninIngested = ingestion_time();
   let KnownNetworks = Signins
   | where TimeGenerated < ago(4h)
   | distinct User, AutonomousSystemNumber;
   Signins
   | where TimeGenerated > ago(4h)
   | join kind=leftanti KnownNetworks on User, AutonomousSystemNumber
-  | project SigninTime = TimeGenerated, User, IPAddress, AutonomousSystemNumber, Country = Location, AppDisplayName, RiskLevelDuringSignIn, UserAgent
+  | project SigninTime = TimeGenerated, SigninIngested, User, IPAddress, AutonomousSystemNumber, Country = Location, AppDisplayName, RiskLevelDuringSignIn, UserAgent
   | join kind=inner Clicks on User
-  | where SigninTime between (ClickTime .. (ClickTime + 2h)) and SigninTime > ago(75m)
+  // Alert once: only sign-ins ingested since the last hourly run.
+  | where SigninTime between (ClickTime .. (ClickTime + 2h)) and SigninIngested > ago(1h)
   | summarize ClickTime = min(ClickTime), SigninTime = min(SigninTime), Url = take_any(Url), Apps = make_set(AppDisplayName, 10), UserAgents = make_set(UserAgent, 5), Risk = take_any(RiskLevelDuringSignIn)
       by User, IPAddress, NetworkAsn = tostring(AutonomousSystemNumber), Country
   | extend IpKey = tolower(IPAddress)

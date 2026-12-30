@@ -34,18 +34,25 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ RequestUri has_any (MailUris)\n| distinct AppId = tolower(AppId);\nunion isfuzzy=true\n    (OfficeActivity\n\
   \    | where TimeGenerated > ago(1h)\n    | where Operation == \"MailItemsAccessed\" and isnotempty(ClientAppId)\n\
   \    | extend AppId = tolower(ClientAppId), Source = \"OfficeActivity\"\n    | where AppId !in (KnownMailApps)\n\
-  \    | summarize Events = count(), Mailboxes = dcount(MailboxOwnerUPN), SampleMailboxes = make_set(MailboxOwnerUPN,\
-  \ 10), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated)\n        by AppId, Source),\n    (MicrosoftGraphActivityLogs\n\
-  \    | where TimeGenerated > ago(1h)\n    | where isempty(UserId) and isnotempty(ServicePrincipalId)\n\
-  \    | where RequestUri has_any (MailUris)\n    | extend AppId = tolower(AppId), Source = \"Graph\"\
-  , Mailbox = extract(@\"(?i)/users/([^/]+)/\", 1, RequestUri)\n    | where AppId !in (KnownGraphApps)\n\
-  \    | summarize Events = count(), Mailboxes = dcount(Mailbox), SampleMailboxes = make_set(Mailbox,\
-  \ 10), IPs = make_set(IPAddress, 5), LastSeen = max(TimeGenerated)\n        by AppId, Source)\n| extend\
-  \ PrimaryIP = tostring(IPs[0]), PrimaryMailbox = tostring(SampleMailboxes[0])\n| extend IpKey = tolower(case(PrimaryIP\
+  \    // Every source address is checked against threat intelligence, not only the first.\n    | extend\
+  \ IpKey = tolower(case(ClientIP startswith \"[\", extract(@\"^\\[([^\\]]+)\\]\", 1, ClientIP), countof(ClientIP,\
+  \ \":\") == 1, tostring(split(ClientIP, \":\")[0]), ClientIP))\n    | lookup kind=leftouter Indicators\
+  \ on IpKey\n    | summarize Events = count(), Mailboxes = dcount(MailboxOwnerUPN), SampleMailboxes =\
+  \ make_set(MailboxOwnerUPN, 10), IPs = make_set(ClientIP, 5), LastSeen = max(TimeGenerated),\n     \
+  \   ThreatIntelMatches = make_set_if(strcat(IpKey, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch),\
+  \ 10)\n        by AppId, Source),\n    (MicrosoftGraphActivityLogs\n    | where TimeGenerated > ago(1h)\n\
+  \    | where isempty(UserId) and isnotempty(ServicePrincipalId)\n    | where RequestUri has_any (MailUris)\n\
+  \    | extend AppId = tolower(AppId), Source = \"Graph\", Mailbox = extract(@\"(?i)/users/([^/]+)/\"\
+  , 1, RequestUri)\n    | where AppId !in (KnownGraphApps)\n    | extend IpKey = tolower(case(IPAddress\
+  \ startswith \"[\", extract(@\"^\\[([^\\]]+)\\]\", 1, IPAddress), countof(IPAddress, \":\") == 1, tostring(split(IPAddress,\
+  \ \":\")[0]), IPAddress))\n    | lookup kind=leftouter Indicators on IpKey\n    | summarize Events =\
+  \ count(), Mailboxes = dcount(Mailbox), SampleMailboxes = make_set(Mailbox, 10), IPs = make_set(IPAddress,\
+  \ 5), LastSeen = max(TimeGenerated),\n        ThreatIntelMatches = make_set_if(strcat(IpKey, \" (\"\
+  , ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 10)\n        by AppId, Source)\n| extend PrimaryIP\
+  \ = tostring(IPs[0]), PrimaryMailbox = tostring(SampleMailboxes[0])\n| extend PrimaryIP = tolower(case(PrimaryIP\
   \ startswith \"[\", extract(@\"^\\[([^\\]]+)\\]\", 1, PrimaryIP), countof(PrimaryIP, \":\") == 1, tostring(split(PrimaryIP,\
-  \ \":\")[0]), PrimaryIP))\n| lookup kind=leftouter Indicators on IpKey\n| extend PrimaryIP = IpKey\n\
-  | project TimeGenerated = LastSeen, AppId, Source, Events, Mailboxes, SampleMailboxes, PrimaryIP, PrimaryMailbox,\
-  \ IPs, ThreatIntelMatch\n"
+  \ \":\")[0]), PrimaryIP)), ThreatIntelMatch = strcat_array(ThreatIntelMatches, \", \")\n| project TimeGenerated\
+  \ = LastSeen, AppId, Source, Events, Mailboxes, SampleMailboxes, PrimaryIP, PrimaryMailbox, IPs, ThreatIntelMatch\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: Office365

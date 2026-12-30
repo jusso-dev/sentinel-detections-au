@@ -2,22 +2,34 @@ rule: detections/rules/soc_identity_ca_policy_changed.yaml
 table: AuditLogs
 now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Policy deleted (address matches threat intelligence)
+  - name: Known administrator changes a policy from a known address (address matches threat intelligence)
     tables:
       AuditLogs:
-        - TimeGenerated: '2026-12-01T03:00:00Z'
-          OperationName: Delete conditional access policy
+        - TimeGenerated: '2026-11-26T03:00:00Z'
+          OperationName: Update conditional access policy
           Result: success
-          ResultReason: ''
+          CorrelationId: 22222222-0000-0000-0000-000000000001
           InitiatedBy:
             user:
               userPrincipalName: admin@example.com.au
               ipAddress: 203.0.113.20
           TargetResources:
-            - displayName: Contoso Policy
-              userPrincipalName: Contoso Policy
-              type: Other
+            - displayName: Block legacy authentication
               modifiedProperties: []
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 33333333-0000-0000-0000-000000000001
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Require MFA for all users
+              modifiedProperties:
+                - displayName: ConditionalAccessPolicy
+                  oldValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"OR","builtInControls":["mfa"]}}'
+                  newValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"AND","builtInControls":["mfa","compliantDevice"]}}'
       ThreatIntelIndicators:
         - TimeGenerated: '2026-11-30T03:30:00Z'
           Id: indicator--1
@@ -28,6 +40,157 @@ positive_cases:
           IsDeleted: false
           ValidUntil: '2027-06-30T00:00:00Z'
 negative_cases:
+  - name: Policy deleted (reported by soc_identity_ca_policy_disabled)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-11-26T03:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 22222222-0000-0000-0000-000000000001
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Block legacy authentication
+              modifiedProperties: []
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          OperationName: Delete conditional access policy
+          Result: success
+          CorrelationId: 33333333-0000-0000-0000-000000000002
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Contoso Policy
+              modifiedProperties: []
+  - name: Policy disabled (reported by soc_identity_ca_policy_disabled)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-11-26T03:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 22222222-0000-0000-0000-000000000001
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Block legacy authentication
+              modifiedProperties: []
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 33333333-0000-0000-0000-000000000003
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Require MFA for all users
+              modifiedProperties:
+                - displayName: ConditionalAccessPolicy
+                  oldValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"OR","builtInControls":["mfa"]}}'
+                  newValue: '{"displayName":"Require MFA for all users","state":"disabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"OR","builtInControls":["mfa"]}}'
+  - name: User excluded from a policy (reported by soc_identity_ca_policy_weakened)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-11-26T03:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 22222222-0000-0000-0000-000000000001
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Block legacy authentication
+              modifiedProperties: []
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 33333333-0000-0000-0000-000000000004
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Require MFA for all users
+              modifiedProperties:
+                - displayName: ConditionalAccessPolicy
+                  oldValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"OR","builtInControls":["mfa"]}}'
+                  newValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":["00000000-0000-0000-0000-000000000999"]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"OR","builtInControls":["mfa"]}}'
+  - name: Change from a new address (reported by soc_identity_ca_change_new_actor_or_ip)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-11-26T03:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 22222222-0000-0000-0000-000000000001
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Block legacy authentication
+              modifiedProperties: []
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 33333333-0000-0000-0000-000000000005
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 198.51.100.99
+          TargetResources:
+            - displayName: Require MFA for all users
+              modifiedProperties:
+                - displayName: ConditionalAccessPolicy
+                  oldValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"OR","builtInControls":["mfa"]}}'
+                  newValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"AND","builtInControls":["mfa","compliantDevice"]}}'
+  - name: Change by an administrator with no Conditional Access history (reported by soc_identity_ca_change_new_actor_or_ip)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 33333333-0000-0000-0000-000000000006
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Require MFA for all users
+              modifiedProperties:
+                - displayName: ConditionalAccessPolicy
+                  oldValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"OR","builtInControls":["mfa"]}}'
+                  newValue: '{"displayName":"Require MFA for all users","state":"enabled","conditions":{"users":{"includeUsers":["All"],"excludeUsers":[]},"applications":{"includeApplications":["All"]},"clientAppTypes":["all"]},"grantControls":{"operator":"AND","builtInControls":["mfa","compliantDevice"]}}'
+  - name: Named location updated (reported by soc_identity_named_location_changed)
+    tables:
+      AuditLogs:
+        - TimeGenerated: '2026-11-26T03:00:00Z'
+          OperationName: Update conditional access policy
+          Result: success
+          CorrelationId: 22222222-0000-0000-0000-000000000001
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Block legacy authentication
+              modifiedProperties: []
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          OperationName: Update named location
+          Result: success
+          CorrelationId: 33333333-0000-0000-0000-000000000007
+          InitiatedBy:
+            user:
+              userPrincipalName: admin@example.com.au
+              ipAddress: 203.0.113.20
+          TargetResources:
+            - displayName: Head office
+              modifiedProperties: []
   - name: Policy created
     rows:
       - TimeGenerated: '2026-12-01T03:00:00Z'

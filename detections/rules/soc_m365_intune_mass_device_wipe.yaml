@@ -8,7 +8,7 @@ description: >-
   account cannot do this alone. Raise the threshold if your service desk routinely retires devices
   in bulk.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -46,9 +46,10 @@ query: |
   | where OperationName has "ManagedDevice" and OperationName has_any ("wipe", "retire", "delete", "cleanWindowsDevice")
   | extend Details = todynamic(Properties)
   | extend Actor = coalesce(tostring(Details.Actor.UPN), tostring(Details.Actor.ApplicationName), Identity), DeviceNames = tostring(Details.TargetDisplayNames), DeviceIds = tostring(Details.TargetObjectIds)
-  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Actions = dcount(CorrelationId), Devices = dcount(DeviceIds), Operations = make_set(OperationName, 5), DeviceNames = make_set(DeviceNames, 50)
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(ingestion_time()), Actions = dcount(CorrelationId), Devices = dcount(DeviceIds), Operations = make_set(OperationName, 5), DeviceNames = make_set(DeviceNames, 50)
       by Actor
-  | where max_of(Actions, Devices) >= Threshold
+  // Alert once: the burst must include actions ingested since the last 15-minute run.
+  | where max_of(Actions, Devices) >= Threshold and LastIngested > ago(15m)
 false_positives:
   - Planned bulk retirement of devices during a hardware refresh or a leaver process. Check the
     change record before you treat the alert as malicious.

@@ -25,13 +25,15 @@ query: "let ApprovedSources = dynamic([]);  // vulnerability scanner addresses\n
   Status\">([^<]*)<', 1, EventData),\n    SourceIP = replace_string(extract(@'Name=\"IpAddress\">([^<]*)<',\
   \ 1, EventData), \"::ffff:\", \"\")\n| where TicketStatus == \"0x0\" and TicketService !endswith \"\
   $\" and TicketService !~ \"krbtgt\" and RequestedBy !contains \"$@\"\n| where SourceIP !in (ApprovedSources)\n\
-  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Services = dcount(TicketService),\n\
-  \    Rc4Services = dcountif(TicketService, Encryption in~ (\"0x17\", \"0x18\")), ServiceAccounts = make_set(TicketService,\
-  \ 50)\n    by RequestedBy, SourceIP, bin(TimeGenerated, 10m)\n| where Rc4Services >= 3 or Services >=\
-  \ 15\n| summarize StartTime = min(StartTime), EndTime = max(EndTime), Services = max(Services), Rc4Services\
-  \ = max(Rc4Services), ServiceAccounts = make_set(ServiceAccounts, 50)\n    by RequestedBy, SourceIP\n\
-  | extend AccountName = tostring(split(RequestedBy, \"@\")[0])\n"
-version: 1.0.0
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(ingestion_time()),\
+  \ Services = dcount(TicketService),\n    Rc4Services = dcountif(TicketService, Encryption in~ (\"0x17\"\
+  , \"0x18\")), ServiceAccounts = make_set(TicketService, 50)\n    by RequestedBy, SourceIP, bin(TimeGenerated,\
+  \ 10m)\n| where Rc4Services >= 3 or Services >= 15\n// Alert once: a burst must include tickets ingested\
+  \ since the last hourly run.\n| where LastIngested > ago(1h)\n| summarize StartTime = min(StartTime),\
+  \ EndTime = max(EndTime), Services = max(Services), Rc4Services = max(Rc4Services), ServiceAccounts\
+  \ = make_set(ServiceAccounts, 50)\n    by RequestedBy, SourceIP\n| extend AccountName = tostring(split(RequestedBy,\
+  \ \"@\")[0])\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

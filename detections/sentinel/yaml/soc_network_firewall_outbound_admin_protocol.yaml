@@ -40,9 +40,11 @@ query: 'let RiskyOutbound = dynamic([20, 21, 22, 23, 69, 135, 139, 389, 445, 636
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
 
-  let Results = materialize(AZFWNetworkRule
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
+
+  AZFWNetworkRule
 
   | where TimeGenerated > ago(1h)
 
@@ -50,40 +52,28 @@ query: 'let RiskyOutbound = dynamic([20, 21, 22, 23, 69, 135, 139, 389, 445, 636
 
   | where DestinationPort in (RiskyOutbound)
 
-  | where ipv4_is_private(SourceIp) and not(ipv4_is_private(DestinationIp))
+  | where ipv4_is_private(SourceIp) and not(coalesce(ipv4_is_private(DestinationIp), false))
 
   | where DestinationIp !in (ApprovedDestinations)
 
+  | extend IpKey = tolower(DestinationIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize Connections = count(), DestinationCount = dcount(DestinationIp), Destinations = make_set(DestinationIp,
   20), Ports = make_set(DestinationPort, 10), Rules = make_set(strcat(RuleCollection, "/", Rule), 5),
-  Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp, Protocol
+  TiDests = make_set_if(DestinationIp, isnotempty(TiIds), 10), TiMatches = make_set_if(strcat(DestinationIp,
+  " (", TiIds, ")"), isnotempty(TiIds), 10), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated)
+  by SourceIp, Protocol
 
-  | serialize RowId = row_number());
-
-  let TiHits = Results
-
-  | mv-expand IpKey = Destinations to typeof(string)
-
-  | extend IpKey = tolower(IpKey)
-
-  | join kind=inner Indicators on IpKey
-
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
-  ",")), 5) by RowId
-
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(Destinations[0]))
+  | extend PrimaryDestinationIp = iff(array_length(TiDests) > 0, tostring(TiDests[0]), tostring(Destinations[0])),
+  ThreatIntelMatch = strcat_array(TiMatches, "; ")
 
   | project TimeGenerated = LastSeen, Firewall, SourceIp, Protocol, Connections, DestinationCount, PrimaryDestinationIp,
   Destinations, Ports, Rules, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:

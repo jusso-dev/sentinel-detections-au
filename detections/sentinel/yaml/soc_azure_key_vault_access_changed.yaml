@@ -53,8 +53,11 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   ,\n    Req contains \"enableSoftDelete:false\" or Req contains \"enablePurgeProtection:false\", \"Soft\
   \ delete or purge protection turned off\",\n    Req contains \"accessPolicies:[\", \"Access policies\
   \ written in a vault update\",\n    \"\")\n| where isnotempty(Change)\n| extend IpKey = tolower(CallerIpAddress)\n\
-  | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Change, OperationNameValue, Caller,\
-  \ CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, AllPermissions, CorrelationId, ThreatIntelMatch\n"
+  | lookup kind=leftouter Indicators on IpKey\n// Caller is an object ID for service principals and managed\
+  \ identities, and a UPN for users.\n| extend CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\"\
+  , Caller, \"\")\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated,\
+  \ Change, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup,\
+  \ ResourceId, AllPermissions, CorrelationId, ThreatIntelMatch\n"
 version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
@@ -64,7 +67,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address

@@ -31,48 +31,43 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
 
-  let Results = materialize(AZFWFlowTrace
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
+
+  AZFWFlowTrace
 
   | where TimeGenerated > ago(1h)
+
+  | extend IpKey = tolower(DestinationIp)
+
+  | lookup kind=leftouter Indicators on IpKey
 
   | summarize Records = count(), Invalid = countif(Flag has "INVALID"), SynOnly = countif(Flag =~ "SYN"),
   Rst = countif(Flag has "RST"), DistinctDest = dcount(strcat(DestinationIp, ":", tostring(DestinationPort))),
   SampleDest = make_set(strcat(DestinationIp, ":", tostring(DestinationPort)), 15), SampleDestIps = make_set(DestinationIp,
-  20), Reasons = make_set(ActionReason, 5), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated)
-  by SourceIp
+  20), TiDests = make_set_if(DestinationIp, isnotempty(TiIds), 10), TiDestMatches = make_set_if(strcat(DestinationIp,
+  " (", TiIds, ")"), isnotempty(TiIds), 10), Reasons = make_set(ActionReason, 5), Firewall = take_any(_ResourceId),
+  LastSeen = max(TimeGenerated) by SourceIp
 
   | where Invalid >= 100 or (SynOnly >= 200 and DistinctDest >= 50)
 
-  | serialize RowId = row_number());
+  // The source is the group key, so it is matched once per result.
 
-  let TiHits = Results
+  | extend IpKey = tolower(SourceIp)
 
-  | extend Observables = array_concat(pack_array(SourceIp), SampleDestIps)
+  | lookup kind=leftouter Indicators on IpKey
 
-  | mv-expand IpKey = Observables to typeof(string)
+  | extend SourceMatch = iff(isnotempty(TiIds), pack_array(strcat(SourceIp, " (", TiIds, ")")), dynamic([]))
 
-  | extend IpKey = tolower(IpKey)
-
-  | join kind=inner Indicators on IpKey
-
-  | summarize ThreatIntelDestIp = take_anyif(IpKey, IpKey != tolower(SourceIp)), Matches = make_set(strcat(IpKey,
-  " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-
-  | project RowId, ThreatIntelDestIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelDestIp), ThreatIntelDestIp, tostring(SampleDestIps[0]))
+  | extend PrimaryDestinationIp = iff(array_length(TiDests) > 0, tostring(TiDests[0]), tostring(SampleDestIps[0])),
+  ThreatIntelMatch = strcat_array(array_concat(SourceMatch, TiDestMatches), "; ")
 
   | project TimeGenerated = LastSeen, Firewall, SourceIp, Records, Invalid, SynOnly, Rst, DistinctDest,
   PrimaryDestinationIp, SampleDest, Reasons, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:

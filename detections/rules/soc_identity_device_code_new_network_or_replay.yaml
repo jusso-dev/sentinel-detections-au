@@ -109,12 +109,15 @@ query: |
   let Replay = union isfuzzy=true
       (SigninLogs | where TimeGenerated > ago(90m) | where SessionId in (Sessions) | project TimeGenerated, SessionId, IPAddress, Asn = tostring(AutonomousSystemNumber), ResultType),
       (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(90m) | where SessionId in (Sessions) | project TimeGenerated, SessionId, IPAddress, Asn = tostring(AutonomousSystemNumber), ResultType)
-  | where ResultType == "0" and isnotempty(Asn);
+  | where ResultType == "0" and isnotempty(Asn)
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter (Indicators | project IpKey, ReplayThreatIntel = ThreatIntelMatch) on IpKey;
   DeviceCode
   | join kind=leftouter (Replay) on SessionId
   | extend Replayed = isnotempty(Asn) and Asn != CodeAsn and Asn !in (TrustedAsns) and TimeGenerated between (CodeTime .. (CodeTime + 30m))
       and not(Asn in (MicrosoftCloudAsns) and AppDisplayName in~ (DeveloperTools))
-  | summarize ReplayAsns = make_set_if(Asn, Replayed, 10), ReplayIPs = make_set_if(IPAddress, Replayed, 10)
+  | summarize ReplayAsns = make_set_if(Asn, Replayed, 10), ReplayIPs = make_set_if(IPAddress, Replayed, 10),
+      ReplayThreatIntelHits = make_set_if(strcat(IPAddress, " (", ReplayThreatIntel, ")"), Replayed and isnotempty(ReplayThreatIntel), 10)
       by CodeTime, User, UserId, SessionId, CodeIP, CodeAsn, CodeCountry, AppDisplayName, ResourceDisplayName, UserAgent, RiskLevelDuringSignIn
   | lookup kind=leftouter KnownAsns on User
   | extend NewNetwork = CodeAsn !in (TrustedAsns) and not(set_has_element(coalesce(KnownAsns, dynamic([])), CodeAsn))
@@ -125,11 +128,9 @@ query: |
   | extend ReplayIP = tostring(ReplayIPs[0]), ReplayNetworks = strcat_array(ReplayAsns, ", ")
   | extend IpKey = tolower(CodeIP)
   | lookup kind=leftouter Indicators on IpKey
-  | extend CodeThreatIntel = ThreatIntelMatch, IpKey = tolower(ReplayIP)
-  | lookup kind=leftouter (Indicators | project IpKey, ReplayThreatIntel = ThreatIntelMatch) on IpKey
   | extend ThreatIntelMatch = strcat_array(array_concat(
-      iff(isnotempty(CodeThreatIntel), pack_array(strcat(CodeIP, " (", CodeThreatIntel, ")")), dynamic([])),
-      iff(isnotempty(ReplayThreatIntel), pack_array(strcat(ReplayIP, " (", ReplayThreatIntel, ")")), dynamic([]))), ", ")
+      iff(isnotempty(ThreatIntelMatch), pack_array(strcat(CodeIP, " (", ThreatIntelMatch, ")")), dynamic([])),
+      ReplayThreatIntelHits), ", ")
   | project TimeGenerated = CodeTime, User, UserId, Reason, CodeIP, CodeAsn, CodeCountry, ReplayIP, ReplayNetworks, AppDisplayName, ResourceDisplayName, UserAgent, RiskLevelDuringSignIn, SessionId, ThreatIntelMatch
 false_positives:
   - Shared meeting room, kiosk and IoT accounts that sign in with device code from changing networks.

@@ -54,15 +54,17 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ join kind=leftouter PreviousRisk on Id\n    | where Rank >= 2 and (isnull(PreviousRank) or Rank >\
   \ PreviousRank)\n    | project TimeGenerated, ServicePrincipalId = Id, AppId, AppName = DisplayName,\
   \ IPAddress = \"\", RiskLevel, RiskState, Signal = strcat(\"Overall risk rose to \", RiskState, \",\
-  \ \", RiskLevel);\nunion isfuzzy=true NewDetections, Escalations\n| summarize arg_max(TimeGenerated,\
-  \ AppId, AppName, RiskLevel, RiskState), Signals = make_set(Signal, 20), RiskEventTypes = make_set_if(RiskEventType,\
-  \ isnotempty(RiskEventType), 10), CredentialKeyIds = make_set_if(KeyIdText, isnotempty(KeyIdText), 10),\
-  \ IPAddress = take_anyif(IPAddress, isnotempty(IPAddress)), Country = take_anyif(Country, isnotempty(Country))\
-  \ by ServicePrincipalId\n| extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n\
-  | where ExemptRules !has \"risk\"\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators\
-  \ on IpKey\n| project TimeGenerated, AppName, AppId, ServicePrincipalId, IPAddress, Country, RiskLevel,\
-  \ RiskState, Signals = strcat_array(Signals, \"; \"), RiskEventTypes = strcat_array(RiskEventTypes,\
-  \ \", \"), CredentialKeyIds = strcat_array(CredentialKeyIds, \", \"), Tier, ThreatIntelMatch\n"
+  \ \", RiskLevel);\nunion isfuzzy=true NewDetections, Escalations\n| extend IpKey = tolower(IPAddress)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| summarize arg_max(TimeGenerated, AppId, AppName, RiskLevel,\
+  \ RiskState), TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch),\
+  \ 10), Signals = make_set(Signal, 20), RiskEventTypes = make_set_if(RiskEventType, isnotempty(RiskEventType),\
+  \ 10), CredentialKeyIds = make_set_if(KeyIdText, isnotempty(KeyIdText), 10), IPAddress = take_anyif(IPAddress,\
+  \ isnotempty(IPAddress)), Country = take_anyif(Country, isnotempty(Country)) by ServicePrincipalId\n\
+  | extend Id = tolower(ServicePrincipalId)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has\
+  \ \"risk\"\n| extend ThreatIntelMatch = strcat_array(TIMatches, \", \")\n| project TimeGenerated, AppName,\
+  \ AppId, ServicePrincipalId, IPAddress, Country, RiskLevel, RiskState, Signals = strcat_array(Signals,\
+  \ \"; \"), RiskEventTypes = strcat_array(RiskEventTypes, \", \"), CredentialKeyIds = strcat_array(CredentialKeyIds,\
+  \ \", \"), Tier, ThreatIntelMatch\n"
 version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory

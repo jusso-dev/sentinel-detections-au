@@ -56,10 +56,11 @@ query: |
   let KnownSources = WinRm | where TimeGenerated < ago(75m) | distinct DeviceId;
   WinRm
   | where TimeGenerated > ago(75m) and DeviceId !in (KnownSources)
-  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Targets = dcount(RemoteIP), TargetList = make_set(coalesce(RemoteUrl, RemoteIP), 50),
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(ingestion_time()), Targets = dcount(RemoteIP), TargetList = make_set(coalesce(RemoteUrl, RemoteIP), 50),
       Processes = make_set(InitiatingProcessFileName, 10), Commands = make_set(InitiatingProcessCommandLine, 10)
       by DeviceId, DeviceName, AccountName = InitiatingProcessAccountName
-  | where Targets >= 3
+  // Alert once: the fan-out must include connections ingested since the last hourly run.
+  | where Targets >= 3 and LastIngested > ago(1h)
   | extend SampleTargets = strcat_array(array_slice(TargetList, 0, 9), ", "), SampleCommand = tostring(Commands[0])
 false_positives:
   - A new management server or administrator workstation, and newly deployed automation that uses PowerShell remoting.

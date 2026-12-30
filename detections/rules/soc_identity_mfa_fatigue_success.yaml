@@ -4,7 +4,8 @@ description: >-
   Detects a user who rejects or ignores four or more multi-factor authentication prompts (result
   500121) and then completes a sign-in within the two hour window, which suggests a prompt was
   approved under pressure. The two hour lookback catches prompt bombing that spans two hourly
-  runs. Repeated MFA Prompts Denied or Ignored (soc_identity_mfa_fatigue) alerts on the prompts
+  runs, and the rule alerts only when a successful sign-in arrived since the previous run, so the
+  same approval does not alert twice. Repeated MFA Prompts Denied or Ignored (soc_identity_mfa_fatigue) alerts on the prompts
   alone. Check whether the successful sign-in came from the same addresses and countries as the
   denied prompts; a success from a new address is a strong sign of compromise.
   If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
@@ -69,14 +70,16 @@ query: |
   SigninLogs
   | where TimeGenerated > ago(2h)
   | where ResultType in ("500121", "50074", "50076", "0")
-  | extend IpKey = tolower(IPAddress)
+  | extend IpKey = tolower(IPAddress), IngestedAt = ingestion_time()
   | lookup kind=leftouter Indicators on IpKey
   | summarize Denied = countif(ResultType == "500121"), MfaPrompts = countif(ResultType in ("500121", "50074", "50076")),
-      LastSuccess = maxif(TimeGenerated, ResultType == "0"), FirstDenied = minif(TimeGenerated, ResultType == "500121"),
+      LastSuccess = maxif(TimeGenerated, ResultType == "0"), LastSuccessIngested = maxif(IngestedAt, ResultType == "0"), FirstDenied = minif(TimeGenerated, ResultType == "500121"),
       UserId = take_any(UserId), SuccessIPs = make_set_if(IPAddress, ResultType == "0", 5),
       IPAddresses = make_set(IPAddress, 10), Countries = make_set(Location, 5), Apps = make_set(AppDisplayName, 5),
       TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5) by UserPrincipalName
   | where Denied >= 4 and LastSuccess > FirstDenied
+  // Alert only when the successful sign-in arrived since the previous hourly run.
+  | where LastSuccessIngested > ago(1h)
   | extend SuccessIP = tostring(SuccessIPs[0]), IPList = strcat_array(IPAddresses, ", "), CountryList = strcat_array(Countries, ", "), AppList = strcat_array(Apps, ", "), ThreatIntelMatch = strcat_array(TIMatches, ", ")
   | project TimeGenerated = LastSuccess, UserPrincipalName, UserId, SuccessIP, Denied, MfaPrompts, FirstDenied, IPList, CountryList, AppList, ThreatIntelMatch
 false_positives:

@@ -27,11 +27,12 @@ query: "SecurityEvent\n| where TimeGenerated > ago(14d)\n| where EventID == 4768
   >([^<]*)<', 1, EventData), CertIssuer = extract(@'Name=\"CertIssuerName\">([^<]*)<', 1, EventData),\n\
   \    CertThumbprint = extract(@'Name=\"CertThumbprint\">([^<]*)<', 1, EventData), SourceIP = replace_string(extract(@'Name=\"\
   IpAddress\">([^<]*)<', 1, EventData), \"::ffff:\", \"\")\n| where TicketStatus == \"0x0\"\n| summarize\
-  \ FirstSeen = min(TimeGenerated), Logons = count(), Issuers = make_set(CertIssuer, 5), Thumbprints =\
-  \ make_set(CertThumbprint, 5), SourceIPs = make_set(SourceIP, 10)\n    by LogonAccount\n| where FirstSeen\
-  \ > ago(75m)\n| extend SourceIP = tostring(SourceIPs[0]), IsMachineAccount = LogonAccount endswith \"\
-  $\"\n"
-version: 1.0.0
+  \ FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Logons = count(), Issuers =\
+  \ make_set(CertIssuer, 5), Thumbprints = make_set(CertThumbprint, 5), SourceIPs = make_set(SourceIP,\
+  \ 10)\n    by LogonAccount\n// Alert once: the account's first certificate logon was ingested since\
+  \ the last hourly run.\n| where FirstIngested > ago(1h)\n| extend SourceIP = tostring(SourceIPs[0]),\
+  \ IsMachineAccount = LogonAccount endswith \"$\"\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

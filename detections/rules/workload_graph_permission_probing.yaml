@@ -74,14 +74,15 @@ query: |
   // Keep the resource after the version, such as "users" in /v1.0/users/{id}.
   | extend Endpoint = tolower(extract("^https?://[^/]+/[^/]+/([^/?(]+)", 1, RequestUri)), Id = tolower(ServicePrincipalId), IngestedAt = ingestion_time()
   | where isnotempty(Endpoint)
-  | summarize FirstDenied = min(IngestedAt), LastDenied = max(TimeGenerated), Denials = count(), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgent = take_any(UserAgent) by Id, Endpoint
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize FirstDenied = min(IngestedAt), TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), LastDenied = max(TimeGenerated), Denials = count(), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgent = take_any(UserAgent) by Id, Endpoint
   | where FirstDenied > ago(1h)
-  | summarize EndpointCount = count(), DeniedEndpoints = make_set(Endpoint, 50), Requests = sum(Denials), LastDenied = max(LastDenied), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgents = make_set(UserAgent, 10) by Id
+  | summarize EndpointCount = count(), TIMatches = make_set(TIMatches, 10), DeniedEndpoints = make_set(Endpoint, 50), Requests = sum(Denials), LastDenied = max(LastDenied), AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgents = make_set(UserAgent, 10) by Id
   | where EndpointCount >= MinimumEndpoints
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "probing"
-  | extend IpKey = tolower(IPAddress)
-  | lookup kind=leftouter Indicators on IpKey
+  | extend ThreatIntelMatch = strcat_array(TIMatches, ", ")
   | project TimeGenerated = LastDenied, ServicePrincipalId = Id, AppId, IPAddress, EndpointCount, DeniedEndpoints = strcat_array(DeniedEndpoints, ", "), Requests, UserAgents = strcat_array(UserAgents, ", "), Tier, ThreatIntelMatch
 false_positives:
   - A new release that calls Microsoft Graph before its permissions are approved.

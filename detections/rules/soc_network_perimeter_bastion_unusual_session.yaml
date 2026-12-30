@@ -8,7 +8,7 @@ description: Detects an Azure Bastion session where the user connected from a cl
   and adjust the business hours to suit. If a threat intelligence feed writes to ThreatIntelIndicators, a
   matching client address is added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -69,7 +69,7 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
   | summarize ThreatIntelMatch = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
   let Baseline = MicrosoftAzureBastionAuditLogs

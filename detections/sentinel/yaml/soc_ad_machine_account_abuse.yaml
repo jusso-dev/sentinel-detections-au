@@ -23,18 +23,20 @@ relevantTechniques:
 - T1078
 - T1078.002
 query: "let Creations = SecurityEvent\n    | where TimeGenerated > ago(14d)\n    | where EventID == 4741\
-  \ and SubjectUserName !endswith \"$\";\nlet KnownCreators = Creations | where TimeGenerated < ago(75m)\
-  \ | distinct SubjectUserName;\nlet NewCreators = Creations\n    | where TimeGenerated > ago(75m) and\
-  \ SubjectUserName !in (KnownCreators)\n    | project TimeGenerated, SubjectUserName, Computer, ComputerAccount\
-  \ = TargetUserName, Finding = \"Computer account created by a user who does not normally create them\"\
-  ;\nlet Renames = SecurityEvent\n    | where TimeGenerated > ago(75m)\n    | where EventID == 4781\n\
-  \    | extend OldName = extract(@'Name=\"OldTargetUserName\">([^<]*)<', 1, EventData), NewName = extract(@'Name=\"\
-  NewTargetUserName\">([^<]*)<', 1, EventData)\n    | where OldName endswith \"$\" and NewName !endswith\
-  \ \"$\"\n    | project TimeGenerated, SubjectUserName, Computer, ComputerAccount = strcat(OldName, \"\
-  \ -> \", NewName), Finding = \"Computer account renamed without $ (noPac)\";\nunion NewCreators, Renames\n\
-  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), ComputerAccounts = strcat_array(make_set(ComputerAccount,\
-  \ 25), \"; \")\n    by SubjectUserName, Finding, DomainController = Computer\n"
-version: 1.0.0
+  \ and SubjectUserName !endswith \"$\"\n    | extend Ingested = ingestion_time();\n// Alert once: creators\
+  \ seen in an earlier run are known by the next run.\nlet KnownCreators = Creations | where Ingested\
+  \ <= ago(1h) | distinct SubjectUserName;\nlet NewCreators = Creations\n    | where TimeGenerated > ago(75m)\
+  \ and Ingested > ago(1h) and SubjectUserName !in (KnownCreators)\n    | project TimeGenerated, SubjectUserName,\
+  \ Computer, ComputerAccount = TargetUserName, Finding = \"Computer account created by a user who does\
+  \ not normally create them\";\nlet Renames = SecurityEvent\n    | where TimeGenerated > ago(75m)\n \
+  \   | where EventID == 4781 and ingestion_time() > ago(1h)\n    | extend OldName = extract(@'Name=\"\
+  OldTargetUserName\">([^<]*)<', 1, EventData), NewName = extract(@'Name=\"NewTargetUserName\">([^<]*)<',\
+  \ 1, EventData)\n    | where OldName endswith \"$\" and NewName !endswith \"$\"\n    | project TimeGenerated,\
+  \ SubjectUserName, Computer, ComputerAccount = strcat(OldName, \" -> \", NewName), Finding = \"Computer\
+  \ account renamed without $ (noPac)\";\nunion NewCreators, Renames\n| summarize StartTime = min(TimeGenerated),\
+  \ EndTime = max(TimeGenerated), ComputerAccounts = strcat_array(make_set(ComputerAccount, 25), \"; \"\
+  )\n    by SubjectUserName, Finding, DomainController = Computer\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

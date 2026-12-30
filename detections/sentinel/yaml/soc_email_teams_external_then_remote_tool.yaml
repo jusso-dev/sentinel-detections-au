@@ -27,8 +27,9 @@ query: "let ApprovedSenderDomains = dynamic([]);  // your real external support 
   \ \"@\")[1]))\n| where SenderDomain !in (ApprovedSenderDomains)\n| mv-expand Recipient = RecipientDetails\n\
   | extend RecipientId = tostring(Recipient.RecipientObjectId)\n| where isnotempty(RecipientId) and RecipientId\
   \ != SenderObjectId\n| project MessageTime = TimeGenerated, RecipientId, SenderEmailAddress, SenderDisplayName,\
-  \ SenderDomain, ThreadId;\nDeviceProcessEvents\n| where TimeGenerated > ago(75m)\n| where FileName in~\
-  \ (RemoteTools) and isnotempty(AccountObjectId)\n| project ToolTime = TimeGenerated, ReportId, DeviceId,\
+  \ SenderDomain, ThreadId;\nDeviceProcessEvents\n// Alert once: the tool start must fall in the last\
+  \ hourly run (Defender XDR has no ingestion_time()).\n| where TimeGenerated > ago(1h)\n| where FileName\
+  \ in~ (RemoteTools) and isnotempty(AccountObjectId)\n| project ToolTime = TimeGenerated, ReportId, DeviceId,\
   \ DeviceName, AccountName, AccountUpn, RecipientId = AccountObjectId, RemoteTool = FileName\n| join\
   \ kind=inner Contacts on RecipientId\n| where ToolTime between (MessageTime .. (MessageTime + 1h))\n\
   | summarize MessageTime = min(MessageTime), Messages = count(), SenderNames = make_set(SenderDisplayName,\

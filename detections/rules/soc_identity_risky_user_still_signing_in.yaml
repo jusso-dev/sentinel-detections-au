@@ -6,8 +6,9 @@ description: >-
   the past day. A risky user who keeps getting tokens means a risk-based Conditional Access
   policy is missing, is in report-only mode, or excludes the user. The latest risk state for
   each user is taken from the past 14 days of AADRiskyUsers, the longest lookback a scheduled
-  rule allows. Remediate the user or fix the policy; an alert repeats each hour while the user
-  stays at risk and keeps signing in. High-Risk User Detected by Entra ID Protection
+  rule allows. Remediate the user or fix the policy. Each hourly run alerts only when a sign-in
+  arrived since the previous run, so the same sign-in never alerts twice; the counts, addresses
+  and apps still cover the past day, and a new alert follows each hour the user keeps signing in. High-Risk User Detected by Entra ID Protection
   (soc_identity_high_risk_user) alerts on the risk itself.
   If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
   added to ThreatIntelMatch; the rule fires either way.
@@ -77,8 +78,8 @@ query: |
   | summarize arg_max(RiskLastUpdatedDateTime, RiskLevel, RiskState, RiskDetail) by UserPrincipalName = tolower(UserPrincipalName)
   | where RiskState in~ ("atRisk", "confirmedCompromised") and RiskLevel in~ ("high", "medium");
   union isfuzzy=true
-      (SigninLogs | where TimeGenerated > ago(1d) | extend Country = tostring(LocationDetails.countryOrRegion), Src = "Interactive"),
-      (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(1d) | extend Country = tostring(parse_json(LocationDetails).countryOrRegion), Src = "NonInteractive")
+      (SigninLogs | where TimeGenerated > ago(1d) | extend Country = tostring(LocationDetails.countryOrRegion), Src = "Interactive", IngestedAt = ingestion_time()),
+      (AADNonInteractiveUserSignInLogs | where TimeGenerated > ago(1d) | extend Country = tostring(parse_json(LocationDetails).countryOrRegion), Src = "NonInteractive", IngestedAt = ingestion_time())
   | where ResultType == "0"
   | extend UserPrincipalName = tolower(UserPrincipalName)
   | join kind=inner RiskyUsers on UserPrincipalName
@@ -87,12 +88,15 @@ query: |
   | summarize
       SignIns = count(),
       LastSeen = max(TimeGenerated),
+      LastIngested = max(IngestedAt),
       Sources = make_set(Src, 2),
       IPs = make_set(IPAddress, 20),
       Countries = make_set(Country, 10),
       Apps = make_set(AppDisplayName, 15),
       TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5)
       by UserPrincipalName, RiskLevel, RiskState, RiskDetail, RiskLastUpdatedDateTime
+  // Alert only when a sign-in arrived since the previous hourly run.
+  | where LastIngested > ago(1h)
   | extend PrimaryIP = tostring(IPs[0]), SourceList = strcat_array(Sources, ", "), CountryList = strcat_array(Countries, ", "), AppList = strcat_array(Apps, ", "), ThreatIntelMatch = strcat_array(TIMatches, ", ")
   | project TimeGenerated = LastSeen, UserPrincipalName, PrimaryIP, RiskLevel, RiskState, RiskDetail, RiskLastUpdatedDateTime, SignIns, SourceList, CountryList, AppList, IPs, ThreatIntelMatch
 false_positives:

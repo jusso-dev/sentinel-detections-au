@@ -57,8 +57,11 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ 1000), HistoryDays = dcount(bin(TimeGenerated, 1d)) by User;\nlet IpAsns = Signins\n| where TimeGenerated\
   \ > ago(5h)\n| summarize AuditAsn = take_any(Asn) by User, AuditIP = IPAddress;\nlet Context = Changes\n\
   | join kind=inner (Signins | where TimeGenerated > ago(5h)) on User\n| where TimeGenerated between ((ChangeTime\
-  \ - 4h) .. (ChangeTime + 15m))\n| summarize SessionAsns = make_set_if(Asn, TimeGenerated >= ChangeTime\
-  \ - 30m, 10), SessionIPs = make_set_if(IPAddress, TimeGenerated >= ChangeTime - 30m, 10),\n    Countries\
+  \ - 4h) .. (ChangeTime + 15m))\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter (Indicators\
+  \ | project IpKey, SessionThreatIntel = ThreatIntelMatch) on IpKey\n| summarize SessionAsns = make_set_if(Asn,\
+  \ TimeGenerated >= ChangeTime - 30m, 10), SessionIPs = make_set_if(IPAddress, TimeGenerated >= ChangeTime\
+  \ - 30m, 10),\n    SessionThreatIntelHits = make_set_if(strcat(IPAddress, \" (\", SessionThreatIntel,\
+  \ \")\"), TimeGenerated >= ChangeTime - 30m and isnotempty(SessionThreatIntel), 10),\n    Countries\
   \ = make_set(Country, 5), RiskySignins = countif(Risk in~ (\"medium\", \"high\"))\n    by ChangeTime,\
   \ User, OperationName, CorrelationId;\nChanges\n| lookup kind=leftouter Context on ChangeTime, User,\
   \ OperationName, CorrelationId\n| lookup kind=leftouter Baseline on User\n| lookup kind=leftouter IpAsns\
@@ -74,9 +77,12 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ the four hours before the change\",\n    array_length(NewAsns) > 0, \"Changed from a network not used\
   \ in 14 days\",\n    \"Changed from an IP address with no sign-in from this user in 14 days\")\n| extend\
   \ SourceIP = coalesce(AuditIP, tostring(SessionIPs[0])), NewNetworks = strcat_array(NewAsns, \", \"\
-  ), Countries = strcat_array(Countries, \", \")\n| extend IpKey = tolower(SourceIP)\n| lookup kind=leftouter\
-  \ Indicators on IpKey\n| project TimeGenerated = ChangeTime, User, UserId, OperationName, Reason, Detail,\
-  \ Device, SourceIP, NewNetworks, Countries, RiskySignins, HistoryDays, CorrelationId, ThreatIntelMatch\n"
+  ), Countries = strcat_array(Countries, \", \")\n// Check the audit address and every address in the\
+  \ session before the change.\n| extend IpKey = tolower(AuditIP)\n| lookup kind=leftouter Indicators\
+  \ on IpKey\n| extend ThreatIntelMatch = strcat_array(set_union(\n    iff(isnotempty(ThreatIntelMatch),\
+  \ pack_array(strcat(AuditIP, \" (\", ThreatIntelMatch, \")\")), dynamic([])),\n    coalesce(SessionThreatIntelHits,\
+  \ dynamic([]))), \", \")\n| project TimeGenerated = ChangeTime, User, UserId, OperationName, Reason,\
+  \ Detail, Device, SourceIP, NewNetworks, Countries, RiskySignins, HistoryDays, CorrelationId, ThreatIntelMatch\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory

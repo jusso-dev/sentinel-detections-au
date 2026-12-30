@@ -58,6 +58,41 @@ positive_cases:
           SrcVm: rg-app/vm-app01
           DestPublicIps: 203.0.113.81|2|2|900000|1000|314572800|9000
           DestPort: 443
+  - name: Host spreads 1.25 GB across 25 addresses and the last one is a threat intelligence match
+    tables:
+      NTANetAnalytics:
+      - TimeGenerated: '2026-11-28T03:30:00Z'
+        FlowStartTime: '2026-11-28T03:05:00Z'
+        SubType: FlowLog
+        FlowType: ExternalPublic
+        FlowDirection: O
+        FlowStatus: A
+        SrcIp: 10.20.1.4
+        SrcVm: rg-app/vm-app01
+        DestPublicIps: 203.0.113.80|3|3|10|12|2000000|4096
+        DestPort: 443
+        Country: au
+      - TimeGenerated: '2026-12-01T03:30:00Z'
+        FlowStartTime: '2026-12-01T02:10:00Z'
+        SubType: FlowLog
+        FlowType: ExternalPublic
+        FlowDirection: O
+        FlowStatus: A
+        SrcIp: 10.20.1.4
+        SrcVm: rg-app/vm-app01
+        DestPublicIps: 203.0.113.{i}|1|1|10|10|52428800|100
+        DestPort: 443
+        Country: nl
+        _repeat: 25
+      ThreatIntelIndicators:
+      - TimeGenerated: '2026-11-30T00:00:00Z'
+        Id: indicator--lot
+        ObservableKey: ipv4-addr:value
+        ObservableValue: 203.0.113.25
+        IsActive: true
+        Revoked: false
+        IsDeleted: false
+        ValidUntil: '2027-01-30T00:00:00Z'
 negative_cases:
   - name: Backup server sending its usual 400 MB
     tables:

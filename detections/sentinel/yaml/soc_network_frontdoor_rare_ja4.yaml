@@ -33,7 +33,9 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
 
   let Access = materialize(AzureDiagnostics
 
@@ -55,14 +57,19 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | summarize HistClients = dcount(ClientIp) by Ja4;
 
-  let Results = materialize(Access
+  Access
 
   | where TimeGenerated >= ago(1h)
 
+  | extend IpKey = tolower(ClientIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize Requests = count(), Clients = dcount(ClientIp), Hosts = dcount(Hostname), UserAgents = dcount(UserAgent),
   Errors = countif(Status >= 400), SampleClients = make_set_if(ClientIp, isnotempty(ClientIp), 10), SampleHosts
-  = make_set_if(Hostname, isnotempty(Hostname), 10), SampleUserAgents = make_set(UserAgent, 5), Resource
-  = take_any(Resource), LastSeen = max(TimeGenerated) by Ja4
+  = make_set_if(Hostname, isnotempty(Hostname), 10), SampleUserAgents = make_set(UserAgent, 5), TiClients
+  = make_set_if(ClientIp, isnotempty(TiIds), 10), TiMatches = make_set_if(strcat(ClientIp, " (", TiIds,
+  ")"), isnotempty(TiIds), 10), Resource = take_any(Resource), LastSeen = max(TimeGenerated) by Ja4
 
   | join kind=leftouter Prevalence on Ja4
 
@@ -70,33 +77,14 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where Hosts >= 3 and Errors >= 0.5 * Requests and (Clients >= 5 or UserAgents >= 5)
 
-  | serialize RowId = row_number());
-
-  let TiHits = Results
-
-  | mv-expand IpKey = SampleClients to typeof(string)
-
-  | extend IpKey = tolower(IpKey)
-
-  | join kind=inner Indicators on IpKey
-
-  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
-  ",")), 5) by RowId
-
-  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0])), PrimaryHost
-  = tostring(SampleHosts[0])
+  | extend PrimaryIp = iff(array_length(TiClients) > 0, tostring(TiClients[0]), tostring(SampleClients[0])),
+  PrimaryHost = tostring(SampleHosts[0]), ThreatIntelMatch = strcat_array(TiMatches, "; ")
 
   | project TimeGenerated = LastSeen, Ja4, Resource, Requests, Clients, Hosts, UserAgents, Errors, PrimaryIp,
   PrimaryHost, SampleClients, SampleHosts, SampleUserAgents, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

@@ -33,12 +33,14 @@ query: "let RemoteTools = dynamic([\"quickassist.exe\", \"anydesk.exe\", \"teamv
   \ \"cmdkey.exe\", \"dsquery.exe\", \"adfind.exe\", \"hostname.exe\"]);\nlet Sessions = DeviceProcessEvents\n\
   \    | where TimeGenerated > ago(2h)\n    | where FileName in~ (RemoteTools)\n    | distinct DeviceId,\
   \ RemoteTool = tolower(FileName), SessionStart = bin(TimeGenerated, 10m);\nDeviceProcessEvents\n| where\
-  \ TimeGenerated > ago(2h)\n| where FileName in~ (ReconTools)\n| project ReconTime = TimeGenerated, DeviceId,\
-  \ DeviceName, AccountName, AccountUpn, ReconTool = tolower(FileName), ProcessCommandLine\n| join kind=inner\
-  \ Sessions on DeviceId\n| where ReconTime between (SessionStart .. (SessionStart + 40m))\n| summarize\
-  \ SessionStart = min(SessionStart), LastRecon = max(ReconTime), ReconTools = dcount(ReconTool), Commands\
-  \ = make_set(ProcessCommandLine, 30)\n    by DeviceId, DeviceName, AccountName, AccountUpn, RemoteTool\n\
-  | where ReconTools >= 3 and LastRecon > ago(75m)\n| extend SampleCommand = tostring(Commands[0])\n"
+  \ TimeGenerated > ago(2h)\n| where FileName in~ (ReconTools)\n| project ReconTime = TimeGenerated, ReconIngested\
+  \ = ingestion_time(), DeviceId, DeviceName, AccountName, AccountUpn, ReconTool = tolower(FileName),\
+  \ ProcessCommandLine\n| join kind=inner Sessions on DeviceId\n| where ReconTime between (SessionStart\
+  \ .. (SessionStart + 40m))\n| summarize SessionStart = min(SessionStart), LastRecon = max(ReconTime),\
+  \ LastIngested = max(ReconIngested), ReconTools = dcount(ReconTool), Commands = make_set(ProcessCommandLine,\
+  \ 30)\n    by DeviceId, DeviceName, AccountName, AccountUpn, RemoteTool\n// Alert once: the session\
+  \ must include discovery commands ingested since the last hourly run.\n| where ReconTools >= 3 and LastIngested\
+  \ > ago(1h)\n| extend SampleCommand = tostring(Commands[0])\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection

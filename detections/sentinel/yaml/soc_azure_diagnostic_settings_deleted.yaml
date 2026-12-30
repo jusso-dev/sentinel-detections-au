@@ -44,8 +44,11 @@ query: "// Add identities that manage diagnostic settings, such as the Azure Pol
   \ endswith \"/delete\", \"Diagnostic setting deleted\",\n    isnotempty(LogSettings) and LogSettings\
   \ contains \"enabled:false\" and not(LogSettings contains \"enabled:true\"), \"Diagnostic setting rewritten\
   \ with every log category off\",\n    \"\")\n| where isnotempty(Change)\n| extend IpKey = tolower(CallerIpAddress)\n\
-  | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, Change, OperationNameValue, Caller,\
-  \ CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, ThreatIntelMatch\n"
+  | lookup kind=leftouter Indicators on IpKey\n// Caller is an object ID for service principals and managed\
+  \ identities, and a UPN for users.\n| extend CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\"\
+  , Caller, \"\")\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated,\
+  \ Change, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup,\
+  \ ResourceId, CorrelationId, ThreatIntelMatch\n"
 version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
@@ -55,7 +58,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address

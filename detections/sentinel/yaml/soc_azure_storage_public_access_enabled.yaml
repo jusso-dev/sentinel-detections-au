@@ -61,8 +61,11 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ endswith \"immutabilitypolicies/delete\" or Operation endswith \"privateendpointconnections/delete\"\
   , dynamic([\"ProtectionRemoved\"]), dynamic([])))\n| where array_length(Reasons) > 0\n| extend ReasonList\
   \ = strcat_array(Reasons, \", \")\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter\
-  \ Indicators on IpKey\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId,\
-  \ ResourceGroup, ResourceId, ReasonList, Reasons, CorrelationId, ThreatIntelMatch\n"
+  \ Indicators on IpKey\n// Caller is an object ID for service principals and managed identities, and\
+  \ a UPN for users.\n| extend CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\"\
+  , Caller, \"\")\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated,\
+  \ OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup,\
+  \ ResourceId, ReasonList, Reasons, CorrelationId, ThreatIntelMatch\n"
 version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActivity
@@ -72,7 +75,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address

@@ -20,11 +20,12 @@ tactics:
 relevantTechniques:
 - T1134
 - T1134.005
-query: "SecurityEvent\n| where TimeGenerated > ago(75m)\n| where EventID in (4765, 4766)\n    or (EventID\
+query: "SecurityEvent\n| where TimeGenerated > ago(75m)\n// Alert once: only events ingested since the\
+  \ last hourly run.\n| where ingestion_time() > ago(1h)\n| where EventID in (4765, 4766)\n    or (EventID\
   \ in (4738, 4742) and SidHistory contains \"S-1-\")\n| extend PrivilegedSid = SidHistory matches regex\
   \ @\"-(500|512|516|518|519|520)\\b\"\n| project TimeGenerated, SubjectUserName, SubjectDomainName, TargetAccountName\
   \ = TargetUserName, SidHistory, PrivilegedSid, EventID, DomainController = Computer\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

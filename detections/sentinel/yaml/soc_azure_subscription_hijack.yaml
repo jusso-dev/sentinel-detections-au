@@ -81,8 +81,15 @@ query: '// Add identities that manage subscriptions, such as a landing zone vend
 
   | lookup kind=leftouter Indicators on IpKey
 
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceId, RequestBody
-  = substring(RawBody, 0, 1000), CorrelationId, ThreatIntelMatch
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+  Caller, "")
+
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+
+  | project TimeGenerated, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId,
+  ResourceId, RequestBody = substring(RawBody, 0, 1000), CorrelationId, ThreatIntelMatch
 
   '
 version: 1.0.1
@@ -94,7 +101,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address

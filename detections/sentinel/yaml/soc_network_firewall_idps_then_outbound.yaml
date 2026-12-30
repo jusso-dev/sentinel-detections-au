@@ -27,37 +27,39 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"domain-name:value\")\n| summarize arg_max(TimeGenerated,\
   \ ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked\
   \ != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds\
-  \ = make_set(Id, 5) by ObsKey = tolower(ObservableValue);\nlet Alerts = AZFWIdpsSignature\n| where TimeGenerated\
-  \ > ago(2h)\n| where Severity <= 2\n| extend Victim = iff(ipv4_is_private(DestinationIp), DestinationIp,\
-  \ SourceIp), Attacker = iff(ipv4_is_private(DestinationIp), SourceIp, DestinationIp)\n| summarize AlertTime\
-  \ = min(TimeGenerated), Signatures = make_set(strcat(SignatureId, \" \", Description), 5), Attackers\
-  \ = make_set_if(Attacker, isnotempty(Attacker), 5), IdpsActions = make_set(Action, 3), Firewall = take_any(_ResourceId)\
-  \ by Victim;\nlet Results = materialize(union isfuzzy=true\n    (AZFWNetworkRule\n    | where TimeGenerated\
-  \ > ago(2h)\n    | where Action =~ \"Allow\"\n    | project TimeGenerated, SourceIp, Dest = strcat(DestinationIp,\
-  \ \":\", tostring(DestinationPort)), DestIp = DestinationIp, DestFqdn = \"\"),\n    (AZFWApplicationRule\n\
-  \    | where TimeGenerated > ago(2h)\n    | where Action =~ \"Allow\"\n    | extend IsIpLiteral = isnotnull(parse_ipv4(Fqdn))\
-  \ or isnotempty(parse_ipv6(Fqdn))\n    | project TimeGenerated, SourceIp, Dest = strcat(Fqdn, \":\"\
-  , tostring(DestinationPort)), DestIp = iff(IsIpLiteral, Fqdn, \"\"), DestFqdn = iff(IsIpLiteral, \"\"\
-  , Fqdn))\n| where ipv4_is_private(SourceIp)\n| join kind=inner Alerts on $left.SourceIp == $right.Victim\n\
-  | where TimeGenerated between (AlertTime .. (AlertTime + 1h))\n| where isempty(DestIp) or not(ipv4_is_private(DestIp))\n\
-  | summarize OutboundAfter = count(), Destinations = make_set(Dest, 20), OutboundIps = make_set_if(DestIp,\
-  \ isnotempty(DestIp), 15), OutboundFqdns = make_set_if(DestFqdn, isnotempty(DestFqdn), 15), AttackerList\
-  \ = take_any(Attackers), Firewall = take_any(Firewall), FirstOutbound = min(TimeGenerated), LastOutbound\
-  \ = max(TimeGenerated) by Victim, AlertTime, Sigs = strcat_array(Signatures, \"; \"), Idps = strcat_array(IdpsActions,\
-  \ \", \")\n| where FirstOutbound > ago(1h)\n| serialize RowId = row_number());\nlet TiHits = Results\n\
-  | extend Observables = array_concat(AttackerList, OutboundIps, OutboundFqdns)\n| mv-expand ObsKey =\
-  \ Observables to typeof(string)\n| extend ObsKey = tolower(ObsKey)\n| join kind=inner Indicators on\
-  \ ObsKey\n| summarize TiObservables = make_set(ObsKey, 10), Matches = make_set(strcat(ObsKey, \" \"\
-  , strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project RowId, TiObservables, ThreatIntelMatch\
-  \ = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend TiAttackers\
-  \ = set_intersect(AttackerList, TiObservables), TiOutboundIps = set_intersect(OutboundIps, TiObservables),\
-  \ TiOutboundFqdns = set_intersect(OutboundFqdns, TiObservables)\n| extend PrimaryAttackerIp = iff(array_length(TiAttackers)\
-  \ > 0, tostring(TiAttackers[0]), tostring(AttackerList[0])), PrimaryOutboundIp = iff(array_length(TiOutboundIps)\
-  \ > 0, tostring(TiOutboundIps[0]), tostring(OutboundIps[0])), PrimaryOutboundDomain = iff(array_length(TiOutboundFqdns)\
-  \ > 0, tostring(TiOutboundFqdns[0]), tostring(OutboundFqdns[0]))\n| project TimeGenerated = LastOutbound,\
-  \ Firewall, Victim, AlertTime, Sigs, Idps, PrimaryAttackerIp, AttackerList, OutboundAfter, FirstOutbound,\
-  \ PrimaryOutboundIp, PrimaryOutboundDomain, Destinations, ThreatIntelMatch\n"
-version: 1.0.0
+  \ = make_set(Id, 5) by ObsKey = tolower(ObservableValue)\n| project ObsKey, TiIds = strcat_array(IndicatorIds,\
+  \ \",\");\nlet Alerts = AZFWIdpsSignature\n| where TimeGenerated > ago(2h)\n| where Severity <= 2\n\
+  | extend Victim = iff(ipv4_is_private(DestinationIp), DestinationIp, SourceIp), Attacker = iff(ipv4_is_private(DestinationIp),\
+  \ SourceIp, DestinationIp)\n| extend ObsKey = tolower(Attacker)\n| lookup kind=leftouter Indicators\
+  \ on ObsKey\n| summarize AlertTime = min(TimeGenerated), Signatures = make_set(strcat(SignatureId, \"\
+  \ \", Description), 5), Attackers = make_set_if(Attacker, isnotempty(Attacker), 5), TiAttackers = make_set_if(Attacker,\
+  \ isnotempty(TiIds), 5), TiAttackerMatches = make_set_if(strcat(Attacker, \" (\", TiIds, \")\"), isnotempty(TiIds),\
+  \ 5), IdpsActions = make_set(Action, 3), Firewall = take_any(_ResourceId) by Victim;\nunion isfuzzy=true\n\
+  \    (AZFWNetworkRule\n    | where TimeGenerated > ago(2h)\n    | where Action =~ \"Allow\"\n    | project\
+  \ TimeGenerated, SourceIp, Dest = strcat(DestinationIp, \":\", tostring(DestinationPort)), DestIp =\
+  \ DestinationIp, DestFqdn = \"\"),\n    (AZFWApplicationRule\n    | where TimeGenerated > ago(2h)\n\
+  \    | where Action =~ \"Allow\"\n    | extend IsIpLiteral = isnotnull(parse_ipv4(Fqdn)) or isnotempty(parse_ipv6(Fqdn))\n\
+  \    | project TimeGenerated, SourceIp, Dest = strcat(Fqdn, \":\", tostring(DestinationPort)), DestIp\
+  \ = iff(IsIpLiteral, Fqdn, \"\"), DestFqdn = iff(IsIpLiteral, \"\", Fqdn))\n| where ipv4_is_private(SourceIp)\n\
+  | join kind=inner Alerts on $left.SourceIp == $right.Victim\n| where TimeGenerated between (AlertTime\
+  \ .. (AlertTime + 1h))\n| where isempty(DestIp) or not(coalesce(ipv4_is_private(DestIp), false))\n|\
+  \ extend DestObs = iff(isnotempty(DestIp), DestIp, DestFqdn)\n| extend ObsKey = tolower(DestObs)\n|\
+  \ lookup kind=leftouter Indicators on ObsKey\n| summarize OutboundAfter = count(), Destinations = make_set(Dest,\
+  \ 20), OutboundIps = make_set_if(DestIp, isnotempty(DestIp), 15), OutboundFqdns = make_set_if(DestFqdn,\
+  \ isnotempty(DestFqdn), 15), TiOutboundIps = make_set_if(DestIp, isnotempty(DestIp) and isnotempty(TiIds),\
+  \ 10), TiOutboundFqdns = make_set_if(DestFqdn, isnotempty(DestFqdn) and isnotempty(TiIds), 10), TiOutboundMatches\
+  \ = make_set_if(strcat(DestObs, \" (\", TiIds, \")\"), isnotempty(TiIds), 10), AttackerList = take_any(Attackers),\
+  \ TiAttackers = take_any(TiAttackers), TiAttackerMatches = take_any(TiAttackerMatches), Firewall = take_any(Firewall),\
+  \ FirstOutbound = min(TimeGenerated), LastOutbound = max(TimeGenerated) by Victim, AlertTime, Sigs =\
+  \ strcat_array(Signatures, \"; \"), Idps = strcat_array(IdpsActions, \", \")\n| where FirstOutbound\
+  \ > ago(1h)\n| extend PrimaryAttackerIp = iff(array_length(TiAttackers) > 0, tostring(TiAttackers[0]),\
+  \ tostring(AttackerList[0])), PrimaryOutboundIp = iff(array_length(TiOutboundIps) > 0, tostring(TiOutboundIps[0]),\
+  \ tostring(OutboundIps[0])), PrimaryOutboundDomain = iff(array_length(TiOutboundFqdns) > 0, tostring(TiOutboundFqdns[0]),\
+  \ tostring(OutboundFqdns[0])), ThreatIntelMatch = strcat_array(array_concat(TiAttackerMatches, TiOutboundMatches),\
+  \ \"; \")\n| project TimeGenerated = LastOutbound, Firewall, Victim, AlertTime, Sigs, Idps, PrimaryAttackerIp,\
+  \ AttackerList, OutboundAfter, FirstOutbound, PrimaryOutboundIp, PrimaryOutboundDomain, Destinations,\
+  \ ThreatIntelMatch\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:

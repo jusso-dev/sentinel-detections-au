@@ -5,13 +5,13 @@ description: Detects an application layer flood at the web edge, either one clie
   the Azure Front Door WAF reporting through the HTTPDDoSRulesetIsActive metric that its HTTP DDoS
   ruleset is mitigating an attack. Signal says which condition fired. This covers layer 7 floods that
   network level protection does not see; Azure DDoS Protection Mitigation Triggered covers volumetric
-  attacks on public IP addresses. The rule runs every five minutes over the last fifteen minutes, so
-  a sustained flood can raise up to three alerts for the same window; alert grouping in the incident
-  settings keeps them together. If a threat intelligence feed writes to ThreatIntelIndicators, a
+  attacks on public IP addresses. The rule runs every five minutes and each run checks one completed
+  five minute window that ended five to ten minutes earlier, so each window alerts once and late logs
+  have time to arrive; a sustained flood raises one alert per window. If a threat intelligence feed writes to ThreatIntelIndicators, a
   matching client indicator is added to ThreatIntelMatch; the rule fires either way. The metric
   branch needs Front Door metrics sent to the workspace through a diagnostic setting.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -66,9 +66,12 @@ query: |
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
   | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  // One completed five minute window per run, ten to fifteen minutes back.
+  let WindowStart = bin(ago(10m), 5m);
   union isfuzzy=true
     (AzureDiagnostics
     | where TimeGenerated > ago(15m)
+    | where TimeGenerated >= WindowStart and TimeGenerated < WindowStart + 5m
     | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
     | extend Hostname = tolower(tostring(column_ifexists("hostName_s", ""))), UserAgent = tostring(column_ifexists("userAgent_s", ""))
     | summarize Requests = count(), Paths = dcount(requestUri_s), UserAgents = dcount(UserAgent), Hosts = make_set_if(Hostname, isnotempty(Hostname), 5), Resource = take_any(_ResourceId) by Key = clientIp_s, TimeGenerated = bin(TimeGenerated, 5m)
@@ -76,11 +79,13 @@ query: |
     | extend Signal = "ClientRateFrontDoor"),
     (AGWAccessLogs
     | where TimeGenerated > ago(15m)
+    | where TimeGenerated >= WindowStart and TimeGenerated < WindowStart + 5m
     | summarize Requests = count(), Paths = dcount(RequestUri), UserAgents = dcount(UserAgent), Hosts = make_set_if(tolower(Host), isnotempty(Host), 5), Resource = take_any(_ResourceId) by Key = ClientIp, TimeGenerated = bin(TimeGenerated, 5m)
     | where Requests >= 3000
     | extend Signal = "ClientRateAppGateway"),
     (AzureMetrics
     | where TimeGenerated > ago(15m)
+    | where TimeGenerated >= WindowStart and TimeGenerated < WindowStart + 5m
     | where MetricName == "HTTPDDoSRulesetIsActive" and (Maximum > 0 or Average > 0)
     | summarize Requests = toint(0), Paths = toint(0), UserAgents = toint(0), Hosts = make_set(Resource, 5), Resource = take_any(ResourceId) by Key = ResourceId, TimeGenerated = bin(TimeGenerated, 5m)
     | extend Signal = "FrontDoorHttpDdosRulesetActive")

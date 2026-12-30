@@ -1,7 +1,8 @@
 id: 04c50342-b27f-5cff-9275-05dcdefe6ee0
 name: Azure Firewall IDPS High or Medium Signatures Left in Alert-Only Mode
 description: Lists Azure Firewall Premium IDPS signatures of high or medium severity that fired in alert
-  mode against your workloads over the past seven days, one row per signature. Alert mode lets the
+  mode against your workloads, one row per signature with seven days of context. A signature is reported
+  only when it fired again since the previous daily run, so each hit is reported once. Alert mode lets the
   traffic through, so these signatures are candidates to switch to deny, either through IDPS mode or a
   signature override, once you have confirmed they do not block legitimate traffic. This is a daily
   tuning finding rather than an incident; Azure Firewall Intrusion Detection High-Severity Match alerts
@@ -9,7 +10,7 @@ description: Lists Azure Firewall Premium IDPS signatures of high or medium seve
   matching source or target is added to ThreatIntelMatch and used for the primary entities; the rule
   fires either way.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Low
 status: experimental
 targets:
@@ -61,23 +62,18 @@ query: |
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
   | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
-  let Results = materialize(AZFWIdpsSignature
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | project IpKey, TiIds = strcat_array(IndicatorIds, ",");
+  AZFWIdpsSignature
   | where TimeGenerated > ago(7d)
   | where Action =~ "Alert" and Severity <= 2
-  | summarize Hits = count(), Sources = dcount(SourceIp), SampleSources = make_set_if(SourceIp, isnotempty(SourceIp), 15), Targets = make_set_if(DestinationIp, isnotempty(DestinationIp), 10), Categories = make_set(Category, 3), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SignatureId, Description, Severity
-  | serialize RowId = row_number());
-  let TiHits = Results
-  | extend Observables = array_concat(SampleSources, Targets)
-  | mv-expand IpKey = Observables to typeof(string)
-  | extend IpKey = tolower(IpKey)
-  | join kind=inner Indicators on IpKey
-  | summarize TiIps = make_set(IpKey, 10), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
-  | project RowId, TiIps, ThreatIntelMatch = strcat_array(Matches, "; ");
-  Results
-  | lookup kind=leftouter TiHits on RowId
-  | extend TiSources = set_intersect(SampleSources, TiIps), TiTargets = set_intersect(Targets, TiIps)
-  | extend PrimarySourceIp = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(SampleSources[0])), PrimaryTargetIp = iff(array_length(TiTargets) > 0, tostring(TiTargets[0]), tostring(Targets[0]))
+  | extend IngestedAt = ingestion_time(), SrcKey = tolower(SourceIp), DstKey = tolower(DestinationIp)
+  | lookup kind=leftouter (Indicators | project SrcKey = IpKey, SrcTi = TiIds) on SrcKey
+  | lookup kind=leftouter (Indicators | project DstKey = IpKey, DstTi = TiIds) on DstKey
+  | summarize Hits = count(), Sources = dcount(SourceIp), SampleSources = make_set_if(SourceIp, isnotempty(SourceIp), 15), Targets = make_set_if(DestinationIp, isnotempty(DestinationIp), 10), TiSources = make_set_if(SourceIp, isnotempty(SrcTi), 10), TiTargets = make_set_if(DestinationIp, isnotempty(DstTi), 10), TiSourceMatches = make_set_if(strcat(SourceIp, " (", SrcTi, ")"), isnotempty(SrcTi), 10), TiTargetMatches = make_set_if(strcat(DestinationIp, " (", DstTi, ")"), isnotempty(DstTi), 10), Categories = make_set(Category, 3), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated), LastIngested = max(IngestedAt) by SignatureId, Description, Severity
+  // Report a signature only when it fired again since the previous daily run; the seven days give context.
+  | where LastIngested > ago(1d)
+  | extend PrimarySourceIp = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(SampleSources[0])), PrimaryTargetIp = iff(array_length(TiTargets) > 0, tostring(TiTargets[0]), tostring(Targets[0])), ThreatIntelMatch = strcat_array(set_union(TiSourceMatches, TiTargetMatches), "; ")
   | project TimeGenerated = LastSeen, Firewall, SignatureId, Description, Severity, Categories, Hits, Sources, PrimarySourceIp, PrimaryTargetIp, SampleSources, Targets, ThreatIntelMatch
 false_positives:
   - Signatures that match legitimate application behaviour in your environment; record a signature

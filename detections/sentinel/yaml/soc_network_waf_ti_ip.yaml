@@ -22,10 +22,10 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "network-traffic:src_ref.value", "network-traffic:dst_ref.value")
 
-  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence, ValidUntil) by
-  Id
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, Confidence, ValidUntil)
+  by Id
 
-  | where IsActive == true and IsDeleted != true and Confidence >= 50
+  | where IsActive == true and Revoked != true and IsDeleted != true and Confidence >= 50
 
   | where isnull(ValidUntil) or ValidUntil > now()
 

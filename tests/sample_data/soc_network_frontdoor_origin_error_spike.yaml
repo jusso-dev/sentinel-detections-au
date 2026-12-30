@@ -52,6 +52,31 @@ positive_cases:
           timeTaken_s: '0.30'
           _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
           _repeat: 60
+  - name: Error burst where the threat intelligence client is outside the twenty sampled clients
+    tables:
+      AzureDiagnostics:
+        - *ok
+        - *err1
+        - *ok2
+        - *err2
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 198.51.100.{i}
+          hostName_s: www.contoso.example
+          httpStatusCode_s: '502'
+          errorInfo_s: OriginConnectionRefused
+          timeTaken_s: '0.30'
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 60
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--fd60
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.60
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
 negative_cases:
   - name: A few errors in line with the baseline
     tables:

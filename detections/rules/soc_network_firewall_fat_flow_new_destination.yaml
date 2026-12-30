@@ -7,7 +7,7 @@ description: Detects a high-throughput flow recorded by Azure Firewall top flows
   matching destination is added to ThreatIntelMatch; the rule fires either way. Top flows logging is off
   by default and must be enabled on the firewall.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -63,7 +63,7 @@ query: |
   | distinct SourceIp, DestinationIp;
   AZFWFatFlow
   | where TimeGenerated > ago(1h)
-  | where ipv4_is_private(SourceIp) and not(ipv4_is_private(DestinationIp))
+  | where ipv4_is_private(SourceIp) and not(coalesce(ipv4_is_private(DestinationIp), false))
   | join kind=leftanti Baseline on SourceIp, DestinationIp
   | summarize Samples = count(), MaxMbps = max(FlowRate), AvgMbps = round(avg(FlowRate), 1), Ports = make_set(DestinationPort, 10), Protocols = make_set(Protocol, 3), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp, DestinationIp
   | extend IpKey = tolower(DestinationIp)

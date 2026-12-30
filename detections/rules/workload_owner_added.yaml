@@ -2,8 +2,9 @@ id: 14108e5e-a279-548f-8332-204954c30d46
 name: Suspicious Owner Added to an Application or Service Principal
 description: >-
   Detects a new owner on an application or service principal when the owner added themselves, is
-  a guest or another application, or the application is a crown jewel. An owner can add a
-  credential and sign in as the application.
+  a guest or another application, the application is a crown jewel, or the change falls outside
+  the change window, weekdays 07:00 to 19:00 in the time zone set in TimeZone (Australia/Sydney by
+  default). An owner can add a credential and sign in as the application.
   If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
   added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
@@ -84,8 +85,8 @@ query: |
   let ExemptActors = Apps
       | where ExemptRules has "owner"
       | project Id;
-  // Change window: weekdays, 07:00 to 19:00 in the client's time zone.
-  let TimeZone = "Australia/Sydney";
+  // Change window: weekdays, 07:00 to 19:00 local time.
+  let TimeZone = "Australia/Sydney"; // set to your organisation's time zone
   let WindowStart = 7;
   let WindowEnd = 19;
   // Whoever registers an application becomes its owner, which is normal.

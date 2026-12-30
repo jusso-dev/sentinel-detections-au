@@ -9,7 +9,7 @@ description: >-
   controllers. Related rules: AD CS: Requester-Supplied Subject Alternative Name or Certificate
   Template Change, and Shadow Credentials: Key Credential Written to an Account by Another Account.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -55,9 +55,10 @@ query: |
   | extend LogonAccount = extract(@'Name="TargetUserName">([^<]*)<', 1, EventData), TicketStatus = extract(@'Name="Status">([^<]*)<', 1, EventData), CertIssuer = extract(@'Name="CertIssuerName">([^<]*)<', 1, EventData),
       CertThumbprint = extract(@'Name="CertThumbprint">([^<]*)<', 1, EventData), SourceIP = replace_string(extract(@'Name="IpAddress">([^<]*)<', 1, EventData), "::ffff:", "")
   | where TicketStatus == "0x0"
-  | summarize FirstSeen = min(TimeGenerated), Logons = count(), Issuers = make_set(CertIssuer, 5), Thumbprints = make_set(CertThumbprint, 5), SourceIPs = make_set(SourceIP, 10)
+  | summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Logons = count(), Issuers = make_set(CertIssuer, 5), Thumbprints = make_set(CertThumbprint, 5), SourceIPs = make_set(SourceIP, 10)
       by LogonAccount
-  | where FirstSeen > ago(75m)
+  // Alert once: the account's first certificate logon was ingested since the last hourly run.
+  | where FirstIngested > ago(1h)
   | extend SourceIP = tostring(SourceIPs[0]), IsMachineAccount = LogonAccount endswith "$"
 false_positives:
   - New smart card or Windows Hello for Business users, and devices enrolled for certificate authentication.

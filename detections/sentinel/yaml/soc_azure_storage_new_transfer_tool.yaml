@@ -65,16 +65,18 @@ query: 'let ToolPattern = @"(?i)(AzCopy|Storage Explorer|rclone|python-requests|
   CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):",
   1, CallerIpAddress), CallerIpAddress)
 
+  | extend IpKey = tolower(ClientIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize TimeGenerated = max(TimeGenerated), Requests = count(), BytesOut = sum(ResponseBodySize),
-  Ops = make_set(OperationName, 10), IPs = make_set(ClientIp, 10), Principals = make_set(coalesce(RequesterUpn,
+  Ops = make_set(OperationName, 10), IPs = make_set(ClientIp, 10), TIMatches = make_set_if(strcat(ClientIp,
+  " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), Principals = make_set(coalesce(RequesterUpn,
   RequesterObjectId, RequesterAppId, AuthenticationType), 10), UserAgents = make_set(UserAgentHeader,
   5), StorageResourceId = take_any(_ResourceId) by AccountName, Tool
 
-  | extend PrimaryIP = tostring(IPs[0]), PrincipalList = strcat_array(Principals, ", ")
-
-  | extend IpKey = tolower(PrimaryIP)
-
-  | lookup kind=leftouter Indicators on IpKey
+  | extend PrimaryIP = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), PrincipalList
+  = strcat_array(Principals, ", ")
 
   | project TimeGenerated, AccountName, StorageResourceId, Tool, PrimaryIP, PrincipalList, Requests, BytesOut,
   Ops, IPs, UserAgents, ThreatIntelMatch

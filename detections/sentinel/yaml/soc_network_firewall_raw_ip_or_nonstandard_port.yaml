@@ -32,9 +32,11 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where isnull(ValidUntil) or ValidUntil > now()
 
-  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue)
 
-  let Results = materialize(AZFWApplicationRule
+  | project ObsKey, TiIds = strcat_array(IndicatorIds, ",");
+
+  AZFWApplicationRule
 
   | where TimeGenerated > ago(1h)
 
@@ -42,44 +44,31 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where IsIpLiteral or DestinationPort !in (80, 443)
 
+  | extend DestKey = tolower(Fqdn), UrlKey = tolower(TargetUrl)
+
+  | lookup kind=leftouter (Indicators | project DestKey = ObsKey, DestTi = TiIds) on DestKey
+
+  | lookup kind=leftouter (Indicators | project UrlKey = ObsKey, UrlTi = TiIds) on UrlKey
+
   | summarize Requests = count(), Actions = make_set(Action, 3), Destinations = make_set(strcat(Fqdn,
   ":", tostring(DestinationPort)), 20), DestIps = make_set_if(Fqdn, IsIpLiteral, 20), DestFqdns = make_set_if(Fqdn,
   isnotempty(Fqdn) and not(IsIpLiteral), 20), Urls = make_set_if(TargetUrl, isnotempty(TargetUrl), 10),
-  Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp, Protocol
+  TiIps = make_set_if(Fqdn, IsIpLiteral and isnotempty(DestTi), 10), TiDomains = make_set_if(Fqdn, not(IsIpLiteral)
+  and isnotempty(DestTi), 10), TiDestMatches = make_set_if(strcat(Fqdn, " (", DestTi, ")"), isnotempty(DestTi),
+  10), TiUrlMatches = make_set_if(strcat(TargetUrl, " (", UrlTi, ")"), isnotempty(UrlTi), 10), Firewall
+  = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp, Protocol
 
   | extend AllowedAny = set_has_element(Actions, "Allow")
 
-  | serialize RowId = row_number());
-
-  let TiHits = Results
-
-  | extend Observables = array_concat(DestIps, DestFqdns, Urls)
-
-  | mv-expand ObsKey = Observables to typeof(string)
-
-  | extend ObsKey = tolower(ObsKey)
-
-  | join kind=inner Indicators on ObsKey
-
-  | summarize ThreatIntelIp = take_anyif(ObsKey, isnotnull(parse_ipv4(ObsKey)) or isnotempty(parse_ipv6(ObsKey))),
-  ThreatIntelDomain = take_anyif(ObsKey, isnull(parse_ipv4(ObsKey)) and isempty(parse_ipv6(ObsKey)) and
-  not(ObsKey startswith "http")), Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")),
-  5) by RowId
-
-  | project RowId, ThreatIntelIp, ThreatIntelDomain, ThreatIntelMatch = strcat_array(Matches, "; ");
-
-  Results
-
-  | lookup kind=leftouter TiHits on RowId
-
-  | extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(DestIps[0])),
-  PrimaryDomain = iff(isnotempty(ThreatIntelDomain), ThreatIntelDomain, tostring(DestFqdns[0]))
+  | extend PrimaryDestinationIp = iff(array_length(TiIps) > 0, tostring(TiIps[0]), tostring(DestIps[0])),
+  PrimaryDomain = iff(array_length(TiDomains) > 0, tostring(TiDomains[0]), tostring(DestFqdns[0])), ThreatIntelMatch
+  = strcat_array(array_concat(TiDestMatches, TiUrlMatches), "; ")
 
   | project TimeGenerated = LastSeen, Firewall, SourceIp, Protocol, Requests, Actions, AllowedAny, PrimaryDestinationIp,
   PrimaryDomain, Destinations, Urls, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:

@@ -43,9 +43,11 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ = AuditLogs\n    | where OperationName =~ \"Add service principal\" and Result =~ \"success\"\n  \
   \  | mv-expand Target = TargetResources\n    | extend Id = tolower(tostring(Target.id))\n    | where\
   \ isnotempty(Id)\n    | project Id;\nAADServicePrincipalSignInLogs\n| where ResultType == \"0\"\n| extend\
-  \ Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n| summarize FirstIngested\
-  \ = min(IngestedAt), FirstSignIn = min(TimeGenerated), LastSignIn = max(TimeGenerated), SignIns = count(),\
-  \ IPs = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), CredentialTypes = make_set(ClientCredentialType,\
+  \ Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()\n| extend IpKey =\
+  \ tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| summarize FirstIngested = min(IngestedAt),\
+  \ TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch),\
+  \ 10), FirstSignIn = min(TimeGenerated), LastSignIn = max(TimeGenerated), SignIns = count(), IPs = make_set(IPAddress,\
+  \ 20), Resources = make_set(ResourceDisplayName, 20), CredentialTypes = make_set(ClientCredentialType,\
   \ 5), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId),\
   \ HomeTenant = take_any(AADTenantId), Country = take_any(Location) by Id\n// The first successful sign-in\
   \ in 14 days arrived in the past day, so each one alerts once.\n| where FirstIngested > ago(1d)\n| extend\
@@ -55,9 +57,9 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ first seen\", IsThirdParty, \"Third-party application, no successful sign-in for at least 13 days\"\
   , \"No successful sign-in for at least 13 days\")\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs,\
   \ \", \"), ResourceList = strcat_array(Resources, \", \"), CredentialTypeList = strcat_array(CredentialTypes,\
-  \ \", \")\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project\
-  \ TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, Reason, OwnerTenant,\
-  \ SignIns, FirstSignIn, IPList, ResourceList, CredentialTypeList, Country, Tier, ThreatIntelMatch\n"
+  \ \", \")\n| extend ThreatIntelMatch = strcat_array(TIMatches, \", \")\n| project TimeGenerated = LastSignIn,\
+  \ AppName, AppId, ServicePrincipalId = Id, IPAddress, Reason, OwnerTenant, SignIns, FirstSignIn, IPList,\
+  \ ResourceList, CredentialTypeList, Country, Tier, ThreatIntelMatch\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory

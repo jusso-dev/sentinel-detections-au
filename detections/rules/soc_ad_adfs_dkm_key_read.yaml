@@ -9,7 +9,7 @@ description: >-
   Directory Service Access subcategory and a read auditing entry (SACL) on the AD FS DKM
   container.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -51,9 +51,10 @@ query: |
   | where TimeGenerated > ago(14d)
   | where EventID == 4662 and ObjectServer =~ "DS"
   | where Properties has "8d3bca50-1d7e-11d0-a081-00aa006c33ed"  // thumbnailPhoto, where AD FS keeps the DKM key
-  | summarize FirstSeen = min(TimeGenerated), Reads = count(), Objects = make_set(ObjectName, 10), DomainControllers = make_set(Computer, 10)
+  | summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Reads = count(), Objects = make_set(ObjectName, 10), DomainControllers = make_set(Computer, 10)
       by SubjectUserName, SubjectDomainName
-  | where FirstSeen > ago(75m)
+  // Alert once: the account's first read was ingested since the last hourly run.
+  | where FirstIngested > ago(1h)
   | extend FirstObject = tostring(Objects[0])
 false_positives:
   - A new AD FS service account or farm server, and directory backup or migration tools that read every attribute.

@@ -36,11 +36,13 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   , \"suspiciousAPITraffic\",\n    \"riskyIPAddress\", \"adminConfirmedUserCompromised\", \"suspiciousSendingPatterns\"\
   ]);\nAADUserRiskEvents\n| where TimeGenerated > ago(1h)\n| where RiskLevel =~ \"high\" or RiskEventType\
   \ in~ (HighSignal)\n| where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n| extend Country =\
-  \ tostring(Location.countryOrRegion)\n| summarize RiskEvents = make_set(RiskEventType, 10), arg_max(TimeGenerated,\
-  \ UserId, IpAddress, RiskLevel, RiskState, Country, DetectionTimingType) by UserPrincipalName\n| extend\
-  \ RiskEventList = strcat_array(RiskEvents, \", \"), IpKey = tolower(IpAddress)\n| lookup kind=leftouter\
-  \ Indicators on IpKey\n| project TimeGenerated, UserPrincipalName, UserId, IpAddress, RiskEventList,\
-  \ RiskLevel, RiskState, Country, DetectionTimingType, ThreatIntelMatch\n"
+  \ tostring(Location.countryOrRegion)\n| extend IpKey = tolower(IpAddress)\n| lookup kind=leftouter Indicators\
+  \ on IpKey\n| summarize RiskEvents = make_set(RiskEventType, 10), TIMatches = make_set_if(strcat(IpAddress,\
+  \ \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 10),\n    arg_max(TimeGenerated, UserId,\
+  \ IpAddress, RiskLevel, RiskState, Country, DetectionTimingType) by UserPrincipalName\n| extend RiskEventList\
+  \ = strcat_array(RiskEvents, \", \"), ThreatIntelMatch = strcat_array(TIMatches, \", \")\n| project\
+  \ TimeGenerated, UserPrincipalName, UserId, IpAddress, RiskEventList, RiskLevel, RiskState, Country,\
+  \ DetectionTimingType, ThreatIntelMatch\n"
 version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory

@@ -3,10 +3,11 @@ name: Mass Blob Download or Copy Above the Caller's Baseline
 description: 'Detects one identity or address reading far more data from a storage account in the past
   hour than it normally does. It alerts when more than 1 GB is downloaded and that is over five times
   the caller''s 95th percentile hour for the account over the past week, when 1,000 or more distinct blobs
-  are read and that is over five times the usual count, or when 100 or more copy operations run. The caller
-  is the Entra ID user or application, or the authentication type and address for key, SAS and anonymous
-  access. This finds bulk exfiltration by a stolen identity or key without alerting on applications that
-  always move a lot of data. The Anonymous Download of Many Storage Blobs rule covers unauthenticated
+  are read and that is over five times the usual count, or when 100 or more CopyBlob, StartCopyFromURL
+  or CopyBlobFromURL operations run. The caller is the Entra ID user or application, or the authentication
+  type and address for key, SAS and anonymous access; only an Entra ID user or object ID is mapped to
+  the account entity. This finds bulk exfiltration by a stolen identity or key without alerting on applications
+  that always move a lot of data. The Anonymous Download of Many Storage Blobs rule covers unauthenticated
   reads. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator matching the client
   address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: High
@@ -71,11 +72,18 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where TimeGenerated >= ago(1h)
 
+  | extend IpKey = tolower(ClientIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
   | summarize TimeGenerated = max(TimeGenerated), Gets = countif(OperationName == "GetBlob"), Lists =
-  countif(OperationName in ("ListBlobs", "ListContainers")), Copies = countif(OperationName has "Copy"),
-  BytesOut = sum(ResponseBodySize), DistinctBlobs = dcount(ObjectKey), IPs = make_set(ClientIp, 10), AuthTypes
-  = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader, 5), StorageResourceId = take_any(_ResourceId)
-  by AccountName, Principal
+  countif(OperationName in ("ListBlobs", "ListContainers")), Copies = countif(OperationName in ("CopyBlob",
+  "StartCopyFromURL", "CopyBlobFromURL")), BytesOut = sum(ResponseBodySize), DistinctBlobs = dcount(ObjectKey),
+  IPs = make_set(ClientIp, 10), TIMatches = make_set_if(strcat(ClientIp, " (", ThreatIntelMatch, ")"),
+  isnotempty(ThreatIntelMatch), 10), Upn = take_anyif(RequesterUpn, isnotempty(RequesterUpn)), ObjectId
+  = take_anyif(RequesterObjectId, isnotempty(RequesterObjectId)), AuthTypes = make_set(AuthenticationType,
+  5), UserAgents = make_set(UserAgentHeader, 5), StorageResourceId = take_any(_ResourceId) by AccountName,
+  Principal
 
   | join kind=leftouter Baseline on AccountName, Principal
 
@@ -84,23 +92,21 @@ query: 'let Indicators = ThreatIntelIndicators
   | where (BytesOut > 1073741824 and BytesOut > 5 * P95Bytes) or (DistinctBlobs >= 1000 and DistinctBlobs
   > 5 * P95Blobs) or Copies >= 100
 
-  | extend PrimaryIP = tostring(IPs[0]), GB = round(BytesOut / 1073741824.0, 2), BaselineP95GB = round(P95Bytes
-  / 1073741824.0, 2)
+  | extend PrimaryIP = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), GB = round(BytesOut
+  / 1073741824.0, 2), BaselineP95GB = round(P95Bytes / 1073741824.0, 2)
 
-  | extend IpKey = tolower(PrimaryIP)
-
-  | lookup kind=leftouter Indicators on IpKey
-
-  | project TimeGenerated, AccountName, StorageResourceId, Principal, PrimaryIP, GB, BaselineP95GB, DistinctBlobs,
-  Gets, Lists, Copies, IPs, AuthTypes, UserAgents, ThreatIntelMatch
+  | project TimeGenerated, AccountName, StorageResourceId, Principal, Upn, ObjectId, PrimaryIP, GB, BaselineP95GB,
+  DistinctBlobs, Gets, Lists, Copies, IPs, AuthTypes, UserAgents, ThreatIntelMatch
 
   '
 version: 1.0.1
 entityMappings:
 - entityType: Account
   fieldMappings:
-  - identifier: Name
-    columnName: Principal
+  - identifier: FullName
+    columnName: Upn
+  - identifier: AadUserId
+    columnName: ObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address

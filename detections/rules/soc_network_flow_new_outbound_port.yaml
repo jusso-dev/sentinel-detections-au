@@ -8,7 +8,7 @@ description: Detects an Azure host making allowed outbound internet connections 
   indicator are added to ThreatIntelMatch; the rule fires either way. Review results with KnownBad or a
   threat intelligence match first.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -61,7 +61,7 @@ query: |
   | where TimeGenerated > ago(14d)
   | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
   | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-  | where IsActive and not(Revoked) and not(IsDeleted)
+  | where IsActive == true and Revoked != true and IsDeleted != true
   | where isnull(ValidUntil) or ValidUntil > now()
   | summarize TiIds = strcat_array(make_set(Id, 3), ", ") by IpKey = tolower(ObservableValue);
   let Baseline = NTANetAnalytics
@@ -73,15 +73,16 @@ query: |
   | where FlowType in ("ExternalPublic", "MaliciousFlow") and FlowDirection == "O" and FlowStatus == "A"
   | join kind=leftanti Baseline on SrcIp, DestPort
   | extend PubList = split(DestPublicIps, " ")
-  | mv-expand PubEntry = PubList to typeof(string)
+  // Record-level flow and byte counts are summed once per record (PubIdx 0), not once per public address.
+  | mv-expand with_itemindex = PubIdx PubEntry = PubList to typeof(string)
   | extend RawPubIp = tostring(split(PubEntry, "|")[0])
   | extend DestPublicIp = iff(isnotempty(RawPubIp), RawPubIp, DestIp)
   | extend IpKey = tolower(DestPublicIp)
   | lookup kind=leftouter Indicators on IpKey
   | summarize
       TimeGenerated = max(TimeGenerated),
-      Flows = sum(AllowedOutFlows),
-      Bytes = sum(BytesSrcToDest + BytesDestToSrc),
+      Flows = sumif(AllowedOutFlows, PubIdx == 0),
+      Bytes = sumif(BytesSrcToDest + BytesDestToSrc, PubIdx == 0),
       Dests = make_set_if(DestPublicIp, isnotempty(DestPublicIp), 15),
       Countries = make_set_if(Country, isnotempty(Country), 10),
       TiDests = make_set_if(DestPublicIp, isnotempty(TiIds), 5),

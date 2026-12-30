@@ -98,7 +98,9 @@ query: |
   AADServicePrincipalSignInLogs
   | where ResultType == "0"
   | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()
-  | summarize FirstIngested = min(IngestedAt), FirstSignIn = min(TimeGenerated), LastSignIn = max(TimeGenerated), SignIns = count(), IPs = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), CredentialTypes = make_set(ClientCredentialType, 5), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId), HomeTenant = take_any(AADTenantId), Country = take_any(Location) by Id
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize FirstIngested = min(IngestedAt), TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), FirstSignIn = min(TimeGenerated), LastSignIn = max(TimeGenerated), SignIns = count(), IPs = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), CredentialTypes = make_set(ClientCredentialType, 5), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId), HomeTenant = take_any(AADTenantId), Country = take_any(Location) by Id
   // The first successful sign-in in 14 days arrived in the past day, so each one alerts once.
   | where FirstIngested > ago(1d)
   | extend IsThirdParty = isnotempty(OwnerTenant) and OwnerTenant !~ HomeTenant and OwnerTenant !in~ (MicrosoftTenants), IsNew = Id in (NewPrincipals)
@@ -107,8 +109,7 @@ query: |
   | where ExemptRules !has "dormant"
   | extend Reason = case(IsThirdParty and IsNew, "Third-party application first seen", IsThirdParty, "Third-party application, no successful sign-in for at least 13 days", "No successful sign-in for at least 13 days")
   | extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), ResourceList = strcat_array(Resources, ", "), CredentialTypeList = strcat_array(CredentialTypes, ", ")
-  | extend IpKey = tolower(IPAddress)
-  | lookup kind=leftouter Indicators on IpKey
+  | extend ThreatIntelMatch = strcat_array(TIMatches, ", ")
   | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, Reason, OwnerTenant, SignIns, FirstSignIn, IPList, ResourceList, CredentialTypeList, Country, Tier, ThreatIntelMatch
 false_positives:
   - Monthly, quarterly or yearly jobs, such as reporting, licensing or certificate renewal.

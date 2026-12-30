@@ -100,13 +100,14 @@ query: |
   | where isnotempty(Action)
   | extend Id = tolower(ServicePrincipalId), IngestedAt = ingestion_time()
   // Keep a kind of change this application first made in the past hour. Seven days of history teach the rule what automation does.
-  | summarize FirstSeen = min(IngestedAt), LastSeen = max(TimeGenerated), Calls = count(), Uris = make_set(Uri, 15), IPs = make_set(IPAddress, 10), UserAgents = make_set(UserAgent, 5), Roles = take_any(Roles), AppId = take_any(AppId) by Id, Action
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize FirstSeen = min(IngestedAt), TIMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), LastSeen = max(TimeGenerated), Calls = count(), Uris = make_set(Uri, 15), IPs = make_set(IPAddress, 10), UserAgents = make_set(UserAgent, 5), Roles = take_any(Roles), AppId = take_any(AppId) by Id, Action
   | where FirstSeen > ago(1h)
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "graphwrite"
   | extend IPAddress = tostring(IPs[0]), UriList = strcat_array(Uris, ", "), IPList = strcat_array(IPs, ", "), UserAgentList = strcat_array(UserAgents, ", ")
-  | extend IpKey = tolower(IPAddress)
-  | lookup kind=leftouter Indicators on IpKey
+  | extend ThreatIntelMatch = strcat_array(TIMatches, ", ")
   | project TimeGenerated = LastSeen, ServicePrincipalId = Id, AppId, Action, Calls, IPAddress, IPList, UriList, UserAgentList, Roles = tostring(Roles), Tier, ThreatIntelMatch
 false_positives:
   - Identity governance, provisioning or secret rotation tools making a kind of change for the first time, such as after a new release or when first deployed.

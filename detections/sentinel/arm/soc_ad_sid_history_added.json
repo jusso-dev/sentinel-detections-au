@@ -21,7 +21,7 @@
         "description": "Detects SID history being added to an account (events 4765 and 4766), or a user or computer account change that writes SID history (events 4738 and 4742). SID history can give a normal user hidden domain administrator rights. PrivilegedSid is true when the SID ends in a privileged relative identifier such as 500, 512 or 519. Expected only during a planned domain migration. Needs the Audit User Account Management and Computer Account Management subcategories on domain controllers. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.",
         "severity": "High",
         "enabled": false,
-        "query": "SecurityEvent\n| where TimeGenerated > ago(75m)\n| where EventID in (4765, 4766)\n    or (EventID in (4738, 4742) and SidHistory contains \"S-1-\")\n| extend PrivilegedSid = SidHistory matches regex @\"-(500|512|516|518|519|520)\\b\"\n| project TimeGenerated, SubjectUserName, SubjectDomainName, TargetAccountName = TargetUserName, SidHistory, PrivilegedSid, EventID, DomainController = Computer",
+        "query": "SecurityEvent\n| where TimeGenerated > ago(75m)\n// Alert once: only events ingested since the last hourly run.\n| where ingestion_time() > ago(1h)\n| where EventID in (4765, 4766)\n    or (EventID in (4738, 4742) and SidHistory contains \"S-1-\")\n| extend PrivilegedSid = SidHistory matches regex @\"-(500|512|516|518|519|520)\\b\"\n| project TimeGenerated, SubjectUserName, SubjectDomainName, TargetAccountName = TargetUserName, SidHistory, PrivilegedSid, EventID, DomainController = Computer",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT2H",
         "triggerOperator": "GreaterThan",

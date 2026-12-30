@@ -60,7 +60,10 @@ query: "// Owner, User Access Administrator and Role Based Access Control Admini
   \ = ScopeLevel in (\"TenantRoot\", \"ManagementGroup\", \"Subscription\") or PrincipalType in~ (\"ForeignGroup\"\
   , \"ServicePrincipal\")\n| where IsCore or ScopeLevel in (\"TenantRoot\", \"ManagementGroup\") or (IsExtended\
   \ and HighRisk)\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n\
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, RoleDefinitionId,\
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.\n| extend\
+  \ CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\"\
+  , Caller, \"\")\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated,\
+  \ Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, RoleDefinitionId,\
   \ PrincipalId, PrincipalType, Scope, ScopeLevel, HighRisk, CorrelationId, ThreatIntelMatch\n"
 version: 1.1.1
 requiredDataConnectors:
@@ -71,7 +74,9 @@ entityMappings:
 - entityType: Account
   fieldMappings:
   - identifier: FullName
-    columnName: Caller
+    columnName: CallerUpn
+  - identifier: AadUserId
+    columnName: CallerObjectId
 - entityType: IP
   fieldMappings:
   - identifier: Address

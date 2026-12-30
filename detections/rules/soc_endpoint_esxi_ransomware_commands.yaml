@@ -7,7 +7,7 @@ description: >-
   hosts to forward syslog, including shell.log and hostd.log, to a Linux collector running the
   Azure Monitor Agent.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -50,6 +50,8 @@ event_grouping: AlertPerResult
 query: |
   Syslog
   | where TimeGenerated > ago(25m)
+  // Alert once: only events ingested since the last 15-minute run.
+  | where ingestion_time() > ago(15m)
   | where SyslogMessage has_any ("esxcli", "vim-cmd", "execInstalledOnly", "vmkfstools", "esxcfg-advcfg")
   | extend Finding = case(
       SyslogMessage matches regex @"(?i)vm\s+process\s+kill", "Virtual machine killed",

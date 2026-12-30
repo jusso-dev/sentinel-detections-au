@@ -24,9 +24,11 @@ query: "let Threshold = 5;\nIntuneAuditLogs\n| where TimeGenerated > ago(45m)\n|
   )\n| extend Details = todynamic(Properties)\n| extend Actor = coalesce(tostring(Details.Actor.UPN),\
   \ tostring(Details.Actor.ApplicationName), Identity), DeviceNames = tostring(Details.TargetDisplayNames),\
   \ DeviceIds = tostring(Details.TargetObjectIds)\n| summarize StartTime = min(TimeGenerated), EndTime\
-  \ = max(TimeGenerated), Actions = dcount(CorrelationId), Devices = dcount(DeviceIds), Operations = make_set(OperationName,\
-  \ 5), DeviceNames = make_set(DeviceNames, 50)\n    by Actor\n| where max_of(Actions, Devices) >= Threshold\n"
-version: 1.0.0
+  \ = max(TimeGenerated), LastIngested = max(ingestion_time()), Actions = dcount(CorrelationId), Devices\
+  \ = dcount(DeviceIds), Operations = make_set(OperationName, 5), DeviceNames = make_set(DeviceNames,\
+  \ 50)\n    by Actor\n// Alert once: the burst must include actions ingested since the last 15-minute\
+  \ run.\n| where max_of(Actions, Devices) >= Threshold and LastIngested > ago(15m)\n"
+version: 1.0.1
 entityMappings:
 - entityType: Account
   fieldMappings:

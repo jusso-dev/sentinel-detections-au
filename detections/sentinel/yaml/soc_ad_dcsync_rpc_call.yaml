@@ -28,13 +28,15 @@ query: "let DrsInterface = \"e3514235-4b06-11d1-ab04-00c04fc2dcd2\";\nlet Approv
   \ > ago(14d)\n| where EventID == 5712\n| where InterfaceUuid has DrsInterface or EventData has DrsInterface\n\
   | extend OpNum = extract(@'(?i)Name=\"op_?num\">\\s*(\\d+)', 1, EventData)\n| where isempty(OpNum) or\
   \ OpNum == \"3\"\n| extend SourceIP = coalesce(RemoteIpAddress, extract(@'Name=\"RemoteIpAddress\">([^<]*)<',\
-  \ 1, EventData), \"unknown (SMB transport)\")\n| summarize FirstSeen = min(TimeGenerated), LastSeen\
-  \ = max(TimeGenerated), Calls = countif(TimeGenerated > ago(75m)), DomainControllers = make_set(Computer,\
-  \ 20)\n    by SubjectUserName, SubjectDomainName, SourceIP\n| where LastSeen > ago(75m) and SubjectUserName\
-  \ !in~ (ApprovedAccounts)\n| extend Reason = case(\n    SubjectUserName !endswith \"$\" and SubjectUserName\
-  \ !startswith \"MSOL_\", \"User account replicated the directory\",\n    FirstSeen > ago(75m), \"Account\
-  \ and source address never replicated before\",\n    \"\")\n| where isnotempty(Reason)\n"
-version: 1.0.0
+  \ 1, EventData), \"unknown (SMB transport)\")\n| extend Ingested = ingestion_time()\n| summarize FirstSeen\
+  \ = min(TimeGenerated), LastSeen = max(TimeGenerated), FirstIngested = min(Ingested), LastIngested =\
+  \ max(Ingested), Calls = countif(Ingested > ago(1h)), DomainControllers = make_set(Computer, 20)\n \
+  \   by SubjectUserName, SubjectDomainName, SourceIP\n// Alert once: only calls ingested since the last\
+  \ hourly run.\n| where LastIngested > ago(1h) and SubjectUserName !in~ (ApprovedAccounts)\n| extend\
+  \ Reason = case(\n    SubjectUserName !endswith \"$\" and SubjectUserName !startswith \"MSOL_\", \"\
+  User account replicated the directory\",\n    FirstIngested > ago(1h), \"Account and source address\
+  \ never replicated before\",\n    \"\")\n| where isnotempty(Reason)\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

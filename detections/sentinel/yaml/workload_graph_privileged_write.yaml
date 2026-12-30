@@ -52,15 +52,16 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ contains \"/oauth2permissiongrants\", \"DelegatedGrant\",\n    Uri contains \"/domains\", \"DomainChange\"\
   ,\n    Uri contains \"/policies/\", \"PolicyChange\",\n    \"\")\n| where isnotempty(Action)\n| extend\
   \ Id = tolower(ServicePrincipalId), IngestedAt = ingestion_time()\n// Keep a kind of change this application\
-  \ first made in the past hour. Seven days of history teach the rule what automation does.\n| summarize\
-  \ FirstSeen = min(IngestedAt), LastSeen = max(TimeGenerated), Calls = count(), Uris = make_set(Uri,\
-  \ 15), IPs = make_set(IPAddress, 10), UserAgents = make_set(UserAgent, 5), Roles = take_any(Roles),\
-  \ AppId = take_any(AppId) by Id, Action\n| where FirstSeen > ago(1h)\n| join kind=leftouter Apps on\
-  \ Id\n| where ExemptRules !has \"graphwrite\"\n| extend IPAddress = tostring(IPs[0]), UriList = strcat_array(Uris,\
-  \ \", \"), IPList = strcat_array(IPs, \", \"), UserAgentList = strcat_array(UserAgents, \", \")\n| extend\
-  \ IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated =\
-  \ LastSeen, ServicePrincipalId = Id, AppId, Action, Calls, IPAddress, IPList, UriList, UserAgentList,\
-  \ Roles = tostring(Roles), Tier, ThreatIntelMatch\n"
+  \ first made in the past hour. Seven days of history teach the rule what automation does.\n| extend\
+  \ IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| summarize FirstSeen = min(IngestedAt),\
+  \ TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch),\
+  \ 10), LastSeen = max(TimeGenerated), Calls = count(), Uris = make_set(Uri, 15), IPs = make_set(IPAddress,\
+  \ 10), UserAgents = make_set(UserAgent, 5), Roles = take_any(Roles), AppId = take_any(AppId) by Id,\
+  \ Action\n| where FirstSeen > ago(1h)\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"\
+  graphwrite\"\n| extend IPAddress = tostring(IPs[0]), UriList = strcat_array(Uris, \", \"), IPList =\
+  \ strcat_array(IPs, \", \"), UserAgentList = strcat_array(UserAgents, \", \")\n| extend ThreatIntelMatch\
+  \ = strcat_array(TIMatches, \", \")\n| project TimeGenerated = LastSeen, ServicePrincipalId = Id, AppId,\
+  \ Action, Calls, IPAddress, IPList, UriList, UserAgentList, Roles = tostring(Roles), Tier, ThreatIntelMatch\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory

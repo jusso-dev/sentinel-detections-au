@@ -42,17 +42,23 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ 1h)\n    | summarize HourlyCount = count(), DistinctIPs = dcount(IPAddress), IPs = make_set(IPAddress,\
   \ 15), Resources = make_set(ResourceDisplayName, 10), AppName = take_any(ServicePrincipalName), AppId\
   \ = take_any(AppId) by Id, Hour);\n// Usual hours before the checked one. Hours with no sign-in are\
-  \ not counted, as in the source baseline.\nlet Baseline = Hourly\n    | where Hour < CheckedHour\n \
-  \   | summarize AvgHourly = avg(HourlyCount), StdevHourly = stdev(HourlyCount), P95Hourly = percentile(HourlyCount,\
-  \ 95), ActiveHours = count() by Id\n    | where ActiveHours >= 12;\nHourly\n| where Hour == CheckedHour\
-  \ and HourlyCount >= MinimumSignIns\n| join kind=inner Baseline on Id\n| extend Ratio = round(todouble(HourlyCount)\
-  \ / max_of(AvgHourly, 1.0), 2), ZScore = round((todouble(HourlyCount) - AvgHourly) / max_of(StdevHourly,\
-  \ 1.0), 2)\n| where HourlyCount > P95Hourly * 3 and Ratio >= 5.0 and ZScore >= 4.0\n| join kind=leftouter\
-  \ Apps on Id\n| where ExemptRules !has \"volume\"\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs,\
-  \ \", \"), ResourceList = strcat_array(Resources, \", \"), AvgHourly = round(AvgHourly, 1), P95Hourly\
-  \ = round(todouble(P95Hourly), 1)\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators\
-  \ on IpKey\n| project TimeGenerated = Hour, AppName, AppId, ServicePrincipalId = Id, IPAddress, CurrentHourly\
-  \ = HourlyCount, AvgHourly, P95Hourly, Ratio, ZScore, DistinctIPs, IPList, ResourceList, Tier, ThreatIntelMatch\n"
+  \ not counted, so the baseline describes the hours the application is active.\n// Threat intelligence\
+  \ matches for every address the application used in the checked hour.\nlet CheckedMatches = AADServicePrincipalSignInLogs\n\
+  \    | where TimeGenerated >= CheckedHour and TimeGenerated < CheckedHour + 1h\n    | where ResultType\
+  \ == \"0\"\n    | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IpKey = tolower(IPAddress)\n\
+  \    | lookup kind=leftouter Indicators on IpKey\n    | summarize ThreatIntelHits = make_set_if(strcat(IPAddress,\
+  \ \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 10) by Id;\nlet Baseline = Hourly\n\
+  \    | where Hour < CheckedHour\n    | summarize AvgHourly = avg(HourlyCount), StdevHourly = stdev(HourlyCount),\
+  \ P95Hourly = percentile(HourlyCount, 95), ActiveHours = count() by Id\n    | where ActiveHours >= 12;\n\
+  Hourly\n| where Hour == CheckedHour and HourlyCount >= MinimumSignIns\n| join kind=inner Baseline on\
+  \ Id\n| extend Ratio = round(todouble(HourlyCount) / max_of(AvgHourly, 1.0), 2), ZScore = round((todouble(HourlyCount)\
+  \ - AvgHourly) / max_of(StdevHourly, 1.0), 2)\n| where HourlyCount > P95Hourly * 3 and Ratio >= 5.0\
+  \ and ZScore >= 4.0\n| join kind=leftouter Apps on Id\n| where ExemptRules !has \"volume\"\n| extend\
+  \ IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, \", \"), ResourceList = strcat_array(Resources,\
+  \ \", \"), AvgHourly = round(AvgHourly, 1), P95Hourly = round(todouble(P95Hourly), 1)\n| lookup kind=leftouter\
+  \ CheckedMatches on Id\n| extend ThreatIntelMatch = strcat_array(ThreatIntelHits, \", \")\n| project\
+  \ TimeGenerated = Hour, AppName, AppId, ServicePrincipalId = Id, IPAddress, CurrentHourly = HourlyCount,\
+  \ AvgHourly, P95Hourly, Ratio, ZScore, DistinctIPs, IPList, ResourceList, Tier, ThreatIntelMatch\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory

@@ -37,8 +37,9 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   , \")\n| project IpKey, ThreatIntelMatch;\nlet ExcludedApps = dynamic([]);  // approved backup, archiving\
   \ and eDiscovery app ids, lower case\nlet IncludeUnknownOwner = false;\n// Microsoft Services and Microsoft\
   \ corporate tenants, which own first-party apps\nlet MicrosoftOwnerTenants = dynamic([\"f8cdef31-a31e-4b4a-93e4-5f571e91255a\"\
-  , \"72f988bf-86f1-41af-91ab-2d7cd011db47\"]);\nlet Floor = 500;\nlet Multiplier = 5.0;\nlet SpikeStart\
-  \ = ago(3h);\nlet SpikeEnd = ago(2h);\nlet Hourly = materialize(union isfuzzy=true\n    (CloudAppEvents\n\
+  , \"72f988bf-86f1-41af-91ab-2d7cd011db47\"]);\nlet Floor = 500;\nlet Multiplier = 5.0;\n// Alert once:\
+  \ each run measures one completed clock hour, two to three hours back.\nlet SpikeStart = bin(ago(3h),\
+  \ 1h);\nlet SpikeEnd = SpikeStart + 1h;\nlet Hourly = materialize(union isfuzzy=true\n    (CloudAppEvents\n\
   \    | where TimeGenerated > ago(14d)\n    | where ActionType in (\"MailItemsAccessed\", \"FileDownloaded\"\
   , \"FileSyncDownloadedFull\") and isnotempty(OAuthAppId)\n    | summarize Items = sum(coalesce(toint(RawEventData.OperationCount),\
   \ 1)) by AppId = tolower(OAuthAppId), Kind = ActionType, Hour = bin(TimeGenerated, 1h)),\n    (MicrosoftGraphActivityLogs\n\
@@ -67,15 +68,18 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ in (CandidateIds)\n    | project AppId = tolower(OAuthAppId), Target = AccountObjectId, IPAddress),\n\
   \    (MicrosoftGraphActivityLogs | where TimeGenerated >= SpikeStart and TimeGenerated < SpikeEnd |\
   \ where tolower(AppId) in (CandidateIds)\n    | project AppId = tolower(AppId), Target = coalesce(UserId,\
-  \ extract(@\"(?i)/users/([^/?]+)\", 1, RequestUri)), IPAddress)\n| summarize Targets = dcount(Target),\
-  \ IPs = make_set(IPAddress, 5) by AppId;\nCandidates\n| lookup kind=leftouter Owners on AppId\n| lookup\
-  \ kind=leftouter Detail on AppId\n| where AppOwnerTenantId !in (MicrosoftOwnerTenants)\n| where IncludeUnknownOwner\
-  \ or isnotempty(AppOwnerTenantId)\n| extend Owner = case(isempty(AppOwnerTenantId), \"Unknown (no sign-in\
-  \ in 14 days)\", AppOwnerTenantId == HomeTenantId, \"This tenant\", \"Third party\"),\n    AppName =\
-  \ coalesce(AppName, AppId), SpikeRatio = iff(AvgBusyHour > 0, round(RecentItems / AvgBusyHour, 1), real(null)),\
-  \ PrimaryIP = tostring(IPs[0]),\n    AvgBusyHour = round(AvgBusyHour, 1), Targets = coalesce(Targets,\
-  \ 0)\n| extend IpKey = tolower(PrimaryIP)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated\
-  \ = SpikeEnd, AppId, AppName, Owner, AppOwnerTenantId, RecentItems, AvgBusyHour, MaxHour, SpikeRatio,\
+  \ extract(@\"(?i)/users/([^/?]+)\", 1, RequestUri)), IPAddress)\n// Every source address is checked\
+  \ against threat intelligence, not only the first.\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter\
+  \ Indicators on IpKey\n| summarize Targets = dcount(Target), IPs = make_set(IPAddress, 5), ThreatIntelMatches\
+  \ = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 10)\
+  \ by AppId\n| extend ThreatIntelMatch = strcat_array(ThreatIntelMatches, \", \")\n| project-away ThreatIntelMatches;\n\
+  Candidates\n| lookup kind=leftouter Owners on AppId\n| lookup kind=leftouter Detail on AppId\n| where\
+  \ AppOwnerTenantId !in (MicrosoftOwnerTenants)\n| where IncludeUnknownOwner or isnotempty(AppOwnerTenantId)\n\
+  | extend Owner = case(isempty(AppOwnerTenantId), \"Unknown (no sign-in in 14 days)\", AppOwnerTenantId\
+  \ == HomeTenantId, \"This tenant\", \"Third party\"),\n    AppName = coalesce(AppName, AppId), SpikeRatio\
+  \ = iff(AvgBusyHour > 0, round(RecentItems / AvgBusyHour, 1), real(null)), PrimaryIP = tostring(IPs[0]),\n\
+  \    AvgBusyHour = round(AvgBusyHour, 1), Targets = coalesce(Targets, 0)\n| project TimeGenerated =\
+  \ SpikeEnd, AppId, AppName, Owner, AppOwnerTenantId, RecentItems, AvgBusyHour, MaxHour, SpikeRatio,\
   \ ActiveHours, MailItems, FileItems, GraphReads, Targets, PrimaryIP, ThreatIntelMatch\n"
 version: 1.0.1
 requiredDataConnectors:

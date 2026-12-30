@@ -9,7 +9,9 @@ description: >-
   a valid password retry with a spoofed user agent, another client or another resource until
   they find one that no policy covers. Interactive and non-interactive sign-ins are both read.
   Users who are blocked on a personal device and then succeed on a managed one will also match,
-  so check whether the successful sign-in came from a known device and network.
+  so check whether the successful sign-in came from a known device and network. Blocks are read
+  from the past two hours, but the rule alerts only when a successful sign-in arrived since the
+  previous hourly run, so the same success does not alert twice.
   If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
   added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
@@ -78,6 +80,7 @@ query: |
   union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
   | where TimeGenerated > ago(2h)
   | where ResultType == "0"
+  | extend IngestedAt = ingestion_time()
   | join kind=inner Blocks on UserPrincipalName
   | where TimeGenerated between (BlockTime .. (BlockTime + 1h))
   | where not(set_has_element(BlockedIPs, IPAddress)) or not(set_has_element(BlockedUAs, UserAgent))
@@ -85,12 +88,15 @@ query: |
   | lookup kind=leftouter Indicators on IpKey
   | summarize
       SuccessTime = min(TimeGenerated),
+      SuccessIngested = max(IngestedAt),
       SuccessIPs = make_set(IPAddress, 10),
       SuccessApps = make_set(AppDisplayName, 10),
       SuccessUAs = make_set(UserAgent, 5),
       SuccessCAStatus = make_set(ConditionalAccessStatus, 3),
       ThreatIntelHits = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 5)
       by UserPrincipalName, BlockTime, BlockedIPList = tostring(BlockedIPs), BlockedAppList = tostring(BlockedApps), BlockCodeList = tostring(BlockCodes)
+  // Alert only when a successful sign-in arrived since the previous hourly run.
+  | where SuccessIngested > ago(1h)
   | extend TimeGenerated = SuccessTime, PrimaryIP = tostring(SuccessIPs[0]), SuccessAppList = strcat_array(SuccessApps, ", "), SuccessCAStatusList = strcat_array(SuccessCAStatus, ", "),
       ThreatIntelMatch = strcat_array(ThreatIntelHits, ", ")
 false_positives:

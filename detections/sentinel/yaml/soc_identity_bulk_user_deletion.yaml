@@ -30,13 +30,15 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   )\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName),\
   \ InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName),\
   \ IPAddress = tostring(InitiatedBy.user.ipAddress), Target = strcat(tostring(TargetResources[0].userPrincipalName),\
-  \ tostring(TargetResources[0].displayName))\n| summarize Targets = dcount(Target), TargetList = make_set(Target,\
-  \ 50), Operations = make_set(OperationName, 10), InitiatingUserId = take_any(InitiatingUserId), IPAddress\
-  \ = take_any(IPAddress), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets\
-  \ >= 10\n| extend OperationList = strcat_array(Operations, \", \"), TargetSample = substring(strcat_array(TargetList,\
-  \ \", \"), 0, 1000)\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n\
-  | project TimeGenerated = LastSeen, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Targets,\
-  \ OperationList, TargetSample, TargetList, ThreatIntelMatch\n"
+  \ tostring(TargetResources[0].displayName))\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter\
+  \ Indicators on IpKey\n| summarize Targets = dcount(Target), TargetList = make_set(Target, 50), Operations\
+  \ = make_set(OperationName, 10), InitiatingUserId = take_any(InitiatingUserId), IPAddress = take_any(IPAddress),\n\
+  \    TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch),\
+  \ 10), LastSeen = max(TimeGenerated) by InitiatingUser, InitiatingApp\n| where Targets >= 10\n| extend\
+  \ OperationList = strcat_array(Operations, \", \"), TargetSample = substring(strcat_array(TargetList,\
+  \ \", \"), 0, 1000), ThreatIntelMatch = strcat_array(TIMatches, \", \")\n| project TimeGenerated = LastSeen,\
+  \ InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Targets, OperationList, TargetSample,\
+  \ TargetList, ThreatIntelMatch\n"
 version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory

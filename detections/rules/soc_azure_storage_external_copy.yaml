@@ -64,7 +64,7 @@ query: |
   | extend SrcAccount = tolower(tostring(split(tostring(parse_url(SourceUri).Host), ".")[0])), DstAccount = tolower(tostring(split(tostring(parse_url(coalesce(DestinationUri, Uri)).Host), ".")[0]))
   | where isnotempty(SrcAccount) and SrcAccount != DstAccount
   | where not(SrcAccount in (OwnAccounts) and DstAccount in (OwnAccounts))
-  | project TimeGenerated, AccountName, ResourceId = _ResourceId, Kind = "BlobCopy", SrcAccount, DstAccount, Caller = coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, AuthenticationType), ClientIp = tostring(split(CallerIpAddress, ":")[0]), Bytes = ContentLengthHeader;
+  | project TimeGenerated, AccountName, ResourceId = _ResourceId, Kind = "BlobCopy", SrcAccount, DstAccount, Caller = coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, AuthenticationType), ClientIp = case(CallerIpAddress startswith "[", extract("^\\[([^\\]]+)\\]", 1, CallerIpAddress), CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):", 1, CallerIpAddress), CallerIpAddress), Bytes = ContentLengthHeader;
   let Replication = AzureActivity
   | where TimeGenerated > ago(1d)
   | where OperationNameValue =~ "Microsoft.Storage/storageAccounts/objectReplicationPolicies/write"
@@ -78,10 +78,10 @@ query: |
   | where not(tolower(tostring(split(DstAccount, "/")[-1])) in (OwnAccounts))
   | project TimeGenerated, AccountName, ResourceId, Kind = "ReplicationPolicy", SrcAccount, DstAccount, Caller, ClientIp, Bytes = long(null);
   union Copies, Replication
-  | summarize TimeGenerated = max(TimeGenerated), Events = count(), Bytes = sum(Bytes), Callers = make_set(Caller, 5), IPs = make_set(ClientIp, 5), ResourceId = take_any(ResourceId) by AccountName, Kind, SrcAccount, DstAccount
-  | extend PrimaryIP = tostring(IPs[0]), CallerList = strcat_array(Callers, ", ")
-  | extend IpKey = tolower(PrimaryIP)
+  | extend IpKey = tolower(ClientIp)
   | lookup kind=leftouter Indicators on IpKey
+  | summarize TimeGenerated = max(TimeGenerated), Events = count(), Bytes = sum(Bytes), Callers = make_set(Caller, 5), IPs = make_set(ClientIp, 5), TIMatches = make_set_if(strcat(ClientIp, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10), ResourceId = take_any(ResourceId) by AccountName, Kind, SrcAccount, DstAccount
+  | extend PrimaryIP = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), CallerList = strcat_array(Callers, ", ")
   | project TimeGenerated, AccountName, ResourceId, Kind, SrcAccount, DstAccount, Events, Bytes, PrimaryIP, CallerList, IPs, ThreatIntelMatch
 false_positives:
   - Data migrations and disaster recovery copies between accounts that are not yet in OwnAccounts.

@@ -78,10 +78,10 @@ query: |
   | where isnotempty(Upn)
   | join kind=inner Risky on Upn
   | where TimeGenerated between (RiskySignIn .. (RiskySignIn + 1h))
-  | summarize TimeGenerated = max(TimeGenerated), RiskySignIn = min(RiskySignIn), RiskLevel = max(RiskLevel), RiskIPs = make_set(RiskIP, 10), Reads = count(), Secrets = dcount(tostring(split(RequestUri, "?")[0])), Vaults = make_set(_ResourceId, 10), IPs = make_set(CallerIpAddress, 10) by Upn
-  | extend PrimaryIP = tostring(IPs[0]), VaultResourceId = tostring(Vaults[0]), RiskIPList = strcat_array(RiskIPs, ", ")
-  | extend IpKey = tolower(PrimaryIP)
+  | extend IpKey = tolower(CallerIpAddress)
   | lookup kind=leftouter Indicators on IpKey
+  | summarize TimeGenerated = max(TimeGenerated), RiskySignIn = min(RiskySignIn), RiskLevel = max(RiskLevel), RiskIPs = make_set(RiskIP, 10), Reads = count(), Secrets = dcount(tostring(split(RequestUri, "?")[0])), Vaults = make_set(_ResourceId, 10), IPs = make_set(CallerIpAddress, 10), TIMatches = make_set_if(strcat(CallerIpAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10) by Upn
+  | extend PrimaryIP = tostring(IPs[0]), ThreatIntelMatch = strcat_array(TIMatches, ", "), VaultResourceId = tostring(Vaults[0]), RiskIPList = strcat_array(RiskIPs, ", ")
   | project TimeGenerated, Upn, RiskySignIn, RiskLevel, RiskIPList, PrimaryIP, VaultResourceId, Reads, Secrets, Vaults, IPs, ThreatIntelMatch
 false_positives:
   - Risk detections on legitimate sign-ins, such as travel or a new device, followed by normal administration.

@@ -88,7 +88,14 @@ query: |
       | where ResultType == "0"
       | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), Hour = bin(TimeGenerated, 1h)
       | summarize HourlyCount = count(), DistinctIPs = dcount(IPAddress), IPs = make_set(IPAddress, 15), Resources = make_set(ResourceDisplayName, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId) by Id, Hour);
-  // Usual hours before the checked one. Hours with no sign-in are not counted, as in the source baseline.
+  // Usual hours before the checked one. Hours with no sign-in are not counted, so the baseline describes the hours the application is active.
+  // Threat intelligence matches for every address the application used in the checked hour.
+  let CheckedMatches = AADServicePrincipalSignInLogs
+      | where TimeGenerated >= CheckedHour and TimeGenerated < CheckedHour + 1h
+      | where ResultType == "0"
+      | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IpKey = tolower(IPAddress)
+      | lookup kind=leftouter Indicators on IpKey
+      | summarize ThreatIntelHits = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10) by Id;
   let Baseline = Hourly
       | where Hour < CheckedHour
       | summarize AvgHourly = avg(HourlyCount), StdevHourly = stdev(HourlyCount), P95Hourly = percentile(HourlyCount, 95), ActiveHours = count() by Id
@@ -101,8 +108,8 @@ query: |
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "volume"
   | extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), ResourceList = strcat_array(Resources, ", "), AvgHourly = round(AvgHourly, 1), P95Hourly = round(todouble(P95Hourly), 1)
-  | extend IpKey = tolower(IPAddress)
-  | lookup kind=leftouter Indicators on IpKey
+  | lookup kind=leftouter CheckedMatches on Id
+  | extend ThreatIntelMatch = strcat_array(ThreatIntelHits, ", ")
   | project TimeGenerated = Hour, AppName, AppId, ServicePrincipalId = Id, IPAddress, CurrentHourly = HourlyCount, AvgHourly, P95Hourly, Ratio, ZScore, DistinctIPs, IPList, ResourceList, Tier, ThreatIntelMatch
 false_positives:
   - A release, data migration or backfill that runs the application much harder than usual.

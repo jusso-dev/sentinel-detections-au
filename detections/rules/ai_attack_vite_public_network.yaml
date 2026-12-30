@@ -11,7 +11,7 @@ description: >-
   Process Touched AI Agent or Cloud Credential Files'. Tuning: list corporate proxy addresses in
   ApprovedAddresses and internal package mirror domains in ApprovedDomains.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -76,7 +76,7 @@ query: |
       | where TimeGenerated > ago(14d)
       | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
       | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil, Confidence) by Id
-      | where IsActive and not(Revoked) and not(IsDeleted)
+      | where IsActive == true and Revoked != true and IsDeleted != true
       | where isnull(ValidUntil) or ValidUntil > now()
       | summarize ThreatIntelConfidence = max(Confidence) by IndicatorIP = tolower(ObservableValue);
   DeviceNetworkEvents

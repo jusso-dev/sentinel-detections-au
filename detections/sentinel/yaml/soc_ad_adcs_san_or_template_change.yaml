@@ -20,7 +20,8 @@ tactics:
 - CredentialAccess
 relevantTechniques:
 - T1649
-query: "SecurityEvent\n| where TimeGenerated > ago(75m)\n| where EventID in (4886, 4887, 4899, 4900)\n\
+query: "SecurityEvent\n| where TimeGenerated > ago(75m)\n// Alert once: only events ingested since the\
+  \ last hourly run.\n| where ingestion_time() > ago(1h)\n| where EventID in (4886, 4887, 4899, 4900)\n\
   | extend RequestAttributes = coalesce(Attributes, extract(@'Name=\"Attributes\">([^<]*)<', 1, EventData)),\
   \ RequestedBy = coalesce(Requester, extract(@'Name=\"Requester\">([^<]*)<', 1, EventData), SubjectUserName),\n\
   \    Template = coalesce(TemplateInternalName, extract(@'Name=\"TemplateInternalName\">([^<]*)<', 1,\

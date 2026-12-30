@@ -90,8 +90,9 @@ query: |
   let MicrosoftOwnerTenants = dynamic(["f8cdef31-a31e-4b4a-93e4-5f571e91255a", "72f988bf-86f1-41af-91ab-2d7cd011db47"]);
   let Floor = 500;
   let Multiplier = 5.0;
-  let SpikeStart = ago(3h);
-  let SpikeEnd = ago(2h);
+  // Alert once: each run measures one completed clock hour, two to three hours back.
+  let SpikeStart = bin(ago(3h), 1h);
+  let SpikeEnd = SpikeStart + 1h;
   let Hourly = materialize(union isfuzzy=true
       (CloudAppEvents
       | where TimeGenerated > ago(14d)
@@ -126,7 +127,12 @@ query: |
       | project AppId = tolower(OAuthAppId), Target = AccountObjectId, IPAddress),
       (MicrosoftGraphActivityLogs | where TimeGenerated >= SpikeStart and TimeGenerated < SpikeEnd | where tolower(AppId) in (CandidateIds)
       | project AppId = tolower(AppId), Target = coalesce(UserId, extract(@"(?i)/users/([^/?]+)", 1, RequestUri)), IPAddress)
-  | summarize Targets = dcount(Target), IPs = make_set(IPAddress, 5) by AppId;
+  // Every source address is checked against threat intelligence, not only the first.
+  | extend IpKey = tolower(IPAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | summarize Targets = dcount(Target), IPs = make_set(IPAddress, 5), ThreatIntelMatches = make_set_if(strcat(IPAddress, " (", ThreatIntelMatch, ")"), isnotempty(ThreatIntelMatch), 10) by AppId
+  | extend ThreatIntelMatch = strcat_array(ThreatIntelMatches, ", ")
+  | project-away ThreatIntelMatches;
   Candidates
   | lookup kind=leftouter Owners on AppId
   | lookup kind=leftouter Detail on AppId
@@ -135,8 +141,6 @@ query: |
   | extend Owner = case(isempty(AppOwnerTenantId), "Unknown (no sign-in in 14 days)", AppOwnerTenantId == HomeTenantId, "This tenant", "Third party"),
       AppName = coalesce(AppName, AppId), SpikeRatio = iff(AvgBusyHour > 0, round(RecentItems / AvgBusyHour, 1), real(null)), PrimaryIP = tostring(IPs[0]),
       AvgBusyHour = round(AvgBusyHour, 1), Targets = coalesce(Targets, 0)
-  | extend IpKey = tolower(PrimaryIP)
-  | lookup kind=leftouter Indicators on IpKey
   | project TimeGenerated = SpikeEnd, AppId, AppName, Owner, AppOwnerTenantId, RecentItems, AvgBusyHour, MaxHour, SpikeRatio, ActiveHours, MailItems, FileItems, GraphReads, Targets, PrimaryIP, ThreatIntelMatch
 false_positives:
   - Backup, archiving, migration and eDiscovery products running a full pass or catching up after an

@@ -85,6 +85,43 @@ positive_cases:
       Revoked: false
       IsDeleted: false
       ValidUntil: '2027-01-30T03:30:00Z'
+- name: New application backs up secrets from two addresses, the second in threat intelligence
+  tables:
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-12-01T03:05:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 198.51.100.10
+      Identity:
+        claim:
+          appid: app-7
+          oid: 6b1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s{i}?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      OperationName: SecretBackup
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.88
+      Identity:
+        claim:
+          appid: app-7
+          oid: 6b1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+      RequestUri: https://kv-prod.vault.azure.net/secrets/b{i}/backup?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+      _repeat: 2
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T03:10:00Z'
+      Id: indicator--8
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.88
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-01-30T03:10:00Z'
 negative_cases:
 - name: Application that reads the vault every day
   tables:

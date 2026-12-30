@@ -79,7 +79,8 @@ query: |
   | where isnotempty(RecipientId) and RecipientId != SenderObjectId
   | project MessageTime = Timestamp, RecipientId, SenderEmailAddress, SenderDisplayName, SenderDomain, ThreadId;
   DeviceProcessEvents
-  | where Timestamp > ago(75m)
+  // Alert once: the tool start must fall in the last hourly run (Defender XDR has no ingestion_time()).
+  | where Timestamp > ago(1h)
   | where FileName in~ (RemoteTools) and isnotempty(AccountObjectId)
   | project ToolTime = Timestamp, ReportId, DeviceId, DeviceName, AccountName, AccountUpn, RecipientId = AccountObjectId, RemoteTool = FileName
   | join kind=inner Contacts on RecipientId

@@ -38,7 +38,9 @@ entity_mappings:
   - entity_type: Account
     field_mappings:
       - identifier: FullName
-        column_name: Caller
+        column_name: CallerUpn
+      - identifier: AadUserId
+        column_name: CallerObjectId
   - entity_type: IP
     field_mappings:
       - identifier: Address
@@ -70,7 +72,10 @@ query: |
   | extend Machine = iff(isempty(Machine), ResourceId, Machine), StatusList = strcat_array(Statuses, ", ")
   | extend IpKey = tolower(CallerIpAddress)
   | lookup kind=leftouter Indicators on IpKey
-  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, StatusList, CorrelationId, ThreatIntelMatch
+  // Caller is an object ID for service principals and managed identities, and a UPN for users.
+  | extend CallerObjectId = iff(Caller matches regex @"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", Caller, "")
+  | extend CallerUpn = iff(isempty(CallerObjectId), Caller, "")
+  | project TimeGenerated, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup, Machine, ResourceId, OperationNameValue, StatusList, CorrelationId, ThreatIntelMatch
 false_positives:
   - Administrators troubleshooting a machine that will not boot or cannot be reached over the network.
   - Image build pipelines that generalise and capture machines.

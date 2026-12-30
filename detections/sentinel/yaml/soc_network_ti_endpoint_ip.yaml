@@ -15,14 +15,14 @@ tactics:
 relevantTechniques:
 - T1071
 query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated >= ago(14d)\n| where ObservableKey\
-  \ =~ \"ipv4-addr:value\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, IsDeleted, Confidence,\
-  \ ValidUntil) by Id\n| where IsActive == true and IsDeleted != true and Confidence >= 50\n| where isnull(ValidUntil)\
-  \ or ValidUntil > now()\n| project RemoteIP = tolower(ObservableValue);\nDeviceNetworkEvents\n| where\
-  \ TimeGenerated >= ago(1h)\n| where ActionType == \"ConnectionSuccess\" and RemoteIPType == \"Public\"\
-  \n| join kind=leftsemi Indicators on RemoteIP\n| extend HashAlgorithm = iff(isnotempty(InitiatingProcessSHA256),\
-  \ \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, InitiatingProcessAccountName, InitiatingProcessAccountDomain,\
-  \ InitiatingProcessFileName,\n    InitiatingProcessCommandLine, InitiatingProcessSHA256, HashAlgorithm,\
-  \ RemoteIP, RemoteUrl, RemotePort\n"
+  \ =~ \"ipv4-addr:value\"\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted,\
+  \ Confidence, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\
+  \ and Confidence >= 50\n| where isnull(ValidUntil) or ValidUntil > now()\n| project RemoteIP = tolower(ObservableValue);\n\
+  DeviceNetworkEvents\n| where TimeGenerated >= ago(1h)\n| where ActionType == \"ConnectionSuccess\" and\
+  \ RemoteIPType == \"Public\"\n| join kind=leftsemi Indicators on RemoteIP\n| extend HashAlgorithm =\
+  \ iff(isnotempty(InitiatingProcessSHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName,\
+  \ InitiatingProcessAccountName, InitiatingProcessAccountDomain, InitiatingProcessFileName,\n    InitiatingProcessCommandLine,\
+  \ InitiatingProcessSHA256, HashAlgorithm, RemoteIP, RemoteUrl, RemotePort\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
