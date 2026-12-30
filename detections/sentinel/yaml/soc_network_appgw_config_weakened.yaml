@@ -1,0 +1,81 @@
+id: 4e2d2f40-7997-54bc-b789-9d2ecd8090fb
+name: Application Gateway or WAF Policy Configuration Weakened
+description: 'Detects Azure Application Gateway and Application Gateway WAF policy changes that weaken
+  protection, read from the request body in the Azure activity log. It flags a WAF_v2 gateway written
+  without a linked WAF policy, a WAF policy set to detection mode or disabled, managed rule exclusions
+  or rule group overrides, a legacy TLS policy, a plain HTTP listener, request body inspection turned
+  off, a file upload limit of 500 MB or more, an old managed rule set, rewrite rules that touch security
+  headers or the Location header, a backend pool pointing at a public IP address, and deletion of a gateway.
+  Reasons lists what matched. This is the narrower, weakening-focused companion to Azure WAF Policy or
+  Front Door Configuration Changed or Deleted, which reports every change. If a threat intelligence feed
+  writes to ThreatIntelIndicators, a matching caller address is added to ThreatIntelMatch; the rule fires
+  either way. ISM controls: ISM-0580, ISM-1405.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.007
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where ActivityStatusValue\
+  \ in~ (\"Start\", \"Started\", \"Accepted\")\n| where OperationNameValue in~ (\"Microsoft.Network/applicationGateways/write\"\
+  , \"Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies/write\", \"Microsoft.Network/applicationGateways/delete\"\
+  )\n| extend Body = tostring(Properties_d.requestbody)\n| extend BackendIps = array_length(extract_all(@'\"\
+  ipAddress\"\\s*:\\s*\"(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})\"', Body)), PrivateBackendIps = array_length(extract_all(@'\"\
+  ipAddress\"\\s*:\\s*\"((?:10\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01])|192\\.168)\\.\\d{1,3}\\.\\d{1,3})\"\
+  ', Body))\n| extend Reasons = array_concat(\n    iff(OperationNameValue =~ \"Microsoft.Network/applicationGateways/write\"\
+  \ and Body !has \"firewallPolicy\" and Body has '\"tier\":\"WAF_v2\"', dynamic([\"WafPolicyNotLinked\"\
+  ]), dynamic([])),\n    iff(Body matches regex @'\"policySettings\"\\s*:\\s*\\{[^}]*\"mode\"\\s*:\\s*\"\
+  Detection\"' or Body matches regex @'\"policySettings\"\\s*:\\s*\\{[^}]*\"state\"\\s*:\\s*\"Disabled\"\
+  ', dynamic([\"WafDetectionOrDisabled\"]), dynamic([])),\n    iff(Body matches regex @'\"(exclusions|ruleGroupOverrides)\"\
+  \\s*:\\s*\\[\\s*\\{', dynamic([\"ManagedRuleExclusionsOrOverrides\"]), dynamic([])),\n    iff(Body has_any\
+  \ ('\"minProtocolVersion\":\"TLSv1_0\"', '\"minProtocolVersion\":\"TLSv1_1\"', '\"policyName\":\"AppGwSslPolicy20150501\"\
+  ', '\"policyName\":\"AppGwSslPolicy20170401\"'), dynamic([\"LegacyTlsPolicy\"]), dynamic([])),\n   \
+  \ iff(Body matches regex @'\"protocol\"\\s*:\\s*\"Http\"' and Body has \"httpListeners\", dynamic([\"\
+  HttpListener\"]), dynamic([])),\n    iff(Body has '\"requestBodyCheck\":false', dynamic([\"BodyInspectionOff\"\
+  ]), dynamic([])),\n    iff(Body matches regex @'\"fileUploadLimitInMb\"\\s*:\\s*([5-9]\\d{2}|[1-9]\\\
+  d{3,})', dynamic([\"LargeUploadLimit\"]), dynamic([])),\n    iff(Body has_any ('\"ruleSetVersion\":\"\
+  2.2.9\"', '\"ruleSetVersion\":\"3.0\"'), dynamic([\"OldManagedRuleSet\"]), dynamic([])),\n    iff(Body\
+  \ has \"rewriteRuleSets\" and Body has_any (\"Strict-Transport-Security\", \"Content-Security-Policy\"\
+  , \"X-Frame-Options\", '\"headerName\":\"Location\"'), dynamic([\"SecurityHeaderRewrite\"]), dynamic([])),\n\
+  \    iff(Body has \"backendAddressPools\" and BackendIps > PrivateBackendIps, dynamic([\"PublicBackendIp\"\
+  ]), dynamic([])),\n    iff(OperationNameValue has \"delete\", dynamic([\"Deleted\"]), dynamic([])))\n\
+  | where array_length(Reasons) > 0\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter\
+  \ Indicators on IpKey\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \"), ReasonList =\
+  \ strcat_array(Reasons, \", \")\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Resource\
+  \ = _ResourceId, OperationNameValue, Reasons, ReasonList, RequestBody = substring(Body, 0, 2000), CorrelationId,\
+  \ ThreatIntelMatch\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Resource
+customDetails:
+  Operation: OperationNameValue
+  SubscriptionId: SubscriptionId
+  ReasonList: ReasonList
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

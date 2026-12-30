@@ -1,0 +1,105 @@
+id: 997ae118-8858-5e6c-bf38-451c85054960
+name: Internal Host Repeatedly Denied to Malicious Web Categories by Azure Firewall
+description: 'Detects an internal host that Azure Firewall denied ten or more times, or for three or more
+  domains, in an hour because the destination''s web category is malicious, phishing, command and control,
+  botnet, spyware, criminal activity, anonymiser, cryptocurrency or newly registered. The block worked,
+  but a host that keeps trying is likely infected or running unwanted software and needs investigation
+  on the endpoint. If a threat intelligence feed writes to ThreatIntelIndicators, a matching domain or
+  the source address is added to ThreatIntelMatch; the rule fires either way. Web categories need Azure
+  Firewall Premium. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CommandAndControl
+relevantTechniques:
+- T1071.001
+query: 'let BadCategories = dynamic(["Malicious", "Malware", "Phishing", "Hacking", "Command and Control",
+  "Botnets", "Spyware and Adware", "Cryptocurrency", "Criminal Activity", "Anonymizers", "Newly Registered
+  Domains"]);
+
+  let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+
+  let Results = materialize(AZFWApplicationRule
+
+  | where TimeGenerated > ago(1h)
+
+  | where Action =~ "Deny"
+
+  | where WebCategory in~ (BadCategories)
+
+  | summarize Denies = count(), Fqdns = dcount(Fqdn), SampleFqdns = make_set_if(Fqdn, isnotempty(Fqdn)
+  and isnull(parse_ipv4(Fqdn)) and isempty(parse_ipv6(Fqdn)), 15), Categories = make_set(WebCategory,
+  5), Firewall = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+  by SourceIp
+
+  | where Denies >= 10 or Fqdns >= 3
+
+  | serialize RowId = row_number());
+
+  let TiHits = Results
+
+  | extend Observables = array_concat(pack_array(SourceIp), SampleFqdns)
+
+  | mv-expand ObsKey = Observables to typeof(string)
+
+  | extend ObsKey = tolower(ObsKey)
+
+  | join kind=inner Indicators on ObsKey
+
+  | summarize ThreatIntelDomain = take_anyif(ObsKey, isnull(parse_ipv4(ObsKey)) and isempty(parse_ipv6(ObsKey))),
+  Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+
+  | project RowId, ThreatIntelDomain, ThreatIntelMatch = strcat_array(Matches, "; ");
+
+  Results
+
+  | lookup kind=leftouter TiHits on RowId
+
+  | extend PrimaryDomain = iff(isnotempty(ThreatIntelDomain), ThreatIntelDomain, tostring(SampleFqdns[0]))
+
+  | project TimeGenerated = LastSeen, FirstSeen, Firewall, SourceIp, Denies, Fqdns, Categories, PrimaryDomain,
+  SampleFqdns, ThreatIntelMatch
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWApplicationRule
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: PrimaryDomain
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  Denies: Denies
+  DistinctDomains: Fqdns
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

@@ -1,0 +1,92 @@
+id: 6ab0de25-d0a1-5988-987d-6de863b7921f
+name: Application Gateway Backend Errors Caused by WAF-Matched Attack Requests
+description: Detects one client sending five or more requests in a fifteen minute window that matched an
+  Application Gateway web application firewall rule without being blocked and then made the backend
+  return a 5xx error. Each WAF match is joined to the same request in the access log by TransactionId.
+  Attack payloads that crash or break the backend point to exploitation attempts reaching the
+  application, such as injection, deserialisation or parser bugs, or to an application denial of service.
+  This complements Application Gateway WAF Matched Critical Exploit Without Blocking, which reports
+  unblocked critical matches whatever the backend returned. If a threat intelligence feed writes to
+  ThreatIntelIndicators, a matching client address is added to ThreatIntelMatch; the rule fires either
+  way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - Impact
+techniques:
+  - T1190
+  - T1499.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-2185
+tables:
+  - AGWFirewallLogs
+  - AGWAccessLogs
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AGWFirewallLogs
+      - AGWAccessLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: ClientIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: Host
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Gateway
+custom_details:
+  Errors: Errors
+  Window: Window
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  AGWFirewallLogs
+  | where TimeGenerated > ago(1h)
+  | where Action in~ ("Matched", "Detected")
+  | distinct TransactionId, ClientIp, RuleId
+  | join kind=inner (
+      AGWAccessLogs
+      | where TimeGenerated > ago(1h)
+      | where ServerStatus >= 500 or HttpStatus in (500, 502, 503, 504)
+      | project TimeGenerated, TransactionId, Gateway = _ResourceId, Host, RequestUri, HttpStatus, ServerStatus, ServerRouted
+      ) on TransactionId
+  | summarize Errors = dcount(TransactionId), Rules = make_set(RuleId, 15), Uris = make_set(RequestUri, 10), Statuses = make_set(ServerStatus, 5), Backends = make_set(ServerRouted, 5), Gateway = take_anyif(Gateway, isnotempty(Gateway)), LastSeen = max(TimeGenerated) by ClientIp, Host, Window = bin(TimeGenerated, 15m)
+  | where Errors >= 5
+  | extend IpKey = tolower(ClientIp)
+  | lookup kind=leftouter Indicators on IpKey
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project TimeGenerated = LastSeen, Window, ClientIp, Host, Gateway, Errors, Rules, Uris, Statuses, Backends, ThreatIntelMatch
+false_positives:
+  - A backend outage that coincides with WAF matches from a busy client, such as a partner integration
+    that sends request bodies the WAF scores.
+  - Approved penetration tests and vulnerability scans.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwfirewalllogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwaccesslogs
+  - https://learn.microsoft.com/en-us/azure/application-gateway/monitor-application-gateway-reference
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1499/004/

@@ -1,0 +1,54 @@
+id: 6b356b0f-4288-5548-9ac8-b914bc8333a0
+name: Azure Firewall Health Degraded, SNAT Ports Exhausted or Latency High
+description: Detects Azure Firewall platform metrics showing health below 90 percent, SNAT port
+  utilisation of 85 percent or more, or average latency probe results of 20 milliseconds or more in a
+  five-minute window. These conditions follow availability attacks and floods, and they can also mean the
+  firewall is silently dropping or failing traffic. The rule runs every five minutes and evaluates the
+  five-minute window that ended ten minutes ago, which allows for metric ingestion delay and reports each
+  window once. Firewall metrics must be sent to the workspace with a diagnostic setting.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT5M
+query_period: PT15M
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Impact
+techniques:
+  - T1498
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureMetrics
+entity_mappings:
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  MetricName: MetricName
+  Minimum: Min
+  Maximum: Max
+  Average: Avg
+event_grouping: AlertPerResult
+query: |
+  AzureMetrics
+  | where TimeGenerated >= ago(15m)
+  | where ResourceProvider =~ "MICROSOFT.NETWORK" and ResourceId has "/AZUREFIREWALLS/"
+  | where MetricName in ("FirewallHealth", "SNATPortUtilization", "FirewallLatencyPng")
+  | summarize Min = min(Minimum), Max = max(Maximum), Avg = round(avg(Average), 2) by ResourceId, Resource, MetricName, Window = bin(TimeGenerated, 5m)
+  | where Window >= ago(15m) and Window < ago(10m)
+  | where (MetricName == "FirewallHealth" and Min < 90) or (MetricName == "SNATPortUtilization" and Max >= 85) or (MetricName == "FirewallLatencyPng" and Avg >= 20)
+  | project TimeGenerated = Window, ResourceId, Resource, MetricName, Min, Max, Avg
+false_positives:
+  - Planned scale events, maintenance and genuine traffic peaks. SNAT exhaustion can also come from a
+    legitimate workload opening many outbound connections; add public IP addresses or a NAT gateway.
+references:
+  - https://learn.microsoft.com/en-us/azure/firewall/monitor-firewall-reference
+  - https://learn.microsoft.com/en-us/azure/firewall/logs-and-metrics
+  - https://attack.mitre.org/techniques/T1498/

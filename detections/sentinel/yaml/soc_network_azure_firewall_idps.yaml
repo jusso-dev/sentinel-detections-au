@@ -1,13 +1,17 @@
 id: 975ec85b-27bf-57d1-97eb-7d5f1a71e778
 name: Azure Firewall Intrusion Detection High-Severity Match
 description: 'Detects a high-severity Azure Firewall intrusion detection signature that was not blocked.
-  ISM controls: ISM-0580, ISM-1405, ISM-2185.'
+  One row is returned for each source, destination and signature, with the signature category, ports and
+  firewall. If a threat intelligence feed writes to ThreatIntelIndicators, a source or destination that
+  matches is added to ThreatIntelMatch; the rule fires either way. See also Azure Firewall IDPS High or
+  Medium Signatures Left in Alert-Only Mode for a daily tuning view. ISM controls: ISM-0580, ISM-1405,
+  ISM-2185.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -16,18 +20,54 @@ tactics:
 relevantTechniques:
 - T1190
 - T1071
-query: 'AZFWIdpsSignature
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+
+  AZFWIdpsSignature
+
+  | where TimeGenerated > ago(1h)
 
   | where Severity == 1 and Action !in~ ("Deny", "Drop")
 
-  | summarize Hits = count(), arg_max(TimeGenerated, Action, Category, Description, DestinationPort) by
-  SourceIp, DestinationIp, SignatureId
+  | summarize Hits = count(), Ports = make_set(DestinationPort, 10), Firewall = take_any(_ResourceId),
+  arg_max(TimeGenerated, Action, Category, Description, DestinationPort, Protocol) by SourceIp, DestinationIp,
+  SignatureId
 
-  | project TimeGenerated, SourceIp, DestinationIp, DestinationPort, SignatureId, Category, Description,
-  Action, Hits
+  | extend IpKey = tolower(SourceIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | extend SourceMatch = iff(array_length(IndicatorIds) > 0, strcat(SourceIp, " ", strcat_array(IndicatorIds,
+  ",")), "")
+
+  | project-away IndicatorIds
+
+  | extend IpKey = tolower(DestinationIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | extend DestinationMatch = iff(array_length(IndicatorIds) > 0, strcat(DestinationIp, " ", strcat_array(IndicatorIds,
+  ",")), "")
+
+  | extend ThreatIntelMatch = strcat_array(set_difference(pack_array(SourceMatch, DestinationMatch), dynamic([""])),
+  "; ")
+
+  | project TimeGenerated, Firewall, SourceIp, DestinationIp, DestinationPort, Ports, Protocol, SignatureId,
+  Category, Description, Action, Hits, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:
@@ -37,3 +77,20 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: SourceIp
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: DestinationIp
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  SignatureId: SignatureId
+  SignatureDescription: Description
+  Category: Category
+  Action: Action
+  Hits: Hits
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

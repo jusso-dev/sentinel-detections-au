@@ -1,0 +1,91 @@
+id: d5b1d660-2e49-513f-b0a2-5908b76b83f1
+name: Azure Firewall Application Rule Traffic to a Raw IP Address or Non-Standard Port
+description: Detects internal hosts sending HTTP or HTTPS through Azure Firewall application rules to a
+  bare IP address instead of a domain name, or to a port other than 80 or 443. Malware and implants often
+  skip DNS and connect to IP literals or unusual ports. AllowedAny is true when any of the attempts was
+  allowed. If a threat intelligence feed writes to ThreatIntelIndicators, a matching destination address,
+  domain or URL is added to ThreatIntelMatch and used for the primary entities; the rule fires either
+  way. Exclude approved services that use custom ports, for example SQL or management endpoints reached
+  through FQDN tags.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CommandAndControl
+techniques:
+  - T1071.001
+  - T1571
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AZFWApplicationRule
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWApplicationRule
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryDestinationIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: PrimaryDomain
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  Requests: Requests
+  AllowedAny: AllowedAny
+  Protocol: Protocol
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value", "url:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  let Results = materialize(AZFWApplicationRule
+  | where TimeGenerated > ago(1h)
+  | extend IsIpLiteral = isnotnull(parse_ipv4(Fqdn)) or isnotempty(parse_ipv6(Fqdn))
+  | where IsIpLiteral or DestinationPort !in (80, 443)
+  | summarize Requests = count(), Actions = make_set(Action, 3), Destinations = make_set(strcat(Fqdn, ":", tostring(DestinationPort)), 20), DestIps = make_set_if(Fqdn, IsIpLiteral, 20), DestFqdns = make_set_if(Fqdn, isnotempty(Fqdn) and not(IsIpLiteral), 20), Urls = make_set_if(TargetUrl, isnotempty(TargetUrl), 10), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SourceIp, Protocol
+  | extend AllowedAny = set_has_element(Actions, "Allow")
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | extend Observables = array_concat(DestIps, DestFqdns, Urls)
+  | mv-expand ObsKey = Observables to typeof(string)
+  | extend ObsKey = tolower(ObsKey)
+  | join kind=inner Indicators on ObsKey
+  | summarize ThreatIntelIp = take_anyif(ObsKey, isnotnull(parse_ipv4(ObsKey)) or isnotempty(parse_ipv6(ObsKey))), ThreatIntelDomain = take_anyif(ObsKey, isnull(parse_ipv4(ObsKey)) and isempty(parse_ipv6(ObsKey)) and not(ObsKey startswith "http")), Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelIp, ThreatIntelDomain, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimaryDestinationIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(DestIps[0])), PrimaryDomain = iff(isnotempty(ThreatIntelDomain), ThreatIntelDomain, tostring(DestFqdns[0]))
+  | project TimeGenerated = LastSeen, Firewall, SourceIp, Protocol, Requests, Actions, AllowedAny, PrimaryDestinationIp, PrimaryDomain, Destinations, Urls, ThreatIntelMatch
+false_positives:
+  - Applications and appliances that legitimately use custom HTTPS ports, and health checks to IP
+    addresses. Exclude them by source address or destination.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwapplicationrule
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1071/001/
+  - https://attack.mitre.org/techniques/T1571/

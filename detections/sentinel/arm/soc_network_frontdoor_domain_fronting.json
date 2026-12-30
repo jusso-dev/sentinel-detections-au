@@ -1,0 +1,93 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/89eb70fb-4999-53bd-8a9d-6813c1480664')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/89eb70fb-4999-53bd-8a9d-6813c1480664')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Domain Fronting Attempt Through Azure Front Door",
+        "description": "Detects Azure Front Door requests where the TLS server name indication (SNI) does not match the HTTP host header, logged with the SSLMismatchedSNI result. Front Door rejects these requests, but attempts show command and control tooling trying to hide behind your endpoint by presenting one of your domains in the TLS handshake and a different host in the encrypted request. One row is returned for each host and endpoint with up to fifteen client addresses and ten SNI values. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client address or SNI domain is added to ThreatIntelMatch and a matching client becomes the primary address; the rule fires either way. Front Door logs reach the workspace only through AzureDiagnostics, so the Sni, Result and HostName columns are read with column_ifexists. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"domain-name:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);\nlet Results = materialize(AzureDiagnostics\n| where TimeGenerated > ago(1h)\n| where Category in~ (\"FrontDoorAccessLog\", \"FrontdoorAccessLog\")\n| extend Sni = tolower(tostring(column_ifexists(\"sni_s\", \"\"))), Result = tostring(column_ifexists(\"result_s\", \"\")), Hostname = tolower(tostring(column_ifexists(\"hostName_s\", \"\"))), Endpoint = tostring(column_ifexists(\"endpoint_s\", \"\")), UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\"))\n| where Result =~ \"SSLMismatchedSNI\" or (isnotempty(Sni) and isnotempty(Hostname) and Sni != Hostname)\n| summarize Requests = count(), Clients = make_set_if(clientIp_s, isnotempty(clientIp_s), 15), Snis = make_set_if(Sni, isnotempty(Sni), 10), UserAgents = make_set(UserAgent, 5), Statuses = make_set(httpStatusCode_s, 5), Resource = take_any(_ResourceId), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Hostname, Endpoint\n| serialize RowId = row_number());\nlet TiHits = Results\n| mv-expand ObsKey = array_concat(Clients, Snis) to typeof(string)\n| extend ObsKey = tolower(ObsKey)\n| join kind=inner Indicators on ObsKey\n| summarize ThreatIntelIp = take_anyif(ObsKey, set_has_element(Clients, ObsKey)), Matches = make_set(strcat(ObsKey, \" \", strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(Clients[0])), SniList = strcat_array(Snis, \", \")\n| project TimeGenerated = LastSeen, FirstSeen, Hostname, Endpoint, Resource, Requests, PrimaryIp, Clients, SniList, UserAgents, Statuses, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1090"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1090.004"
+        ],
+        "customDetails": {
+          "Endpoint": "Endpoint",
+          "Requests": "Requests",
+          "SniValues": "SniList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIp"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "Hostname"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Resource"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

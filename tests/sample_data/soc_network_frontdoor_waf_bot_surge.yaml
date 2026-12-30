@@ -1,0 +1,56 @@
+rule: detections/rules/soc_network_frontdoor_waf_bot_surge.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Bad bot rule fires far above its weekly average
+    tables:
+      AzureDiagnostics:
+        - &baseline
+          TimeGenerated: '2026-11-28T10:00:00Z'
+          Category: FrontDoorWebApplicationFirewallLog
+          policy_s: fdwafprod
+          ruleName_s: Microsoft_BotManagerRuleSet-1.1-BadBots-Bot100200
+          action_s: Block
+          clientIP_s: 203.0.113.{i}
+          host_s: shop.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 10
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          Category: FrontDoorWebApplicationFirewallLog
+          policy_s: fdwafprod
+          ruleName_s: Microsoft_BotManagerRuleSet-1.1-BadBots-Bot100200
+          action_s: Block
+          clientIP_s: 198.51.100.{i}
+          host_s: shop.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 250
+negative_cases:
+  - name: Bot rule at its usual level
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-11-28T10:00:00Z'
+          Category: FrontDoorWebApplicationFirewallLog
+          policy_s: fdwafprod
+          ruleName_s: Microsoft_BotManagerRuleSet-1.1-BadBots-Bot100200
+          action_s: Block
+          clientIP_s: 203.0.113.{i}
+          host_s: shop.contoso.example
+          _repeat: 220
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          Category: FrontDoorWebApplicationFirewallLog
+          policy_s: fdwafprod
+          ruleName_s: Microsoft_BotManagerRuleSet-1.1-BadBots-Bot100200
+          action_s: Block
+          clientIP_s: 198.51.100.{i}
+          host_s: shop.contoso.example
+          _repeat: 250
+  - name: Surge in a non-bot managed rule
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          Category: FrontDoorWebApplicationFirewallLog
+          policy_s: fdwafprod
+          ruleName_s: Microsoft_DefaultRuleSet-2.1-SQLI-942100
+          action_s: Block
+          clientIP_s: 198.51.100.{i}
+          host_s: shop.contoso.example
+          _repeat: 250

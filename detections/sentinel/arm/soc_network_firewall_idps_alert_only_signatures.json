@@ -1,0 +1,95 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/04c50342-b27f-5cff-9275-05dcdefe6ee0')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/04c50342-b27f-5cff-9275-05dcdefe6ee0')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Firewall IDPS High or Medium Signatures Left in Alert-Only Mode",
+        "description": "Lists Azure Firewall Premium IDPS signatures of high or medium severity that fired in alert mode against your workloads over the past seven days, one row per signature. Alert mode lets the traffic through, so these signatures are candidates to switch to deny, either through IDPS mode or a signature override, once you have confirmed they do not block legitimate traffic. This is a daily tuning finding rather than an incident; Azure Firewall Intrusion Detection High-Severity Match alerts on individual high-severity hits. If a threat intelligence feed writes to ThreatIntelIndicators, a matching source or target is added to ThreatIntelMatch and used for the primary entities; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "Low",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nlet Results = materialize(AZFWIdpsSignature\n| where TimeGenerated > ago(7d)\n| where Action =~ \"Alert\" and Severity <= 2\n| summarize Hits = count(), Sources = dcount(SourceIp), SampleSources = make_set_if(SourceIp, isnotempty(SourceIp), 15), Targets = make_set_if(DestinationIp, isnotempty(DestinationIp), 10), Categories = make_set(Category, 3), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated) by SignatureId, Description, Severity\n| serialize RowId = row_number());\nlet TiHits = Results\n| extend Observables = array_concat(SampleSources, Targets)\n| mv-expand IpKey = Observables to typeof(string)\n| extend IpKey = tolower(IpKey)\n| join kind=inner Indicators on IpKey\n| summarize TiIps = make_set(IpKey, 10), Matches = make_set(strcat(IpKey, \" \", strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project RowId, TiIps, ThreatIntelMatch = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend TiSources = set_intersect(SampleSources, TiIps), TiTargets = set_intersect(Targets, TiIps)\n| extend PrimarySourceIp = iff(array_length(TiSources) > 0, tostring(TiSources[0]), tostring(SampleSources[0])), PrimaryTargetIp = iff(array_length(TiTargets) > 0, tostring(TiTargets[0]), tostring(Targets[0]))\n| project TimeGenerated = LastSeen, Firewall, SignatureId, Description, Severity, Categories, Hits, Sources, PrimarySourceIp, PrimaryTargetIp, SampleSources, Targets, ThreatIntelMatch",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.007"
+        ],
+        "customDetails": {
+          "SignatureId": "SignatureId",
+          "SignatureDescription": "Description",
+          "Severity": "Severity",
+          "Hits": "Hits",
+          "DistinctSources": "Sources",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimarySourceIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryTargetIp"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Firewall"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

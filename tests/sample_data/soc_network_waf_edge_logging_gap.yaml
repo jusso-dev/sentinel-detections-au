@@ -1,0 +1,51 @@
+rule: detections/rules/soc_network_waf_edge_logging_gap.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Busy gateway silent for nine hours
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-11-29T1{i}:00:00Z'
+          ClientIp: 203.0.113.5
+          Host: www.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 9
+        - TimeGenerated: '2026-11-30T1{i}:00:00Z'
+          ClientIp: 203.0.113.5
+          Host: www.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 9
+        - TimeGenerated: '2026-11-30T0{i}:00:00Z'
+          ClientIp: 203.0.113.5
+          Host: www.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 9
+negative_cases:
+  - name: Busy gateway still logging
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-11-30T1{i}:00:00Z'
+          ClientIp: 203.0.113.5
+          Host: www.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 9
+        - TimeGenerated: '2026-11-30T0{i}:00:00Z'
+          ClientIp: 203.0.113.5
+          Host: www.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 9
+        - TimeGenerated: '2026-11-29T1{i}:00:00Z'
+          ClientIp: 203.0.113.5
+          Host: www.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 9
+        - TimeGenerated: '2026-12-01T03:30:00Z'
+          ClientIp: 203.0.113.5
+          Host: www.contoso.example
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+  - name: Rarely used Front Door profile went quiet
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-11-30T10:00:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 203.0.113.5
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-test

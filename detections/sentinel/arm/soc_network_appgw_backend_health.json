@@ -1,0 +1,73 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/09bff470-3ca7-5994-872b-6cbf6cf9c69e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/09bff470-3ca7-5994-872b-6cbf6cf9c69e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Application Gateway Backend Health Degraded",
+        "description": "Detects an Azure Application Gateway with unhealthy backend hosts, no healthy backend hosts, or more than twenty per cent of requests failing in a five minute window, using platform metrics sent to the workspace (AzureMetrics) or the v1 performance log (AGWPerformanceLogs). A sudden loss of backend health can be an outage, an application layer denial of service, or a backend that was changed or compromised and no longer answers health probes. Send Application Gateway metrics to the workspace through a diagnostic setting, otherwise the rule only works for v1 gateways with the performance log. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "union isfuzzy=true\n    (AGWPerformanceLogs\n    | where TimeGenerated > ago(15m)\n    | summarize Unhealthy = todouble(max(UnHealthyHostCount)), Healthy = todouble(min(HealthyHostCount)), Failed = todouble(sum(FailedRequestCount)), Requests = todouble(sum(RequestCount)) by Gateway = _ResourceId, TimeGenerated = bin(TimeGenerated, 5m)\n    | extend Source = \"AGWPerformanceLogs\"),\n    (AzureMetrics\n    | where TimeGenerated > ago(15m)\n    | where ResourceId has \"/APPLICATIONGATEWAYS/\"\n    | where MetricName in (\"UnhealthyHostCount\", \"HealthyHostCount\", \"FailedRequests\", \"TotalRequests\")\n    | summarize Unhealthy = maxif(Maximum, MetricName == \"UnhealthyHostCount\"), Healthy = minif(Minimum, MetricName == \"HealthyHostCount\"), Failed = sumif(Total, MetricName == \"FailedRequests\"), Requests = sumif(Total, MetricName == \"TotalRequests\") by Gateway = ResourceId, TimeGenerated = bin(TimeGenerated, 5m)\n    | extend Source = \"AzureMetrics\")\n| where Unhealthy > 0 or Healthy == 0 or (Requests > 100 and Failed > 0.2 * Requests)\n| project TimeGenerated, Gateway, Source, Unhealthy, Healthy, Failed, Requests",
+        "queryFrequency": "PT5M",
+        "queryPeriod": "PT15M",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact"
+        ],
+        "techniques": [
+          "T1499"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Source": "Source",
+          "UnhealthyHosts": "Unhealthy",
+          "HealthyHosts": "Healthy",
+          "FailedRequests": "Failed",
+          "Requests": "Requests"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Gateway"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

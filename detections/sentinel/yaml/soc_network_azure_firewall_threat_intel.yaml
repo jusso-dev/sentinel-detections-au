@@ -1,31 +1,80 @@
 id: 10d6daef-906a-52e5-b7a1-7c7fe90f7981
 name: Azure Firewall Matched Threat Intelligence
 description: 'Detects Azure Firewall traffic to or from an address or domain that Microsoft lists as malicious.
-  ISM controls: ISM-0580, ISM-1405.'
+  Inbound internet traffic that the firewall already denied between two public addresses is left out as
+  scanning noise. Allowed is true when the firewall was in Alert mode or let the traffic through, which
+  needs faster triage than denied traffic. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a source, destination, domain or URL that also matches one of your own indicators is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: High
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - CommandAndControl
+- InitialAccess
 relevantTechniques:
 - T1071
-query: 'AZFWThreatIntel
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value", "url:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+
+  let Results = materialize(AZFWThreatIntel
+
+  | where TimeGenerated > ago(1h)
 
   | where not(ipv4_is_private(DestinationIp) == false and ipv4_is_private(SourceIp) == false and Action
   =~ "Deny")
 
-  | summarize Hits = count(), Descriptions = make_set(ThreatDescription, 10), Fqdns = make_set(Fqdn, 10),
-  arg_max(TimeGenerated, Action) by SourceIp, DestinationIp, DestinationPort
+  | summarize Hits = count(), Descriptions = make_set(ThreatDescription, 10), Fqdns = make_set_if(Fqdn,
+  isnotempty(Fqdn) and isnull(parse_ipv4(Fqdn)) and isempty(parse_ipv6(Fqdn)), 10), Urls = make_set_if(TargetUrl,
+  isnotempty(TargetUrl), 10), Actions = make_set(Action, 3), Firewall = take_any(_ResourceId), arg_max(TimeGenerated,
+  Action) by SourceIp, DestinationIp, DestinationPort
 
-  | project TimeGenerated, SourceIp, DestinationIp, DestinationPort, Action, Hits, Descriptions, Fqdns
+  | extend Allowed = set_has_element(Actions, "Alert") or set_has_element(Actions, "Allow")
+
+  | serialize RowId = row_number());
+
+  let TiHits = Results
+
+  | extend Observables = array_concat(pack_array(SourceIp, DestinationIp), Fqdns, Urls)
+
+  | mv-expand ObsKey = Observables to typeof(string)
+
+  | extend ObsKey = tolower(ObsKey)
+
+  | join kind=inner Indicators on ObsKey
+
+  | summarize Matches = make_set(strcat(ObsKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+
+  | project RowId, ThreatIntelMatch = strcat_array(Matches, "; ");
+
+  Results
+
+  | lookup kind=leftouter TiHits on RowId
+
+  | extend PrimaryDomain = tostring(Fqdns[0]), PrimaryUrl = iff(tostring(Urls[0]) startswith "http", tostring(Urls[0]),
+  "")
+
+  | project TimeGenerated, Firewall, SourceIp, DestinationIp, DestinationPort, Action, Allowed, Actions,
+  Hits, Descriptions, Fqdns, PrimaryDomain, PrimaryUrl, ThreatIntelMatch
 
   '
-version: 1.0.0
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureFirewall
   dataTypes:
@@ -35,3 +84,27 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: SourceIp
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: DestinationIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: PrimaryDomain
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: PrimaryUrl
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  Action: Action
+  Allowed: Allowed
+  Hits: Hits
+  DestinationPort: DestinationPort
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

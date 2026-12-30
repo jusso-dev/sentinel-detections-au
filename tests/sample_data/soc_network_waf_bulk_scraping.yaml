@@ -1,0 +1,41 @@
+rule: detections/rules/soc_network_waf_bulk_scraping.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: One client downloads far more than any normal client
+    tables:
+      AGWAccessLogs:
+        - &usual
+          TimeGenerated: '2026-11-28T10:00:00Z'
+          ClientIp: 203.0.113.{i}
+          Host: files.contoso.example
+          RequestUri: /docs/report.pdf
+          HttpStatus: 200
+          SentBytes: 5000000
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 20
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          ClientIp: 198.51.100.150
+          Host: files.contoso.example
+          RequestUri: /docs/archive-{i}.zip
+          HttpStatus: 200
+          SentBytes: 200000000
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 10
+negative_cases:
+  - name: Large download on a host where that is normal
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-11-28T10:00:00Z'
+          ClientIp: 203.0.113.{i}
+          Host: files.contoso.example
+          RequestUri: /images/os-{i}.iso
+          HttpStatus: 200
+          SentBytes: 1900000000
+          _repeat: 20
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          ClientIp: 198.51.100.150
+          Host: files.contoso.example
+          RequestUri: /images/os-{i}.iso
+          HttpStatus: 200
+          SentBytes: 200000000
+          _repeat: 10

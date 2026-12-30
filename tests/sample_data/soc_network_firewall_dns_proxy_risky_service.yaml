@@ -1,0 +1,33 @@
+rule: detections/rules/soc_network_firewall_dns_proxy_risky_service.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Host resolves a Cloudflare quick tunnel
+    tables:
+      AZFWDnsQuery:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          QueryName: blue-river-test.trycloudflare.com.
+          QueryType: A
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: Host resolves a Monero mining pool
+    tables:
+      AZFWDnsQuery:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.16
+          QueryName: gulf.moneroocean.stream.
+          QueryType: A
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+negative_cases:
+  - name: Normal business lookups
+    tables:
+      AZFWDnsQuery:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          QueryName: login.microsoftonline.com.
+          QueryType: A
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+        - TimeGenerated: '2026-12-01T03:41:00Z'
+          SourceIp: 10.1.2.15
+          QueryName: www.example.com.
+          QueryType: A
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub

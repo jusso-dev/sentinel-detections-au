@@ -1,0 +1,43 @@
+rule: detections/rules/soc_network_firewall_idps_alert_only_signatures.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Medium severity signature in alert mode
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-11-29T03:00:00Z'
+          SourceIp: 198.51.100.60
+          DestinationIp: 10.1.0.8
+          DestinationPort: 443
+          SignatureId: '2027865'
+          Description: SQL injection attempt
+          Category: Web Application Attack
+          Severity: 2
+          Action: Alert
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+negative_cases:
+  - name: Same signature already set to deny
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-11-29T03:00:00Z'
+          SourceIp: 198.51.100.60
+          DestinationIp: 10.1.0.8
+          DestinationPort: 443
+          SignatureId: '2027865'
+          Description: SQL injection attempt
+          Category: Web Application Attack
+          Severity: 2
+          Action: Deny
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: Low severity policy signature in alert mode
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-11-29T03:00:00Z'
+          SourceIp: 10.1.0.8
+          DestinationIp: 198.51.100.60
+          DestinationPort: 80
+          SignatureId: '2013028'
+          Description: curl user agent
+          Category: Policy
+          Severity: 3
+          Action: Alert
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub

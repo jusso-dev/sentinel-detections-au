@@ -1,0 +1,88 @@
+id: 1d2a3fda-752d-5869-9ec2-e6806cb1c8fb
+name: Azure Firewall Top Flow From an Internal Host to a New Internet Destination
+description: 'Detects a high-throughput flow recorded by Azure Firewall top flows logging (AZFWFatFlow)
+  from a private address to a public address when that pair was not seen in the previous seven days. Large
+  new flows to the internet can be bulk exfiltration to attacker infrastructure or cloud storage. MaxMbps
+  and AvgMbps show the flow rate. If a threat intelligence feed writes to ThreatIntelIndicators, a matching
+  destination is added to ThreatIntelMatch; the rule fires either way. Top flows logging is off by default
+  and must be enabled on the firewall. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Exfiltration
+relevantTechniques:
+- T1048
+- T1567
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+
+  let Baseline = AZFWFatFlow
+
+  | where TimeGenerated between (ago(8d) .. ago(1h))
+
+  | distinct SourceIp, DestinationIp;
+
+  AZFWFatFlow
+
+  | where TimeGenerated > ago(1h)
+
+  | where ipv4_is_private(SourceIp) and not(ipv4_is_private(DestinationIp))
+
+  | join kind=leftanti Baseline on SourceIp, DestinationIp
+
+  | summarize Samples = count(), MaxMbps = max(FlowRate), AvgMbps = round(avg(FlowRate), 1), Ports = make_set(DestinationPort,
+  10), Protocols = make_set(Protocol, 3), Firewall = take_any(_ResourceId), LastSeen = max(TimeGenerated)
+  by SourceIp, DestinationIp
+
+  | extend IpKey = tolower(DestinationIp)
+
+  | lookup kind=leftouter Indicators on IpKey
+
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+
+  | project TimeGenerated = LastSeen, Firewall, SourceIp, DestinationIp, Samples, MaxMbps, AvgMbps, Ports,
+  Protocols, ThreatIntelMatch
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWFatFlow
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SourceIp
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: DestinationIp
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  MaxMbps: MaxMbps
+  AvgMbps: AvgMbps
+  Samples: Samples
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

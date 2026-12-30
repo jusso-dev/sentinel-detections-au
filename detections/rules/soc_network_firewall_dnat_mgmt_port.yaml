@@ -1,0 +1,94 @@
+id: 131d0f3f-0dc6-584c-9ad8-139b0dd8ebb5
+name: Azure Firewall DNAT Rule Publishing a Management or Database Port
+description: Detects internet addresses reaching an Azure Firewall DNAT rule that publishes a management,
+  remote access or database port such as RDP, SSH, SMB, WinRM, SQL, Redis or the Kubernetes kubelet.
+  Publishing these services directly to the internet invites password spraying and exploitation, so each
+  rule that carries such traffic should be reviewed and replaced with Azure Bastion, a VPN or just-in-time
+  access. One row is returned for each DNAT rule and published port, with up to twenty-five source
+  addresses. If a threat intelligence feed writes to ThreatIntelIndicators, a matching source is added to
+  ThreatIntelMatch and used as the primary source address; the rule fires either way. Tune MgmtPorts to
+  the ports you treat as sensitive.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+techniques:
+  - T1133
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-2185
+tables:
+  - AZFWNatRule
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureFirewall
+    data_types:
+      - AZFWNatRule
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimarySourceIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PublicIp
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: TranslatedIp
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Firewall
+custom_details:
+  FirewallRule: Rule
+  RuleCollection: RuleCollection
+  PublicPort: PublicPort
+  TranslatedPort: TranslatedPort
+  Connections: Connections
+  DistinctSources: DistinctSources
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let MgmtPorts = dynamic([22, 23, 135, 139, 445, 1433, 1521, 2375, 2376, 3306, 3389, 5432, 5900, 5985, 5986, 6379, 9200, 10250, 27017]);
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  let Results = materialize(AZFWNatRule
+  | where TimeGenerated > ago(1h)
+  | where TranslatedPort in (MgmtPorts) or DestinationPort in (MgmtPorts)
+  | where isnotempty(SourceIp) and not(ipv4_is_private(SourceIp))
+  | summarize Connections = count(), DistinctSources = dcount(SourceIp), SampleSources = make_set(SourceIp, 25), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Firewall = _ResourceId, Policy, RuleCollectionGroup, RuleCollection, Rule, PublicIp = DestinationIp, PublicPort = DestinationPort, TranslatedIp, TranslatedPort, Protocol
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | mv-expand IpKey = SampleSources to typeof(string)
+  | extend IpKey = tolower(IpKey)
+  | join kind=inner Indicators on IpKey
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimarySourceIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleSources[0]))
+  | project TimeGenerated = LastSeen, FirstSeen, Firewall, Policy, RuleCollectionGroup, RuleCollection, Rule, Protocol, PublicIp, PublicPort, TranslatedIp, TranslatedPort, Connections, DistinctSources, PrimarySourceIp, SampleSources, ThreatIntelMatch
+false_positives:
+  - DNAT rules deliberately restricted to a partner or vendor address range; add a source address filter
+    or exclude the rule by name.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azfwnatrule
+  - https://learn.microsoft.com/en-us/azure/firewall/tutorial-firewall-dnat
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1133/

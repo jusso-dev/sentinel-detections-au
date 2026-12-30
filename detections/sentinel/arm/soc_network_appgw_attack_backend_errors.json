@@ -1,0 +1,94 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6ab0de25-d0a1-5988-987d-6de863b7921f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6ab0de25-d0a1-5988-987d-6de863b7921f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Application Gateway Backend Errors Caused by WAF-Matched Attack Requests",
+        "description": "Detects one client sending five or more requests in a fifteen minute window that matched an Application Gateway web application firewall rule without being blocked and then made the backend return a 5xx error. Each WAF match is joined to the same request in the access log by TransactionId. Attack payloads that crash or break the backend point to exploitation attempts reaching the application, such as injection, deserialisation or parser bugs, or to an application denial of service. This complements Application Gateway WAF Matched Critical Exploit Without Blocking, which reports unblocked critical matches whatever the backend returned. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nAGWFirewallLogs\n| where TimeGenerated > ago(1h)\n| where Action in~ (\"Matched\", \"Detected\")\n| distinct TransactionId, ClientIp, RuleId\n| join kind=inner (\n    AGWAccessLogs\n    | where TimeGenerated > ago(1h)\n    | where ServerStatus >= 500 or HttpStatus in (500, 502, 503, 504)\n    | project TimeGenerated, TransactionId, Gateway = _ResourceId, Host, RequestUri, HttpStatus, ServerStatus, ServerRouted\n    ) on TransactionId\n| summarize Errors = dcount(TransactionId), Rules = make_set(RuleId, 15), Uris = make_set(RequestUri, 10), Statuses = make_set(ServerStatus, 5), Backends = make_set(ServerRouted, 5), Gateway = take_anyif(Gateway, isnotempty(Gateway)), LastSeen = max(TimeGenerated) by ClientIp, Host, Window = bin(TimeGenerated, 15m)\n| where Errors >= 5\n| extend IpKey = tolower(ClientIp)\n| lookup kind=leftouter Indicators on IpKey\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project TimeGenerated = LastSeen, Window, ClientIp, Host, Gateway, Errors, Rules, Uris, Statuses, Backends, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Impact"
+        ],
+        "techniques": [
+          "T1190",
+          "T1499"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1499.004"
+        ],
+        "customDetails": {
+          "Errors": "Errors",
+          "Window": "Window",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIp"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "Host"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Gateway"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

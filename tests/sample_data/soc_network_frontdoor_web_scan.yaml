@@ -1,34 +1,50 @@
 rule: detections/rules/soc_network_frontdoor_web_scan.yaml
-table: AzureDiagnostics
+now: '2026-12-01T04:00:00Z'
 positive_cases:
-  - name: Sixty 404 responses across sixty distinct paths from one address
-    rows:
-      - _repeat: 60
-        TimeGenerated: '2026-12-01T03:15:00Z'
-        Category: FrontDoorAccessLog
-        clientIp_s: 198.51.100.77
-        backendHostname_s: web-origin.example.com.au
-        httpStatusCode_s: '404'
-        requestUri_s: https://www.example.com.au/probe-{i}.php
-        userAgent_s: Gobuster/3.6
+  - name: One address probes many paths through Front Door
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 203.0.113.50
+          hostName_s: www.contoso.example
+          httpStatusCode_s: '404'
+          requestUri_s: https://www.contoso.example/probe-{i}.php
+          userAgent_s: Mozilla/5.0 (compatible; Nuclei)
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 60
+  - name: One address probes many paths through Application Gateway
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:15:00Z'
+          ClientIp: 198.51.100.77
+          Host: app.contoso.example
+          HttpStatus: 403
+          RequestUri: /admin/backup-{i}.zip
+          UserAgent: python-requests/2.31.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 55
 negative_cases:
-  - name: Repeated 404 on a single missing path with varying query strings
-    rows:
-      - _repeat: 60
-        TimeGenerated: '2026-12-01T03:15:00Z'
-        Category: FrontDoorAccessLog
-        clientIp_s: 198.51.100.77
-        backendHostname_s: web-origin.example.com.au
-        httpStatusCode_s: '404'
-        requestUri_s: https://www.example.com.au/favicon.ico?cache={i}
-        userAgent_s: Mozilla/5.0
-  - name: Normal browsing with HTTP 200 across many paths
-    rows:
-      - _repeat: 60
-        TimeGenerated: '2026-12-01T03:15:00Z'
-        Category: FrontDoorAccessLog
-        clientIp_s: 198.51.100.77
-        backendHostname_s: web-origin.example.com.au
-        httpStatusCode_s: '200'
-        requestUri_s: https://www.example.com.au/page-{i}
-        userAgent_s: Mozilla/5.0
+  - name: Many errors on a single broken path
+    tables:
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 203.0.113.50
+          hostName_s: www.contoso.example
+          httpStatusCode_s: '404'
+          requestUri_s: https://www.contoso.example/missing.css
+          userAgent_s: Mozilla/5.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 80
+  - name: Many distinct successful requests
+    tables:
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-01T03:15:00Z'
+          ClientIp: 198.51.100.77
+          Host: app.contoso.example
+          HttpStatus: 200
+          RequestUri: /products/{i}
+          UserAgent: Mozilla/5.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Network/applicationGateways/agw-prod
+          _repeat: 80

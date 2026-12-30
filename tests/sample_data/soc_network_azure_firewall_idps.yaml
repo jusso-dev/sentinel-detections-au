@@ -1,26 +1,68 @@
 rule: detections/rules/soc_network_azure_firewall_idps.yaml
-table: AZFWIdpsSignature
+now: '2026-12-01T04:00:00Z'
 positive_cases:
   - name: Signature in alert mode
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        SourceIp: 10.1.1.5
-        DestinationIp: 203.0.113.200
-        DestinationPort: 80
-        SignatureId: '2024897'
-        Severity: 1
-        Action: alert
-        Category: Trojan
-        Description: C2 check-in
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          SourceIp: 10.1.1.5
+          DestinationIp: 203.0.113.200
+          DestinationPort: 80
+          Protocol: TCP
+          SignatureId: '2024897'
+          Severity: 1
+          Action: alert
+          Category: Trojan
+          Description: C2 check-in
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: Signature in alert mode to a destination in threat intelligence
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          SourceIp: 10.1.1.5
+          DestinationIp: 203.0.113.201
+          DestinationPort: 443
+          Protocol: TCP
+          SignatureId: '2024897'
+          Severity: 1
+          Action: Alert
+          Category: Trojan
+          Description: C2 check-in
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--60
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.201
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
 negative_cases:
   - name: Low-severity signature
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        SourceIp: 10.1.1.5
-        DestinationIp: 203.0.113.200
-        DestinationPort: 80
-        SignatureId: '2013028'
-        Severity: 3
-        Action: alert
-        Category: Policy
-        Description: curl user agent
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          SourceIp: 10.1.1.5
+          DestinationIp: 203.0.113.200
+          DestinationPort: 80
+          Protocol: TCP
+          SignatureId: '2013028'
+          Severity: 3
+          Action: alert
+          Category: Policy
+          Description: curl user agent
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+  - name: High-severity signature denied
+    tables:
+      AZFWIdpsSignature:
+        - TimeGenerated: '2026-12-01T03:20:00Z'
+          SourceIp: 10.1.1.5
+          DestinationIp: 203.0.113.200
+          DestinationPort: 80
+          Protocol: TCP
+          SignatureId: '2024897'
+          Severity: 1
+          Action: Deny
+          Category: Trojan
+          Description: C2 check-in
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c7f16152-eb43-5dc9-87ce-2515c19e4b4f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c7f16152-eb43-5dc9-87ce-2515c19e4b4f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Front Door Origin Error or Latency Spike Against Baseline",
+        "description": "Detects a fifteen minute window in the last hour where an Azure Front Door host returned at least fifty origin errors (HTTP 5xx, origin timeouts logged as status 0, or Origin* values in ErrorInfo) and the error count is four or more standard deviations above the host's seven day baseline, or where the 95th percentile response time is five times the host's normal value and at least five seconds. Sudden origin failures follow application layer denial of service, payloads that crash the application, and outages caused by a compromised or tampered origin. The clients seen during the spike are listed, with error-producing clients first. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client is added to ThreatIntelMatch and used as the primary address; the rule fires either way. Front Door logs reach the workspace only through AzureDiagnostics, so undocumented columns are read with column_ifexists. ISM controls: ISM-0580, ISM-1228, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nlet Access = materialize(AzureDiagnostics\n| where TimeGenerated > ago(8d)\n| where Category in~ (\"FrontDoorAccessLog\", \"FrontdoorAccessLog\")\n| extend Status = toint(httpStatusCode_s), ErrorInfo = tostring(column_ifexists(\"errorInfo_s\", \"\")), Hostname = tolower(tostring(column_ifexists(\"hostName_s\", \"\"))), TimeTaken = todouble(column_ifexists(\"timeTaken_s\", \"\"))\n| extend IsError = Status >= 500 or Status == 0 or ErrorInfo startswith \"Origin\"\n| project TimeGenerated, Hostname, ClientIp = clientIp_s, IsError, TimeTaken, Resource = _ResourceId);\nlet Binned = Access\n| summarize Requests = count(), Errors = countif(IsError), P95Latency = percentile(TimeTaken, 95) by Hostname, Bin = bin(TimeGenerated, 15m);\nlet Baseline = Binned\n| where Bin < ago(1h)\n| summarize AvgErrors = avg(Errors), StdErrors = stdev(Errors), BaseLatency = percentile(P95Latency, 50) by Hostname;\nlet SpikeContext = Access\n| where TimeGenerated > ago(1h)\n| summarize ErrorClients = make_set_if(ClientIp, isnotempty(ClientIp) and IsError, 20), AllClients = make_set_if(ClientIp, isnotempty(ClientIp), 20), Resource = take_any(Resource) by Hostname, Bin = bin(TimeGenerated, 15m)\n| extend SampleClients = iff(array_length(ErrorClients) > 0, ErrorClients, AllClients)\n| project Hostname, Bin, SampleClients, Resource;\nlet Results = materialize(Binned\n| where Bin >= ago(1h)\n| join kind=inner Baseline on Hostname\n| extend ErrorZ = round((Errors - AvgErrors) / iff(StdErrors == 0, 1.0, StdErrors), 1)\n| where (Errors >= 50 and ErrorZ >= 4) or (P95Latency > 5 * BaseLatency and P95Latency >= 5)\n| join kind=leftouter SpikeContext on Hostname, Bin\n| project Bin, Hostname, Resource, Requests, Errors, BaselineAvgErrors = round(AvgErrors, 1), ErrorZ, P95Latency, BaseLatency, SampleClients\n| serialize RowId = row_number());\nlet TiHits = Results\n| mv-expand IpKey = SampleClients to typeof(string)\n| extend IpKey = tolower(IpKey)\n| join kind=inner Indicators on IpKey\n| summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, \" \", strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0]))\n| project TimeGenerated = Bin, Hostname, Resource, Requests, Errors, BaselineAvgErrors, ErrorZ, P95Latency, BaseLatency, PrimaryIp, SampleClients, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact"
+        ],
+        "techniques": [
+          "T1499"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1499.003",
+          "T1499.004"
+        ],
+        "customDetails": {
+          "Requests": "Requests",
+          "Errors": "Errors",
+          "BaselineAvgErrors": "BaselineAvgErrors",
+          "ErrorZ": "ErrorZ",
+          "P95LatencySeconds": "P95Latency",
+          "BaselineLatency": "BaseLatency",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIp"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "Hostname"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Resource"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

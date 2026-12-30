@@ -1,0 +1,95 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1095405e-90ca-5e7d-a5d6-ec19ee2bc14a')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1095405e-90ca-5e7d-a5d6-ec19ee2bc14a')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Over-Permissive Azure Firewall Network Rule Carrying Traffic",
+        "description": "Detects Azure Firewall network rules that allowed traffic to fifty or more destination ports, five hundred or more public destinations, or a thousand or more destinations across ten or more ports in the past day. Rules like these behave as any-any rules and give an attacker an easy path for command and control, tunnelling and exfiltration, so they should be tightened before they are abused. This is a daily posture finding rather than evidence of an attack. If a threat intelligence feed writes to ThreatIntelIndicators, a public destination that matches is added to ThreatIntelMatch and used as the primary destination; the rule fires either way. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Low",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nlet Results = materialize(AZFWNetworkRule\n| where TimeGenerated > ago(1d)\n| where Action =~ \"Allow\"\n| summarize Hits = count(), DistinctSources = dcount(SourceIp), DistinctDestinations = dcount(DestinationIp), DistinctPorts = dcount(DestinationPort), PublicDestinations = dcountif(DestinationIp, not(ipv4_is_private(DestinationIp))), SampleSources = make_set(SourceIp, 10), SamplePublicDests = make_set_if(DestinationIp, not(ipv4_is_private(DestinationIp)), 25), SamplePorts = make_set(DestinationPort, 30), LastSeen = max(TimeGenerated) by Firewall = _ResourceId, Policy, RuleCollectionGroup, RuleCollection, Rule\n| where DistinctPorts >= 50 or PublicDestinations >= 500 or (DistinctDestinations >= 1000 and DistinctPorts >= 10)\n| serialize RowId = row_number());\nlet TiHits = Results\n| mv-expand IpKey = SamplePublicDests to typeof(string)\n| extend IpKey = tolower(IpKey)\n| join kind=inner Indicators on IpKey\n| summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, \" \", strcat_array(IndicatorIds, \",\")), 5) by RowId\n| project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, \"; \");\nResults\n| lookup kind=leftouter TiHits on RowId\n| extend PrimarySourceIp = tostring(SampleSources[0]), PrimaryDestinationIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SamplePublicDests[0]))\n| project TimeGenerated = LastSeen, Firewall, Policy, RuleCollectionGroup, RuleCollection, Rule, Hits, DistinctSources, DistinctDestinations, DistinctPorts, PublicDestinations, PrimarySourceIp, PrimaryDestinationIp, SampleSources, SamplePublicDests, SamplePorts, ThreatIntelMatch",
+        "queryFrequency": "P1D",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.007"
+        ],
+        "customDetails": {
+          "FirewallRule": "Rule",
+          "RuleCollection": "RuleCollection",
+          "DistinctPorts": "DistinctPorts",
+          "PublicDestinations": "PublicDestinations",
+          "DistinctSources": "DistinctSources",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimarySourceIp"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryDestinationIp"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Firewall"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

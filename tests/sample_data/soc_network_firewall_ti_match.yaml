@@ -1,0 +1,83 @@
+rule: detections/rules/soc_network_firewall_ti_match.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Internal host allowed to a domain in threat intelligence
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: bad-c2.example.com
+          TargetUrl: ''
+          DestinationPort: 443
+          Action: Allow
+          Rule: allow-web
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--20
+          ObservableKey: domain-name:value
+          ObservableValue: bad-c2.example.com
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          Confidence: 80
+  - name: Inbound DNAT from an address in threat intelligence
+    tables:
+      AZFWNatRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 198.51.100.66
+          DestinationIp: 203.0.113.10
+          DestinationPort: 443
+          TranslatedIp: 10.0.1.4
+          TranslatedPort: 443
+          Rule: web
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--21
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 198.51.100.66
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          Confidence: 70
+negative_cases:
+  - name: Indicator was revoked
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: bad-c2.example.com
+          TargetUrl: ''
+          DestinationPort: 443
+          Action: Allow
+          Rule: allow-web
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-11-30T00:00:00Z'
+          Id: indicator--20
+          ObservableKey: domain-name:value
+          ObservableValue: bad-c2.example.com
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          Confidence: 80
+        - TimeGenerated: '2026-11-30T06:00:00Z'
+          Id: indicator--20
+          ObservableKey: domain-name:value
+          ObservableValue: bad-c2.example.com
+          IsActive: false
+          Revoked: true
+          IsDeleted: false
+          Confidence: 80
+  - name: Traffic to a domain not in threat intelligence
+    tables:
+      AZFWApplicationRule:
+        - TimeGenerated: '2026-12-01T03:40:00Z'
+          SourceIp: 10.1.2.15
+          Fqdn: www.example.com
+          TargetUrl: ''
+          DestinationPort: 443
+          Action: Allow
+          Rule: allow-web
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-hub/providers/Microsoft.Network/azureFirewalls/fw-hub

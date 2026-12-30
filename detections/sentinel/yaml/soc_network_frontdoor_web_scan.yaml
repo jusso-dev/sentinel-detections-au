@@ -1,13 +1,20 @@
 id: 089779a8-361f-5f0a-a2b0-16f3834eb0b6
-name: Web Reconnaissance or Path Probing Through Azure Front Door
+name: Web Reconnaissance or Path Probing Through Azure Front Door or Application Gateway
 description: 'Detects one address generating fifty or more HTTP 401, 403 or 404 responses across thirty
-  or more distinct paths through Azure Front Door in an hour. ISM controls: ISM-0580, ISM-1405.'
+  or more distinct paths through Azure Front Door or an Azure Application Gateway in an hour, the pattern
+  left by forced browsing, content discovery and vulnerability scanners. ErrorRatio shows the share of
+  the client''s requests that failed, which is close to one for scanners and low for busy legitimate clients,
+  and ToolUserAgent is true when a common scanning tool or script library user agent was seen. Either
+  log source alone is enough; Front Door logs are read from AzureDiagnostics with column_ifexists for
+  undocumented columns, and Application Gateway logs from AGWAccessLogs. If a threat intelligence feed
+  writes to ThreatIntelIndicators, a matching client indicator is added to ThreatIntelMatch; the rule
+  fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P14D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -15,31 +22,55 @@ tactics:
 relevantTechniques:
 - T1595.002
 - T1595.003
-query: 'AzureDiagnostics
-
-  | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
-
-  | where toint(httpStatusCode_s) in (401, 403, 404) and isnotempty(clientIp_s)
-
-  | extend RequestPath = extract("^(?:https?://[^/?]+)?([^?]*)", 1, requestUri_s)
-
-  | summarize ErrorRequests = count(), DistinctPaths = dcount(RequestPath), StatusCodes = make_set(httpStatusCode_s,
-  10), SampleUris = make_set(requestUri_s, 25), UserAgents = make_set(userAgent_s, 5), LastSeen = max(TimeGenerated)
-  by ClientIp = clientIp_s, BackendHostname = backendHostname_s
-
-  | where ErrorRequests >= 50 and DistinctPaths >= 30
-
-  | project TimeGenerated = LastSeen, ClientIp, BackendHostname, ErrorRequests, DistinctPaths, StatusCodes,
-  UserAgents, SampleUris
-
-  '
-version: 1.0.0
+query: "let ScannerAgents = dynamic([\"nuclei\", \"sqlmap\", \"nikto\", \"gobuster\", \"dirbuster\", \"\
+  feroxbuster\", \"ffuf\", \"wfuzz\", \"zgrab\", \"masscan\", \"nmap\", \"acunetix\", \"nessus\", \"burp\"\
+  , \"httpx\", \"katana\", \"python-requests\", \"Go-http-client\", \"curl\"]);\nlet Indicators = ThreatIntelIndicators\n\
+  | where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\"\
+  )\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by\
+  \ Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil)\
+  \ or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\n\
+  union isfuzzy=true\n  (AzureDiagnostics\n  | where TimeGenerated > ago(1h)\n  | where Category in~ (\"\
+  FrontDoorAccessLog\", \"FrontdoorAccessLog\")\n  | extend FrontendHost = tostring(column_ifexists(\"\
+  hostName_s\", \"\"))\n  | project TimeGenerated, Source = \"FrontDoor\", ClientIp = clientIp_s, Hostname\
+  \ = tolower(iff(isnotempty(FrontendHost), FrontendHost, backendHostname_s)), RequestUri = requestUri_s,\
+  \ Status = toint(httpStatusCode_s), UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\")), Resource\
+  \ = _ResourceId),\n  (AGWAccessLogs\n  | where TimeGenerated > ago(1h)\n  | project TimeGenerated, Source\
+  \ = \"AppGateway\", ClientIp, Hostname = tolower(Host), RequestUri, Status = toint(HttpStatus), UserAgent,\
+  \ Resource = _ResourceId)\n| where isnotempty(ClientIp)\n| extend RequestPath = extract(\"^(?:https?://[^/?]+)?([^?]*)\"\
+  , 1, RequestUri), IsError = Status in (401, 403, 404)\n| summarize Requests = count(), ErrorRequests\
+  \ = countif(IsError), DistinctPaths = dcountif(RequestPath, IsError), StatusCodes = make_set_if(Status,\
+  \ IsError, 10), SampleUris = make_set_if(RequestUri, IsError, 25), UserAgents = make_set(UserAgent,\
+  \ 5), ToolUserAgent = countif(UserAgent has_any (ScannerAgents)) > 0, Resource = take_any(Resource),\
+  \ LastSeen = max(TimeGenerated) by ClientIp, Hostname, Source\n| where ErrorRequests >= 50 and DistinctPaths\
+  \ >= 30\n| extend ErrorRatio = round(todouble(ErrorRequests) / Requests, 2)\n| extend IpKey = tolower(ClientIp)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| extend ThreatIntelMatch = strcat_array(IndicatorIds,\
+  \ \", \")\n| project TimeGenerated = LastSeen, Source, ClientIp, Hostname, Resource, Requests, ErrorRequests,\
+  \ DistinctPaths, ErrorRatio, ToolUserAgent, StatusCodes, UserAgents, SampleUris, ThreatIntelMatch\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:
   - AzureDiagnostics
+  - AGWAccessLogs
 entityMappings:
 - entityType: IP
   fieldMappings:
   - identifier: Address
     columnName: ClientIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: Hostname
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Resource
+customDetails:
+  Source: Source
+  ErrorRequests: ErrorRequests
+  DistinctPaths: DistinctPaths
+  ErrorRatio: ErrorRatio
+  ToolUserAgent: ToolUserAgent
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

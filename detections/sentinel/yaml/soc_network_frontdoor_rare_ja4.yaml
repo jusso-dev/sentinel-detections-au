@@ -1,0 +1,125 @@
+id: f505439d-213c-5aa3-abaf-064561ccdb2c
+name: Rare TLS Client Fingerprint Probing Many Azure Front Door Hosts
+description: 'Detects a TLS client hello fingerprint (JA4, logged by Azure Front Door as SslJA4) that
+  was seen from three or fewer client addresses in the previous seven days and in the last hour hit three
+  or more hosts, with at least half of its requests failing, from five or more addresses or five or more
+  user agents. Offensive tooling and botnets keep the same TLS fingerprint while rotating addresses and
+  user agents, so a rare fingerprint fanning out across hosts with errors points to automated scanning
+  or exploitation. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client is
+  added to ThreatIntelMatch and used as the primary address; the rule fires either way. Front Door logs
+  reach the workspace only through AzureDiagnostics, so the SslJA4 column is read with column_ifexists
+  and the rule stays quiet until Front Door logs it. ISM controls: ISM-0580, ISM-1405.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Reconnaissance
+relevantTechniques:
+- T1595.002
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+
+  let Access = materialize(AzureDiagnostics
+
+  | where TimeGenerated > ago(7d)
+
+  | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
+
+  | extend Ja4 = tostring(column_ifexists("sslJA4_s", ""))
+
+  | where isnotempty(Ja4)
+
+  | project TimeGenerated, Ja4, ClientIp = clientIp_s, Hostname = tolower(tostring(column_ifexists("hostName_s",
+  ""))), UserAgent = tostring(column_ifexists("userAgent_s", "")), Status = toint(httpStatusCode_s), Resource
+  = _ResourceId);
+
+  let Prevalence = Access
+
+  | where TimeGenerated < ago(1h)
+
+  | summarize HistClients = dcount(ClientIp) by Ja4;
+
+  let Results = materialize(Access
+
+  | where TimeGenerated >= ago(1h)
+
+  | summarize Requests = count(), Clients = dcount(ClientIp), Hosts = dcount(Hostname), UserAgents = dcount(UserAgent),
+  Errors = countif(Status >= 400), SampleClients = make_set_if(ClientIp, isnotempty(ClientIp), 10), SampleHosts
+  = make_set_if(Hostname, isnotempty(Hostname), 10), SampleUserAgents = make_set(UserAgent, 5), Resource
+  = take_any(Resource), LastSeen = max(TimeGenerated) by Ja4
+
+  | join kind=leftouter Prevalence on Ja4
+
+  | where coalesce(HistClients, 0) <= 3
+
+  | where Hosts >= 3 and Errors >= 0.5 * Requests and (Clients >= 5 or UserAgents >= 5)
+
+  | serialize RowId = row_number());
+
+  let TiHits = Results
+
+  | mv-expand IpKey = SampleClients to typeof(string)
+
+  | extend IpKey = tolower(IpKey)
+
+  | join kind=inner Indicators on IpKey
+
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
+  ",")), 5) by RowId
+
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+
+  Results
+
+  | lookup kind=leftouter TiHits on RowId
+
+  | extend PrimaryIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0])), PrimaryHost
+  = tostring(SampleHosts[0])
+
+  | project TimeGenerated = LastSeen, Ja4, Resource, Requests, Clients, Hosts, UserAgents, Errors, PrimaryIp,
+  PrimaryHost, SampleClients, SampleHosts, SampleUserAgents, ThreatIntelMatch
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WAF
+  dataTypes:
+  - AzureDiagnostics
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: PrimaryHost
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Resource
+customDetails:
+  JA4: Ja4
+  Requests: Requests
+  Clients: Clients
+  Hosts: Hosts
+  Errors: Errors
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

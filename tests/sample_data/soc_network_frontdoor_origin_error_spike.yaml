@@ -1,0 +1,71 @@
+rule: detections/rules/soc_network_frontdoor_origin_error_spike.yaml
+now: '2026-12-01T04:00:00Z'
+positive_cases:
+  - name: Burst of origin errors far above the baseline
+    tables:
+      AzureDiagnostics:
+        - &ok
+          TimeGenerated: '2026-11-28T03:00:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 203.0.113.{i}
+          hostName_s: www.contoso.example
+          httpStatusCode_s: '200'
+          errorInfo_s: NoError
+          timeTaken_s: '0.12'
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 20
+        - &err1
+          TimeGenerated: '2026-11-28T03:01:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 203.0.113.50
+          hostName_s: www.contoso.example
+          httpStatusCode_s: '503'
+          errorInfo_s: OriginError
+          timeTaken_s: '0.20'
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+        - &ok2
+          TimeGenerated: '2026-11-29T03:00:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 203.0.113.{i}
+          hostName_s: www.contoso.example
+          httpStatusCode_s: '200'
+          errorInfo_s: NoError
+          timeTaken_s: '0.12'
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 20
+        - &err2
+          TimeGenerated: '2026-11-29T03:01:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 203.0.113.51
+          hostName_s: www.contoso.example
+          httpStatusCode_s: '0'
+          errorInfo_s: OriginTimeout
+          timeTaken_s: '0.20'
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 3
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 198.51.100.80
+          hostName_s: www.contoso.example
+          httpStatusCode_s: '502'
+          errorInfo_s: OriginConnectionRefused
+          timeTaken_s: '0.30'
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 60
+negative_cases:
+  - name: A few errors in line with the baseline
+    tables:
+      AzureDiagnostics:
+        - *ok
+        - *err1
+        - *ok2
+        - *err2
+        - TimeGenerated: '2026-12-01T03:31:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 198.51.100.80
+          hostName_s: www.contoso.example
+          httpStatusCode_s: '502'
+          errorInfo_s: OriginConnectionRefused
+          timeTaken_s: '0.30'
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-edge/providers/Microsoft.Cdn/profiles/afd-prod
+          _repeat: 3

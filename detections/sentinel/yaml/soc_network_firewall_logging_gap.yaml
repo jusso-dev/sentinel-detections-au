@@ -1,0 +1,48 @@
+id: 67d1d9ab-7c41-5510-b8c0-54648ef051fc
+name: Azure Firewall Stopped Sending Rule or DNS Logs
+description: 'Detects an Azure Firewall that has stopped sending network rule, application rule or DNS
+  proxy logs. A firewall table is reported when it logged in at least twenty-four of the previous forty-eight
+  hours and its last record is between two and three hours old, so each gap alerts once rather than every
+  hour. A deleted diagnostic setting or a disabled log category leaves the SOC blind to traffic through
+  the firewall. Threat intelligence logs are left out because they are legitimately quiet. See also the
+  health pack rule for log sources that go silent. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P2D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.008
+query: "union isfuzzy=true\n    (AZFWNetworkRule | where TimeGenerated > ago(2d) | summarize LastSeen\
+  \ = max(TimeGenerated), ActiveHours = dcount(bin(TimeGenerated, 1h)) by Firewall = _ResourceId, Table\
+  \ = \"AZFWNetworkRule\"),\n    (AZFWApplicationRule | where TimeGenerated > ago(2d) | summarize LastSeen\
+  \ = max(TimeGenerated), ActiveHours = dcount(bin(TimeGenerated, 1h)) by Firewall = _ResourceId, Table\
+  \ = \"AZFWApplicationRule\"),\n    (AZFWDnsQuery | where TimeGenerated > ago(2d) | summarize LastSeen\
+  \ = max(TimeGenerated), ActiveHours = dcount(bin(TimeGenerated, 1h)) by Firewall = _ResourceId, Table\
+  \ = \"AZFWDnsQuery\")\n| where ActiveHours >= 24\n| where LastSeen between (ago(3h) .. ago(2h))\n| extend\
+  \ HoursSilent = datetime_diff('hour', now(), LastSeen)\n| project TimeGenerated = LastSeen, Firewall,\
+  \ Table, LastSeen, HoursSilent, ActiveHours\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureFirewall
+  dataTypes:
+  - AZFWNetworkRule
+  - AZFWApplicationRule
+  - AZFWDnsQuery
+entityMappings:
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Firewall
+customDetails:
+  LogTable: Table
+  LastSeen: LastSeen
+  HoursSilent: HoursSilent
+  ActiveHours: ActiveHours
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

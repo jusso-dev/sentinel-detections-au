@@ -1,0 +1,95 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/58007dc4-b663-5f88-8033-09d0e712aea9')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/58007dc4-b663-5f88-8033-09d0e712aea9')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "HTTP Flood From One Client or Front Door HTTP DDoS Ruleset Active",
+        "description": "Detects an application layer flood at the web edge, either one client sending 3,000 or more requests in a five minute window through Azure Front Door or an Azure Application Gateway, or the Azure Front Door WAF reporting through the HTTPDDoSRulesetIsActive metric that its HTTP DDoS ruleset is mitigating an attack. Signal says which condition fired. This covers layer 7 floods that network level protection does not see; Azure DDoS Protection Mitigation Triggered covers volumetric attacks on public IP addresses. The rule runs every five minutes over the last fifteen minutes, so a sustained flood can raise up to three alerts for the same window; alert grouping in the incident settings keeps them together. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client indicator is added to ThreatIntelMatch; the rule fires either way. The metric branch needs Front Door metrics sent to the workspace through a diagnostic setting. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(1d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);\nunion isfuzzy=true\n  (AzureDiagnostics\n  | where TimeGenerated > ago(15m)\n  | where Category in~ (\"FrontDoorAccessLog\", \"FrontdoorAccessLog\")\n  | extend Hostname = tolower(tostring(column_ifexists(\"hostName_s\", \"\"))), UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\"))\n  | summarize Requests = count(), Paths = dcount(requestUri_s), UserAgents = dcount(UserAgent), Hosts = make_set_if(Hostname, isnotempty(Hostname), 5), Resource = take_any(_ResourceId) by Key = clientIp_s, TimeGenerated = bin(TimeGenerated, 5m)\n  | where Requests >= 3000\n  | extend Signal = \"ClientRateFrontDoor\"),\n  (AGWAccessLogs\n  | where TimeGenerated > ago(15m)\n  | summarize Requests = count(), Paths = dcount(RequestUri), UserAgents = dcount(UserAgent), Hosts = make_set_if(tolower(Host), isnotempty(Host), 5), Resource = take_any(_ResourceId) by Key = ClientIp, TimeGenerated = bin(TimeGenerated, 5m)\n  | where Requests >= 3000\n  | extend Signal = \"ClientRateAppGateway\"),\n  (AzureMetrics\n  | where TimeGenerated > ago(15m)\n  | where MetricName == \"HTTPDDoSRulesetIsActive\" and (Maximum > 0 or Average > 0)\n  | summarize Requests = toint(0), Paths = toint(0), UserAgents = toint(0), Hosts = make_set(Resource, 5), Resource = take_any(ResourceId) by Key = ResourceId, TimeGenerated = bin(TimeGenerated, 5m)\n  | extend Signal = \"FrontDoorHttpDdosRulesetActive\")\n| extend IsClient = Signal != \"FrontDoorHttpDdosRulesetActive\"\n| extend IpKey = iff(IsClient, tolower(Key), \"\")\n| lookup kind=leftouter Indicators on IpKey\n| extend PrimaryIp = iff(IsClient, Key, \"\"), PrimaryHost = iff(IsClient, tostring(Hosts[0]), \"\"), ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project TimeGenerated, Signal, PrimaryIp, PrimaryHost, Hosts, Resource, Requests, Paths, UserAgents, ThreatIntelMatch",
+        "queryFrequency": "PT5M",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact"
+        ],
+        "techniques": [
+          "T1499"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1499.002",
+          "T1499.003"
+        ],
+        "customDetails": {
+          "Signal": "Signal",
+          "Requests": "Requests",
+          "DistinctPaths": "Paths",
+          "DistinctUserAgents": "UserAgents",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIp"
+              }
+            ]
+          },
+          {
+            "entityType": "DNS",
+            "fieldMappings": [
+              {
+                "identifier": "DomainName",
+                "columnName": "PrimaryHost"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Resource"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

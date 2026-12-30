@@ -1,0 +1,85 @@
+id: f230adb0-8b24-5b50-a50b-9ef38da16bc2
+name: Application Gateway WAF Custom Allow Rule Carrying Traffic
+description: Detects Application Gateway web application firewall custom rules with an Allow action that
+  matched requests in the past day. A custom Allow rule stops all managed rule evaluation for the
+  request, so anyone who can meet its condition, such as a spoofable header, a broad address range or a
+  path prefix, bypasses SQL injection, command injection and other managed protections. One row is
+  returned for each rule, with the clients, hosts and paths that used it, so the owner can confirm the
+  rule is still needed and tightly scoped. If a threat intelligence feed writes to ThreatIntelIndicators,
+  a matching client is added to ThreatIntelMatch and used as the primary address; the rule fires either
+  way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Low
+status: experimental
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1686.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AGWFirewallLogs
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AGWFirewallLogs
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryClientIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: PrimaryHost
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Gateway
+custom_details:
+  RuleId: RuleId
+  PolicyId: PolicyId
+  Requests: Requests
+  Clients: Clients
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  let Results = materialize(AGWFirewallLogs
+  | where TimeGenerated > ago(1d)
+  | where Action =~ "Allowed"
+  | summarize Requests = count(), Clients = dcount(ClientIp), SampleClients = make_set_if(ClientIp, isnotempty(ClientIp), 20), SampleUris = make_set(RequestUri, 10), Hosts = make_set_if(Hostname, isnotempty(Hostname) and isnull(parse_ipv4(Hostname)), 10), Gateway = take_anyif(_ResourceId, isnotempty(_ResourceId)), LastSeen = max(TimeGenerated) by RuleId, Message, PolicyId, PolicyScope, PolicyScopeName
+  | serialize RowId = row_number());
+  let TiHits = Results
+  | mv-expand IpKey = SampleClients to typeof(string)
+  | extend IpKey = tolower(IpKey)
+  | join kind=inner Indicators on IpKey
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds, ",")), 5) by RowId
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+  Results
+  | lookup kind=leftouter TiHits on RowId
+  | extend PrimaryClientIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0])), PrimaryHost = tostring(Hosts[0])
+  | project TimeGenerated = LastSeen, Gateway, PolicyId, PolicyScope, PolicyScopeName, RuleId, Message, Requests, Clients, PrimaryClientIp, PrimaryHost, SampleClients, Hosts, SampleUris, ThreatIntelMatch
+false_positives:
+  - Allow rules created on purpose for health probes, monitoring services or partner integrations. Once
+    reviewed, exclude the RuleId or narrow the rule condition.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwfirewalllogs
+  - https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/custom-waf-rules-overview
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1686/001/

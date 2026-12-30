@@ -1,0 +1,106 @@
+id: 2c1bae84-4036-51a8-baf7-a08d41bb4b0f
+name: Azure Front Door Origin Resolving to a New Address or Failing Health Probes
+description: Detects an Azure Front Door origin that served traffic in the last hour from an IP
+  address never seen for that origin in the previous seven days, or an origin failing health probes
+  from two or more Front Door points of presence or ten or more times. An origin host name that
+  suddenly resolves somewhere new can mean DNS hijacking, takeover of the origin's domain or cloud
+  resource, or an unannounced migration; widespread probe failures mean an outage or tampering with
+  the origin. Signal says which condition fired. Only origins already seen before are checked for a
+  new address, so brand-new origins do not fire. If a threat intelligence feed writes to
+  ThreatIntelIndicators, a matching origin address or host name is added to ThreatIntelMatch; the
+  rule fires either way. Front Door logs reach the workspace only through AzureDiagnostics, so the
+  origin columns are read with column_ifexists.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - ResourceDevelopment
+  - Impact
+techniques:
+  - T1584.001
+  - T1499.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureDiagnostics
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: WAF
+    data_types:
+      - AzureDiagnostics
+entity_mappings:
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: OriginIp
+  - entity_type: DNS
+    field_mappings:
+      - identifier: DomainName
+        column_name: Origin
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  Signal: Signal
+  Requests: Requests
+  Detail: Detail
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value", "domain-name:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by ObsKey = tolower(ObservableValue);
+  let OriginTraffic = materialize(AzureDiagnostics
+  | where TimeGenerated > ago(7d)
+  | where Category in~ ("FrontDoorAccessLog", "FrontdoorAccessLog")
+  | extend OriginIp = tostring(split(tostring(column_ifexists("originIp_s", "")), ":")[0]), Origin = tolower(tostring(column_ifexists("originName_s", ""))), Hostname = tolower(tostring(column_ifexists("hostName_s", "")))
+  | where isnotempty(OriginIp) and OriginIp != "N/A" and isnotempty(Origin) and Origin != "n/a"
+  | project TimeGenerated, Origin, OriginIp, Hostname, Resource = _ResourceId);
+  let Known = OriginTraffic
+  | where TimeGenerated < ago(1h)
+  | distinct Origin, OriginIp;
+  let KnownOrigins = Known
+  | distinct Origin;
+  union
+    (OriginTraffic
+    | where TimeGenerated >= ago(1h)
+    | join kind=leftanti Known on Origin, OriginIp
+    | join kind=inner KnownOrigins on Origin
+    | summarize Requests = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Hosts = make_set(Hostname, 5), Resource = take_any(Resource) by Origin, OriginIp
+    | extend Signal = "NewOriginIp", Detail = strcat("Hosts: ", strcat_array(Hosts, ", "))),
+    (AzureDiagnostics
+    | where TimeGenerated > ago(1h)
+    | where Category in~ ("FrontDoorHealthProbeLog")
+    | extend Origin = tolower(tostring(column_ifexists("originName_s", ""))), OriginIp = tostring(split(tostring(column_ifexists("originIP_s", "")), ":")[0]), ProbeResult = tostring(column_ifexists("result_s", "")), Pop = tostring(column_ifexists("POP_s", ""))
+    | where ProbeResult !~ "success"
+    | summarize Requests = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), ProbeResults = make_set(ProbeResult, 5), Pops = dcount(Pop), Resource = take_any(_ResourceId) by Origin, OriginIp
+    | where Pops >= 2 or Requests >= 10
+    | extend Signal = "HealthProbeFailures", Detail = strcat("Results: ", strcat_array(ProbeResults, ", "), "; PoPs: ", tostring(Pops)))
+  | extend IpKey = tolower(OriginIp)
+  | lookup kind=leftouter (Indicators | project IpKey = ObsKey, IpIndicatorIds = IndicatorIds) on IpKey
+  | extend DomainKey = tolower(Origin)
+  | lookup kind=leftouter (Indicators | project DomainKey = ObsKey, DomainIndicatorIds = IndicatorIds) on DomainKey
+  | extend ThreatIntelMatch = strcat_array(array_concat(IpIndicatorIds, DomainIndicatorIds), ", ")
+  | project TimeGenerated = LastSeen, FirstSeen, Signal, Origin, OriginIp, Resource, Requests, Detail, ThreatIntelMatch
+false_positives:
+  - Origins hosted on platforms whose addresses change, such as App Service scale out, content
+    delivery networks and load balancers with rotating addresses.
+  - Planned origin migrations and maintenance that take an origin offline.
+references:
+  - https://learn.microsoft.com/en-us/azure/frontdoor/monitor-front-door
+  - https://learn.microsoft.com/en-us/azure/frontdoor/health-probes
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1584/001/

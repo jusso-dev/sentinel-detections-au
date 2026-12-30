@@ -1,0 +1,99 @@
+id: f230adb0-8b24-5b50-a50b-9ef38da16bc2
+name: Application Gateway WAF Custom Allow Rule Carrying Traffic
+description: 'Detects Application Gateway web application firewall custom rules with an Allow action that
+  matched requests in the past day. A custom Allow rule stops all managed rule evaluation for the request,
+  so anyone who can meet its condition, such as a spoofable header, a broad address range or a path prefix,
+  bypasses SQL injection, command injection and other managed protections. One row is returned for each
+  rule, with the clients, hosts and paths that used it, so the owner can confirm the rule is still needed
+  and tightly scoped. If a threat intelligence feed writes to ThreatIntelIndicators, a matching client
+  is added to ThreatIntelMatch and used as the primary address; the rule fires either way. ISM controls:
+  ISM-0580, ISM-1405.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: P1D
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1562.007
+query: 'let Indicators = ThreatIntelIndicators
+
+  | where TimeGenerated > ago(14d)
+
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+
+  | where IsActive == true and Revoked != true and IsDeleted != true
+
+  | where isnull(ValidUntil) or ValidUntil > now()
+
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+
+  let Results = materialize(AGWFirewallLogs
+
+  | where TimeGenerated > ago(1d)
+
+  | where Action =~ "Allowed"
+
+  | summarize Requests = count(), Clients = dcount(ClientIp), SampleClients = make_set_if(ClientIp, isnotempty(ClientIp),
+  20), SampleUris = make_set(RequestUri, 10), Hosts = make_set_if(Hostname, isnotempty(Hostname) and isnull(parse_ipv4(Hostname)),
+  10), Gateway = take_anyif(_ResourceId, isnotempty(_ResourceId)), LastSeen = max(TimeGenerated) by RuleId,
+  Message, PolicyId, PolicyScope, PolicyScopeName
+
+  | serialize RowId = row_number());
+
+  let TiHits = Results
+
+  | mv-expand IpKey = SampleClients to typeof(string)
+
+  | extend IpKey = tolower(IpKey)
+
+  | join kind=inner Indicators on IpKey
+
+  | summarize ThreatIntelIp = take_any(IpKey), Matches = make_set(strcat(IpKey, " ", strcat_array(IndicatorIds,
+  ",")), 5) by RowId
+
+  | project RowId, ThreatIntelIp, ThreatIntelMatch = strcat_array(Matches, "; ");
+
+  Results
+
+  | lookup kind=leftouter TiHits on RowId
+
+  | extend PrimaryClientIp = iff(isnotempty(ThreatIntelIp), ThreatIntelIp, tostring(SampleClients[0])),
+  PrimaryHost = tostring(Hosts[0])
+
+  | project TimeGenerated = LastSeen, Gateway, PolicyId, PolicyScope, PolicyScopeName, RuleId, Message,
+  Requests, Clients, PrimaryClientIp, PrimaryHost, SampleClients, Hosts, SampleUris, ThreatIntelMatch
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: WAF
+  dataTypes:
+  - AGWFirewallLogs
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryClientIp
+- entityType: DNS
+  fieldMappings:
+  - identifier: DomainName
+    columnName: PrimaryHost
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: Gateway
+customDetails:
+  RuleId: RuleId
+  PolicyId: PolicyId
+  Requests: Requests
+  Clients: Clients
+  ThreatIntelMatch: ThreatIntelMatch
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

@@ -1,0 +1,94 @@
+id: 6c3ebf4e-f149-54b3-92dd-fe2816387864
+name: Azure Firewall Policy Security Features Weakened
+description: Detects Azure Firewall or firewall policy changes in the Azure activity log whose request
+  body weakens protection, such as threat intelligence mode set to Off or Alert, IDPS mode set to Off or
+  Alert, an IDPS bypass list, signature overrides set to Off or Alert, the DNS proxy turned off, TLS
+  inspection missing from a Premium policy, allow rules with any source and any destination, any port or
+  any FQDN, a DNAT rule translating to a management port, or deletion of the firewall or policy. Reasons
+  lists every condition that matched. Microsoft recommends threat intelligence and IDPS in Deny mode, so
+  a policy left in the default Alert mode is reported each time it is written until it is moved to Deny.
+  If a threat intelligence feed writes to ThreatIntelIndicators, a matching caller address is added to
+  ThreatIntelMatch; the rule fires either way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1686.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureActivity
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Resource
+custom_details:
+  Operation: OperationNameValue
+  Reasons: ReasonList
+  SubscriptionId: SubscriptionId
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue);
+  AzureActivity
+  | where TimeGenerated > ago(1h)
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+  | where OperationNameValue in~ ("Microsoft.Network/firewallPolicies/write", "Microsoft.Network/firewallPolicies/ruleCollectionGroups/write", "Microsoft.Network/azureFirewalls/write", "Microsoft.Network/firewallPolicies/delete", "Microsoft.Network/azureFirewalls/delete")
+  | extend Body = tostring(Properties_d.requestbody)
+  | where isnotempty(Body) or OperationNameValue endswith "/delete"
+  | extend Reasons = array_concat(
+      iff(Body matches regex @'"threatIntelMode"\s*:\s*"(Off|Alert)"', dynamic(["ThreatIntelOffOrAlert"]), dynamic([])),
+      iff(Body matches regex @'"intrusionDetection"\s*:\s*\{\s*"mode"\s*:\s*"(Off|Alert)"', dynamic(["IdpsOffOrAlert"]), dynamic([])),
+      iff(Body matches regex @'"bypassTrafficSettings"\s*:\s*\[\s*\{', dynamic(["IdpsBypassList"]), dynamic([])),
+      iff(Body matches regex @'"signatureOverrides"\s*:\s*\[[^\]]*"mode"\s*:\s*"(Off|Alert)"', dynamic(["SignatureOverridesWeakened"]), dynamic([])),
+      iff(Body matches regex @'"enableProxy"\s*:\s*false', dynamic(["DnsProxyOff"]), dynamic([])),
+      iff(OperationNameValue =~ "Microsoft.Network/firewallPolicies/write" and Body matches regex @'"tier"\s*:\s*"Premium"' and not(Body matches regex @'"transportSecurity"'), dynamic(["TlsInspectionNotConfigured"]), dynamic([])),
+      iff(Body matches regex @'"sourceAddresses"\s*:\s*\[\s*"\*"' and Body matches regex @'"destinationAddresses"\s*:\s*\[\s*"\*"', dynamic(["AnySourceAnyDestination"]), dynamic([])),
+      iff(Body matches regex @'"destinationPorts"\s*:\s*\[\s*"\*"', dynamic(["AnyPort"]), dynamic([])),
+      iff(Body matches regex @'"targetFqdns"\s*:\s*\[\s*"\*"', dynamic(["AnyFqdn"]), dynamic([])),
+      iff(Body matches regex @'"ruleType"\s*:\s*"NatRule"' and Body matches regex @'"translatedPort"\s*:\s*"(22|3389|445|5985|5986|1433)"', dynamic(["DnatToMgmtPort"]), dynamic([])),
+      iff(OperationNameValue endswith "/delete", dynamic(["Deleted"]), dynamic([])))
+  | where array_length(Reasons) > 0
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | extend ReasonList = strcat_array(Reasons, ", "), ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Resource = _ResourceId, OperationNameValue, ActivityStatusValue, ReasonList, RequestBody = substring(Body, 0, 2000), CorrelationId, ThreatIntelMatch
+false_positives:
+  - Planned changes through infrastructure as code pipelines, and policies deliberately kept in Alert mode
+    while signatures are tuned. Exclude the pipeline identity or move the policy to Deny.
+references:
+  - https://learn.microsoft.com/en-us/azure/firewall/threat-intel
+  - https://learn.microsoft.com/en-us/azure/firewall/premium-features
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1686/001/
