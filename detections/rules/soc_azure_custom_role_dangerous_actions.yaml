@@ -1,0 +1,74 @@
+id: 3f321a6a-840b-5877-945e-5c7130de517c
+name: Azure Custom Role Created or Updated With Dangerous Permissions
+description: Detects an Azure custom role being created or updated with a wildcard or a dangerous
+  action or data action, such as role assignment, role definition writes, virtual machine run command
+  or extensions, storage account key listing, Key Vault secret reads or user assigned identity
+  assignment. A custom role like this can be assigned quietly later and give the same power as Owner
+  while avoiding rules that watch built-in privileged roles. Only the actions and dataActions lists are
+  checked, so wildcards in notActions do not alert. The alert is raised once, in the hour the successful
+  result arrives. The Privileged Role Assigned in Azure rule covers built-in roles.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - PrivilegeEscalation
+  - Persistence
+techniques:
+  - T1098.003
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  RoleName: RoleName
+  DangerousActions: DangerousActions
+event_grouping: AlertPerResult
+query: |
+  AzureActivity
+  | where OperationNameValue =~ "Microsoft.Authorization/roleDefinitions/write"
+  | extend Details = todynamic(Properties)
+  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
+  | extend Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time()
+  // The request body is often only in the Start record, and the outcome only in a later one, so read them together.
+  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)
+  // Alert once, in the hour the successful result arrives.
+  | where CompletedIngestedAt > ago(1h)
+  // Read only the actions and dataActions lists, not notActions or notDataActions.
+  | extend Granted = strcat_array(extract_all(@'(?i)"(?:actions|dataActions)"\s*:\s*\[([^\]]*)\]', RawBody), ",")
+  | extend Matches = extract_all(@'(?i)"(\*|Microsoft\.Authorization/\*|Microsoft\.Authorization/\*/write|Microsoft\.Authorization/roleAssignments/write|Microsoft\.Authorization/roleDefinitions/write|Microsoft\.Compute/virtualMachines/runCommand/action|Microsoft\.Compute/virtualMachines/extensions/write|Microsoft\.Storage/storageAccounts/listKeys/action|Microsoft\.KeyVault/vaults/secrets/getSecret/action|Microsoft\.KeyVault/vaults/\*|Microsoft\.ManagedIdentity/userAssignedIdentities/\*/assign/action|\*/write|\*/action)"', Granted)
+  | where array_length(Matches) > 0
+  | extend RoleName = extract(@'"roleName"\s*:\s*"([^"]+)"', 1, RawBody), DangerousActions = strcat_array(set_union(Matches, dynamic([])), ", ")
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, RoleName, DangerousActions, Definition = substring(RawBody, 0, 1500), CorrelationId
+false_positives:
+  - Platform teams building narrowly scoped operator roles that include run command or key listing.
+references:
+  - https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles
+  - https://learn.microsoft.com/en-us/azure/role-based-access-control/role-definitions
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://attack.mitre.org/techniques/T1098/003/

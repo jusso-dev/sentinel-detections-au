@@ -1,31 +1,44 @@
 id: 1f504422-7f72-576a-8aec-1acb5aed7ec1
-name: Azure Resource Lock or Policy Assignment Deleted
-description: 'Detects a resource lock, policy assignment or policy exemption change that removes a guardrail.
+name: Azure Resource Lock or Policy Assignment Removed or Not Enforced
+description: 'Detects a guardrail being removed. It alerts when a resource lock or policy assignment is
+  deleted, a policy exemption is written, or a policy assignment is set to DoNotEnforce, which keeps the
+  assignment in place but stops it denying or remediating anything. Changes by the identities in ApprovedCallers,
+  such as a landing zone pipeline, are ignored. The Azure Monitoring, Alerting or Data Collection Removed
+  rule and the Defender for Cloud Plan, Protection or Alerting Weakened rule cover other defence changes.
   ISM controls: ISM-0580, ISM-1405.'
 severity: Medium
 status: Available
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P1D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
 - DefenseEvasion
 relevantTechniques:
 - T1562.001
-query: 'AzureActivity
-
-  | where OperationNameValue in~ ("Microsoft.Authorization/locks/delete", "Microsoft.Authorization/policyAssignments/delete",
-  "Microsoft.Authorization/policyExemptions/write")
-
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
-
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,
-  ResourceId, CorrelationId
-
-  '
-version: 1.0.0
+query: "// Add identities that manage policy and locks, such as a landing zone pipeline.\nlet ApprovedCallers\
+  \ = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.Authorization/locks/delete\"\
+  , \"Microsoft.Authorization/policyAssignments/delete\", \"Microsoft.Authorization/policyExemptions/write\"\
+  , \"Microsoft.Authorization/policyAssignments/write\")\n| extend Details = todynamic(Properties)\n|\
+  \ extend Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody),\
+  \ tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\\\\" ]', \"\")\n| extend Succeeded\
+  \ = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request\
+  \ body is often only in the Start record, and the outcome only in a later one, so read them together.\n\
+  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt,\
+  \ Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)),\
+  \ CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId),\
+  \ ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body, isnotempty(Body)) by CorrelationId,\
+  \ ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where\
+  \ CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend Operation = tolower(OperationNameValue)\n\
+  | extend Change = case(\n    Operation endswith \"locks/delete\", \"Resource lock deleted\",\n    Operation\
+  \ endswith \"policyassignments/delete\", \"Policy assignment deleted\",\n    Operation endswith \"policyexemptions/write\"\
+  , \"Policy exemption written\",\n    Operation endswith \"policyassignments/write\" and Body contains\
+  \ \"enforcementMode:DoNotEnforce\", \"Policy assignment set to DoNotEnforce\",\n    \"\")\n| where isnotempty(Change)\n\
+  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup,\
+  \ ResourceId, CorrelationId\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -39,3 +52,12 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  Change: Change
+  Operation: OperationNameValue
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

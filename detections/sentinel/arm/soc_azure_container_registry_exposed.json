@@ -1,0 +1,92 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f9bba97f-a386-5f1c-bc38-b90182dd20a5')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f9bba97f-a386-5f1c-bc38-b90182dd20a5')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Container Registry Admin User, Anonymous Pull, Token or Image Import Change",
+        "description": "Detects changes that let someone push or pull images outside normal identity controls, or bring an outside image into a trusted registry. It alerts when a registry update enables the admin user, anonymous pull or public network access, when registry credentials are regenerated, when a repository scoped token or scope map is written, when an image is imported, and when a webhook is written. A planted image in a trusted registry runs wherever that image is deployed. Changes by the identities in ApprovedCallers, such as a platform pipeline, are ignored. Credential listing is covered by the Service Keys or Connection Strings Listed by a New Caller rule. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Add platform pipelines that manage registries and import base images.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.ContainerRegistry/registries/write\", \"Microsoft.ContainerRegistry/registries/regenerateCredential/action\", \"Microsoft.ContainerRegistry/registries/tokens/write\", \"Microsoft.ContainerRegistry/registries/scopeMaps/write\", \"Microsoft.ContainerRegistry/registries/importImage/action\", \"Microsoft.ContainerRegistry/registries/webhooks/write\")\n| extend Details = todynamic(Properties)\n| extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend Req = replace_regex(RequestBody, @'[\\\\\" ]', \"\"), Operation = tolower(OperationNameValue)\n| extend Change = case(\n    Operation endswith \"registries/write\" and Req contains \"adminUserEnabled:true\", \"Admin user enabled\",\n    Operation endswith \"registries/write\" and Req contains \"anonymousPullEnabled:true\", \"Anonymous pull enabled\",\n    Operation endswith \"registries/write\" and Req contains \"publicNetworkAccess:Enabled\", \"Public network access enabled\",\n    Operation endswith \"registries/write\", \"\",\n    Operation has \"regenerateCredential\", \"Registry credential regenerated\",\n    Operation has \"tokens\", \"Repository token written\",\n    Operation has \"scopeMaps\", \"Scope map written\",\n    Operation has \"importImage\", \"Image imported\",\n    \"Webhook written\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence"
+        ],
+        "techniques": [
+          "T1525",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1098.001"
+        ],
+        "customDetails": {
+          "Change": "Change",
+          "Operation": "OperationNameValue"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

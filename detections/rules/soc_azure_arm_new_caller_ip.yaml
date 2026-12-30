@@ -1,0 +1,80 @@
+id: 711cf343-2cea-52a5-b39f-655e5bf25e24
+name: Azure Resource Manager Changes From an Address New for That Identity
+description: Detects an identity making Azure Resource Manager write, delete or action calls from an
+  IP address it has not used in the past fourteen days, and that is not in an IPv4 /24 network it has used.
+  This is a strong sign of a stolen access token or service principal secret being used from attacker
+  infrastructure. Identities with no history are not reported, so a new pipeline does not alert on its
+  first day. Read calls are ignored. If a threat intelligence feed writes to ThreatIntelIndicators, a
+  matching indicator is added to ThreatIntelMatch; the rule fires either way.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - InitialAccess
+  - Persistence
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureActivity
+  - ThreatIntelIndicators
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+custom_details:
+  Ops: Ops
+  Operations: OperationList
+  ThreatIntelMatch: ThreatIntelMatch
+event_grouping: AlertPerResult
+query: |
+  let Indicators = ThreatIntelIndicators
+  | where TimeGenerated > ago(14d)
+  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
+  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
+  | where IsActive == true and Revoked != true and IsDeleted != true
+  | where isnull(ValidUntil) or ValidUntil > now()
+  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
+  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
+  | project IpKey, ThreatIntelMatch;
+  let Baseline = AzureActivity
+  | where TimeGenerated between (ago(14d) .. ago(1h))
+  | where CategoryValue =~ "Administrative" and isnotempty(CallerIpAddress) and isnotempty(Caller)
+  | summarize KnownIPs = make_set(CallerIpAddress, 500), KnownPrefixes = make_set(strcat_array(array_slice(split(CallerIpAddress, "."), 0, 2), "."), 200) by Caller;
+  AzureActivity
+  | where TimeGenerated > ago(1h)
+  | where CategoryValue =~ "Administrative" and isnotempty(CallerIpAddress)
+  | where OperationNameValue endswith "/write" or OperationNameValue endswith "/delete" or OperationNameValue endswith "/action"
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+  | join kind=inner Baseline on Caller
+  | extend Prefix = strcat_array(array_slice(split(CallerIpAddress, "."), 0, 2), ".")
+  | where not(set_has_element(KnownIPs, CallerIpAddress)) and not(set_has_element(KnownPrefixes, Prefix))
+  | summarize TimeGenerated = max(TimeGenerated), Ops = count(), Operations = make_set(OperationNameValue, 20), Subscriptions = make_set(SubscriptionId, 10) by Caller, CallerIpAddress
+  | extend IpKey = tolower(CallerIpAddress)
+  | lookup kind=leftouter Indicators on IpKey
+  | extend OperationList = strcat_array(Operations, ", ")
+  | project TimeGenerated, Caller, CallerIpAddress, Ops, OperationList, Operations, Subscriptions, ThreatIntelMatch
+false_positives:
+  - Administrators working from a new location or internet connection, and pipelines moved to new build agents.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/threatintelindicators
+  - https://attack.mitre.org/techniques/T1078/004/

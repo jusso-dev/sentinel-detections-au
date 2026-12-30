@@ -1,19 +1,29 @@
 id: 2b5704e6-931b-5fe0-80df-9e7bef860675
-name: Log Source Stopped Sending Data
-description: Detects a table that received data in the past fortnight and has now been silent for
-  a day.
+name: Log Source Silent or Ingestion Dropped Against Its Baseline
+description: Detects any table that normally receives data going quiet, measured against its own
+  history rather than a fixed list, so it covers connectors that SentinelHealth cannot report on. The
+  three complete hours ending an hour ago are compared, so late Usage records do not cause false
+  alarms. A table that had data in at least 95% of hours over the previous week alerts when it has had
+  no data for four hours, or when its volume fell 80% or more below both the same three hours yesterday
+  and the same three hours a week ago, so quiet nights and weekends are compared with quiet nights and
+  weekends. A table fed in daily batches, with data on at least six of the past seven days, alerts after
+  26 silent hours. A fall of 30% or more in the number of machines sending Heartbeat, against the same
+  hour yesterday and a week ago, catches an Azure Monitor Agent or data collection rule problem that
+  affects many servers at once. The Server Monitoring Agent Stopped Reporting rule covers single
+  machines. Add tables that are expected to be bursty or event driven to IgnoredTables.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
   - sentinel
-query_frequency: P1D
-query_period: P14D
+query_frequency: PT1H
+query_period: P8D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
   - DefenseEvasion
+  - Impact
 techniques:
   - T1685.002
 ism_controls:
@@ -21,15 +31,71 @@ ism_controls:
   - ISM-1405
 tables:
   - Usage
+  - Heartbeat
+entity_mappings:
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: WorkspaceResourceId
+custom_details:
+  DataType: DataType
+  Signal: Signal
+  LastRecord: LastRecord
+  HoursSilent: HoursSilent
+  BaselinePerHour: BaselinePerHour
+  RecentPerHour: RecentPerHour
+  Unit: Unit
+  DropPct: DropPct
+event_grouping: AlertPerResult
 query: |
-  Usage
-  | where TimeGenerated >= ago(14d)
-  | summarize LastSeen = max(TimeGenerated), ActiveHours = count() by DataType
-  | where ActiveHours >= 100
-  | where LastSeen < ago(1d) and LastSeen >= ago(2d)
-  | project TimeGenerated = LastSeen, DataType, ActiveHours
+  // Add tables that are expected to be bursty or event driven.
+  let IgnoredTables = dynamic(["SentinelHealth", "SentinelAudit", "SecurityAlert", "SecurityIncident", "Operation", "Usage", "DCRLogErrors"]);
+  let WindowEnd = bin(now(), 1h) - 1h;
+  let WindowStart = WindowEnd - 3h;
+  let BaselineHours = 160.0;
+  let Workspace = toscalar(Usage | where TimeGenerated > ago(1d) and isnotempty(ResourceUri) | summarize take_any(ResourceUri));
+  let Tables = Usage
+  | where TimeGenerated > ago(8d)
+  | where DataType !in (IgnoredTables)
+  | summarize RecentMB = sumif(Quantity, TimeGenerated >= WindowStart and TimeGenerated < WindowEnd),
+      YesterdayMB = sumif(Quantity, TimeGenerated >= WindowStart - 1d and TimeGenerated < WindowEnd - 1d),
+      LastWeekMB = sumif(Quantity, TimeGenerated >= WindowStart - 7d and TimeGenerated < WindowEnd - 7d),
+      BaselineMB = sumif(Quantity, TimeGenerated >= WindowStart - 7d and TimeGenerated < WindowStart),
+      ActiveHours = dcountif(bin(TimeGenerated, 1h), TimeGenerated >= WindowStart - 7d and TimeGenerated < WindowStart),
+      ActiveDays = dcountif(bin(TimeGenerated, 1d), TimeGenerated >= ago(7d) and TimeGenerated < ago(1d)),
+      LastRecord = max(TimeGenerated) by DataType
+  | extend RecentPerHour = round(RecentMB / 3.0, 3), BaselinePerHour = round(BaselineMB / BaselineHours, 3),
+      ComparablePerHour = round(min_of(YesterdayMB, LastWeekMB) / 3.0, 3), HoursSilent = round((now() - LastRecord) / 1h, 1)
+  | extend DropPct = iff(ComparablePerHour > 0, round(100.0 * (ComparablePerHour - RecentPerHour) / ComparablePerHour, 1), 0.0)
+  | extend Continuous = ActiveHours >= 0.95 * BaselineHours
+  | extend Signal = case(
+      Continuous and RecentMB == 0 and HoursSilent >= 4, "Silent",
+      Continuous and ComparablePerHour >= 0.5 and DropPct >= 80, "Dropped",
+      not(Continuous) and ActiveDays >= 6 and HoursSilent >= 26, "Daily feed missing",
+      "")
+  | where isnotempty(Signal)
+  | project DataType, Signal, LastRecord, HoursSilent, BaselinePerHour = iff(Signal == "Dropped", ComparablePerHour, BaselinePerHour), RecentPerHour, Unit = "MB per hour", DropPct;
+  let Agents = Heartbeat
+  | where TimeGenerated > ago(8d)
+  | where (TimeGenerated >= WindowEnd - 1h and TimeGenerated < WindowEnd)
+      or (TimeGenerated >= WindowEnd - 1h - 1d and TimeGenerated < WindowEnd - 1d)
+      or (TimeGenerated >= WindowEnd - 1h - 7d and TimeGenerated < WindowEnd - 7d)
+  | extend Slot = case(TimeGenerated >= WindowEnd - 1h, "Recent", TimeGenerated >= WindowEnd - 1h - 1d and TimeGenerated < WindowEnd - 1d, "Yesterday", "LastWeek")
+  | summarize Machines = dcount(Computer), LastRecord = max(TimeGenerated) by Slot
+  | summarize RecentPerHour = todouble(sumif(Machines, Slot == "Recent")), Yesterday = todouble(sumif(Machines, Slot == "Yesterday")), LastWeek = todouble(sumif(Machines, Slot == "LastWeek")), LastRecord = max(LastRecord)
+  | extend BaselinePerHour = min_of(Yesterday, LastWeek)
+  | where BaselinePerHour >= 5
+  | extend DropPct = round(100.0 * (BaselinePerHour - RecentPerHour) / BaselinePerHour, 1)
+  | where DropPct >= 30
+  | project DataType = "Heartbeat", Signal = "Fewer agents reporting", LastRecord, HoursSilent = round((now() - LastRecord) / 1h, 1), BaselinePerHour, RecentPerHour, Unit = "machines per hour", DropPct;
+  union Tables, Agents
+  | extend WorkspaceResourceId = tostring(Workspace)
+  | project TimeGenerated = LastRecord, LastRecord, DataType, Signal, HoursSilent, BaselinePerHour, RecentPerHour, Unit, DropPct, WorkspaceResourceId
 false_positives:
-  - Tables that only receive data on some days.
+  - Tables that only receive data during business hours or on some days. Add them to IgnoredTables.
+  - Planned decommissioning of a log source or a large group of servers.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/usage
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/heartbeat
+  - https://learn.microsoft.com/en-us/azure/sentinel/monitor-data-connector-health
   - https://attack.mitre.org/techniques/T1685/002/

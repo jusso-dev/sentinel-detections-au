@@ -1,0 +1,83 @@
+id: f9bba97f-a386-5f1c-bc38-b90182dd20a5
+name: Azure Container Registry Admin User, Anonymous Pull, Token or Image Import Change
+description: Detects changes that let someone push or pull images outside normal identity controls,
+  or bring an outside image into a trusted registry. It alerts when a registry update enables the admin
+  user, anonymous pull or public network access, when registry credentials are regenerated, when a
+  repository scoped token or scope map is written, when an image is imported, and when a webhook is
+  written. A planted image in a trusted registry runs wherever that image is deployed. Changes by the
+  identities in ApprovedCallers, such as a platform pipeline, are ignored. Credential listing is covered
+  by the Service Keys or Connection Strings Listed by a New Caller rule.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P1D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+techniques:
+  - T1525
+  - T1098.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Change: Change
+  Operation: OperationNameValue
+event_grouping: AlertPerResult
+query: |
+  // Add platform pipelines that manage registries and import base images.
+  let ApprovedCallers = dynamic([]);
+  AzureActivity
+  | where OperationNameValue in~ ("Microsoft.ContainerRegistry/registries/write", "Microsoft.ContainerRegistry/registries/regenerateCredential/action", "Microsoft.ContainerRegistry/registries/tokens/write", "Microsoft.ContainerRegistry/registries/scopeMaps/write", "Microsoft.ContainerRegistry/registries/importImage/action", "Microsoft.ContainerRegistry/registries/webhooks/write")
+  | extend Details = todynamic(Properties)
+  | extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
+  | extend Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time()
+  // The request body is often only in the Start record, and the outcome only in a later one, so read them together.
+  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)
+  // Alert once, in the hour the successful result arrives.
+  | where CompletedIngestedAt > ago(1h)
+  | where Caller !in~ (ApprovedCallers)
+  | extend Req = replace_regex(RequestBody, @'[\\" ]', ""), Operation = tolower(OperationNameValue)
+  | extend Change = case(
+      Operation endswith "registries/write" and Req contains "adminUserEnabled:true", "Admin user enabled",
+      Operation endswith "registries/write" and Req contains "anonymousPullEnabled:true", "Anonymous pull enabled",
+      Operation endswith "registries/write" and Req contains "publicNetworkAccess:Enabled", "Public network access enabled",
+      Operation endswith "registries/write", "",
+      Operation has "regenerateCredential", "Registry credential regenerated",
+      Operation has "tokens", "Repository token written",
+      Operation has "scopeMaps", "Scope map written",
+      Operation has "importImage", "Image imported",
+      "Webhook written")
+  | where isnotempty(Change)
+  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+false_positives:
+  - Platform teams importing base images and creating tokens for build agents.
+references:
+  - https://learn.microsoft.com/en-us/azure/container-registry/container-registry-authentication
+  - https://learn.microsoft.com/en-us/azure/container-registry/container-registry-repository-scoped-permissions
+  - https://learn.microsoft.com/en-us/azure/container-registry/container-registry-import-images
+  - https://attack.mitre.org/techniques/T1525/

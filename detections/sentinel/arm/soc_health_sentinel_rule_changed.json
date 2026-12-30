@@ -17,11 +17,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Microsoft Sentinel Analytics Rule Changed or Deleted",
-        "description": "Detects a user changing or deleting an analytics rule. Attackers can disable a rule instead of avoiding it. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Microsoft Sentinel Analytics Rule Deleted, Disabled or Changed by a Person",
+        "description": "Detects an analytics rule being deleted or disabled, and a person changing a rule's query, schedule, threshold, entity mapping, grouping or suppression. Attackers can disable or blind a rule instead of avoiding it. SentinelAudit records who made the change, from where, and the rule before and after, which AzureActivity does not. Changes to other properties, such as the description, do not alert. Add the identities that deploy rules through CI/CD, such as the Microsoft Sentinel Repositories or pipeline service principal, to ApprovedCallers so the rule fires on hands-on-keyboard changes rather than normal deployments. Needs Sentinel auditing and health monitoring turned on. The Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled rule sees the same deletions in AzureActivity, without the before and after state. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": false,
-        "query": "SentinelAudit\n| where OperationName in~ (\"Microsoft.SecurityInsights/alertRules/Write\", \"Microsoft.SecurityInsights/alertRules/Delete\")\n| where Status =~ \"Success\"\n| extend InitiatingUser = tostring(ExtendedProperties.CallerName), CallerIpAddress = tostring(ExtendedProperties.CallerIpAddress)\n| project TimeGenerated, OperationName, SentinelResourceName, InitiatingUser, CallerIpAddress, Description",
+        "query": "// Add the CI/CD identities that deploy rules, such as the Microsoft Sentinel Repositories or pipeline service principal.\nlet ApprovedCallers = dynamic([]);\nSentinelAudit\n| where SentinelResourceType has \"Analytic\" or OperationName has \"alertRules\"\n| where Status =~ \"Success\"\n| extend InitiatingUser = tostring(ExtendedProperties.CallerName), CallerIpAddress = tostring(ExtendedProperties.CallerIpAddress)\n| where InitiatingUser !in~ (ApprovedCallers)\n| extend RuleName = coalesce(tostring(ExtendedProperties.ResourceDisplayName), SentinelResourceName)\n| extend Changed = tolower(tostring(ExtendedProperties.ResourceDiffMemberNames))\n| extend Before = ExtendedProperties.OriginalResourceState, After = ExtendedProperties.UpdatedResourceState\n| extend WasEnabled = tostring(coalesce(Before.properties.enabled, Before.Properties.Enabled, Before.Enabled, Before.enabled, Before.IsEnabled)),\n    NowEnabled = tostring(coalesce(After.properties.enabled, After.Properties.Enabled, After.Enabled, After.enabled, After.IsEnabled))\n| extend Change = case(\n    OperationName contains \"delete\" or Description has \"deleted\", \"Rule deleted\",\n    NowEnabled =~ \"false\" and WasEnabled !~ \"false\", \"Rule disabled\",\n    Changed matches regex @\"\\b(is_?)?enabled\\b\" and isempty(NowEnabled), \"Rule enabled state changed\",\n    Changed has_any (\"query\", \"trigger\", \"threshold\", \"frequency\", \"period\", \"look_back\", \"lookback\", \"suppression\", \"grouping\", \"custom_details\", \"customdetails\")\n        or Changed contains \"entit\", \"Detection logic changed\",\n    \"\")\n| where Change in (\"Rule deleted\", \"Rule disabled\", \"Rule enabled state changed\") or (Change == \"Detection logic changed\" and InitiatingUser has \"@\")\n| project TimeGenerated, Change, RuleName, RuleKind = SentinelResourceKind, OperationName, InitiatingUser, CallerIpAddress, ChangedProperties = substring(Changed, 0, 300), RuleResourceId = SentinelResourceId, CorrelationId, Description",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -47,11 +47,17 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.001"
         ],
+        "customDetails": {
+          "Change": "Change",
+          "RuleName": "RuleName",
+          "RuleKind": "RuleKind",
+          "ChangedProperties": "ChangedProperties"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -68,6 +74,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "RuleResourceId"
               }
             ]
           }

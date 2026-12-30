@@ -1,0 +1,89 @@
+rule: detections/rules/soc_azure_arm_new_caller_ip.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+- name: Change from an address and network the identity has not used
+  tables:
+    AzureActivity:
+    - &id001
+      TimeGenerated: '2026-11-28T03:00:00Z'
+      Caller: ops@contoso.example
+      CallerIpAddress: 203.0.113.20
+      ActivityStatusValue: Success
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: c-b
+      Properties: '{}'
+      OperationNameValue: Microsoft.Compute/virtualMachines/write
+      CategoryValue: Administrative
+    - &id002
+      TimeGenerated: '2026-12-01T03:10:00Z'
+      Caller: ops@contoso.example
+      CallerIpAddress: 198.51.100.77
+      ActivityStatusValue: Success
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: c-n
+      Properties: '{}'
+      OperationNameValue: Microsoft.Compute/virtualMachines/write
+      CategoryValue: Administrative
+- name: New address that matches threat intelligence
+  tables:
+    AzureActivity:
+    - *id001
+    - *id002
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T00:00:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 198.51.100.77
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-01-30T00:00:00Z'
+negative_cases:
+- name: Change from a known address
+  tables:
+    AzureActivity:
+    - *id001
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      Caller: ops@contoso.example
+      CallerIpAddress: 203.0.113.20
+      ActivityStatusValue: Success
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: c-s
+      Properties: '{}'
+      OperationNameValue: Microsoft.Compute/virtualMachines/write
+      CategoryValue: Administrative
+- name: Identity with no history
+  tables:
+    AzureActivity:
+    - *id002
+- name: New address in a network the identity already uses
+  tables:
+    AzureActivity:
+    - TimeGenerated: '2026-11-28T03:00:00Z'
+      Caller: ops@contoso.example
+      CallerIpAddress: 203.0.113.20
+      ActivityStatusValue: Success
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: c-b
+      Properties: '{}'
+      OperationNameValue: Microsoft.Compute/virtualMachines/write
+      CategoryValue: Administrative
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      Caller: ops@contoso.example
+      CallerIpAddress: 203.0.113.99
+      ActivityStatusValue: Success
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: c-x
+      Properties: '{}'
+      OperationNameValue: Microsoft.Compute/virtualMachines/write
+      CategoryValue: Administrative

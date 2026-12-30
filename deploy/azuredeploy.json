@@ -1655,6 +1655,144 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/711cf343-2cea-52a5-b39f-655e5bf25e24')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/711cf343-2cea-52a5-b39f-655e5bf25e24')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Resource Manager Changes From an Address New for That Identity",
+        "description": "Detects an identity making Azure Resource Manager write, delete or action calls from an IP address it has not used in the past fourteen days, and that is not in an IPv4 /24 network it has used. This is a strong sign of a stolen access token or service principal secret being used from attacker infrastructure. Identities with no history are not reported, so a new pipeline does not alert on its first day. Read calls are ignored. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nlet Baseline = AzureActivity\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where CategoryValue =~ \"Administrative\" and isnotempty(CallerIpAddress) and isnotempty(Caller)\n| summarize KnownIPs = make_set(CallerIpAddress, 500), KnownPrefixes = make_set(strcat_array(array_slice(split(CallerIpAddress, \".\"), 0, 2), \".\"), 200) by Caller;\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where CategoryValue =~ \"Administrative\" and isnotempty(CallerIpAddress)\n| where OperationNameValue endswith \"/write\" or OperationNameValue endswith \"/delete\" or OperationNameValue endswith \"/action\"\n| where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\", \"Success\", \"Succeeded\")\n| join kind=inner Baseline on Caller\n| extend Prefix = strcat_array(array_slice(split(CallerIpAddress, \".\"), 0, 2), \".\")\n| where not(set_has_element(KnownIPs, CallerIpAddress)) and not(set_has_element(KnownPrefixes, Prefix))\n| summarize TimeGenerated = max(TimeGenerated), Ops = count(), Operations = make_set(OperationNameValue, 20), Subscriptions = make_set(SubscriptionId, 10) by Caller, CallerIpAddress\n| extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| extend OperationList = strcat_array(Operations, \", \")\n| project TimeGenerated, Caller, CallerIpAddress, Ops, OperationList, Operations, Subscriptions, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "Ops": "Ops",
+          "Operations": "OperationList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c4ce4706-bcaf-5762-bd6f-20948f5c2536')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c4ce4706-bcaf-5762-bd6f-20948f5c2536')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Resource Manager Reconnaissance Burst by One Identity",
+        "description": "Detects one identity running a burst of Azure Resource Manager list, read and secret listing operations, or many failed operations, in fifteen minutes. Tools such as AzureHound, ROADtools, Stormspotter, MicroBurst and ScoutSuite enumerate subscriptions this way after a token or service principal secret is stolen. Read operations are not in the subscription Activity log by default, so the rule also counts list and secret listing actions and bursts of failures across many resource providers. It alerts on fifteen or more distinct operations, five or more subscriptions, or fifty or more failures across five or more resource providers. Exclude cloud security posture and inventory tools by adding them to ApprovedCallers. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Add cloud security posture, inventory and backup tools that enumerate the estate.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue contains \"/list\" or OperationNameValue endswith \"/read\" or OperationNameValue has_any (\"listKeys\", \"listSecrets\", \"listCredential\", \"listCredentials\")\n    or ActivityStatusValue in~ (\"Failed\", \"Failure\")\n| where isnotempty(Caller) and Caller !in~ (ApprovedCallers)\n| summarize Ops = count(), DistinctOps = dcount(OperationNameValue), Failures = countif(ActivityStatusValue in~ (\"Failed\", \"Failure\")), Subscriptions = dcount(SubscriptionId), ResourceTypes = dcount(ResourceProviderValue), SampleOps = make_set(OperationNameValue, 20), IPs = make_set(CallerIpAddress, 5)\n    by Caller, Window = bin(TimeGenerated, 15m)\n| where DistinctOps >= 15 or Subscriptions >= 5 or (Failures >= 50 and ResourceTypes >= 5)\n| extend PrimaryIP = tostring(IPs[0])\n| project TimeGenerated = Window, Caller, PrimaryIP, Ops, DistinctOps, Failures, Subscriptions, ResourceTypes, SampleOps, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery"
+        ],
+        "techniques": [
+          "T1580",
+          "T1526"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "DistinctOps": "DistinctOps",
+          "Failures": "Failures",
+          "Subscriptions": "Subscriptions",
+          "ResourceTypes": "ResourceTypes"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/66364160-4c8e-5fdf-a18f-3051e2afd4e8')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/66364160-4c8e-5fdf-a18f-3051e2afd4e8')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -1724,13 +1862,13 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Azure Backup Security Settings Changed",
-        "description": "Detects changes to vault security settings, which include soft delete and immutability. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+        "displayName": "Azure Backup Security Settings Weakened or Policy Changed",
+        "description": "Detects changes that weaken Azure Backup before data is destroyed, a common step before ransomware. It alerts on every Recovery Services vault security configuration write, on Recovery Services or Backup vault updates that turn off soft delete, immutability or enhanced security, on backup policy writes in either vault type, which can cut retention, and on the removal of multi-user authorisation through a resource guard proxy or resource guard deletion. Vault settings are read from the parsed request body, so ordinary vault updates do not alert. The alert is raised once, in the hour the successful result arrives. The Azure Backup Protection Removed rule covers deletions. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.RecoveryServices/vaults/backupconfig/write\", \"Microsoft.RecoveryServices/vaults/backupResourceGuardProxies/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.RecoveryServices/vaults/backupconfig/write\", \"Microsoft.RecoveryServices/vaults/write\", \"Microsoft.RecoveryServices/vaults/backupPolicies/write\", \"Microsoft.RecoveryServices/vaults/backupResourceGuardProxies/delete\", \"Microsoft.DataProtection/backupVaults/write\", \"Microsoft.DataProtection/backupVaults/backupPolicies/write\", \"Microsoft.DataProtection/backupVaults/backupResourceGuardProxies/delete\", \"Microsoft.DataProtection/resourceGuards/delete\")\n| extend Details = todynamic(Properties)\n| extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| extend Props = todynamic(RequestBody).properties, Operation = tolower(OperationNameValue)\n// Recovery Services vaults use softDeleteFeatureState or softDeleteSettings.softDeleteState; Backup vaults use softDeleteSettings.state.\n| extend SoftDelete = coalesce(tostring(Props.softDeleteFeatureState), tostring(Props.securitySettings.softDeleteSettings.softDeleteState), tostring(Props.securitySettings.softDeleteSettings.state)),\n    Immutability = tostring(Props.securitySettings.immutabilitySettings.state),\n    EnhancedSecurity = tostring(Props.enhancedSecurityState)\n| extend Weakened = SoftDelete in~ (\"Disabled\", \"Off\") or Immutability =~ \"Disabled\" or EnhancedSecurity =~ \"Disabled\"\n| extend Change = case(\n    Operation endswith \"backupresourceguardproxies/delete\" or Operation endswith \"resourceguards/delete\", \"Multi-user authorisation removed\",\n    Weakened, \"Soft delete, immutability or enhanced security turned off\",\n    Operation endswith \"backupconfig/write\", \"Vault security configuration changed\",\n    Operation endswith \"backuppolicies/write\", \"Backup policy written\",\n    \"\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, SoftDelete, Immutability, EnhancedSecurity, CorrelationId",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -1754,7 +1892,13 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Change": "Change",
+          "Operation": "OperationNameValue",
+          "SoftDelete": "SoftDelete",
+          "Immutability": "Immutability"
         },
         "entityMappings": [
           {
@@ -1772,6 +1916,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }
@@ -1786,10 +1939,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Azure Backup Protection Removed",
-        "description": "Detects a Recovery Services or Backup vault, protected item or backup instance being deleted. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+        "description": "Detects a Recovery Services or Backup vault, protected item, protection container, backup instance or backup policy being deleted. Attackers such as Storm-0501 remove backups before they delete or encrypt data so it cannot be recovered. Removing a backup policy stops every item that uses it from being backed up. The Azure Backup Security Settings Weakened or Policy Changed rule covers soft delete, immutability and multi-user authorisation, and Mass Deletion of Azure Resources covers wider destruction. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.RecoveryServices/vaults/delete\", \"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete\", \"Microsoft.DataProtection/backupVaults/delete\", \"Microsoft.DataProtection/backupVaults/backupInstances/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.RecoveryServices/vaults/delete\", \"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete\", \"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/delete\", \"Microsoft.RecoveryServices/vaults/backupPolicies/delete\", \"Microsoft.DataProtection/backupVaults/delete\", \"Microsoft.DataProtection/backupVaults/backupInstances/delete\", \"Microsoft.DataProtection/backupVaults/backupPolicies/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -1815,7 +1968,11 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Operation": "OperationNameValue",
+          "SubscriptionId": "SubscriptionId"
         },
         "entityMappings": [
           {
@@ -1833,6 +1990,318 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/0f0ca74a-b646-55dd-a561-b5ee82193e17')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/0f0ca74a-b646-55dd-a561-b5ee82193e17')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Cloud Shell Used From a New IP Address",
+        "description": "Detects a user signing in to Azure Cloud Shell from an IP address they have not used for Cloud Shell in the past fourteen days, including users who have never used it. Cloud Shell gives a ready made, authenticated command line with the Azure CLI and PowerShell, so it is a convenient way for someone with a stolen session to run commands against the estate. Review the user's other activity from the address and whether they hold privileged Azure roles. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Low",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Known = SigninLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where AppDisplayName has \"Cloud Shell\" or ResourceDisplayName has \"Cloud Shell\"\n| where ResultType == \"0\"\n| summarize KnownIPs = make_set(IPAddress, 100) by UserPrincipalName;\nSigninLogs\n| where TimeGenerated > ago(1h)\n| where AppDisplayName has \"Cloud Shell\" or ResourceDisplayName has \"Cloud Shell\"\n| where ResultType == \"0\"\n| join kind=leftouter Known on UserPrincipalName\n| where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress))\n| summarize arg_max(TimeGenerated, AppDisplayName, UserAgent, RiskLevelDuringSignIn, LocationDetails) by UserPrincipalName, IPAddress\n| project TimeGenerated, UserPrincipalName, IPAddress, Country = tostring(LocationDetails.countryOrRegion), AppDisplayName, UserAgent, RiskLevelDuringSignIn",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Execution"
+        ],
+        "techniques": [
+          "T1078",
+          "T1651"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1078.004"
+        ],
+        "customDetails": {
+          "Country": "Country",
+          "RiskLevel": "RiskLevelDuringSignIn"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "UserPrincipalName"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IPAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f9bba97f-a386-5f1c-bc38-b90182dd20a5')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f9bba97f-a386-5f1c-bc38-b90182dd20a5')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Container Registry Admin User, Anonymous Pull, Token or Image Import Change",
+        "description": "Detects changes that let someone push or pull images outside normal identity controls, or bring an outside image into a trusted registry. It alerts when a registry update enables the admin user, anonymous pull or public network access, when registry credentials are regenerated, when a repository scoped token or scope map is written, when an image is imported, and when a webhook is written. A planted image in a trusted registry runs wherever that image is deployed. Changes by the identities in ApprovedCallers, such as a platform pipeline, are ignored. Credential listing is covered by the Service Keys or Connection Strings Listed by a New Caller rule. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Add platform pipelines that manage registries and import base images.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.ContainerRegistry/registries/write\", \"Microsoft.ContainerRegistry/registries/regenerateCredential/action\", \"Microsoft.ContainerRegistry/registries/tokens/write\", \"Microsoft.ContainerRegistry/registries/scopeMaps/write\", \"Microsoft.ContainerRegistry/registries/importImage/action\", \"Microsoft.ContainerRegistry/registries/webhooks/write\")\n| extend Details = todynamic(Properties)\n| extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend Req = replace_regex(RequestBody, @'[\\\\\" ]', \"\"), Operation = tolower(OperationNameValue)\n| extend Change = case(\n    Operation endswith \"registries/write\" and Req contains \"adminUserEnabled:true\", \"Admin user enabled\",\n    Operation endswith \"registries/write\" and Req contains \"anonymousPullEnabled:true\", \"Anonymous pull enabled\",\n    Operation endswith \"registries/write\" and Req contains \"publicNetworkAccess:Enabled\", \"Public network access enabled\",\n    Operation endswith \"registries/write\", \"\",\n    Operation has \"regenerateCredential\", \"Registry credential regenerated\",\n    Operation has \"tokens\", \"Repository token written\",\n    Operation has \"scopeMaps\", \"Scope map written\",\n    Operation has \"importImage\", \"Image imported\",\n    \"Webhook written\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence"
+        ],
+        "techniques": [
+          "T1525",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1098.001"
+        ],
+        "customDetails": {
+          "Change": "Change",
+          "Operation": "OperationNameValue"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/3f321a6a-840b-5877-945e-5c7130de517c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/3f321a6a-840b-5877-945e-5c7130de517c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Custom Role Created or Updated With Dangerous Permissions",
+        "description": "Detects an Azure custom role being created or updated with a wildcard or a dangerous action or data action, such as role assignment, role definition writes, virtual machine run command or extensions, storage account key listing, Key Vault secret reads or user assigned identity assignment. A custom role like this can be assigned quietly later and give the same power as Owner while avoiding rules that watch built-in privileged roles. Only the actions and dataActions lists are checked, so wildcards in notActions do not alert. The alert is raised once, in the hour the successful result arrives. The Privileged Role Assigned in Azure rule covers built-in roles. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AzureActivity\n| where OperationNameValue =~ \"Microsoft.Authorization/roleDefinitions/write\"\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n// Read only the actions and dataActions lists, not notActions or notDataActions.\n| extend Granted = strcat_array(extract_all(@'(?i)\"(?:actions|dataActions)\"\\s*:\\s*\\[([^\\]]*)\\]', RawBody), \",\")\n| extend Matches = extract_all(@'(?i)\"(\\*|Microsoft\\.Authorization/\\*|Microsoft\\.Authorization/\\*/write|Microsoft\\.Authorization/roleAssignments/write|Microsoft\\.Authorization/roleDefinitions/write|Microsoft\\.Compute/virtualMachines/runCommand/action|Microsoft\\.Compute/virtualMachines/extensions/write|Microsoft\\.Storage/storageAccounts/listKeys/action|Microsoft\\.KeyVault/vaults/secrets/getSecret/action|Microsoft\\.KeyVault/vaults/\\*|Microsoft\\.ManagedIdentity/userAssignedIdentities/\\*/assign/action|\\*/write|\\*/action)\"', Granted)\n| where array_length(Matches) > 0\n| extend RoleName = extract(@'\"roleName\"\\s*:\\s*\"([^\"]+)\"', 1, RawBody), DangerousActions = strcat_array(set_union(Matches, dynamic([])), \", \")\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, RoleName, DangerousActions, Definition = substring(RawBody, 0, 1500), CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1098.003"
+        ],
+        "customDetails": {
+          "RoleName": "RoleName",
+          "DangerousActions": "DangerousActions"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/42fe8e74-da10-5684-9cc4-38f0a61d0c4b')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/42fe8e74-da10-5684-9cc4-38f0a61d0c4b')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Database or Cache Opened to the Internet or Local Authentication Enabled",
+        "description": "Detects a change that exposes an Azure database or cache. It alerts when a firewall rule on Azure SQL, Azure Database for PostgreSQL or MySQL flexible server, Azure Cache for Redis or Azure Synapse allows the whole internet (0.0.0.0 to 255.255.255.255) or all Azure services (0.0.0.0 to 0.0.0.0), when public network access is enabled, when a Cosmos DB account has no IP rules and no virtual network filter, when local or SQL authentication is turned back on, and when Redis allows its non-TLS port. Settings are read from the request body, so a full redeployment that writes these values also alerts. The Azure SQL Firewall Opened or Security Auditing Changed rule covers every SQL firewall, auditing and administrator change. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Sql/servers/firewallRules/write\", \"Microsoft.Sql/servers/write\", \"Microsoft.Sql/managedInstances/write\", \"Microsoft.Sql/servers/azureADOnlyAuthentications/write\", \"Microsoft.DBforPostgreSQL/flexibleServers/firewallRules/write\", \"Microsoft.DBforMySQL/flexibleServers/firewallRules/write\", \"Microsoft.DocumentDB/databaseAccounts/write\", \"Microsoft.Cache/redis/firewallRules/write\", \"Microsoft.Cache/redis/write\", \"Microsoft.Synapse/workspaces/firewallRules/write\")\n| extend Details = todynamic(Properties)\n| extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| extend Req = replace_regex(RequestBody, @'[\\\\\" ]', \"\")\n| extend Reasons = array_concat(\n    iff(Req matches regex @\"(?i)startIpAddress:0\\.0\\.0\\.0[,}]\" and Req matches regex @\"(?i)endIpAddress:255\\.255\\.255\\.255[,}]\", dynamic([\"AllowAllInternet\"]), dynamic([])),\n    iff(Req matches regex @\"(?i)startIpAddress:0\\.0\\.0\\.0[,}]\" and Req matches regex @\"(?i)endIpAddress:0\\.0\\.0\\.0[,}]\", dynamic([\"AllowAllAzureServices\"]), dynamic([])),\n    iff(Req contains \"publicNetworkAccess:Enabled\", dynamic([\"PublicNetworkAccessEnabled\"]), dynamic([])),\n    iff(Req contains \"ipRules:[]\" and Req contains \"isVirtualNetworkFilterEnabled:false\", dynamic([\"CosmosOpenToAll\"]), dynamic([])),\n    iff(Req contains \"disableLocalAuth:false\" or Req contains \"azureADOnlyAuthentication:false\", dynamic([\"LocalAuthEnabled\"]), dynamic([])),\n    iff(Req contains \"enableNonSslPort:true\", dynamic([\"RedisNonTls\"]), dynamic([])))\n| where array_length(Reasons) > 0\n| extend ReasonList = strcat_array(Reasons, \", \")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, ReasonList, Reasons, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.007"
+        ],
+        "customDetails": {
+          "Reasons": "ReasonList",
+          "Operation": "OperationNameValue"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }
@@ -1904,6 +2373,70 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9b5a20f7-371f-52ba-82c5-107453799d9b')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9b5a20f7-371f-52ba-82c5-107453799d9b')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Defender for Cloud Alert on a Storage, Key Vault or Database Resource",
+        "description": "Detects active medium and low severity Microsoft Defender for Cloud alerts on storage accounts, Key Vaults and databases, such as malware uploaded to storage, unusual data extraction, access from Tor exit nodes, suspicious SAS use, unusual secret access, SQL injection and brute force. These lower severity alerts are often the only sign of data theft from these services. High severity alerts are covered by the High-Severity Microsoft Defender for Cloud Alert rule. Dismissed and resolved alerts are ignored. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "SecurityAlert\n| where ProductName in~ (\"Azure Security Center\", \"Microsoft Defender for Cloud\") or ProviderName =~ \"Microsoft Defender for Cloud\"\n| summarize arg_max(TimeGenerated, DisplayName, AlertName, AlertType, AlertSeverity, Status, CompromisedEntity, ResourceId, Tactics, Techniques, Description, AlertLink) by SystemAlertId\n| where AlertType matches regex @\"^(Storage\\.|Storage_|KV_|SQL\\.|CosmosDB_|OSRDB_)\" or AlertName has_any (\"storage\", \"Key Vault\", \"SQL\", \"Cosmos\", \"malware uploaded\", \"data exfiltration\", \"SAS\")\n| where AlertSeverity in~ (\"Medium\", \"Low\") and Status !in~ (\"Dismissed\", \"Resolved\")\n| project TimeGenerated, SystemAlertId, DisplayName, AlertName, AlertType, AlertSeverity, Status, CompromisedEntity, ResourceId, Tactics, Techniques, Description, AlertLink",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Collection",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1530",
+          "T1555"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1555.006"
+        ],
+        "customDetails": {
+          "AlertType": "AlertType",
+          "AlertName": "AlertName",
+          "AlertSeverity": "AlertSeverity",
+          "CompromisedEntity": "CompromisedEntity",
+          "SystemAlertId": "SystemAlertId"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/530cd2bd-8e93-5ae5-8b1b-3f93eb3ad149')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/530cd2bd-8e93-5ae5-8b1b-3f93eb3ad149')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -1955,13 +2488,13 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Defender for Cloud Plan or Alerting Changed",
-        "description": "Detects changes to Defender for Cloud plans, alert suppression rules or security contacts. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Defender for Cloud Plan, Protection or Alerting Weakened",
+        "description": "Detects changes that blind Microsoft Defender for Cloud. It alerts when a Defender plan is set back to the Free tier or deleted, when a plan change has no request body in the Activity log so the tier is unknown, when automatic agent provisioning is turned off, when Defender for Storage or advanced threat protection is turned off for a resource, when the Defender workspace setting or server vulnerability assessment is removed, when an alert suppression rule is written, and when security contacts are deleted. Upgrading a plan to Standard does not alert when the request body shows the tier. Changes by the identities in ApprovedCallers, such as the Azure Policy remediation identity or an infrastructure pipeline, are ignored. When the tier is unknown, check the plan in Defender for Cloud. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Security/pricings/write\", \"Microsoft.Security/alertsSuppressionRules/write\", \"Microsoft.Security/securityContacts/delete\", \"Microsoft.Security/pricings/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "// Add identities that manage Defender for Cloud, such as the Azure Policy remediation identity or an infrastructure pipeline.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.Security/pricings/write\", \"Microsoft.Security/pricings/delete\", \"Microsoft.Security/alertsSuppressionRules/write\", \"Microsoft.Security/securityContacts/delete\", \"Microsoft.Security/autoProvisioningSettings/write\", \"Microsoft.Security/advancedThreatProtectionSettings/write\", \"Microsoft.Security/defenderForStorageSettings/write\", \"Microsoft.Security/workspaceSettings/delete\", \"Microsoft.Security/serverVulnerabilityAssessments/delete\")\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend Props = todynamic(RawBody).properties\n| extend Tier = tostring(Props.pricingTier), Enabled = tostring(Props.isEnabled), AutoProvision = tostring(Props.autoProvision), Operation = tolower(OperationNameValue)\n| extend Change = case(\n    Operation endswith \"pricings/write\" and Tier =~ \"Free\", \"Defender plan set to Free\",\n    Operation endswith \"pricings/write\" and isempty(RawBody), \"Defender plan changed (tier not in Activity log)\",\n    Operation endswith \"pricings/delete\", \"Defender plan deleted\",\n    Operation endswith \"autoprovisioningsettings/write\" and AutoProvision =~ \"Off\", \"Automatic provisioning turned off\",\n    Operation endswith \"advancedthreatprotectionsettings/write\" and Enabled =~ \"false\", \"Advanced threat protection turned off\",\n    Operation endswith \"defenderforstoragesettings/write\" and Enabled =~ \"false\", \"Defender for Storage turned off\",\n    Operation endswith \"alertssuppressionrules/write\", \"Alert suppression rule written\",\n    Operation endswith \"securitycontacts/delete\", \"Security contacts deleted\",\n    Operation endswith \"workspacesettings/delete\", \"Defender workspace setting deleted\",\n    Operation endswith \"servervulnerabilityassessments/delete\", \"Server vulnerability assessment removed\",\n    \"\")\n| where isnotempty(Change)\n| extend Plan = iff(Operation has \"pricings\", tostring(split(ResourceId, \"/\")[-1]), \"\")\n| project TimeGenerated, Change, Plan, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -1985,11 +2518,16 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.001"
         ],
+        "customDetails": {
+          "Change": "Change",
+          "Plan": "Plan",
+          "Operation": "OperationNameValue"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -2006,6 +2544,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }
@@ -2079,19 +2626,100 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c9c4e422-6085-5355-a5bb-1e381313661e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c9c4e422-6085-5355-a5bb-1e381313661e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Deployment Submitted With an Inline Script or Role Assignment",
+        "description": "Detects an Azure Resource Manager deployment, deployment stack, template spec version or deployment script that runs an inline script or assigns a role. Deployment scripts run code in a container with a managed identity, and templates can grant roles in the same step, so an attacker with deployment rights can use infrastructure as code to run commands or escalate without the usual run command or role assignment calls. The request body is only in the Start record, so the rule fires when the deployment is submitted, whether or not it later succeeds. HasIdentity marks deployments that also use a user assigned managed identity. Add infrastructure pipelines to ApprovedCallers. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Add infrastructure pipelines that deploy scripts or role assignments as part of normal work.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where ActivityStatusValue in~ (\"Start\", \"Started\", \"Accepted\")\n| where OperationNameValue in~ (\"Microsoft.Resources/deploymentScripts/write\", \"Microsoft.Resources/deployments/write\", \"Microsoft.Resources/deploymentStacks/write\", \"Microsoft.Resources/templateSpecs/versions/write\")\n| where Caller !in~ (ApprovedCallers)\n| extend Details = todynamic(Properties)\n| extend Body = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend HasScript = OperationNameValue contains \"deploymentScripts\" or Body contains \"Microsoft.Resources/deploymentScripts\" or Body has_any (\"scriptContent\", \"primaryScriptUri\"),\n    HasRoleAssign = Body contains \"Microsoft.Authorization/roleAssignments\",\n    HasIdentity = Body has \"userAssignedIdentities\"\n| where HasScript or HasRoleAssign\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, HasScript, HasRoleAssign, HasIdentity, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1651",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1098.003"
+        ],
+        "customDetails": {
+          "Operation": "OperationNameValue",
+          "HasScript": "HasScript",
+          "HasRoleAssign": "HasRoleAssign",
+          "HasIdentity": "HasIdentity"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/12b2306d-7908-52db-9c54-7a2f5f6650c4')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/12b2306d-7908-52db-9c54-7a2f5f6650c4')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Azure Diagnostic Settings Deleted",
-        "description": "Detects diagnostic settings being deleted, which stops resource or directory logs from reaching the workspace. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Azure Diagnostic Settings Deleted or Logging Turned Off",
+        "description": "Detects a diagnostic setting being deleted, or rewritten with every log category turned off, which stops resource or directory logs from reaching the workspace. Leaving metrics on does not hide the change. Changes by the identities in ApprovedCallers, such as the Azure Policy remediation identity or an infrastructure pipeline, are ignored. Not covered is a setting repointed to another workspace, because the Activity log does not show the old destination. Entra ID diagnostic settings are written to the tenant activity log, which the Azure Activity connector does not collect. The Azure Monitoring, Alerting or Data Collection Removed rule covers data collection rules and alerts. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Insights/diagnosticSettings/delete\", \"microsoft.aadiam/diagnosticSettings/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "// Add identities that manage diagnostic settings, such as the Azure Policy remediation identity or an infrastructure pipeline.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.Insights/diagnosticSettings/delete\", \"microsoft.aadiam/diagnosticSettings/delete\", \"Microsoft.Insights/diagnosticSettings/write\")\n| extend Details = todynamic(Properties)\n| extend Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\\\\" ]', \"\")\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body, isnotempty(Body)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend LogSettings = extract(@\"logs:\\[([^\\]]*)\\]\", 1, Body)\n| extend Change = case(\n    OperationNameValue endswith \"/delete\", \"Diagnostic setting deleted\",\n    isnotempty(LogSettings) and LogSettings contains \"enabled:false\" and not(LogSettings contains \"enabled:true\"), \"Diagnostic setting rewritten with every log category off\",\n    \"\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -2115,11 +2743,15 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.008"
         ],
+        "customDetails": {
+          "Change": "Change",
+          "Operation": "OperationNameValue"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -2136,6 +2768,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }
@@ -2280,22 +2921,24 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Key Vault Access Changed or Vault Deleted",
-        "description": "Detects a change to Key Vault access policies, or a vault being deleted or purged. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "displayName": "Key Vault Access Changed, Protection Weakened or Vault Deleted",
+        "description": "Detects changes to who can reach a Key Vault and how well it is protected. It alerts when access policies are written, either directly or inside a vault update, when a role is assigned on a vault, when a vault update enables public network access, sets the firewall default action to Allow or turns off soft delete or purge protection, when a private endpoint connection is deleted, and when a vault is deleted or purged. Weakening settings are read only from the request, because the response holds the full vault state including defaults. AllPermissions marks access policies that grant all permissions or purge. The alert is raised once, in the hour the successful result arrives. The Key Vault Secret, Key or Certificate Deleted or Purged rule covers deletions inside a vault. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.KeyVault/vaults/accessPolicies/write\", \"Microsoft.KeyVault/vaults/delete\", \"Microsoft.KeyVault/locations/deletedVaults/purge/action\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.KeyVault/vaults/accessPolicies/write\", \"Microsoft.KeyVault/vaults/write\", \"Microsoft.KeyVault/vaults/delete\", \"Microsoft.KeyVault/locations/deletedVaults/purge/action\", \"Microsoft.KeyVault/vaults/privateEndpointConnections/delete\")\n    or (OperationNameValue =~ \"Microsoft.Authorization/roleAssignments/write\" and ResourceId has \"/providers/Microsoft.KeyVault/\")\n| extend Details = todynamic(Properties)\n| extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| extend Req = replace_regex(RequestBody, @'[\\\\\" ]', \"\"), Operation = tolower(OperationNameValue)\n| extend AllPermissions = Req matches regex @\"(?i)permissions:\\{[^}]*:\\[[^\\]]*\\b(all|purge)\\b\"\n| extend Change = case(\n    Operation endswith \"/delete\" and Operation has \"privateEndpointConnections\", \"Private endpoint connection deleted\",\n    Operation endswith \"vaults/delete\", \"Vault deleted\",\n    Operation endswith \"purge/action\", \"Deleted vault purged\",\n    Operation endswith \"accesspolicies/write\", \"Access policy written\",\n    Operation endswith \"roleassignments/write\", \"Role assigned on the vault\",\n    Req contains \"publicNetworkAccess:Enabled\" or Req contains \"defaultAction:Allow\", \"Public network access enabled\",\n    Req contains \"enableSoftDelete:false\" or Req contains \"enablePurgeProtection:false\", \"Soft delete or purge protection turned off\",\n    Req contains \"accessPolicies:[\", \"Access policies written in a vault update\",\n    \"\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, AllPermissions, CorrelationId",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "CredentialAccess"
+          "CredentialAccess",
+          "DefenseEvasion"
         ],
         "techniques": [
-          "T1555"
+          "T1555",
+          "T1562"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -2310,11 +2953,17 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
-          "T1555.006"
+          "T1555.006",
+          "T1562.007"
         ],
+        "customDetails": {
+          "Change": "Change",
+          "Operation": "OperationNameValue",
+          "AllPermissions": "AllPermissions"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -2331,6 +2980,96 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/2846f730-301e-58d4-8015-22c4409a1221')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/2846f730-301e-58d4-8015-22c4409a1221')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Key Vault Access Denied Spike for One Principal",
+        "description": "Detects one user or application being refused access by Key Vault twenty-five or more times in an hour, or by three or more vaults. This happens when a stolen token or credential is used to probe which vaults and secrets it can reach. Only 403 Forbidden responses are counted, because Key Vault clients receive 401 on every first request as part of the normal authentication challenge. Needs Key Vault diagnostic settings that send AuditEvent logs to the resource-specific AZKVAuditLogs table. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AZKVAuditLogs\n| where HttpStatusCode == 403 or ResultSignature =~ \"Forbidden\"\n| extend Upn = tostring(Identity.claim[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn\"]), ObjectId = coalesce(tostring(Identity.claim[\"http://schemas.microsoft.com/identity/claims/objectidentifier\"]), tostring(Identity.claim.oid)), AppId = tostring(Identity.claim.appid)\n| extend Principal = coalesce(Upn, AppId, ObjectId, \"unknown\")\n| summarize TimeGenerated = max(TimeGenerated), Denied = count(), Vaults = dcount(_ResourceId), VaultList = make_set(_ResourceId, 10), Operations = make_set(OperationName, 10), IPs = make_set(CallerIpAddress, 10), Upn = take_any(Upn), ObjectId = take_any(ObjectId), AppId = take_any(AppId) by Principal\n| where Denied >= 25 or Vaults >= 3\n| extend PrimaryIP = tostring(IPs[0])\n| project TimeGenerated, Principal, Upn, ObjectId, AppId, PrimaryIP, Denied, Vaults, VaultList, Operations, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1526",
+          "T1555"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1555.006"
+        ],
+        "customDetails": {
+          "Principal": "Principal",
+          "AppId": "AppId",
+          "Denied": "Denied",
+          "Vaults": "Vaults"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Upn"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ObjectId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
               }
             ]
           }
@@ -2393,6 +3132,168 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/644e170f-d016-59db-bca7-0b8f742b9ded')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/644e170f-d016-59db-bca7-0b8f742b9ded')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Key Vault Secrets or Keys Read by a New Principal",
+        "description": "Detects a user or application reading, listing, backing up or decrypting with secrets, keys or certificates in a Key Vault it has not read from in the past fourteen days. Applications read the same vaults every day, so a new reader is a sign of a stolen identity or a new path to the secrets. Backup operations are listed first because they export the whole object. The Bulk Reading of Key Vault Secrets rule covers volume. Needs Key Vault diagnostic settings that send AuditEvent logs to the resource-specific AZKVAuditLogs table. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let ReadOps = dynamic([\"SecretGet\", \"KeyGet\", \"CertificateGet\", \"SecretList\", \"KeyList\", \"CertificateList\", \"KeyDecrypt\", \"KeyUnwrap\", \"SecretBackup\", \"KeyBackup\", \"CertificateBackup\"]);\nlet Reads = AZKVAuditLogs\n| where TimeGenerated > ago(14d)\n| where OperationName in (ReadOps)\n| extend Upn = tostring(Identity.claim[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn\"]), ObjectId = coalesce(tostring(Identity.claim[\"http://schemas.microsoft.com/identity/claims/objectidentifier\"]), tostring(Identity.claim.oid)), AppId = tostring(Identity.claim.appid)\n| extend Principal = coalesce(Upn, AppId, ObjectId), VaultResourceId = tolower(_ResourceId);\nlet Known = Reads\n| where TimeGenerated < ago(1h)\n| distinct VaultResourceId, Principal;\nReads\n| where TimeGenerated >= ago(1h)\n| where HttpStatusCode == 200 and isnotempty(Principal)\n| join kind=leftanti Known on VaultResourceId, Principal\n| summarize TimeGenerated = max(TimeGenerated), Ops = count(), DistinctObjects = dcount(tostring(split(RequestUri, \"?\")[0])), Operations = make_set(OperationName, 10), Objects = make_set(tostring(split(RequestUri, \"?\")[0]), 15), IPs = make_set(CallerIpAddress, 10), Clients = make_set(ClientInfo, 5), Upn = take_any(Upn), ObjectId = take_any(ObjectId), AppId = take_any(AppId) by VaultResourceId, Principal\n| extend BackupOps = Operations has \"Backup\", PrimaryIP = tostring(IPs[0])\n| project TimeGenerated, VaultResourceId, Principal, Upn, ObjectId, AppId, PrimaryIP, Ops, DistinctObjects, BackupOps, Operations, Objects, IPs, Clients",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1555"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1555.006"
+        ],
+        "customDetails": {
+          "Principal": "Principal",
+          "AppId": "AppId",
+          "DistinctObjects": "DistinctObjects",
+          "BackupOps": "BackupOps"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Upn"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ObjectId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "VaultResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/cd809cce-fdf4-5039-bcb0-809f74e1a17d')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/cd809cce-fdf4-5039-bcb0-809f74e1a17d')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Key Vault Secrets Read Soon After a Risky Sign-In",
+        "description": "Detects a user reading or listing Key Vault secrets, keys or certificates within an hour after a successful sign-in that Microsoft Entra ID Protection rated medium or high risk. Reading secrets straight after a risky sign-in is a common step once an attacker has taken over an administrator or developer account. Sign-in risk needs Microsoft Entra ID P2, and Key Vault diagnostic settings must send AuditEvent logs to the resource-specific AZKVAuditLogs table. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Risky = SigninLogs\n| where TimeGenerated > ago(2h)\n| where ResultType == \"0\" and RiskLevelDuringSignIn in~ (\"medium\", \"high\")\n| project RiskySignIn = TimeGenerated, Upn = tolower(UserPrincipalName), RiskLevel = RiskLevelDuringSignIn, RiskIP = IPAddress;\nAZKVAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in (\"SecretGet\", \"SecretList\", \"KeyGet\", \"KeyList\", \"CertificateGet\", \"CertificateList\", \"SecretBackup\", \"KeyBackup\")\n| where HttpStatusCode == 200\n| extend Upn = tolower(tostring(Identity.claim[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn\"]))\n| where isnotempty(Upn)\n| join kind=inner Risky on Upn\n| where TimeGenerated between (RiskySignIn .. (RiskySignIn + 1h))\n| summarize TimeGenerated = max(TimeGenerated), RiskySignIn = min(RiskySignIn), RiskLevel = max(RiskLevel), RiskIPs = make_set(RiskIP, 10), Reads = count(), Secrets = dcount(tostring(split(RequestUri, \"?\")[0])), Vaults = make_set(_ResourceId, 10), IPs = make_set(CallerIpAddress, 10) by Upn\n| extend PrimaryIP = tostring(IPs[0]), RiskIPList = strcat_array(RiskIPs, \", \")\n| project TimeGenerated, Upn, RiskySignIn, RiskLevel, RiskIPList, PrimaryIP, Reads, Secrets, Vaults, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT2H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1555",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1555.006",
+          "T1078.004"
+        ],
+        "customDetails": {
+          "RiskySignIn": "RiskySignIn",
+          "RiskLevel": "RiskLevel",
+          "Reads": "Reads",
+          "Secrets": "Secrets",
+          "SignInIPs": "RiskIPList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Upn"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/ed9aac77-e315-5635-86f1-2690ca40512d')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/ed9aac77-e315-5635-86f1-2690ca40512d')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -2445,19 +3346,100 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f335a106-9c06-52de-9b7d-a9db480ea2f8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f335a106-9c06-52de-9b7d-a9db480ea2f8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Lighthouse Cross-Tenant Delegation Created or Removed",
+        "description": "Detects an Azure Lighthouse registration definition or registration assignment being written or deleted. A delegation gives users in another tenant lasting access to a subscription or resource group with the roles in the definition, and it does not show up as a normal role assignment in the customer tenant. Attackers who reach Owner can use it to keep access from their own tenant. The managing tenant and delegated roles come from the request body. Add the tenant ids of your approved managed service providers to ApprovedTenants. The alert is raised once, in the hour the successful result arrives. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Add the tenant ids of approved managed service providers.\nlet ApprovedTenants = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.ManagedServices/registrationDefinitions/write\", \"Microsoft.ManagedServices/registrationAssignments/write\", \"Microsoft.ManagedServices/registrationAssignments/delete\")\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| extend ManagedByTenant = extract(@'\"managedByTenantId\"\\s*:\\s*\"([^\"]+)\"', 1, RawBody), DelegatedRoles = strcat_array(set_union(extract_all(@'roleDefinitions/([0-9a-fA-F-]{36})', RawBody), extract_all(@'\"roleDefinitionId\"\\s*:\\s*\"([0-9a-fA-F-]{36})\"', RawBody)), \", \")\n| where isempty(ManagedByTenant) or ManagedByTenant !in~ (ApprovedTenants)\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceId, ManagedByTenant, DelegatedRoles, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1199",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1098.003"
+        ],
+        "customDetails": {
+          "ManagedByTenant": "ManagedByTenant",
+          "DelegatedRoles": "DelegatedRoles",
+          "Operation": "OperationNameValue",
+          "SubscriptionId": "SubscriptionId"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1f504422-7f72-576a-8aec-1acb5aed7ec1')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1f504422-7f72-576a-8aec-1acb5aed7ec1')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Azure Resource Lock or Policy Assignment Deleted",
-        "description": "Detects a resource lock, policy assignment or policy exemption change that removes a guardrail. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Azure Resource Lock or Policy Assignment Removed or Not Enforced",
+        "description": "Detects a guardrail being removed. It alerts when a resource lock or policy assignment is deleted, a policy exemption is written, or a policy assignment is set to DoNotEnforce, which keeps the assignment in place but stops it denying or remediating anything. Changes by the identities in ApprovedCallers, such as a landing zone pipeline, are ignored. The Azure Monitoring, Alerting or Data Collection Removed rule and the Defender for Cloud Plan, Protection or Alerting Weakened rule cover other defence changes. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Authorization/locks/delete\", \"Microsoft.Authorization/policyAssignments/delete\", \"Microsoft.Authorization/policyExemptions/write\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "// Add identities that manage policy and locks, such as a landing zone pipeline.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.Authorization/locks/delete\", \"Microsoft.Authorization/policyAssignments/delete\", \"Microsoft.Authorization/policyExemptions/write\", \"Microsoft.Authorization/policyAssignments/write\")\n| extend Details = todynamic(Properties)\n| extend Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\\\\" ]', \"\")\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body, isnotempty(Body)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend Operation = tolower(OperationNameValue)\n| extend Change = case(\n    Operation endswith \"locks/delete\", \"Resource lock deleted\",\n    Operation endswith \"policyassignments/delete\", \"Policy assignment deleted\",\n    Operation endswith \"policyexemptions/write\", \"Policy exemption written\",\n    Operation endswith \"policyassignments/write\" and Body contains \"enforcementMode:DoNotEnforce\", \"Policy assignment set to DoNotEnforce\",\n    \"\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -2481,11 +3463,15 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.001"
         ],
+        "customDetails": {
+          "Change": "Change",
+          "Operation": "OperationNameValue"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -2502,6 +3488,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }
@@ -2582,10 +3577,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Mass Deletion of Azure Resources",
-        "description": "Detects one identity deleting ten or more different Azure resources in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+        "description": "Detects one identity deleting ten or more different Azure resources in a subscription in an hour, as seen in destructive attacks such as Storm-0501 that delete virtual machines, disks, databases, storage accounts, Key Vaults, clusters and whole resource groups. The resource provider namespaces are listed, and BackupTouched marks bursts that also deleted Recovery Services or Backup vault items, which means recovery is being removed too. Single backup deletions are covered by the Azure Backup Protection Removed rule. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue endswith \"/delete\"\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| summarize Deleted = dcount(ResourceId), Resources = make_set(ResourceId, 50), arg_max(TimeGenerated, CallerIpAddress) by Caller, SubscriptionId\n| where Deleted >= 10\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Deleted, Resources",
+        "query": "AzureActivity\n| where OperationNameValue endswith \"/delete\"\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| extend Namespace = tostring(split(OperationNameValue, \"/\")[0])\n| summarize Deleted = dcount(tolower(ResourceId)), Resources = make_set(ResourceId, 50), ResourceTypes = make_set(Namespace, 10), BackupDeletes = countif(Namespace in~ (\"Microsoft.RecoveryServices\", \"Microsoft.DataProtection\")), arg_max(TimeGenerated, CallerIpAddress) by Caller, SubscriptionId\n| where Deleted >= 10\n| extend BackupTouched = BackupDeletes > 0, ResourceTypeList = strcat_array(ResourceTypes, \", \"), PrimaryResource = tostring(Resources[0])\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Deleted, ResourceTypeList, BackupTouched, PrimaryResource, Resources",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -2611,7 +3606,13 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Deleted": "Deleted",
+          "ResourceTypes": "ResourceTypeList",
+          "BackupTouched": "BackupTouched",
+          "SubscriptionId": "SubscriptionId"
         },
         "entityMappings": [
           {
@@ -2629,6 +3630,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "PrimaryResource"
               }
             ]
           }
@@ -2696,6 +3706,84 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/091e3baf-e15b-5833-802a-424acb4585ab')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/091e3baf-e15b-5833-802a-424acb4585ab')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Monitoring, Alerting or Data Collection Removed",
+        "description": "Detects Azure changes that quietly stop logs or alerts. It alerts when an activity log alert, log search alert rule or action group is deleted, when a data collection rule or its association with a machine is deleted, when a workspace data export is deleted, when a workspace table is moved to the Basic or Auxiliary plan, where analytics rules cannot query it, or has its retention set below MinRetentionDays, and when a security or monitoring agent extension (Defender for Endpoint, Azure Monitor Agent, Log Analytics agent or Azure Security agent) is removed from a virtual machine, scale set or Azure Arc machine. Changes by the identities in ApprovedCallers are ignored. Related rules cover the rest of this tampering. Azure Diagnostic Settings Deleted or Logging Turned Off covers diagnostic settings, Azure Resource Lock or Policy Assignment Removed or Not Enforced covers policy and locks, Defender for Cloud Plan, Protection or Alerting Weakened covers Defender for Cloud, and Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled covers Microsoft Sentinel content. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Add identities that manage monitoring, such as an infrastructure pipeline.\nlet ApprovedCallers = dynamic([]);\n// Retention below this many days alerts.\nlet MinRetentionDays = 90;\nlet AgentExtensions = dynamic([\"MDE.Windows\", \"MDE.Linux\", \"AzureMonitorWindowsAgent\", \"AzureMonitorLinuxAgent\", \"MicrosoftMonitoringAgent\", \"OmsAgentForLinux\", \"AzureSecurityWindowsAgent\", \"AzureSecurityLinuxAgent\", \"Sense\"]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.Insights/activityLogAlerts/delete\", \"Microsoft.Insights/scheduledQueryRules/delete\", \"Microsoft.Insights/actionGroups/delete\", \"Microsoft.Insights/dataCollectionRules/delete\", \"Microsoft.Insights/dataCollectionRuleAssociations/delete\", \"Microsoft.OperationalInsights/workspaces/dataExports/delete\", \"Microsoft.OperationalInsights/workspaces/tables/write\", \"Microsoft.Compute/virtualMachines/extensions/delete\", \"Microsoft.Compute/virtualMachineScaleSets/extensions/delete\", \"Microsoft.HybridCompute/machines/extensions/delete\")\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend Operation = tolower(OperationNameValue), Props = todynamic(RawBody).properties\n| extend TablePlan = tostring(Props.plan), RetentionDays = toint(coalesce(tostring(Props.retentionInDays), tostring(Props.totalRetentionInDays))), Extension = tostring(split(ResourceId, \"/\")[-1])\n| extend Change = case(\n    Operation endswith \"extensions/delete\" and Extension in~ (AgentExtensions), \"Security or monitoring agent removed\",\n    Operation endswith \"extensions/delete\", \"\",\n    Operation endswith \"tables/write\" and TablePlan in~ (\"Basic\", \"Auxiliary\"), strcat(\"Table moved to the \", TablePlan, \" plan\"),\n    Operation endswith \"tables/write\" and isnotnull(RetentionDays) and RetentionDays < MinRetentionDays, \"Table retention reduced\",\n    Operation endswith \"tables/write\", \"\",\n    Operation has \"dataCollectionRule\", \"Data collection removed\",\n    Operation has \"dataExports\", \"Workspace data export deleted\",\n    \"Alerting removed\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.001",
+          "T1562.008"
+        ],
+        "customDetails": {
+          "Change": "Change",
+          "Operation": "OperationNameValue"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }
@@ -2773,11 +3861,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Owner or Access Administrator Role Assigned in Azure",
-        "description": "Detects the Owner, User Access Administrator or Role Based Access Control Administrator role being assigned in Azure. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "displayName": "Privileged Role Assigned in Azure",
+        "description": "Detects the Owner, User Access Administrator or Role Based Access Control Administrator role being assigned in Azure at any scope, any role being assigned at the tenant root or a management group, and other powerful roles (Contributor, Virtual Machine Contributor, Key Vault Administrator, Storage Account Contributor, Storage Blob Data Owner and the Azure Kubernetes Service cluster admin roles) being assigned at subscription scope or to a service principal or foreign group. The role, principal, principal type, scope and scope level come from the request body, and HighRisk marks assignments at subscription scope or above or to a service principal or foreign group. The alert is raised once, in the hour the successful result arrives. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue =~ \"Microsoft.Authorization/roleAssignments/write\"\n// The role is often only in the Start record, and the outcome only in a later one, so read them together.\n| extend HasRole = Properties has_any (\"8e3af657-a8ff-443c-a75c-2fe8c4bcb635\", \"18d7d88d-d35e-4fb5-a5c3-7773c20a72d9\", \"f58310d9-a9f6-439a-9e8d-f62e7b41a168\"), Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time(), AssignmentId = tolower(ResourceId)\n| summarize arg_max(TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId), CompletedIngestedAt = minif(IngestedAt, Succeeded), Properties = take_anyif(Properties, HasRole) by CorrelationId, AssignmentId\n// Alert once, in the hour the successful result arrives.\n| where isnotempty(Properties) and CompletedIngestedAt > ago(1h)\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, Properties, CorrelationId",
+        "query": "// Owner, User Access Administrator and Role Based Access Control Administrator alert at any scope.\nlet CoreRoles = dynamic([\"8e3af657-a8ff-443c-a75c-2fe8c4bcb635\", \"18d7d88d-d35e-4fb5-a5c3-7773c20a72d9\", \"f58310d9-a9f6-439a-9e8d-f62e7b41a168\"]);\n// Contributor, Virtual Machine Contributor, Key Vault Administrator, Storage Account Contributor, Storage Blob Data Owner,\n// Azure Kubernetes Service RBAC Cluster Admin and Azure Kubernetes Service Cluster Admin Role alert at subscription scope\n// or above, or when given to a service principal or foreign group.\nlet ExtendedRoles = dynamic([\"b24988ac-6180-42a0-ab88-20f7382dd24c\", \"9980e02c-c2be-4d73-94e8-173b1dc7cf3c\", \"00482a5a-887f-4fb3-b363-3b7fe8e74483\", \"17d1049b-9a84-46fb-8f53-869881c3d3ab\", \"b7e6dc6d-f1e8-4753-8033-0f276bb0955b\", \"b1ff04bb-8a4e-4dc4-8eb5-8693973ce19b\", \"0ab0b1a8-8aac-4efd-b8c2-3ee1fb270be8\"]);\nAzureActivity\n| where OperationNameValue =~ \"Microsoft.Authorization/roleAssignments/write\"\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n// The role is often only in the Start record, and the outcome only in a later one, so read them together.\n| extend HasRole = Properties has_any (CoreRoles) or Properties has_any (ExtendedRoles), Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time(), AssignmentId = tolower(ResourceId)\n| summarize arg_max(TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId), CompletedIngestedAt = minif(IngestedAt, Succeeded), RoleProperties = take_anyif(Properties, HasRole), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, AssignmentId\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| extend BodyJson = todynamic(RawBody)\n| extend RoleDefinitionId = tolower(tostring(split(coalesce(tostring(BodyJson.Properties.RoleDefinitionId), tostring(BodyJson.properties.roleDefinitionId)), \"/\")[-1])),\n    PrincipalId = coalesce(tostring(BodyJson.Properties.PrincipalId), tostring(BodyJson.properties.principalId)),\n    PrincipalType = coalesce(tostring(BodyJson.Properties.PrincipalType), tostring(BodyJson.properties.principalType)),\n    Scope = coalesce(tostring(BodyJson.Properties.Scope), tostring(BodyJson.properties.scope), extract(@\"^(.*)/providers/microsoft\\.authorization/roleassignments/[^/]+$\", 1, AssignmentId))\n| extend Scope = iff(isempty(Scope) and AssignmentId startswith \"/providers/microsoft.authorization/\", \"/\", Scope)\n| extend ScopeLevel = case(Scope == \"/\", \"TenantRoot\",\n    Scope has \"managementGroups\", \"ManagementGroup\",\n    Scope matches regex @\"(?i)^/subscriptions/[^/]+/?$\", \"Subscription\",\n    Scope has \"resourceGroups\" and not(Scope has \"providers\"), \"ResourceGroup\",\n    \"Resource\")\n| extend IsCore = RoleDefinitionId in (CoreRoles) or RoleProperties has_any (CoreRoles),\n    IsExtended = RoleDefinitionId in (ExtendedRoles) or RoleProperties has_any (ExtendedRoles)\n| extend HighRisk = ScopeLevel in (\"TenantRoot\", \"ManagementGroup\", \"Subscription\") or PrincipalType in~ (\"ForeignGroup\", \"ServicePrincipal\")\n| where IsCore or ScopeLevel in (\"TenantRoot\", \"ManagementGroup\") or (IsExtended and HighRisk)\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, RoleDefinitionId, PrincipalId, PrincipalType, Scope, ScopeLevel, HighRisk, CorrelationId",
         "queryFrequency": "PT1H",
         "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
@@ -2804,11 +3892,19 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1098.003"
         ],
+        "customDetails": {
+          "RoleDefinitionId": "RoleDefinitionId",
+          "PrincipalId": "PrincipalId",
+          "PrincipalType": "PrincipalType",
+          "Scope": "Scope",
+          "ScopeLevel": "ScopeLevel",
+          "HighRisk": "HighRisk"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -2827,6 +3923,15 @@
                 "columnName": "CallerIpAddress"
               }
             ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
           }
         ]
       }
@@ -2838,13 +3943,13 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Microsoft Sentinel Rule, Connector or Automation Deleted",
-        "description": "Detects analytics rules, automation rules, data connectors or Microsoft Sentinel itself being deleted. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled",
+        "description": "Detects Microsoft Sentinel being blinded through Azure Resource Manager. It alerts when analytics rules, automation rules, data connectors, watchlists or Microsoft Sentinel itself are deleted, when an analytics rule is written with enabled set to false, and when an automation rule is written that closes incidents, which can hide alerts as soon as they are raised. Changes by the identities in ApprovedCallers, such as the Microsoft Sentinel Repositories or a pipeline service principal, are ignored. The Microsoft Sentinel Analytics Rule Deleted, Disabled or Changed by a Person rule sees rule changes in SentinelAudit with the before and after state, so a disabled rule can raise an alert from each rule when auditing is turned on. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.SecurityInsights/alertRules/delete\", \"Microsoft.SecurityInsights/automationRules/delete\", \"Microsoft.SecurityInsights/dataConnectors/delete\", \"Microsoft.SecurityInsights/onboardingStates/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "// Add the CI/CD identities that deploy Microsoft Sentinel content, such as the Repositories or pipeline service principal.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.SecurityInsights/alertRules/delete\", \"Microsoft.SecurityInsights/automationRules/delete\", \"Microsoft.SecurityInsights/dataConnectors/delete\", \"Microsoft.SecurityInsights/onboardingStates/delete\", \"Microsoft.SecurityInsights/watchlists/delete\", \"Microsoft.SecurityInsights/alertRules/write\", \"Microsoft.SecurityInsights/automationRules/write\")\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend Operation = tolower(OperationNameValue), RuleEnabled = tostring(todynamic(RawBody).properties.enabled), Compact = replace_regex(RawBody, @'[\\\\\" ]', \"\")\n| extend Change = case(\n    Operation endswith \"/delete\", \"Deleted\",\n    Operation endswith \"alertrules/write\" and RuleEnabled =~ \"false\", \"Analytics rule disabled\",\n    Operation endswith \"automationrules/write\" and Compact contains \"status:Closed\", \"Automation rule closes incidents\",\n    \"\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -2868,11 +3973,15 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.001"
         ],
+        "customDetails": {
+          "Change": "Change",
+          "Operation": "OperationNameValue"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -2889,6 +3998,90 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6f6fd69f-735f-5fba-a54d-cb9edc81e7b6')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6f6fd69f-735f-5fba-a54d-cb9edc81e7b6')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Service Keys or Connection Strings Listed by a New Caller",
+        "description": "Detects an identity listing or regenerating the keys, connection strings or credentials of Cosmos DB, Azure Cache for Redis, Event Hubs, Service Bus, Azure AI services, Azure AI Search, SignalR, Azure Maps, Container Registry or API Management, using an operation it has not used in the past fourteen days. These keys give full data access with no user identity, so a new caller reading them is a sign of credential theft. There is one alert for each caller, listing the services, resources and addresses. Storage account keys are covered by the Storage Account Keys Listed or SAS Generated by a New Caller rule. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let SecretOps = dynamic([\"Microsoft.DocumentDB/databaseAccounts/listKeys/action\", \"Microsoft.DocumentDB/databaseAccounts/listConnectionStrings/action\", \"Microsoft.DocumentDB/databaseAccounts/readonlykeys/action\", \"Microsoft.DocumentDB/databaseAccounts/regenerateKey/action\", \"Microsoft.Cache/redis/listKeys/action\", \"Microsoft.EventHub/namespaces/authorizationRules/listkeys/action\", \"Microsoft.ServiceBus/namespaces/authorizationRules/listkeys/action\", \"Microsoft.CognitiveServices/accounts/listKeys/action\", \"Microsoft.Search/searchServices/listAdminKeys/action\", \"Microsoft.SignalRService/SignalR/listkeys/action\", \"Microsoft.Maps/accounts/listKeys/action\", \"Microsoft.ContainerRegistry/registries/listCredentials/action\", \"Microsoft.ApiManagement/service/subscriptions/listSecrets/action\", \"Microsoft.ApiManagement/service/namedValues/listValue/action\"]);\nlet Known = AzureActivity\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where OperationNameValue in~ (SecretOps)\n| distinct Caller, Operation = tolower(OperationNameValue);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue in~ (SecretOps)\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| extend Operation = tolower(OperationNameValue)\n| join kind=leftanti Known on Caller, Operation\n| summarize TimeGenerated = max(TimeGenerated), Ops = count(), Operations = make_set(OperationNameValue, 15), Resources = make_set(tolower(ResourceId), 20), IPs = make_set(CallerIpAddress, 5) by Caller\n| extend Services = array_length(Operations), CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Resources[0]), OperationList = strcat_array(Operations, \", \"), ResourceCount = array_length(Resources)\n| project TimeGenerated, Caller, CallerIpAddress, ResourceId, OperationList, Services, ResourceCount, Ops, Resources, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1552"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Operations": "OperationList",
+          "Services": "Services",
+          "Resources": "ResourceCount"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }
@@ -2968,12 +4161,12 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Anonymous Download of Many Storage Blobs",
-        "description": "Detects many blobs being downloaded or listed without authentication, so the container is public. ISM controls: ISM-0580, ISM-1405.",
+        "description": "Detects one address downloading or listing fifty or more blobs in an hour without authentication, which means a container allows public access. Any successful anonymous read shows a container is public, so lower MinBlobs to 1 for storage accounts that should never be public, and exclude containers that host public website content. The caller address is normalised so different source ports are counted together, and the containers, operations and sample objects are listed. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "StorageBlobLogs\n| where AuthenticationType =~ \"Anonymous\" and OperationName in (\"GetBlob\", \"ListBlobs\", \"ListContainers\")\n| where StatusCode in (\"200\", \"206\")\n| summarize Blobs = dcount(Uri), BytesSent = sum(ResponseBodySize), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress, UserAgentHeader\n| where Blobs >= 50\n| project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, UserAgentHeader, Blobs, BytesSent",
+        "query": "// Lower to 1 for storage accounts that should never be public.\nlet MinBlobs = 50;\n// Containers that intentionally host public content, such as $web.\nlet PublicContainers = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nStorageBlobLogs\n| where TimeGenerated > ago(1h)\n| where AuthenticationType =~ \"Anonymous\" and OperationName in (\"GetBlob\", \"ListBlobs\", \"ListContainers\")\n| where StatusCode in (\"200\", \"206\")\n| extend Container = extract(@\"^https?://[^/]+/([^/?]+)\", 1, Uri)\n| where Container !in~ (PublicContainers)\n| extend NormalizedIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress)\n| summarize Blobs = dcount(Uri), BytesSent = sum(ResponseBodySize), Containers = make_set(Container, 10), Operations = make_set(OperationName, 5), SampleObjects = make_set(ObjectKey, 10), UserAgents = make_set(UserAgentHeader, 5), StorageResourceId = take_any(_ResourceId), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress = NormalizedIp\n| where Blobs >= MinBlobs\n| extend ContainerList = strcat_array(Containers, \", \"), IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastSeen, StorageAccount, StorageResourceId, CallerIpAddress, ContainerList, Containers, Operations, SampleObjects, UserAgents, Blobs, BytesSent, ThreatIntelMatch",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P14D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -2997,7 +4190,14 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "StorageAccount": "StorageAccount",
+          "Containers": "ContainerList",
+          "Blobs": "Blobs",
+          "BytesSent": "BytesSent",
+          "ThreatIntelMatch": "ThreatIntelMatch"
         },
         "entityMappings": [
           {
@@ -3008,33 +4208,42 @@
                 "columnName": "CallerIpAddress"
               }
             ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "StorageResourceId"
+              }
+            ]
           }
         ]
       }
     },
     {
-      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e751b7a8-7f77-5b72-81da-1346198b10f8')]",
-      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e751b7a8-7f77-5b72-81da-1346198b10f8')]",
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e403499e-e35c-57a5-bb3f-c84c09f38d17')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e403499e-e35c-57a5-bb3f-c84c09f38d17')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Storage Account Keys Listed",
-        "description": "Detects storage account keys being listed or regenerated. The keys give full access to the data with no user identity. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
-        "severity": "Medium",
+        "displayName": "Storage Data Copied to or From Another Storage Account",
+        "description": "Detects blob copy operations between a storage account and a different storage account that is not in OwnAccounts, and object replication policies being written, with the destination account taken from the request body. Copying straight from storage to storage keeps the data off the attacker's network and can move it to an account in another tenant, and an object replication policy keeps copying new data after the attacker leaves. Add your own storage account names to OwnAccounts so internal copies do not alert. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Storage/storageAccounts/listKeys/action\", \"Microsoft.Storage/storageAccounts/regenerateKey/action\", \"Microsoft.Storage/storageAccounts/listAccountSas/action\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "// Your own storage account names, so copies between them do not alert.\nlet OwnAccounts = dynamic([]);\nlet Copies = StorageBlobLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in (\"CopyBlob\", \"StartCopyFromURL\", \"CopyBlobFromURL\", \"PutBlockFromURL\", \"PutBlobFromURL\")\n| where StatusText =~ \"Success\" or StatusCode in (\"200\", \"201\", \"202\")\n| extend SrcAccount = tolower(tostring(split(tostring(parse_url(SourceUri).Host), \".\")[0])), DstAccount = tolower(tostring(split(tostring(parse_url(coalesce(DestinationUri, Uri)).Host), \".\")[0]))\n| where isnotempty(SrcAccount) and SrcAccount != DstAccount\n| where not(SrcAccount in (OwnAccounts) and DstAccount in (OwnAccounts))\n| project TimeGenerated, AccountName, ResourceId = _ResourceId, Kind = \"BlobCopy\", SrcAccount, DstAccount, Caller = coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, AuthenticationType), ClientIp = tostring(split(CallerIpAddress, \":\")[0]), Bytes = ContentLengthHeader;\nlet Replication = AzureActivity\n| where OperationNameValue =~ \"Microsoft.Storage/storageAccounts/objectReplicationPolicies/write\"\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), Caller = take_anyif(Caller, isnotempty(Caller)), ClientIp = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n| where CompletedIngestedAt > ago(1h)\n| extend AccountName = extract(@\"(?i)/storageAccounts/([^/]+)\", 1, ResourceId), DstAccount = extract(@'\"destinationAccount\"\\s*:\\s*\"([^\"]+)\"', 1, RawBody), SrcAccount = extract(@'\"sourceAccount\"\\s*:\\s*\"([^\"]+)\"', 1, RawBody)\n| where not(tolower(tostring(split(DstAccount, \"/\")[-1])) in (OwnAccounts))\n| project TimeGenerated, AccountName, ResourceId, Kind = \"ReplicationPolicy\", SrcAccount, DstAccount, Caller, ClientIp, Bytes = long(null);\nunion Copies, Replication\n| summarize TimeGenerated = max(TimeGenerated), Events = count(), Bytes = sum(Bytes), Callers = make_set(Caller, 5), IPs = make_set(ClientIp, 5), ResourceId = take_any(ResourceId) by AccountName, Kind, SrcAccount, DstAccount\n| extend PrimaryIP = tostring(IPs[0]), CallerList = strcat_array(Callers, \", \")\n| project TimeGenerated, AccountName, ResourceId, Kind, SrcAccount, DstAccount, Events, Bytes, PrimaryIP, CallerList, IPs",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "CredentialAccess"
+          "Exfiltration"
         ],
         "techniques": [
-          "T1552"
+          "T1537"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -3049,7 +4258,150 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "StorageAccount": "AccountName",
+          "Kind": "Kind",
+          "SourceAccount": "SrcAccount",
+          "DestAccount": "DstAccount",
+          "Callers": "CallerList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4cce187b-ab75-5835-bc53-b2190675bcad')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4cce187b-ab75-5835-bc53-b2190675bcad')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Storage Accessed With an Account Key or SAS From a New Address",
+        "description": "Detects a storage account being accessed with an account key or a shared access signature from a public IP address that has not used a key or SAS against that account in the past fourteen days. Keys and SAS tokens carry no user identity and work from anywhere, so use from a new address, such as a Tor exit or a host in an unexpected country, is a sign the secret was stolen. Private addresses are ignored. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. SasPolicyViolations counts requests where the SAS expiry exceeded the account's SAS policy. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nlet KeyUse = StorageBlobLogs\n| where TimeGenerated > ago(14d)\n| where AuthenticationType in~ (\"AccountKey\", \"SAS\")\n| extend ClientIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress);\nlet Known = KeyUse\n| where TimeGenerated < ago(1h)\n| distinct AccountName, ClientIp;\nKeyUse\n| where TimeGenerated >= ago(1h)\n| where StatusText =~ \"Success\" or StatusCode in (\"200\", \"201\", \"202\", \"206\")\n| where not(ipv4_is_private(ClientIp))\n| join kind=leftanti Known on AccountName, ClientIp\n| summarize TimeGenerated = max(TimeGenerated), Requests = count(), BytesOut = sum(ResponseBodySize), Ops = make_set(OperationName, 10), UserAgents = make_set(UserAgentHeader, 5), SasPolicyViolations = countif(isnotempty(SasExpiryStatus)), StorageResourceId = take_any(_ResourceId) by AccountName, ClientIp, AuthenticationType\n| extend IpKey = tolower(ClientIp)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated, AccountName, StorageResourceId, ClientIp, AuthenticationType, Requests, BytesOut, Ops, UserAgents, SasPolicyViolations, ThreatIntelMatch",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Collection"
+        ],
+        "techniques": [
+          "T1530"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "StorageAccount": "AccountName",
+          "AuthType": "AuthenticationType",
+          "Requests": "Requests",
+          "BytesOut": "BytesOut",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIp"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "StorageResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/e751b7a8-7f77-5b72-81da-1346198b10f8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/e751b7a8-7f77-5b72-81da-1346198b10f8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Storage Account Keys Listed or SAS Generated by a New Caller",
+        "description": "Detects an identity listing or regenerating storage account keys, generating an account or service SAS, or requesting a user delegation key, for a storage account it has not done this for in the past fourteen days. The keys give full access to the data with no user identity, and a SAS made from them can be used from anywhere until it expires. Key regeneration always alerts, because it can also lock out legitimate applications. There is one alert for each caller and subscription, listing the accounts, operations and addresses. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let KeyOps = dynamic([\"Microsoft.Storage/storageAccounts/listKeys/action\", \"Microsoft.Storage/storageAccounts/regenerateKey/action\", \"Microsoft.Storage/storageAccounts/listAccountSas/action\", \"Microsoft.Storage/storageAccounts/listServiceSas/action\", \"Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action\"]);\nlet Known = AzureActivity\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| where OperationNameValue in~ (KeyOps)\n| extend AccountId = tolower(extract(@\"(?i)^(.*/providers/microsoft\\.storage/storageaccounts/[^/]+)\", 1, ResourceId))\n| distinct Caller, AccountId;\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue in~ (KeyOps)\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| extend AccountId = tolower(extract(@\"(?i)^(.*/providers/microsoft\\.storage/storageaccounts/[^/]+)\", 1, ResourceId)), IsRegenerate = OperationNameValue has \"regenerateKey\"\n| join kind=leftouter (Known | extend Seen = true) on Caller, AccountId\n| where IsRegenerate or isnull(Seen)\n| summarize TimeGenerated = max(TimeGenerated), Ops = count(), Operations = make_set(OperationNameValue, 6), Accounts = make_set(AccountId, 20), IPs = make_set(CallerIpAddress, 5), Regenerated = max(toint(IsRegenerate)) by Caller, SubscriptionId\n| extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Accounts[0]), OperationList = strcat_array(Operations, \", \"), AccountCount = array_length(Accounts), Regenerated = Regenerated == 1\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, OperationList, AccountCount, Regenerated, Ops, Accounts, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "Collection"
+        ],
+        "techniques": [
+          "T1552",
+          "T1530"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Operations": "OperationList",
+          "StorageAccounts": "AccountCount",
+          "Regenerated": "Regenerated"
         },
         "entityMappings": [
           {
@@ -3069,6 +4421,15 @@
                 "columnName": "CallerIpAddress"
               }
             ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
           }
         ]
       }
@@ -3080,11 +4441,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Mass Deletion of Azure Storage Blobs",
-        "description": "Detects one address deleting fifty or more distinct blobs or containers from an Azure Storage account within an hour. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+        "displayName": "Mass Deletion or Overwrite of Azure Storage Data",
+        "description": "Detects one address deleting fifty or more distinct blobs, containers, files, directories or shares in an Azure Storage account within an hour, overwriting five hundred or more distinct objects, or changing the access tier, expiry or immutability policy of fifty or more objects. These are signs of data destruction or of ransomware that encrypts storage data in place. Blob Storage and Azure Files logs are both read, and the Files branch is skipped if StorageFileLogs does not exist. The caller address is normalised so different source ports are counted together. Raise the thresholds for accounts that hold build artefacts or backups that are rewritten in bulk. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "StorageBlobLogs\n| where OperationName in (\"DeleteBlob\", \"DeleteContainer\")\n| where StatusCode in (\"200\", \"202\")\n| extend NormalizedIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress)\n| summarize DeletedItems = dcount(Uri), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader, 5), SampleUris = make_set(Uri, 25), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, CallerIpAddress = NormalizedIp\n| where DeletedItems >= 50\n| project TimeGenerated = LastSeen, StorageAccount, CallerIpAddress, AuthTypes, UserAgents, DeletedItems, SampleUris",
+        "query": "union isfuzzy=true\n    (StorageBlobLogs | extend Service = \"Blob\"),\n    (StorageFileLogs | extend Service = \"File\")\n| where OperationName in (\"DeleteBlob\", \"DeleteContainer\", \"DeleteFile\", \"DeleteDirectory\", \"DeleteShare\", \"PutBlob\", \"PutBlockList\", \"Create\", \"Write\", \"SetBlobTier\", \"SetBlobExpiry\", \"SetImmutabilityPolicy\", \"DeleteImmutabilityPolicy\")\n| where StatusText =~ \"Success\" or StatusCode in (\"200\", \"201\", \"202\", \"204\")\n| extend NormalizedIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress)\n| extend Principal = coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, AuthenticationType)\n| extend Kind = case(OperationName startswith \"Delete\" and OperationName != \"DeleteImmutabilityPolicy\", \"Delete\", OperationName in (\"PutBlob\", \"PutBlockList\", \"Create\", \"Write\"), \"Overwrite\", \"TierOrPolicy\")\n| summarize DeletedItems = dcountif(Uri, Kind == \"Delete\"), Overwrites = dcountif(Uri, Kind == \"Overwrite\"), TierOrPolicy = dcountif(Uri, Kind == \"TierOrPolicy\"), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader, 5), Principals = make_set(Principal, 5), SampleUris = make_set(Uri, 25), StorageResourceId = take_any(_ResourceId), LastSeen = max(TimeGenerated) by StorageAccount = AccountName, Service, CallerIpAddress = NormalizedIp\n| where DeletedItems >= 50 or Overwrites >= 500 or TierOrPolicy >= 50\n| extend PrincipalList = strcat_array(Principals, \", \")\n| project TimeGenerated = LastSeen, StorageAccount, StorageResourceId, Service, CallerIpAddress, PrincipalList, AuthTypes, UserAgents, DeletedItems, Overwrites, TierOrPolicy, SampleUris",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -3095,7 +4456,8 @@
           "Impact"
         ],
         "techniques": [
-          "T1485"
+          "T1485",
+          "T1486"
         ],
         "incidentConfiguration": {
           "createIncident": true,
@@ -3110,7 +4472,15 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "StorageAccount": "StorageAccount",
+          "Service": "Service",
+          "DeletedItems": "DeletedItems",
+          "Overwrites": "Overwrites",
+          "TierOrPolicy": "TierOrPolicy",
+          "Principals": "PrincipalList"
         },
         "entityMappings": [
           {
@@ -3119,6 +4489,164 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "StorageResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/08b844c8-acbd-54e4-9469-047f74aec1d3')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/08b844c8-acbd-54e4-9469-047f74aec1d3')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Mass Blob Download or Copy Above the Caller's Baseline",
+        "description": "Detects one identity or address reading far more data from a storage account in the past hour than it normally does. It alerts when more than 1 GB is downloaded and that is over five times the caller's 95th percentile hour for the account over the past week, when 1,000 or more distinct blobs are read and that is over five times the usual count, or when 100 or more copy operations run. The caller is the Entra ID user or application, or the authentication type and address for key, SAS and anonymous access. This finds bulk exfiltration by a stolen identity or key without alerting on applications that always move a lot of data. The Anonymous Download of Many Storage Blobs rule covers unauthenticated reads. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Reads = StorageBlobLogs\n| where TimeGenerated > ago(8d)\n| where OperationName in (\"GetBlob\", \"ListBlobs\", \"ListContainers\", \"CopyBlob\", \"GetBlobProperties\", \"StartCopyFromURL\", \"CopyBlobFromURL\")\n| where StatusText =~ \"Success\" or StatusCode in (\"200\", \"202\", \"206\")\n| extend ClientIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress)\n| extend Principal = coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, strcat(AuthenticationType, \":\", ClientIp));\nlet Baseline = Reads\n| where TimeGenerated < ago(1h)\n| summarize BytesOut = sum(ResponseBodySize), DistinctBlobs = dcount(ObjectKey) by AccountName, Principal, Hour = bin(TimeGenerated, 1h)\n| summarize P95Bytes = percentile(BytesOut, 95), P95Blobs = percentile(DistinctBlobs, 95) by AccountName, Principal;\nReads\n| where TimeGenerated >= ago(1h)\n| summarize TimeGenerated = max(TimeGenerated), Gets = countif(OperationName == \"GetBlob\"), Lists = countif(OperationName in (\"ListBlobs\", \"ListContainers\")), Copies = countif(OperationName has \"Copy\"), BytesOut = sum(ResponseBodySize), DistinctBlobs = dcount(ObjectKey), IPs = make_set(ClientIp, 10), AuthTypes = make_set(AuthenticationType, 5), UserAgents = make_set(UserAgentHeader, 5), StorageResourceId = take_any(_ResourceId) by AccountName, Principal\n| join kind=leftouter Baseline on AccountName, Principal\n| extend P95Bytes = coalesce(P95Bytes, 0.0), P95Blobs = coalesce(P95Blobs, 0.0)\n| where (BytesOut > 1073741824 and BytesOut > 5 * P95Bytes) or (DistinctBlobs >= 1000 and DistinctBlobs > 5 * P95Blobs) or Copies >= 100\n| extend PrimaryIP = tostring(IPs[0]), GB = round(BytesOut / 1073741824.0, 2), BaselineP95GB = round(P95Bytes / 1073741824.0, 2)\n| project TimeGenerated, AccountName, StorageResourceId, Principal, PrimaryIP, GB, BaselineP95GB, DistinctBlobs, Gets, Lists, Copies, IPs, AuthTypes, UserAgents",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P8D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Collection",
+          "Exfiltration"
+        ],
+        "techniques": [
+          "T1530",
+          "T1567"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "StorageAccount": "AccountName",
+          "GB": "GB",
+          "BaselineP95GB": "BaselineP95GB",
+          "DistinctBlobs": "DistinctBlobs",
+          "Copies": "Copies"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "Principal"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "StorageResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/cd2101c5-0665-56a2-9472-f884070ccd9c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/cd2101c5-0665-56a2-9472-f884070ccd9c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Bulk Transfer Tool Used Against a Storage Account for the First Time",
+        "description": "Detects a bulk transfer or scripting client, such as AzCopy, Azure Storage Explorer, rclone, curl, Wget, Python or Go HTTP libraries, Cyberduck, s3fs or BlobFuse, being used against a storage account where that tool has not been seen in the past fourteen days. Attackers who obtain a key, SAS or token often use these tools to copy data out quickly. Tools that your own applications use are learnt from the fourteen day history, so only new tool and account pairs alert. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let ToolPattern = @\"(?i)(AzCopy|Storage Explorer|rclone|python-requests|azsdk-python|curl|Wget|Go-http-client|cyberduck|s3fs|blobfuse|aiohttp)\";\nlet Known = StorageBlobLogs\n| where TimeGenerated between (ago(14d) .. ago(1h))\n| extend Tool = tolower(extract(ToolPattern, 1, UserAgentHeader))\n| where isnotempty(Tool)\n| distinct AccountName, Tool;\nStorageBlobLogs\n| where TimeGenerated > ago(1h)\n| extend Tool = tolower(extract(ToolPattern, 1, UserAgentHeader))\n| where isnotempty(Tool)\n| join kind=leftanti Known on AccountName, Tool\n| extend ClientIp = case(CallerIpAddress startswith \"[\", extract(\"^\\\\[([^\\\\]]+)\\\\]\", 1, CallerIpAddress), CallerIpAddress matches regex \"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+:[0-9]+$\", extract(\"^([0-9]+\\\\.[0-9]+\\\\.[0-9]+\\\\.[0-9]+):\", 1, CallerIpAddress), CallerIpAddress)\n| summarize TimeGenerated = max(TimeGenerated), Requests = count(), BytesOut = sum(ResponseBodySize), Ops = make_set(OperationName, 10), IPs = make_set(ClientIp, 10), Principals = make_set(coalesce(RequesterUpn, RequesterObjectId, RequesterAppId, AuthenticationType), 10), UserAgents = make_set(UserAgentHeader, 5), StorageResourceId = take_any(_ResourceId) by AccountName, Tool\n| extend PrimaryIP = tostring(IPs[0]), PrincipalList = strcat_array(Principals, \", \")\n| project TimeGenerated, AccountName, StorageResourceId, Tool, PrimaryIP, PrincipalList, Requests, BytesOut, Ops, IPs, UserAgents",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Exfiltration",
+          "Collection"
+        ],
+        "techniques": [
+          "T1567",
+          "T1530"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "StorageAccount": "AccountName",
+          "Tool": "Tool",
+          "Requests": "Requests",
+          "BytesOut": "BytesOut",
+          "Principals": "PrincipalList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "StorageResourceId"
               }
             ]
           }
@@ -3132,13 +4660,13 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Azure Storage Account Firewall or Public Access Weakened",
-        "description": "Detects Azure Storage account or container updates that allow public blob access or set the storage network firewall default action to Allow. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Azure Storage Account Security Configuration Weakened",
+        "description": "Detects Azure Storage account, service or container updates that weaken protection. It alerts when public blob access is allowed, a container is made public, the storage firewall default action is set to Allow or public network access is enabled, shared key access is turned on, the minimum TLS version is lowered to 1.0 or 1.1, HTTPS only is turned off, blob or container soft delete or versioning is turned off, SFTP or local users are enabled, cross-tenant replication is allowed, or an immutability policy or private endpoint connection is deleted. Public access and firewall settings are read from the request or response body, the other settings only from the request, because the response holds the full account state including defaults. The alert is raised once, in the hour the successful result arrives. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Storage/storageAccounts/write\", \"Microsoft.Storage/storageAccounts/blobServices/containers/write\", \"Microsoft.Storage/storageAccounts/networkRuleSets/write\")\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))\n| extend ParsedBody = todynamic(RawBody)\n| extend BodyProps = todynamic(coalesce(tostring(ParsedBody.properties), tostring(ParsedBody.Properties)))\n| extend NetworkAcls = todynamic(coalesce(tostring(BodyProps.networkAcls), tostring(ParsedBody.networkAcls)))\n| extend PublicBlobAccess = tostring(BodyProps.allowBlobPublicAccess), ContainerPublicAccess = tostring(BodyProps.publicAccess), DefaultNetworkAction = tostring(NetworkAcls.defaultAction), Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| summarize CompletedAt = maxif(TimeGenerated, Succeeded), SucceededCount = countif(Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), PublicBlobAccess = take_anyif(PublicBlobAccess, isnotempty(PublicBlobAccess)), ContainerPublicAccess = take_anyif(ContainerPublicAccess, isnotempty(ContainerPublicAccess)), DefaultNetworkAction = take_anyif(DefaultNetworkAction, isnotempty(DefaultNetworkAction)) by CorrelationId, ResourceId\n| where SucceededCount > 0\n| where PublicBlobAccess =~ \"true\" or ContainerPublicAccess in~ (\"Blob\", \"Container\") or DefaultNetworkAction =~ \"Allow\"\n| project TimeGenerated = CompletedAt, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId, PublicBlobAccess, ContainerPublicAccess, DefaultNetworkAction",
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Storage/storageAccounts/write\", \"Microsoft.Storage/storageAccounts/blobServices/write\", \"Microsoft.Storage/storageAccounts/fileServices/write\", \"Microsoft.Storage/storageAccounts/blobServices/containers/write\", \"Microsoft.Storage/storageAccounts/networkRuleSets/write\", \"Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies/delete\", \"Microsoft.Storage/storageAccounts/localusers/write\", \"Microsoft.Storage/storageAccounts/privateEndpointConnections/delete\")\n| extend Details = todynamic(Properties)\n| extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody)), ResponseBody = coalesce(tostring(Details.responseBody), tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody)), ResponseBody = take_anyif(ResponseBody, isnotempty(ResponseBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| extend Req = replace_regex(RequestBody, @'[\\\\\" ]', \"\"), Any = replace_regex(coalesce(RequestBody, ResponseBody), @'[\\\\\" ]', \"\"), Operation = tolower(OperationNameValue)\n| extend Reasons = array_concat(\n    iff(Any contains \"allowBlobPublicAccess:true\", dynamic([\"BlobPublicAccessEnabled\"]), dynamic([])),\n    iff(Any matches regex @\"(?i)[{,]publicAccess:(Blob|Container)[,}]\", dynamic([\"ContainerMadePublic\"]), dynamic([])),\n    iff(Any contains \"defaultAction:Allow\", dynamic([\"FirewallDefaultAllow\"]), dynamic([])),\n    iff(Req contains \"publicNetworkAccess:Enabled\", dynamic([\"PublicNetworkAccessEnabled\"]), dynamic([])),\n    iff(Req contains \"allowSharedKeyAccess:true\", dynamic([\"SharedKeyEnabled\"]), dynamic([])),\n    iff(Req matches regex @\"(?i)minimumTlsVersion:TLS1_[01]\\b\", dynamic([\"WeakTls\"]), dynamic([])),\n    iff(Req contains \"supportsHttpsTrafficOnly:false\", dynamic([\"HttpAllowed\"]), dynamic([])),\n    iff(Req matches regex @\"(?i)deleteRetentionPolicy:\\{[^}]*enabled:false\" or Req contains \"isVersioningEnabled:false\", dynamic([\"SoftDeleteOrVersioningOff\"]), dynamic([])),\n    iff(Req contains \"isSftpEnabled:true\" or Req contains \"isLocalUserEnabled:true\" or Operation endswith \"localusers/write\", dynamic([\"SftpOrLocalUsers\"]), dynamic([])),\n    iff(Req contains \"allowCrossTenantReplication:true\", dynamic([\"CrossTenantReplication\"]), dynamic([])),\n    iff(Operation endswith \"immutabilitypolicies/delete\" or Operation endswith \"privateendpointconnections/delete\", dynamic([\"ProtectionRemoved\"]), dynamic([])))\n| where array_length(Reasons) > 0\n| extend ReasonList = strcat_array(Reasons, \", \")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, ReasonList, Reasons, CorrelationId",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -3164,11 +4692,15 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.007"
         ],
+        "customDetails": {
+          "Reasons": "ReasonList",
+          "Operation": "OperationNameValue"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -3185,6 +4717,96 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/b0f616f2-4c08-518e-a7f2-4ca1f2e4784e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/b0f616f2-4c08-518e-a7f2-4ca1f2e4784e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Subscription or Management Group Moved, Transferred or Cancelled",
+        "description": "Detects a subscription or management group being moved, transferred, cancelled or renamed, a subscription being moved to another directory, a billing ownership transfer, subscription policy changes that allow subscriptions to leave or enter the directory, and resources being moved between resource groups. An attacker with Owner can move a subscription into a tenant they control, out of reach of your policy, logging and Defender for Cloud, or cancel it to destroy workloads. Changes by the identities in ApprovedCallers, such as a landing zone vending pipeline, are ignored. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Add identities that manage subscriptions, such as a landing zone vending pipeline.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.Subscription/aliases/write\", \"Microsoft.Subscription/subscriptions/cancel/action\", \"Microsoft.Subscription/subscriptions/rename/action\", \"Microsoft.Subscription/changeTenantRequest/action\", \"Microsoft.Subscription/policies/write\", \"Microsoft.Management/managementGroups/subscriptions/write\", \"Microsoft.Management/managementGroups/subscriptions/delete\", \"Microsoft.Management/managementGroups/write\", \"Microsoft.Management/managementGroups/delete\", \"Microsoft.Billing/billingAccounts/billingSubscriptions/move/action\", \"Microsoft.Resources/subscriptions/resourceGroups/moveResources/action\")\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceId, RequestBody = substring(RawBody, 0, 1000), CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "PrivilegeEscalation",
+          "Impact"
+        ],
+        "techniques": [
+          "T1666",
+          "T1484",
+          "T1485"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1484.002"
+        ],
+        "customDetails": {
+          "Operation": "OperationNameValue",
+          "SubscriptionId": "SubscriptionId"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }
@@ -8507,19 +10129,20 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Microsoft Sentinel Data Connector Failing",
-        "description": "Detects a data connector that reports a failure to collect data. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Microsoft Sentinel Data Connector or Data Collection Rule Failing",
+        "description": "Detects a Microsoft Sentinel data connector whose latest health status changed to Failure in the past hour, and a data collection rule that rejected ten or more records in an hour. There is one alert for each failing resource, with the last failure, the last success and the reason, so a connector that keeps failing alerts once rather than every hour. Needs Sentinel auditing and health monitoring turned on. SentinelHealth reports connector health only for some connectors, such as Office 365, Defender for Endpoint, Threat Intelligence and Codeless Connector Framework connectors, so use the Log Source Silent or Ingestion Dropped Against Its Baseline rule for every other source. The data collection rule branch needs DCR error logs turned on and is skipped when the DCRLogErrors table does not exist. Analytics rule, automation rule and playbook failures are covered by the Microsoft Sentinel Analytics Rule, Automation Rule or Playbook Failing rule. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "SentinelHealth\n| where SentinelResourceType =~ \"Data connector\"\n| where Status =~ \"Failure\"\n| summarize Failures = count(), Reasons = make_set(Reason, 5), arg_max(TimeGenerated, Description) by SentinelResourceName, SentinelResourceKind\n| project TimeGenerated, SentinelResourceName, SentinelResourceKind, Failures, Reasons, Description",
+        "query": "let Health = SentinelHealth\n| where TimeGenerated > ago(1d)\n| where SentinelResourceType =~ \"Data connector\";\nlet LastSuccess = Health\n| where Status =~ \"Success\"\n| summarize LastSuccess = max(TimeGenerated) by ResourceId = SentinelResourceId;\n// Status change records are written only when the status changes, so the latest one is the current state.\nlet Connectors = Health\n| where OperationName =~ \"Data fetch status change\"\n| summarize arg_max(TimeGenerated, Status, Reason, Description, SentinelResourceName, SentinelResourceKind), FailureCount = countif(Status =~ \"Failure\") by ResourceId = SentinelResourceId\n| where Status =~ \"Failure\" and TimeGenerated > ago(1h)\n| project ResourceId, ResourceName = SentinelResourceName, ResourceType = \"Data connector\", ResourceKind = SentinelResourceKind, LastFailure = TimeGenerated, FailureCount, Reason = coalesce(Reason, Description);\nunion isfuzzy=true Connectors,\n    (DCRLogErrors\n    | where TimeGenerated > ago(1h)\n    | summarize LastFailure = max(TimeGenerated), FailureCount = count(), Reason = take_any(strcat(InputStreamId, \": \", Message)) by ResourceId = _ResourceId\n    | where FailureCount >= 10\n    | extend ResourceName = tostring(split(ResourceId, \"/\")[-1]), ResourceType = \"Data collection rule\", ResourceKind = \"DCR error logs\")\n| lookup kind=leftouter LastSuccess on ResourceId\n| extend Reason = substring(Reason, 0, 500), HoursSinceSuccess = iff(isnull(LastSuccess), real(null), round((now() - LastSuccess) / 1h, 1))\n| project TimeGenerated = LastFailure, LastFailure, ResourceType, ResourceKind, ResourceName, ResourceId, FailureCount, LastSuccess, HoursSinceSuccess, Reason",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "DefenseEvasion"
+          "DefenseEvasion",
+          "Impact"
         ],
         "techniques": [
           "T1562"
@@ -8537,10 +10160,30 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.008"
+        ],
+        "customDetails": {
+          "ResourceName": "ResourceName",
+          "ResourceType": "ResourceType",
+          "ResourceKind": "ResourceKind",
+          "LastFailure": "LastFailure",
+          "FailureCount": "FailureCount",
+          "LastSuccess": "LastSuccess",
+          "Reason": "Reason"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
         ]
       }
     },
@@ -8603,19 +10246,20 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Log Source Stopped Sending Data",
-        "description": "Detects a table that received data in the past fortnight and has now been silent for a day. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Log Source Silent or Ingestion Dropped Against Its Baseline",
+        "description": "Detects any table that normally receives data going quiet, measured against its own history rather than a fixed list, so it covers connectors that SentinelHealth cannot report on. The three complete hours ending an hour ago are compared, so late Usage records do not cause false alarms. A table that had data in at least 95% of hours over the previous week alerts when it has had no data for four hours, or when its volume fell 80% or more below both the same three hours yesterday and the same three hours a week ago, so quiet nights and weekends are compared with quiet nights and weekends. A table fed in daily batches, with data on at least six of the past seven days, alerts after 26 silent hours. A fall of 30% or more in the number of machines sending Heartbeat, against the same hour yesterday and a week ago, catches an Azure Monitor Agent or data collection rule problem that affects many servers at once. The Server Monitoring Agent Stopped Reporting rule covers single machines. Add tables that are expected to be bursty or event driven to IgnoredTables. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "Usage\n| where TimeGenerated >= ago(14d)\n| summarize LastSeen = max(TimeGenerated), ActiveHours = count() by DataType\n| where ActiveHours >= 100\n| where LastSeen < ago(1d) and LastSeen >= ago(2d)\n| project TimeGenerated = LastSeen, DataType, ActiveHours",
-        "queryFrequency": "P1D",
-        "queryPeriod": "P14D",
+        "query": "// Add tables that are expected to be bursty or event driven.\nlet IgnoredTables = dynamic([\"SentinelHealth\", \"SentinelAudit\", \"SecurityAlert\", \"SecurityIncident\", \"Operation\", \"Usage\", \"DCRLogErrors\"]);\nlet WindowEnd = bin(now(), 1h) - 1h;\nlet WindowStart = WindowEnd - 3h;\nlet BaselineHours = 160.0;\nlet Workspace = toscalar(Usage | where TimeGenerated > ago(1d) and isnotempty(ResourceUri) | summarize take_any(ResourceUri));\nlet Tables = Usage\n| where TimeGenerated > ago(8d)\n| where DataType !in (IgnoredTables)\n| summarize RecentMB = sumif(Quantity, TimeGenerated >= WindowStart and TimeGenerated < WindowEnd),\n    YesterdayMB = sumif(Quantity, TimeGenerated >= WindowStart - 1d and TimeGenerated < WindowEnd - 1d),\n    LastWeekMB = sumif(Quantity, TimeGenerated >= WindowStart - 7d and TimeGenerated < WindowEnd - 7d),\n    BaselineMB = sumif(Quantity, TimeGenerated >= WindowStart - 7d and TimeGenerated < WindowStart),\n    ActiveHours = dcountif(bin(TimeGenerated, 1h), TimeGenerated >= WindowStart - 7d and TimeGenerated < WindowStart),\n    ActiveDays = dcountif(bin(TimeGenerated, 1d), TimeGenerated >= ago(7d) and TimeGenerated < ago(1d)),\n    LastRecord = max(TimeGenerated) by DataType\n| extend RecentPerHour = round(RecentMB / 3.0, 3), BaselinePerHour = round(BaselineMB / BaselineHours, 3),\n    ComparablePerHour = round(min_of(YesterdayMB, LastWeekMB) / 3.0, 3), HoursSilent = round((now() - LastRecord) / 1h, 1)\n| extend DropPct = iff(ComparablePerHour > 0, round(100.0 * (ComparablePerHour - RecentPerHour) / ComparablePerHour, 1), 0.0)\n| extend Continuous = ActiveHours >= 0.95 * BaselineHours\n| extend Signal = case(\n    Continuous and RecentMB == 0 and HoursSilent >= 4, \"Silent\",\n    Continuous and ComparablePerHour >= 0.5 and DropPct >= 80, \"Dropped\",\n    not(Continuous) and ActiveDays >= 6 and HoursSilent >= 26, \"Daily feed missing\",\n    \"\")\n| where isnotempty(Signal)\n| project DataType, Signal, LastRecord, HoursSilent, BaselinePerHour = iff(Signal == \"Dropped\", ComparablePerHour, BaselinePerHour), RecentPerHour, Unit = \"MB per hour\", DropPct;\nlet Agents = Heartbeat\n| where TimeGenerated > ago(8d)\n| where (TimeGenerated >= WindowEnd - 1h and TimeGenerated < WindowEnd)\n    or (TimeGenerated >= WindowEnd - 1h - 1d and TimeGenerated < WindowEnd - 1d)\n    or (TimeGenerated >= WindowEnd - 1h - 7d and TimeGenerated < WindowEnd - 7d)\n| extend Slot = case(TimeGenerated >= WindowEnd - 1h, \"Recent\", TimeGenerated >= WindowEnd - 1h - 1d and TimeGenerated < WindowEnd - 1d, \"Yesterday\", \"LastWeek\")\n| summarize Machines = dcount(Computer), LastRecord = max(TimeGenerated) by Slot\n| summarize RecentPerHour = todouble(sumif(Machines, Slot == \"Recent\")), Yesterday = todouble(sumif(Machines, Slot == \"Yesterday\")), LastWeek = todouble(sumif(Machines, Slot == \"LastWeek\")), LastRecord = max(LastRecord)\n| extend BaselinePerHour = min_of(Yesterday, LastWeek)\n| where BaselinePerHour >= 5\n| extend DropPct = round(100.0 * (BaselinePerHour - RecentPerHour) / BaselinePerHour, 1)\n| where DropPct >= 30\n| project DataType = \"Heartbeat\", Signal = \"Fewer agents reporting\", LastRecord, HoursSilent = round((now() - LastRecord) / 1h, 1), BaselinePerHour, RecentPerHour, Unit = \"machines per hour\", DropPct;\nunion Tables, Agents\n| extend WorkspaceResourceId = tostring(Workspace)\n| project TimeGenerated = LastRecord, LastRecord, DataType, Signal, HoursSilent, BaselinePerHour, RecentPerHour, Unit, DropPct, WorkspaceResourceId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P8D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "DefenseEvasion"
+          "DefenseEvasion",
+          "Impact"
         ],
         "techniques": [
           "T1562"
@@ -8633,10 +10277,31 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.008"
+        ],
+        "customDetails": {
+          "DataType": "DataType",
+          "Signal": "Signal",
+          "LastRecord": "LastRecord",
+          "HoursSilent": "HoursSilent",
+          "BaselinePerHour": "BaselinePerHour",
+          "RecentPerHour": "RecentPerHour",
+          "Unit": "Unit",
+          "DropPct": "DropPct"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "WorkspaceResourceId"
+              }
+            ]
+          }
         ]
       }
     },
@@ -8690,19 +10355,20 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Microsoft Sentinel Analytics Rule Failing",
-        "description": "Detects an analytics rule that failed to run three or more times in a day, so its detections are missing. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Microsoft Sentinel Analytics Rule, Automation Rule or Playbook Failing",
+        "description": "Detects Microsoft Sentinel detections and response failing silently. It alerts when a scheduled analytics rule skips a query window because every retry failed, when a rule is disabled automatically after repeated failures, when a near real time rule cannot run because a table is missing, permissions are wrong or the query is invalid, and when an automation rule or playbook trigger fails. A single failed run that later succeeds does not alert. There is one alert for each failing resource, with the last failure, the last success and the reason. Needs Sentinel auditing and health monitoring turned on. Data connector and data collection rule failures are covered by the Microsoft Sentinel Data Connector or Data Collection Rule Failing rule. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "SentinelHealth\n| where SentinelResourceType =~ \"Analytics Rule\"\n| where Status =~ \"Failure\"\n| summarize Failures = count(), Reasons = make_set(Reason, 5), arg_max(TimeGenerated, Description) by SentinelResourceName, SentinelResourceKind\n| where Failures >= 3\n| project TimeGenerated, SentinelResourceName, SentinelResourceKind, Failures, Reasons, Description",
-        "queryFrequency": "P1D",
+        "query": "let Health = SentinelHealth\n| where TimeGenerated > ago(1d)\n| where SentinelResourceType in~ (\"Analytics rule\", \"Automation rule\", \"Playbook\");\nlet LastSuccess = Health\n| where Status =~ \"Success\"\n| summarize LastSuccess = max(TimeGenerated) by ResourceId = SentinelResourceId;\n// A scheduled rule retries a failed window up to six times. Six failed attempts means the window was skipped.\nlet SkippedWindows = Health\n| where SentinelResourceType =~ \"Analytics rule\" and SentinelResourceKind =~ \"Scheduled\" and Status !~ \"Success\"\n| extend WindowStart = tostring(ExtendedProperties.QueryStartTimeUTC)\n| summarize Attempts = count(), LastFailure = max(TimeGenerated), Reason = take_any(coalesce(Reason, Description)), ResourceName = take_any(SentinelResourceName) by ResourceId = SentinelResourceId, WindowStart\n| where Attempts >= 6 and LastFailure > ago(1h)\n| summarize LastFailure = max(LastFailure), FailureCount = count(), Reason = take_any(Reason), ResourceName = take_any(ResourceName) by ResourceId\n| extend ResourceType = \"Analytics rule\", ResourceKind = \"Scheduled (window skipped)\";\nlet OtherFailures = Health\n| where TimeGenerated > ago(1h)\n| where (SentinelResourceType =~ \"Analytics rule\" and (Reason has \"disabled and was not executed\" or (SentinelResourceKind =~ \"NRT\" and Status =~ \"Failure\" and Description has_any (\"wasn't found\", \"permissions\", \"syntax error\", \"semantic error\", \"too many system resources\"))))\n    or (SentinelResourceType =~ \"Automation rule\" and Status in~ (\"Failure\", \"Partial success\"))\n    or (SentinelResourceType =~ \"Playbook\" and Status =~ \"Failure\")\n| summarize LastFailure = max(TimeGenerated), FailureCount = count(), Reason = take_any(coalesce(Reason, Description)), ResourceName = take_any(SentinelResourceName), ResourceType = take_any(SentinelResourceType), ResourceKind = take_any(SentinelResourceKind) by ResourceId = SentinelResourceId;\nunion SkippedWindows, OtherFailures\n| lookup kind=leftouter LastSuccess on ResourceId\n| extend Reason = substring(Reason, 0, 500), HoursSinceSuccess = iff(isnull(LastSuccess), real(null), round((now() - LastSuccess) / 1h, 1))\n| project TimeGenerated = LastFailure, LastFailure, ResourceType, ResourceKind, ResourceName, ResourceId, FailureCount, LastSuccess, HoursSinceSuccess, Reason",
+        "queryFrequency": "PT1H",
         "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "DefenseEvasion"
+          "DefenseEvasion",
+          "Impact"
         ],
         "techniques": [
           "T1562"
@@ -8720,10 +10386,30 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.008"
+        ],
+        "customDetails": {
+          "ResourceName": "ResourceName",
+          "ResourceType": "ResourceType",
+          "ResourceKind": "ResourceKind",
+          "LastFailure": "LastFailure",
+          "FailureCount": "FailureCount",
+          "LastSuccess": "LastSuccess",
+          "Reason": "Reason"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
         ]
       }
     },
@@ -8734,11 +10420,11 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Microsoft Sentinel Analytics Rule Changed or Deleted",
-        "description": "Detects a user changing or deleting an analytics rule. Attackers can disable a rule instead of avoiding it. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Microsoft Sentinel Analytics Rule Deleted, Disabled or Changed by a Person",
+        "description": "Detects an analytics rule being deleted or disabled, and a person changing a rule's query, schedule, threshold, entity mapping, grouping or suppression. Attackers can disable or blind a rule instead of avoiding it. SentinelAudit records who made the change, from where, and the rule before and after, which AzureActivity does not. Changes to other properties, such as the description, do not alert. Add the identities that deploy rules through CI/CD, such as the Microsoft Sentinel Repositories or pipeline service principal, to ApprovedCallers so the rule fires on hands-on-keyboard changes rather than normal deployments. Needs Sentinel auditing and health monitoring turned on. The Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled rule sees the same deletions in AzureActivity, without the before and after state. ISM controls: ISM-0580, ISM-1405.",
         "severity": "Medium",
         "enabled": "[parameters('enableRulesOnDeploy')]",
-        "query": "SentinelAudit\n| where OperationName in~ (\"Microsoft.SecurityInsights/alertRules/Write\", \"Microsoft.SecurityInsights/alertRules/Delete\")\n| where Status =~ \"Success\"\n| extend InitiatingUser = tostring(ExtendedProperties.CallerName), CallerIpAddress = tostring(ExtendedProperties.CallerIpAddress)\n| project TimeGenerated, OperationName, SentinelResourceName, InitiatingUser, CallerIpAddress, Description",
+        "query": "// Add the CI/CD identities that deploy rules, such as the Microsoft Sentinel Repositories or pipeline service principal.\nlet ApprovedCallers = dynamic([]);\nSentinelAudit\n| where SentinelResourceType has \"Analytic\" or OperationName has \"alertRules\"\n| where Status =~ \"Success\"\n| extend InitiatingUser = tostring(ExtendedProperties.CallerName), CallerIpAddress = tostring(ExtendedProperties.CallerIpAddress)\n| where InitiatingUser !in~ (ApprovedCallers)\n| extend RuleName = coalesce(tostring(ExtendedProperties.ResourceDisplayName), SentinelResourceName)\n| extend Changed = tolower(tostring(ExtendedProperties.ResourceDiffMemberNames))\n| extend Before = ExtendedProperties.OriginalResourceState, After = ExtendedProperties.UpdatedResourceState\n| extend WasEnabled = tostring(coalesce(Before.properties.enabled, Before.Properties.Enabled, Before.Enabled, Before.enabled, Before.IsEnabled)),\n    NowEnabled = tostring(coalesce(After.properties.enabled, After.Properties.Enabled, After.Enabled, After.enabled, After.IsEnabled))\n| extend Change = case(\n    OperationName contains \"delete\" or Description has \"deleted\", \"Rule deleted\",\n    NowEnabled =~ \"false\" and WasEnabled !~ \"false\", \"Rule disabled\",\n    Changed matches regex @\"\\b(is_?)?enabled\\b\" and isempty(NowEnabled), \"Rule enabled state changed\",\n    Changed has_any (\"query\", \"trigger\", \"threshold\", \"frequency\", \"period\", \"look_back\", \"lookback\", \"suppression\", \"grouping\", \"custom_details\", \"customdetails\")\n        or Changed contains \"entit\", \"Detection logic changed\",\n    \"\")\n| where Change in (\"Rule deleted\", \"Rule disabled\", \"Rule enabled state changed\") or (Change == \"Detection logic changed\" and InitiatingUser has \"@\")\n| project TimeGenerated, Change, RuleName, RuleKind = SentinelResourceKind, OperationName, InitiatingUser, CallerIpAddress, ChangedProperties = substring(Changed, 0, 300), RuleResourceId = SentinelResourceId, CorrelationId, Description",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -8764,11 +10450,17 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.001"
         ],
+        "customDetails": {
+          "Change": "Change",
+          "RuleName": "RuleName",
+          "RuleKind": "RuleKind",
+          "ChangedProperties": "ChangedProperties"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -8785,6 +10477,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "RuleResourceId"
               }
             ]
           }

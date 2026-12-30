@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Azure Backup Protection Removed",
-        "description": "Detects a Recovery Services or Backup vault, protected item or backup instance being deleted. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+        "description": "Detects a Recovery Services or Backup vault, protected item, protection container, backup instance or backup policy being deleted. Attackers such as Storm-0501 remove backups before they delete or encrypt data so it cannot be recovered. Removing a backup policy stops every item that uses it from being backed up. The Azure Backup Security Settings Weakened or Policy Changed rule covers soft delete, immutability and multi-user authorisation, and Mass Deletion of Azure Resources covers wider destruction. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "High",
         "enabled": true,
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.RecoveryServices/vaults/delete\", \"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete\", \"Microsoft.DataProtection/backupVaults/delete\", \"Microsoft.DataProtection/backupVaults/backupInstances/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.RecoveryServices/vaults/delete\", \"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete\", \"Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/delete\", \"Microsoft.RecoveryServices/vaults/backupPolicies/delete\", \"Microsoft.DataProtection/backupVaults/delete\", \"Microsoft.DataProtection/backupVaults/backupInstances/delete\", \"Microsoft.DataProtection/backupVaults/backupPolicies/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -47,7 +47,11 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Operation": "OperationNameValue",
+          "SubscriptionId": "SubscriptionId"
         },
         "entityMappings": [
           {
@@ -65,6 +69,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }

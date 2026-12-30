@@ -1,13 +1,20 @@
 id: faf2496e-3a6b-5f5e-9670-19ab5a0419df
-name: Azure Storage Account Firewall or Public Access Weakened
-description: 'Detects Azure Storage account or container updates that allow public blob access or set
-  the storage network firewall default action to Allow. ISM controls: ISM-0580, ISM-1405.'
+name: Azure Storage Account Security Configuration Weakened
+description: 'Detects Azure Storage account, service or container updates that weaken protection. It alerts
+  when public blob access is allowed, a container is made public, the storage firewall default action
+  is set to Allow or public network access is enabled, shared key access is turned on, the minimum TLS
+  version is lowered to 1.0 or 1.1, HTTPS only is turned off, blob or container soft delete or versioning
+  is turned off, SFTP or local users are enabled, cross-tenant replication is allowed, or an immutability
+  policy or private endpoint connection is deleted. Public access and firewall settings are read from
+  the request or response body, the other settings only from the request, because the response holds the
+  full account state including defaults. The alert is raised once, in the hour the successful result arrives.
+  ISM controls: ISM-0580, ISM-1405.'
 severity: High
 status: Experimental
 kind: Scheduled
 enabled: false
 queryFrequency: PT1H
-queryPeriod: PT1H
+queryPeriod: P1D
 triggerOperator: gt
 triggerThreshold: 0
 tactics:
@@ -16,43 +23,40 @@ tactics:
 relevantTechniques:
 - T1562.007
 - T1530
-query: 'AzureActivity
-
-  | where OperationNameValue in~ ("Microsoft.Storage/storageAccounts/write", "Microsoft.Storage/storageAccounts/blobServices/containers/write",
-  "Microsoft.Storage/storageAccounts/networkRuleSets/write")
-
-  | extend Details = todynamic(Properties)
-
-  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody),
-  tostring(Details.responsebody))
-
-  | extend ParsedBody = todynamic(RawBody)
-
-  | extend BodyProps = todynamic(coalesce(tostring(ParsedBody.properties), tostring(ParsedBody.Properties)))
-
-  | extend NetworkAcls = todynamic(coalesce(tostring(BodyProps.networkAcls), tostring(ParsedBody.networkAcls)))
-
-  | extend PublicBlobAccess = tostring(BodyProps.allowBlobPublicAccess), ContainerPublicAccess = tostring(BodyProps.publicAccess),
-  DefaultNetworkAction = tostring(NetworkAcls.defaultAction), Succeeded = ActivityStatusValue in~ ("Success",
-  "Succeeded")
-
-  | summarize CompletedAt = maxif(TimeGenerated, Succeeded), SucceededCount = countif(Succeeded), OperationNameValue
-  = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress,
-  isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup),
-  PublicBlobAccess = take_anyif(PublicBlobAccess, isnotempty(PublicBlobAccess)), ContainerPublicAccess
-  = take_anyif(ContainerPublicAccess, isnotempty(ContainerPublicAccess)), DefaultNetworkAction = take_anyif(DefaultNetworkAction,
-  isnotempty(DefaultNetworkAction)) by CorrelationId, ResourceId
-
-  | where SucceededCount > 0
-
-  | where PublicBlobAccess =~ "true" or ContainerPublicAccess in~ ("Blob", "Container") or DefaultNetworkAction
-  =~ "Allow"
-
-  | project TimeGenerated = CompletedAt, OperationNameValue, Caller, CallerIpAddress, SubscriptionId,
-  ResourceGroup, ResourceId, CorrelationId, PublicBlobAccess, ContainerPublicAccess, DefaultNetworkAction
-
-  '
-version: 1.0.0
+query: "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Storage/storageAccounts/write\", \"\
+  Microsoft.Storage/storageAccounts/blobServices/write\", \"Microsoft.Storage/storageAccounts/fileServices/write\"\
+  , \"Microsoft.Storage/storageAccounts/blobServices/containers/write\", \"Microsoft.Storage/storageAccounts/networkRuleSets/write\"\
+  , \"Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies/delete\", \"Microsoft.Storage/storageAccounts/localusers/write\"\
+  , \"Microsoft.Storage/storageAccounts/privateEndpointConnections/delete\")\n| extend Details = todynamic(Properties)\n\
+  | extend RequestBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody)), ResponseBody\
+  \ = coalesce(tostring(Details.responseBody), tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue\
+  \ in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only\
+  \ in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated\
+  \ = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue\
+  \ = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress =\
+  \ take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId),\
+  \ ResourceGroup = take_any(ResourceGroup), RequestBody = take_anyif(RequestBody, isnotempty(RequestBody)),\
+  \ ResponseBody = take_anyif(ResponseBody, isnotempty(ResponseBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n\
+  // Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n|\
+  \ extend Req = replace_regex(RequestBody, @'[\\\\\" ]', \"\"), Any = replace_regex(coalesce(RequestBody,\
+  \ ResponseBody), @'[\\\\\" ]', \"\"), Operation = tolower(OperationNameValue)\n| extend Reasons = array_concat(\n\
+  \    iff(Any contains \"allowBlobPublicAccess:true\", dynamic([\"BlobPublicAccessEnabled\"]), dynamic([])),\n\
+  \    iff(Any matches regex @\"(?i)[{,]publicAccess:(Blob|Container)[,}]\", dynamic([\"ContainerMadePublic\"\
+  ]), dynamic([])),\n    iff(Any contains \"defaultAction:Allow\", dynamic([\"FirewallDefaultAllow\"]),\
+  \ dynamic([])),\n    iff(Req contains \"publicNetworkAccess:Enabled\", dynamic([\"PublicNetworkAccessEnabled\"\
+  ]), dynamic([])),\n    iff(Req contains \"allowSharedKeyAccess:true\", dynamic([\"SharedKeyEnabled\"\
+  ]), dynamic([])),\n    iff(Req matches regex @\"(?i)minimumTlsVersion:TLS1_[01]\\b\", dynamic([\"WeakTls\"\
+  ]), dynamic([])),\n    iff(Req contains \"supportsHttpsTrafficOnly:false\", dynamic([\"HttpAllowed\"\
+  ]), dynamic([])),\n    iff(Req matches regex @\"(?i)deleteRetentionPolicy:\\{[^}]*enabled:false\" or\
+  \ Req contains \"isVersioningEnabled:false\", dynamic([\"SoftDeleteOrVersioningOff\"]), dynamic([])),\n\
+  \    iff(Req contains \"isSftpEnabled:true\" or Req contains \"isLocalUserEnabled:true\" or Operation\
+  \ endswith \"localusers/write\", dynamic([\"SftpOrLocalUsers\"]), dynamic([])),\n    iff(Req contains\
+  \ \"allowCrossTenantReplication:true\", dynamic([\"CrossTenantReplication\"]), dynamic([])),\n    iff(Operation\
+  \ endswith \"immutabilitypolicies/delete\" or Operation endswith \"privateendpointconnections/delete\"\
+  , dynamic([\"ProtectionRemoved\"]), dynamic([])))\n| where array_length(Reasons) > 0\n| extend ReasonList\
+  \ = strcat_array(Reasons, \", \")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress,\
+  \ SubscriptionId, ResourceGroup, ResourceId, ReasonList, Reasons, CorrelationId\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: AzureActivity
   dataTypes:
@@ -66,3 +70,12 @@ entityMappings:
   fieldMappings:
   - identifier: Address
     columnName: CallerIpAddress
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  Reasons: ReasonList
+  Operation: OperationNameValue
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

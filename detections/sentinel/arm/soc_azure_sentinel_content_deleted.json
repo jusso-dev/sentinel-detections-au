@@ -17,13 +17,13 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Microsoft Sentinel Rule, Connector or Automation Deleted",
-        "description": "Detects analytics rules, automation rules, data connectors or Microsoft Sentinel itself being deleted. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled",
+        "description": "Detects Microsoft Sentinel being blinded through Azure Resource Manager. It alerts when analytics rules, automation rules, data connectors, watchlists or Microsoft Sentinel itself are deleted, when an analytics rule is written with enabled set to false, and when an automation rule is written that closes incidents, which can hide alerts as soon as they are raised. Changes by the identities in ApprovedCallers, such as the Microsoft Sentinel Repositories or a pipeline service principal, are ignored. The Microsoft Sentinel Analytics Rule Deleted, Disabled or Changed by a Person rule sees rule changes in SentinelAudit with the before and after state, so a disabled rule can raise an alert from each rule when auditing is turned on. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": true,
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.SecurityInsights/alertRules/delete\", \"Microsoft.SecurityInsights/automationRules/delete\", \"Microsoft.SecurityInsights/dataConnectors/delete\", \"Microsoft.SecurityInsights/onboardingStates/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "// Add the CI/CD identities that deploy Microsoft Sentinel content, such as the Repositories or pipeline service principal.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.SecurityInsights/alertRules/delete\", \"Microsoft.SecurityInsights/automationRules/delete\", \"Microsoft.SecurityInsights/dataConnectors/delete\", \"Microsoft.SecurityInsights/onboardingStates/delete\", \"Microsoft.SecurityInsights/watchlists/delete\", \"Microsoft.SecurityInsights/alertRules/write\", \"Microsoft.SecurityInsights/automationRules/write\")\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend Operation = tolower(OperationNameValue), RuleEnabled = tostring(todynamic(RawBody).properties.enabled), Compact = replace_regex(RawBody, @'[\\\\\" ]', \"\")\n| extend Change = case(\n    Operation endswith \"/delete\", \"Deleted\",\n    Operation endswith \"alertrules/write\" and RuleEnabled =~ \"false\", \"Analytics rule disabled\",\n    Operation endswith \"automationrules/write\" and Compact contains \"status:Closed\", \"Automation rule closes incidents\",\n    \"\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -47,11 +47,15 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.001"
         ],
+        "customDetails": {
+          "Change": "Change",
+          "Operation": "OperationNameValue"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -68,6 +72,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }

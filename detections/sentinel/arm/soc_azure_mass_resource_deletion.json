@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Mass Deletion of Azure Resources",
-        "description": "Detects one identity deleting ten or more different Azure resources in an hour. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
+        "description": "Detects one identity deleting ten or more different Azure resources in a subscription in an hour, as seen in destructive attacks such as Storm-0501 that delete virtual machines, disks, databases, storage accounts, Key Vaults, clusters and whole resource groups. The resource provider namespaces are listed, and BackupTouched marks bursts that also deleted Recovery Services or Backup vault items, which means recovery is being removed too. Single backup deletions are covered by the Azure Backup Protection Removed rule. ISM controls: ISM-0580, ISM-1405, ISM-1511.",
         "severity": "High",
         "enabled": false,
-        "query": "AzureActivity\n| where OperationNameValue endswith \"/delete\"\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| summarize Deleted = dcount(ResourceId), Resources = make_set(ResourceId, 50), arg_max(TimeGenerated, CallerIpAddress) by Caller, SubscriptionId\n| where Deleted >= 10\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Deleted, Resources",
+        "query": "AzureActivity\n| where OperationNameValue endswith \"/delete\"\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| extend Namespace = tostring(split(OperationNameValue, \"/\")[0])\n| summarize Deleted = dcount(tolower(ResourceId)), Resources = make_set(ResourceId, 50), ResourceTypes = make_set(Namespace, 10), BackupDeletes = countif(Namespace in~ (\"Microsoft.RecoveryServices\", \"Microsoft.DataProtection\")), arg_max(TimeGenerated, CallerIpAddress) by Caller, SubscriptionId\n| where Deleted >= 10\n| extend BackupTouched = BackupDeletes > 0, ResourceTypeList = strcat_array(ResourceTypes, \", \"), PrimaryResource = tostring(Resources[0])\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, Deleted, ResourceTypeList, BackupTouched, PrimaryResource, Resources",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",
@@ -47,7 +47,13 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Deleted": "Deleted",
+          "ResourceTypes": "ResourceTypeList",
+          "BackupTouched": "BackupTouched",
+          "SubscriptionId": "SubscriptionId"
         },
         "entityMappings": [
           {
@@ -65,6 +71,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "PrimaryResource"
               }
             ]
           }

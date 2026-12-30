@@ -1,0 +1,57 @@
+id: 9b5a20f7-371f-52ba-82c5-107453799d9b
+name: Defender for Cloud Alert on a Storage, Key Vault or Database Resource
+description: 'Detects active medium and low severity Microsoft Defender for Cloud alerts on storage accounts,
+  Key Vaults and databases, such as malware uploaded to storage, unusual data extraction, access from
+  Tor exit nodes, suspicious SAS use, unusual secret access, SQL injection and brute force. These lower
+  severity alerts are often the only sign of data theft from these services. High severity alerts are
+  covered by the High-Severity Microsoft Defender for Cloud Alert rule. Dismissed and resolved alerts
+  are ignored. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Collection
+- CredentialAccess
+relevantTechniques:
+- T1530
+- T1555.006
+query: 'SecurityAlert
+
+  | where ProductName in~ ("Azure Security Center", "Microsoft Defender for Cloud") or ProviderName =~
+  "Microsoft Defender for Cloud"
+
+  | summarize arg_max(TimeGenerated, DisplayName, AlertName, AlertType, AlertSeverity, Status, CompromisedEntity,
+  ResourceId, Tactics, Techniques, Description, AlertLink) by SystemAlertId
+
+  | where AlertType matches regex @"^(Storage\.|Storage_|KV_|SQL\.|CosmosDB_|OSRDB_)" or AlertName has_any
+  ("storage", "Key Vault", "SQL", "Cosmos", "malware uploaded", "data exfiltration", "SAS")
+
+  | where AlertSeverity in~ ("Medium", "Low") and Status !in~ ("Dismissed", "Resolved")
+
+  | project TimeGenerated, SystemAlertId, DisplayName, AlertName, AlertType, AlertSeverity, Status, CompromisedEntity,
+  ResourceId, Tactics, Techniques, Description, AlertLink
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureSecurityCenter
+  dataTypes:
+  - SecurityAlert
+entityMappings:
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: ResourceId
+customDetails:
+  AlertType: AlertType
+  AlertName: AlertName
+  AlertSeverity: AlertSeverity
+  CompromisedEntity: CompromisedEntity
+  SystemAlertId: SystemAlertId
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

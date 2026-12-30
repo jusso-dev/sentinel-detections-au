@@ -1,0 +1,69 @@
+id: 0f0ca74a-b646-55dd-a561-b5ee82193e17
+name: Azure Cloud Shell Used From a New IP Address
+description: 'Detects a user signing in to Azure Cloud Shell from an IP address they have not used for
+  Cloud Shell in the past fourteen days, including users who have never used it. Cloud Shell gives a ready
+  made, authenticated command line with the Azure CLI and PowerShell, so it is a convenient way for someone
+  with a stolen session to run commands against the estate. Review the user''s other activity from the
+  address and whether they hold privileged Azure roles. ISM controls: ISM-0580, ISM-1405.'
+severity: Low
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Execution
+relevantTechniques:
+- T1078.004
+- T1651
+query: 'let Known = SigninLogs
+
+  | where TimeGenerated between (ago(14d) .. ago(1h))
+
+  | where AppDisplayName has "Cloud Shell" or ResourceDisplayName has "Cloud Shell"
+
+  | where ResultType == "0"
+
+  | summarize KnownIPs = make_set(IPAddress, 100) by UserPrincipalName;
+
+  SigninLogs
+
+  | where TimeGenerated > ago(1h)
+
+  | where AppDisplayName has "Cloud Shell" or ResourceDisplayName has "Cloud Shell"
+
+  | where ResultType == "0"
+
+  | join kind=leftouter Known on UserPrincipalName
+
+  | where isnull(KnownIPs) or not(set_has_element(KnownIPs, IPAddress))
+
+  | summarize arg_max(TimeGenerated, AppDisplayName, UserAgent, RiskLevelDuringSignIn, LocationDetails)
+  by UserPrincipalName, IPAddress
+
+  | project TimeGenerated, UserPrincipalName, IPAddress, Country = tostring(LocationDetails.countryOrRegion),
+  AppDisplayName, UserAgent, RiskLevelDuringSignIn
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: UserPrincipalName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+customDetails:
+  Country: Country
+  RiskLevel: RiskLevelDuringSignIn
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

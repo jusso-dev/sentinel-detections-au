@@ -1,0 +1,95 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/2846f730-301e-58d4-8015-22c4409a1221')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/2846f730-301e-58d4-8015-22c4409a1221')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Key Vault Access Denied Spike for One Principal",
+        "description": "Detects one user or application being refused access by Key Vault twenty-five or more times in an hour, or by three or more vaults. This happens when a stolen token or credential is used to probe which vaults and secrets it can reach. Only 403 Forbidden responses are counted, because Key Vault clients receive 401 on every first request as part of the normal authentication challenge. Needs Key Vault diagnostic settings that send AuditEvent logs to the resource-specific AZKVAuditLogs table. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "AZKVAuditLogs\n| where HttpStatusCode == 403 or ResultSignature =~ \"Forbidden\"\n| extend Upn = tostring(Identity.claim[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn\"]), ObjectId = coalesce(tostring(Identity.claim[\"http://schemas.microsoft.com/identity/claims/objectidentifier\"]), tostring(Identity.claim.oid)), AppId = tostring(Identity.claim.appid)\n| extend Principal = coalesce(Upn, AppId, ObjectId, \"unknown\")\n| summarize TimeGenerated = max(TimeGenerated), Denied = count(), Vaults = dcount(_ResourceId), VaultList = make_set(_ResourceId, 10), Operations = make_set(OperationName, 10), IPs = make_set(CallerIpAddress, 10), Upn = take_any(Upn), ObjectId = take_any(ObjectId), AppId = take_any(AppId) by Principal\n| where Denied >= 25 or Vaults >= 3\n| extend PrimaryIP = tostring(IPs[0])\n| project TimeGenerated, Principal, Upn, ObjectId, AppId, PrimaryIP, Denied, Vaults, VaultList, Operations, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1526",
+          "T1555"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1555.006"
+        ],
+        "customDetails": {
+          "Principal": "Principal",
+          "AppId": "AppId",
+          "Denied": "Denied",
+          "Vaults": "Vaults"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Upn"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "AadUserId",
+                "columnName": "ObjectId"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

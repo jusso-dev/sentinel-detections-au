@@ -1,0 +1,80 @@
+id: cd809cce-fdf4-5039-bcb0-809f74e1a17d
+name: Key Vault Secrets Read Soon After a Risky Sign-In
+description: 'Detects a user reading or listing Key Vault secrets, keys or certificates within an hour
+  after a successful sign-in that Microsoft Entra ID Protection rated medium or high risk. Reading secrets
+  straight after a risky sign-in is a common step once an attacker has taken over an administrator or
+  developer account. Sign-in risk needs Microsoft Entra ID P2, and Key Vault diagnostic settings must
+  send AuditEvent logs to the resource-specific AZKVAuditLogs table. ISM controls: ISM-0580, ISM-1405,
+  ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT2H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1555.006
+- T1078.004
+query: 'let Risky = SigninLogs
+
+  | where TimeGenerated > ago(2h)
+
+  | where ResultType == "0" and RiskLevelDuringSignIn in~ ("medium", "high")
+
+  | project RiskySignIn = TimeGenerated, Upn = tolower(UserPrincipalName), RiskLevel = RiskLevelDuringSignIn,
+  RiskIP = IPAddress;
+
+  AZKVAuditLogs
+
+  | where TimeGenerated > ago(1h)
+
+  | where OperationName in ("SecretGet", "SecretList", "KeyGet", "KeyList", "CertificateGet", "CertificateList",
+  "SecretBackup", "KeyBackup")
+
+  | where HttpStatusCode == 200
+
+  | extend Upn = tolower(tostring(Identity.claim["http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn"]))
+
+  | where isnotempty(Upn)
+
+  | join kind=inner Risky on Upn
+
+  | where TimeGenerated between (RiskySignIn .. (RiskySignIn + 1h))
+
+  | summarize TimeGenerated = max(TimeGenerated), RiskySignIn = min(RiskySignIn), RiskLevel = max(RiskLevel),
+  RiskIPs = make_set(RiskIP, 10), Reads = count(), Secrets = dcount(tostring(split(RequestUri, "?")[0])),
+  Vaults = make_set(_ResourceId, 10), IPs = make_set(CallerIpAddress, 10) by Upn
+
+  | extend PrimaryIP = tostring(IPs[0]), RiskIPList = strcat_array(RiskIPs, ", ")
+
+  | project TimeGenerated, Upn, RiskySignIn, RiskLevel, RiskIPList, PrimaryIP, Reads, Secrets, Vaults,
+  IPs
+
+  '
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - SigninLogs
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Upn
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryIP
+customDetails:
+  RiskySignIn: RiskySignIn
+  RiskLevel: RiskLevel
+  Reads: Reads
+  Secrets: Secrets
+  SignInIPs: RiskIPList
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

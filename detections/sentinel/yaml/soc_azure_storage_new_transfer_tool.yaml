@@ -1,0 +1,76 @@
+id: cd2101c5-0665-56a2-9472-f884070ccd9c
+name: Bulk Transfer Tool Used Against a Storage Account for the First Time
+description: 'Detects a bulk transfer or scripting client, such as AzCopy, Azure Storage Explorer, rclone,
+  curl, Wget, Python or Go HTTP libraries, Cyberduck, s3fs or BlobFuse, being used against a storage account
+  where that tool has not been seen in the past fourteen days. Attackers who obtain a key, SAS or token
+  often use these tools to copy data out quickly. Tools that your own applications use are learnt from
+  the fourteen day history, so only new tool and account pairs alert. ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Exfiltration
+- Collection
+relevantTechniques:
+- T1567
+- T1530
+query: 'let ToolPattern = @"(?i)(AzCopy|Storage Explorer|rclone|python-requests|azsdk-python|curl|Wget|Go-http-client|cyberduck|s3fs|blobfuse|aiohttp)";
+
+  let Known = StorageBlobLogs
+
+  | where TimeGenerated between (ago(14d) .. ago(1h))
+
+  | extend Tool = tolower(extract(ToolPattern, 1, UserAgentHeader))
+
+  | where isnotempty(Tool)
+
+  | distinct AccountName, Tool;
+
+  StorageBlobLogs
+
+  | where TimeGenerated > ago(1h)
+
+  | extend Tool = tolower(extract(ToolPattern, 1, UserAgentHeader))
+
+  | where isnotempty(Tool)
+
+  | join kind=leftanti Known on AccountName, Tool
+
+  | extend ClientIp = case(CallerIpAddress startswith "[", extract("^\\[([^\\]]+)\\]", 1, CallerIpAddress),
+  CallerIpAddress matches regex "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:[0-9]+$", extract("^([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+):",
+  1, CallerIpAddress), CallerIpAddress)
+
+  | summarize TimeGenerated = max(TimeGenerated), Requests = count(), BytesOut = sum(ResponseBodySize),
+  Ops = make_set(OperationName, 10), IPs = make_set(ClientIp, 10), Principals = make_set(coalesce(RequesterUpn,
+  RequesterObjectId, RequesterAppId, AuthenticationType), 10), UserAgents = make_set(UserAgentHeader,
+  5), StorageResourceId = take_any(_ResourceId) by AccountName, Tool
+
+  | extend PrimaryIP = tostring(IPs[0]), PrincipalList = strcat_array(Principals, ", ")
+
+  | project TimeGenerated, AccountName, StorageResourceId, Tool, PrimaryIP, PrincipalList, Requests, BytesOut,
+  Ops, IPs, UserAgents
+
+  '
+version: 1.0.0
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryIP
+- entityType: AzureResource
+  fieldMappings:
+  - identifier: ResourceId
+    columnName: StorageResourceId
+customDetails:
+  StorageAccount: AccountName
+  Tool: Tool
+  Requests: Requests
+  BytesOut: BytesOut
+  Principals: PrincipalList
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

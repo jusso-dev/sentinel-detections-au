@@ -1,28 +1,92 @@
 rule: detections/rules/soc_azure_lock_or_policy_deleted.yaml
 table: AzureActivity
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Operation succeeds
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
-        CallerIpAddress: 203.0.113.20
-        ActivityStatusValue: Success
-        ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
-        Properties: '{}'
-        OperationNameValue: MICROSOFT.AUTHORIZATION/LOCKS/DELETE
+- name: Resource lock deleted
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.Authorization/locks/do-not-delete
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: 00000000-0000-0000-0000-000000000001
+    Properties: '{}'
+    OperationNameValue: MICROSOFT.AUTHORIZATION/LOCKS/DELETE
+    CategoryValue: Administrative
+- name: Policy assignment set to DoNotEnforce
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/policyAssignments/deny-public-ip
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-2
+    Properties: '{"requestbody":"{\"properties\":{\"enforcementMode\":\"DoNotEnforce\",\"policyDefinitionId\":\"/providers/Microsoft.Authorization/policyDefinitions/x\"}}"}'
+    OperationNameValue: Microsoft.Authorization/policyAssignments/write
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/policyAssignments/deny-public-ip
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-2
+    Properties: '{}'
+    OperationNameValue: Microsoft.Authorization/policyAssignments/write
+    CategoryValue: Administrative
 negative_cases:
-  - name: Unrelated operation
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
-        CallerIpAddress: 203.0.113.20
-        ActivityStatusValue: Success
-        ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
-        Properties: '{}'
-        OperationNameValue: Microsoft.Authorization/locks/read
+- name: Policy assignment written with enforcement on
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/policyAssignments/deny-public-ip
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-3
+    Properties: '{"requestbody":"{\"properties\":{\"enforcementMode\":\"Default\"}}"}'
+    OperationNameValue: Microsoft.Authorization/policyAssignments/write
+    CategoryValue: Administrative
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/policyAssignments/deny-public-ip
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-3
+    Properties: '{}'
+    OperationNameValue: Microsoft.Authorization/policyAssignments/write
+    CategoryValue: Administrative
+- name: Lock read
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: 00000000-0000-0000-0000-000000000001
+    Properties: '{}'
+    OperationNameValue: Microsoft.Authorization/locks/read
+    CategoryValue: Administrative
+- name: Lock deletion failed
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Failure
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: 00000000-0000-0000-0000-000000000001
+    Properties: '{}'
+    OperationNameValue: Microsoft.Authorization/locks/delete
+    CategoryValue: Administrative

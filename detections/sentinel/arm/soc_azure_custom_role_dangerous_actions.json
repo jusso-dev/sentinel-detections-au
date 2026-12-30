@@ -1,0 +1,92 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/3f321a6a-840b-5877-945e-5c7130de517c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/3f321a6a-840b-5877-945e-5c7130de517c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Custom Role Created or Updated With Dangerous Permissions",
+        "description": "Detects an Azure custom role being created or updated with a wildcard or a dangerous action or data action, such as role assignment, role definition writes, virtual machine run command or extensions, storage account key listing, Key Vault secret reads or user assigned identity assignment. A custom role like this can be assigned quietly later and give the same power as Owner while avoiding rules that watch built-in privileged roles. Only the actions and dataActions lists are checked, so wildcards in notActions do not alert. The alert is raised once, in the hour the successful result arrives. The Privileged Role Assigned in Azure rule covers built-in roles. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AzureActivity\n| where OperationNameValue =~ \"Microsoft.Authorization/roleDefinitions/write\"\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n// Read only the actions and dataActions lists, not notActions or notDataActions.\n| extend Granted = strcat_array(extract_all(@'(?i)\"(?:actions|dataActions)\"\\s*:\\s*\\[([^\\]]*)\\]', RawBody), \",\")\n| extend Matches = extract_all(@'(?i)\"(\\*|Microsoft\\.Authorization/\\*|Microsoft\\.Authorization/\\*/write|Microsoft\\.Authorization/roleAssignments/write|Microsoft\\.Authorization/roleDefinitions/write|Microsoft\\.Compute/virtualMachines/runCommand/action|Microsoft\\.Compute/virtualMachines/extensions/write|Microsoft\\.Storage/storageAccounts/listKeys/action|Microsoft\\.KeyVault/vaults/secrets/getSecret/action|Microsoft\\.KeyVault/vaults/\\*|Microsoft\\.ManagedIdentity/userAssignedIdentities/\\*/assign/action|\\*/write|\\*/action)\"', Granted)\n| where array_length(Matches) > 0\n| extend RoleName = extract(@'\"roleName\"\\s*:\\s*\"([^\"]+)\"', 1, RawBody), DangerousActions = strcat_array(set_union(Matches, dynamic([])), \", \")\n| project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, RoleName, DangerousActions, Definition = substring(RawBody, 0, 1500), CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1098.003"
+        ],
+        "customDetails": {
+          "RoleName": "RoleName",
+          "DangerousActions": "DangerousActions"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

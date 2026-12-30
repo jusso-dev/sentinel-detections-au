@@ -1,0 +1,69 @@
+id: c4ce4706-bcaf-5762-bd6f-20948f5c2536
+name: Azure Resource Manager Reconnaissance Burst by One Identity
+description: Detects one identity running a burst of Azure Resource Manager list, read and secret
+  listing operations, or many failed operations, in fifteen minutes. Tools such as AzureHound, ROADtools,
+  Stormspotter, MicroBurst and ScoutSuite enumerate subscriptions this way after a token or service
+  principal secret is stolen. Read operations are not in the subscription Activity log by default, so
+  the rule also counts list and secret listing actions and bursts of failures across many resource
+  providers. It alerts on fifteen or more distinct operations, five or more subscriptions, or fifty or
+  more failures across five or more resource providers. Exclude cloud security posture and inventory
+  tools by adding them to ApprovedCallers.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Discovery
+techniques:
+  - T1580
+  - T1526
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AzureActivity
+required_data_connectors:
+  - connector_id: AzureActivity
+    data_types:
+      - AzureActivity
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Caller
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: PrimaryIP
+custom_details:
+  DistinctOps: DistinctOps
+  Failures: Failures
+  Subscriptions: Subscriptions
+  ResourceTypes: ResourceTypes
+event_grouping: AlertPerResult
+query: |
+  // Add cloud security posture, inventory and backup tools that enumerate the estate.
+  let ApprovedCallers = dynamic([]);
+  AzureActivity
+  | where TimeGenerated > ago(1h)
+  | where OperationNameValue contains "/list" or OperationNameValue endswith "/read" or OperationNameValue has_any ("listKeys", "listSecrets", "listCredential", "listCredentials")
+      or ActivityStatusValue in~ ("Failed", "Failure")
+  | where isnotempty(Caller) and Caller !in~ (ApprovedCallers)
+  | summarize Ops = count(), DistinctOps = dcount(OperationNameValue), Failures = countif(ActivityStatusValue in~ ("Failed", "Failure")), Subscriptions = dcount(SubscriptionId), ResourceTypes = dcount(ResourceProviderValue), SampleOps = make_set(OperationNameValue, 20), IPs = make_set(CallerIpAddress, 5)
+      by Caller, Window = bin(TimeGenerated, 15m)
+  | where DistinctOps >= 15 or Subscriptions >= 5 or (Failures >= 50 and ResourceTypes >= 5)
+  | extend PrimaryIP = tostring(IPs[0])
+  | project TimeGenerated = Window, Caller, PrimaryIP, Ops, DistinctOps, Failures, Subscriptions, ResourceTypes, SampleOps, IPs
+false_positives:
+  - Cloud security posture management, inventory, cost and backup tools that read the whole estate.
+  - Administrators browsing many resource types in the Azure portal.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-schema
+  - https://attack.mitre.org/techniques/T1580/

@@ -1,15 +1,19 @@
 id: 1f504422-7f72-576a-8aec-1acb5aed7ec1
-name: Azure Resource Lock or Policy Assignment Deleted
-description: Detects a resource lock, policy assignment or policy exemption change that removes a
-  guardrail.
+name: Azure Resource Lock or Policy Assignment Removed or Not Enforced
+description: Detects a guardrail being removed. It alerts when a resource lock or policy assignment is
+  deleted, a policy exemption is written, or a policy assignment is set to DoNotEnforce, which keeps the
+  assignment in place but stops it denying or remediating anything. Changes by the identities in
+  ApprovedCallers, such as a landing zone pipeline, are ignored. The Azure Monitoring, Alerting or Data
+  Collection Removed rule and the Defender for Cloud Plan, Protection or Alerting Weakened rule cover
+  other defence changes.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: production
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P1D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -34,13 +38,40 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Change: Change
+  Operation: OperationNameValue
+event_grouping: AlertPerResult
 query: |
+  // Add identities that manage policy and locks, such as a landing zone pipeline.
+  let ApprovedCallers = dynamic([]);
   AzureActivity
-  | where OperationNameValue in~ ("Microsoft.Authorization/locks/delete", "Microsoft.Authorization/policyAssignments/delete", "Microsoft.Authorization/policyExemptions/write")
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | where OperationNameValue in~ ("Microsoft.Authorization/locks/delete", "Microsoft.Authorization/policyAssignments/delete", "Microsoft.Authorization/policyExemptions/write", "Microsoft.Authorization/policyAssignments/write")
+  | extend Details = todynamic(Properties)
+  | extend Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\" ]', "")
+  | extend Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time()
+  // The request body is often only in the Start record, and the outcome only in a later one, so read them together.
+  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body, isnotempty(Body)) by CorrelationId, ResourceId = tolower(ResourceId)
+  // Alert once, in the hour the successful result arrives.
+  | where CompletedIngestedAt > ago(1h)
+  | where Caller !in~ (ApprovedCallers)
+  | extend Operation = tolower(OperationNameValue)
+  | extend Change = case(
+      Operation endswith "locks/delete", "Resource lock deleted",
+      Operation endswith "policyassignments/delete", "Policy assignment deleted",
+      Operation endswith "policyexemptions/write", "Policy exemption written",
+      Operation endswith "policyassignments/write" and Body contains "enforcementMode:DoNotEnforce", "Policy assignment set to DoNotEnforce",
+      "")
+  | where isnotempty(Change)
+  | project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
 false_positives:
-  - Infrastructure deployment pipelines.
+  - Planned policy changes and temporary exemptions during a migration.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/governance/policy/concepts/assignment-structure
+  - https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources
   - https://attack.mitre.org/techniques/T1685/

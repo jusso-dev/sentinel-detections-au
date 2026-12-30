@@ -1,0 +1,88 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/cd809cce-fdf4-5039-bcb0-809f74e1a17d')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/cd809cce-fdf4-5039-bcb0-809f74e1a17d')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Key Vault Secrets Read Soon After a Risky Sign-In",
+        "description": "Detects a user reading or listing Key Vault secrets, keys or certificates within an hour after a successful sign-in that Microsoft Entra ID Protection rated medium or high risk. Reading secrets straight after a risky sign-in is a common step once an attacker has taken over an administrator or developer account. Sign-in risk needs Microsoft Entra ID P2, and Key Vault diagnostic settings must send AuditEvent logs to the resource-specific AZKVAuditLogs table. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let Risky = SigninLogs\n| where TimeGenerated > ago(2h)\n| where ResultType == \"0\" and RiskLevelDuringSignIn in~ (\"medium\", \"high\")\n| project RiskySignIn = TimeGenerated, Upn = tolower(UserPrincipalName), RiskLevel = RiskLevelDuringSignIn, RiskIP = IPAddress;\nAZKVAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName in (\"SecretGet\", \"SecretList\", \"KeyGet\", \"KeyList\", \"CertificateGet\", \"CertificateList\", \"SecretBackup\", \"KeyBackup\")\n| where HttpStatusCode == 200\n| extend Upn = tolower(tostring(Identity.claim[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn\"]))\n| where isnotempty(Upn)\n| join kind=inner Risky on Upn\n| where TimeGenerated between (RiskySignIn .. (RiskySignIn + 1h))\n| summarize TimeGenerated = max(TimeGenerated), RiskySignIn = min(RiskySignIn), RiskLevel = max(RiskLevel), RiskIPs = make_set(RiskIP, 10), Reads = count(), Secrets = dcount(tostring(split(RequestUri, \"?\")[0])), Vaults = make_set(_ResourceId, 10), IPs = make_set(CallerIpAddress, 10) by Upn\n| extend PrimaryIP = tostring(IPs[0]), RiskIPList = strcat_array(RiskIPs, \", \")\n| project TimeGenerated, Upn, RiskySignIn, RiskLevel, RiskIPList, PrimaryIP, Reads, Secrets, Vaults, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT2H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1555",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1555.006",
+          "T1078.004"
+        ],
+        "customDetails": {
+          "RiskySignIn": "RiskySignIn",
+          "RiskLevel": "RiskLevel",
+          "Reads": "Reads",
+          "Secrets": "Secrets",
+          "SignInIPs": "RiskIPList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Upn"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
