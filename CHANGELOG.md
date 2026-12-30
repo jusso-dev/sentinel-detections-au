@@ -25,7 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
-- **The KQL test harness follows Kusto more closely.** Comparisons with a null value are false, a missing string value equals `""`, aggregations ignore nulls, `make_set()` flattens arrays, `summarize` without `by` returns one row for no input, `mv-expand` of a null value returns one row, `tostring()` writes compact JSON, and right-hand join columns that clash with left-hand ones get a numeric suffix such as `Key1`.
+- **The KQL test harness follows Kusto more closely.** Null now follows Kusto's three-valued logic (a null in `<`, `>`, `between` or `==` against a value is not true, while `!=` against a value is true), a missing string value equals `""`, aggregations ignore nulls, `make_set()` flattens arrays, `summarize` without `by` returns one row for no input, `mv-expand` of a null value returns one row, `tostring()` writes compact JSON, and right-hand join columns that clash with left-hand ones get a numeric suffix such as `Key1`.
 
 ### Removed
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from pipeline import render
 from pipeline.checks.schemas import load_schema, validate_against_schema
 from pipeline.render import (
     render_all,
@@ -212,3 +213,16 @@ def test_new_entity_types_reject_unknown_identifiers() -> None:
     ]
     canonical = load_schema(REPO_ROOT / "schemas" / "detection.schema.json")
     assert validate_against_schema(rule, canonical, "rule") != []
+
+
+def test_output_columns_ignore_operators_after_project() -> None:
+    query = (
+        "CloudAppEvents\n| project Timestamp, ReportId, AccountObjectId, MailboxOwner\n"
+        "| where isnotempty(MailboxOwner)"
+    )
+    columns = ["Timestamp", "ReportId", "AccountObjectId", "MailboxOwner"]
+    assert render._output_columns(query) == columns
+    mailbox = {"identifier": "MailboxPrimaryAddress", "column_name": "MailboxOwner"}
+    mappings = [{"entity_type": "Mailbox", "field_mappings": [mailbox]}]
+    entities = render._xdr_entity_mappings(query, mappings)
+    assert entities["mailboxes"] == [{"primaryAddressColumn": "MailboxOwner"}]

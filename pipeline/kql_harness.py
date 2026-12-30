@@ -5,8 +5,10 @@ sample datasets in CI, and generates standalone KQL `datatable(...)` snippets th
 analysts can also run directly in Sentinel Logs or Defender XDR Advanced Hunting.
 
 The evaluator follows the Kusto semantics that detections rely on: `has` matches whole
-terms, `=~`, `in~` and the string operators ignore case, comparisons with null are false,
-and aggregations ignore nulls. See the KQL reference on Microsoft Learn:
+terms, `=~`, `in~` and the string operators ignore case, null is sticky through ordering
+comparisons, `between`, `not()`, `and` and `or` (and `where` drops a null result), a null
+differs from any non-null value, and aggregations ignore nulls. See the KQL reference on
+Microsoft Learn:
 https://learn.microsoft.com/en-us/kusto/query/
 """
 
@@ -23,6 +25,7 @@ import re
 import statistics
 import sys
 import urllib.parse
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -119,6 +122,7 @@ LET_RE = re.compile(r"^let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$", re.S)
 IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MISSING = object()
+RANGE_ROW_LIMIT = 100000
 
 
 class _Table(list):
@@ -561,9 +565,10 @@ def _kql_eq(left: Any, right: Any) -> bool:
     return bool(left == right)
 
 
-def _kql_order(op: str, left: Any, right: Any) -> bool:
+def _kql_order(op: str, left: Any, right: Any) -> bool | None:
     if left is None or right is None:
-        return False
+        # Null is sticky through ordering comparisons.
+        return None
     if _is_timeish(left) or _is_timeish(right):
         left, right = _parse_time(left), _parse_time(right)
     elif isinstance(left, timedelta) or isinstance(right, timedelta):
@@ -586,13 +591,17 @@ def _kql_order(op: str, left: Any, right: Any) -> bool:
     raise ValueError(f"Unsupported operator: {op}")
 
 
-def _compare(op: str, left: Any, right: Any) -> bool:
+def _compare(op: str, left: Any, right: Any) -> bool | None:
     if op == "==":
         return _kql_eq(left, right)
     if op in ("!=", "<>"):
         if left is None or right is None:
             other = right if left is None else left
-            return isinstance(other, str) and other != ""
+            if other is None:
+                return False
+            # A missing string sample stands for "", which Kusto strings use for null.
+            # Any other null differs from a non-null value.
+            return other != "" if isinstance(other, str) else True
         return not _kql_eq(left, right)
     if op == "=~":
         return _to_str(left).lower() == _to_str(right).lower()
@@ -643,9 +652,10 @@ def _arith(op: str, left: Any, right: Any) -> Any:
                 return None
             return left / right
         if op == "%":
-            if isinstance(left, int) and isinstance(right, int):
-                return None if right == 0 else int(math.fmod(left, right))
-            return left % right if right else None
+            # Kusto modulo is never negative: 0 <= N % D < abs(D).
+            if right == 0:
+                return None
+            return left % abs(right)
     except (TypeError, ZeroDivisionError, OverflowError, ValueError):
         return None
     raise ValueError(f"Unsupported arithmetic operator: {op}")
@@ -756,9 +766,9 @@ def _apply_list_op(kw: str, left: Any, items: list[Any]) -> bool:
     raise ValueError(f"Unsupported list operator: {kw}")
 
 
-def _between(val: Any, low: Any, high: Any) -> bool:
+def _between(val: Any, low: Any, high: Any) -> bool | None:
     if val is None or low is None or high is None:
-        return False
+        return None
     if _is_timeish(val) or _is_timeish(low):
         val, low = _parse_time(val), _parse_time(low)
         high = low + high if isinstance(high, timedelta) and low else _parse_time(high)
@@ -767,8 +777,26 @@ def _between(val: Any, low: Any, high: Any) -> bool:
     else:
         val, low, high = _num(val), _num(low), _num(high)
     if val is None or low is None or high is None:
-        return False
+        return None
     return bool(low <= val <= high)
+
+
+def _kql_not(val: Any) -> bool | None:
+    return None if val is None else not bool(val)
+
+
+def _kql_and(left: Any, right: Any) -> bool | None:
+    """Three-valued AND: false wins, then null."""
+    if (left is not None and not left) or (right is not None and not right):
+        return False
+    return None if left is None or right is None else True
+
+
+def _kql_or(left: Any, right: Any) -> bool | None:
+    """Three-valued OR: true wins, then null."""
+    if (left is not None and bool(left)) or (right is not None and bool(right)):
+        return True
+    return None if left is None or right is None else False
 
 
 def _typed_literal(text: str) -> Any:
@@ -787,7 +815,7 @@ def _typed_literal(text: str) -> Any:
 # ---------------------------------------------------------------------------------------
 
 # Functions whose arguments are tabular expressions or need the neighbouring rows.
-LAZY_FUNCS = {"toscalar", "materialize", "prev", "next", "row_number", "guid", "toguid"}
+LAZY_FUNCS = {"toscalar", "materialize", "prev", "next", "row_number", "guid"}
 TABULAR_ARG_FUNCS = {"toscalar", "materialize"}
 
 AGG_FUNCS = {
@@ -894,7 +922,7 @@ class _ExprParser:
         while self._is_word("or"):
             self.consume()
             right = self.parse_and()
-            left = _truthy(left) or _truthy(right)
+            left = _kql_or(left, right)
         return left
 
     def parse_and(self) -> Any:
@@ -902,7 +930,7 @@ class _ExprParser:
         while self._is_word("and"):
             self.consume()
             right = self.parse_not()
-            left = _truthy(left) and _truthy(right)
+            left = _kql_and(left, right)
         return left
 
     def parse_not(self) -> Any:
@@ -912,8 +940,8 @@ class _ExprParser:
                 self.consume("LPAREN")
                 val = self.parse_or()
                 self.consume("RPAREN")
-                return not _truthy(val)
-            return not _truthy(self.parse_not())
+                return _kql_not(val)
+            return _kql_not(self.parse_not())
         return self.parse_comparison()
 
     def parse_comparison(self) -> Any:
@@ -937,9 +965,7 @@ class _ExprParser:
                 high = self.parse_additive()
                 self.consume("RPAREN")
                 res = _between(left, low, high)
-                if kw == "between":
-                    return res
-                return False if left is None else not res
+                return res if kw == "between" else _kql_not(res)
             if kw in STRING_OPS:
                 self.consume()
                 if kw.lstrip("!") == "matches" and self.consume("IDENT").value.lower() != "regex":
@@ -1142,11 +1168,14 @@ class _ExprParser:
 
     def _lazy_call(self, name: str, raw: list[str]) -> Any:
         if name == "toscalar":
+            if not _is_tabular(raw[0], self.env):
+                return _eval_expr(raw[0], self.row, self.env, self.ctx)
             rows = self._subquery(raw[0])
             return next(iter(rows[0].values()), None) if rows and rows[0] else None
         if name == "materialize":
             return _Table(self._subquery(raw[0]))
-        if name in ("guid", "toguid"):
+        if name == "guid":
+            # guid(...) is a literal, so its argument is not evaluated.
             text = raw[0].strip() if raw else ""
             if text.lower() == "null":
                 return None
@@ -1217,7 +1246,9 @@ def _indexof(
     begin = _toint(start) or 0
     if begin < 0:
         begin = max(len(source) + begin, 0)
-    end = len(source) if (_toint(length) or -1) < 0 else begin + (_toint(length) or 0)
+    count = _toint(length)
+    # -1 (or no length) searches to the end; 0 examines no positions.
+    end = len(source) if count is None or count < 0 else begin + count
     found = begin - 1
     for _ in range(max(_toint(occurrence) or 1, 1)):
         found = source.find(needle, found + 1, end)
@@ -1375,23 +1406,62 @@ def _array_slice(arr: Any, start: Any, end: Any) -> list[Any] | None:
     stop = size - 1 if stop is None else stop
     begin = begin + size if begin < 0 else begin
     stop = stop + size if stop < 0 else stop
-    return arr[max(begin, 0) : stop + 1]
+    # Clamp after normalising, so Python does not wrap negative bounds a second time.
+    begin, stop = max(begin, 0), min(stop, size - 1)
+    return arr[begin : stop + 1] if begin <= stop else []
 
 
-def _array_index_of(arr: Any, value: Any, *_: Any) -> int | None:
+def _array_index_of(
+    arr: Any, value: Any, start: Any = 0, length: Any = -1, occurrence: Any = 1
+) -> int | None:
     if not isinstance(arr, list):
         return None
-    return next((i for i, item in enumerate(arr) if _kql_eq(item, value)), -1)
+    begin = _toint(start)
+    count = _toint(length)
+    nth = _toint(occurrence)
+    if begin is None or count is None or nth is None or nth < 1:
+        return None
+    if begin < 0:
+        begin = max(len(arr) + begin, 0)
+    end = len(arr) if count < 0 else min(begin + count, len(arr))
+    seen = 0
+    for i in range(begin, end):
+        if _kql_eq(arr[i], value):
+            seen += 1
+            if seen == nth:
+                return i
+    return -1
 
 
 def _array_sort(descending: bool) -> Callable[..., Any]:
-    def _apply(arr: Any, *_: Any) -> Any:
-        if not isinstance(arr, list):
+    """array_sort_asc/desc: sort the first array and reorder companion arrays to match."""
+
+    def _apply(*args: Any) -> Any:
+        arrays = list(args)
+        nulls_last = True
+        if arrays and isinstance(arrays[-1], bool):
+            nulls_last = arrays.pop()
+        if not arrays or not isinstance(arrays[0], list):
             return None
-        present = sorted((v for v in arr if v is not None), key=_sort_value, reverse=descending)
-        return present + [None] * (len(arr) - len(present))
+        first = arrays[0]
+        present = [i for i, v in enumerate(first) if v is not None]
+        present.sort(key=lambda i: _sort_value(first[i]), reverse=descending)
+        nulls = [i for i, v in enumerate(first) if v is None]
+        order = present + nulls if nulls_last else nulls + present
+        results = [
+            [arr[i] for i in order] if isinstance(arr, list) and len(arr) == len(first) else None
+            for arr in arrays
+        ]
+        return results[0] if len(results) == 1 else results
 
     return _apply
+
+
+def _toguid(val: Any) -> str | None:
+    try:
+        return str(uuid.UUID(_to_str(val).strip()))
+    except ValueError:
+        return None
 
 
 def _ipv4(text: Any) -> ipaddress.IPv4Network | None:
@@ -1781,7 +1851,8 @@ SCALAR_FUNCS: dict[str, Callable[..., Any]] = {
     "iif": lambda test, yes, no: yes if _truthy(test) else no,
     "case": _case,
     "coalesce": _coalesce,
-    "not": lambda val: not _truthy(val),
+    "not": _kql_not,
+    "toguid": _toguid,
     "toint": _toint,
     "tolong": _toint,
     "int": _toint,
@@ -1989,6 +2060,12 @@ def _eval_agg_call(
             return sum(values, timedelta(0))
         return sum(n for v in values if (n := _num(v)) is not None)
     if fn == "avg":
+        temporal = [_temporal(v) for v in values]
+        if temporal and all(isinstance(v, timedelta) for v in temporal):
+            return sum(temporal, timedelta(0)) / len(temporal)
+        if temporal and all(isinstance(v, datetime) for v in temporal):
+            offsets = [v - EPOCH for v in temporal]
+            return EPOCH + sum(offsets, timedelta(0)) / len(offsets)
         nums = [n for v in values if (n := _num(v)) is not None]
         return sum(nums) / len(nums) if nums else None
     if fn in ("min", "max"):
@@ -2100,6 +2177,9 @@ def _summarize_spec(
             key = _sort_value(value)
             if best_key is None or (key > best_key if fn == "arg_max" else key < best_key):
                 best, best_key, best_val = row, key, value
+        if best is None and rows:
+            # When every value is null, Kusto still picks a row from the group.
+            best = rows[0]
         prefix = "max_" if fn == "arg_max" else "min_"
         out[alias or (by_expr if IDENT_RE.fullmatch(by_expr) else prefix + by_expr)] = best_val
         for column in columns:
@@ -2380,7 +2460,7 @@ def _parse_expand_items(
     ) is not None:
         if param.group(1).lower() == "with_itemindex":
             index_col = param.group(2)
-        elif param.group(1).lower() == "bagexpansion":
+        elif param.group(1).lower() in ("bagexpansion", "kind"):
             bag_mode = param.group(2).lower()
         rest = rest[param.end() :]
     limit: int | None = None
@@ -2421,6 +2501,32 @@ def _cast(value: Any, ctype: str | None) -> Any:
     raise ValueError(f"Unsupported KQL type: {ctype}")
 
 
+def _expand_cast(value: Any, ctype: str | None) -> Any:
+    """`to typeof(T)` only casts: elements of another type become null.
+
+    ISO 8601 strings still count as datetimes and timespan strings as timespans, because
+    sample data stores those values as text.
+    """
+    if ctype is None or value is None or ctype == "dynamic":
+        return value
+    if ctype == "string":
+        return value if isinstance(value, str) else None
+    if ctype in ("long", "int"):
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+    if ctype in ("real", "double", "decimal"):
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+        return float(value) if ok else None
+    if ctype in ("bool", "boolean"):
+        return value if isinstance(value, bool) else None
+    if ctype == "datetime":
+        return _parse_time(value) if _is_timeish(value) else None
+    if ctype == "timespan":
+        return _parse_timespan(value) if isinstance(value, (timedelta, str)) else None
+    if ctype == "guid":
+        return _toguid(value) if isinstance(value, str) else None
+    raise ValueError(f"Unsupported KQL type: {ctype}")
+
+
 def _expand_row(
     row: dict[str, Any],
     items: list[tuple[str, str, str | None]],
@@ -2449,7 +2555,7 @@ def _expand_row(
     for i in range(count):
         new_row = dict(row)
         for (name, _, ctype), elements in zip(items, arrays, strict=True):
-            new_row[name] = _cast(elements[i], ctype) if i < len(elements) else None
+            new_row[name] = _expand_cast(elements[i], ctype) if i < len(elements) else None
         if index_col:
             new_row[index_col] = i
         expanded.append(new_row)
@@ -2870,13 +2976,21 @@ def _eval_source(head: str, env: dict[str, Any]) -> list[dict[str, Any]]:
         return [dict(r) for r in tables.get(watchlist.group(1), [])]
     print_match = re.match(r"^print\b(.*)$", head, re.S)
     if print_match:
-        return _project_rows([{}], print_match.group(1), env)
+        printed: dict[str, Any] = {}
+        for i, spec in enumerate(_split_args(print_match.group(1))):
+            name, expr = _split_assign(spec)
+            printed[name or (expr if IDENT_RE.fullmatch(expr) else f"print_{i}")] = _eval_expr(
+                expr, {}, env
+            )
+        return [printed]
     range_match = re.match(r"^range\s+(\w+)\s+from\s+(.+?)\s+to\s+(.+?)\s+step\s+(.+)$", head, re.S)
     if range_match:
         name, start, stop, step = range_match.groups()
         value, end, size = (_eval_expr(x, {}, env) for x in (start, stop, step))
         rows: list[dict[str, Any]] = []
-        while _kql_order("<=", value, end) and len(rows) < 100000:
+        while _kql_order("<=", value, end):
+            if len(rows) >= RANGE_ROW_LIMIT:
+                raise ValueError(f"range produces more than {RANGE_ROW_LIMIT} rows")
             rows.append({name: value})
             value = _arith("+", value, size)
         return rows
@@ -2987,7 +3101,14 @@ def _format_kql_literal(value: Any, kql_type: str) -> str:
         return str(value)
     if kql_type == "dynamic":
         return f"dynamic({json.dumps(value)})"
-    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    escaped = (
+        str(value)
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
     return f'"{escaped}"'
 
 

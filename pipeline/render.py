@@ -105,6 +105,9 @@ XDR_ENTITY_KEYS = {
 def _output_columns(query: str) -> list[str]:
     """Return the columns named by the last `project` operator of a query."""
     body = re.split(r"\|\s*project\s+", query)[-1]
+    # Stop at the next operator, so a `where` or `order by` after the projection is not
+    # read as part of the last column name.
+    body = re.split(r"\|", body, maxsplit=1)[0]
     return [part.split("=", 1)[0].strip() for part in body.split(",")]
 
 

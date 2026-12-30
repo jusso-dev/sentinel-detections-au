@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -605,7 +605,24 @@ def test_summarize_arg_max_star_and_columns_and_empty_input() -> None:
         ('h"secret" =~ "SECRET"', True),
         ('"x" in~ ("X", "y")', True),
         ('"x" !in ("x")', False),
-        ("int(null) < 5", False),
+        ("isnull(int(null) < 5)", True),
+        ("int(null) != 3", True),
+        ("int(null) == 3", False),
+        ("-14 % 12", 10),
+        ("14 % -12", 2),
+        ("-14 % -12", 10),
+        ("9007199254740993 % 2", 1),
+        ("toscalar(2)", 2),
+        ("toscalar(print V = 3)", 3),
+        ('toguid("invalid")', None),
+        ('indexof("abc", "b", 0, 0)', -1),
+        ("array_slice(dynamic([1, 2, 3, 4, 5]), 0, -7)", []),
+        ("array_index_of(dynamic([1, 2, 1]), 1, 1)", 2),
+        ("array_index_of(dynamic([1, 2, 1]), 1, 0, -1, 2)", 2),
+        ('array_sort_asc(dynamic([2, 1]), dynamic(["b", "a"]))[1]', ["a", "b"]),
+        ("array_sort_asc(dynamic([null, 2, 1]))", [1, 2, None]),
+        ("array_sort_asc(dynamic([null, 2, 1]), false)", [None, 1, 2]),
+        ("array_sort_desc(dynamic([1, 3, 2]))", [3, 2, 1]),
         ('string(null) == ""', True),
         ('hash_sha256("a")', "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"),
     ],
@@ -614,7 +631,79 @@ def test_scalar_functions(expr: str, expected: Any) -> None:
     assert _scalar(expr) == expected
 
 
-def test_comparisons_with_null_are_false() -> None:
+def test_null_comparisons_follow_kusto() -> None:
+    # https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/null-values
     rows = [{"N": None}, {"N": 3}]
     assert evaluate_kql("T | where N < 5", {"T": rows}) == [{"N": 3}]
-    assert evaluate_kql("T | where N != 3", {"T": rows}) == []
+    # A null differs from a non-null value.
+    assert evaluate_kql("T | where N != 3", {"T": rows}) == [{"N": None}]
+    assert evaluate_kql("T | where IsExcluded != true", {"T": [{"IsExcluded": None}]}) != []
+    # Null stays null through between, not(), and and or, so where drops the row.
+    assert evaluate_kql("T | where not(N between (1 .. 5))", {"T": rows}) == []
+    assert evaluate_kql("T | where not(N < 1)", {"T": rows}) == [{"N": 3}]
+    assert evaluate_kql("T | where not(N > 5 and true)", {"T": rows}) == [{"N": 3}]
+    assert evaluate_kql("T | where N > 5 or true", {"T": rows}) == rows
+    assert evaluate_kql("T | where not(N > 5 and false)", {"T": rows}) == rows
+
+
+def test_toguid_evaluates_its_argument() -> None:
+    rows = [{"Id": "6F8D1E9A-0000-4000-8000-000000000001"}]
+    hits = evaluate_kql("T | extend G = toguid(Id), Bad = toguid(Name)", {"T": rows})
+    assert hits[0]["G"] == "6f8d1e9a-0000-4000-8000-000000000001"
+    assert hits[0]["Bad"] is None
+
+
+def test_avg_of_timespans_and_datetimes() -> None:
+    query = """
+    datatable(T: timespan, D: datetime) [
+        1h, datetime(2026-12-01 00:00),
+        3h, datetime(2026-12-01 02:00)
+    ]
+    | summarize Mean = avg(T), MeanTime = avg(D), Late = avgif(T, T > 2h)
+    """
+    assert evaluate_kql(query, {}) == [
+        {
+            "Mean": timedelta(hours=2),
+            "MeanTime": datetime(2026, 12, 1, 1, tzinfo=UTC),
+            "Late": timedelta(hours=3),
+        }
+    ]
+
+
+def test_arg_max_picks_a_row_when_every_value_is_null() -> None:
+    rows = [{"Id": 1, "N": None, "Label": "keep"}]
+    assert evaluate_kql("T | summarize arg_max(N, Label) by Id", {"T": rows}) == [
+        {"Id": 1, "N": None, "Label": "keep"}
+    ]
+    assert evaluate_kql("T | summarize arg_min(N, *) by Id", {"T": rows}) == [
+        {"Id": 1, "N": None, "Label": "keep"}
+    ]
+
+
+def test_mv_expand_kind_array_and_cast_only_types() -> None:
+    rows = [{"X": {"a": 1}, "L": ["1", 2, True, None], "T": ["2026-12-01T00:00:00Z", 5]}]
+    bag = evaluate_kql("T | mv-expand kind=array X | project K = X[0], V = X[1]", {"T": rows})
+    assert bag == [{"K": "a", "V": 1}]
+    longs = evaluate_kql("T | mv-expand L to typeof(long) | project L", {"T": rows})
+    assert [r["L"] for r in longs] == [None, 2, None, None]
+    strings = evaluate_kql("T | mv-expand L to typeof(string) | project L", {"T": rows})
+    assert [r["L"] for r in strings] == ["1", None, None, None]
+    times = evaluate_kql("T | mv-expand T to typeof(datetime) | project T", {"T": rows})
+    assert [r["T"] for r in times] == [datetime(2026, 12, 1, tzinfo=UTC), None]
+
+
+def test_print_evaluates_bare_operands() -> None:
+    assert evaluate_kql("let X = 2; print X, R = X + 1", {}) == [{"X": 2, "R": 3}]
+
+
+def test_range_runs_to_the_stop_bound_or_fails() -> None:
+    assert evaluate_kql("range x from 1 to 5 step 2", {}) == [{"x": 1}, {"x": 3}, {"x": 5}]
+    with pytest.raises(ValueError, match="range produces more than"):
+        evaluate_kql("range x from 1 to 100001 step 1 | count", {})
+
+
+def test_render_datatable_escapes_control_characters() -> None:
+    kql = render_datatable_kql("T", [{"Uac": "\r\n\t%%2096"}], "T | take 1")
+    assert '"\\r\\n\\t%%2096"' in kql
+    rows = [{"Uac": "\r\n\t%%2096"}]
+    assert evaluate_kql(kql.replace("T | take 1", "T | where Uac has '2096'"), {}) == rows
