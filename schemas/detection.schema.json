@@ -160,7 +160,7 @@
         "properties": {
           "entity_type": {
             "type": "string",
-            "enum": ["Account", "Host", "IP", "URL", "File", "FileHash", "Process", "CloudApplication", "MailMessage", "DNS", "RegistryKey"]
+            "enum": ["Account", "Host", "IP", "URL", "File", "FileHash", "Process", "CloudApplication", "MailMessage", "DNS", "RegistryKey", "AzureResource", "Mailbox", "SecurityGroup"]
           },
           "field_mappings": {
             "type": "array",
@@ -175,7 +175,21 @@
               }
             }
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "entity_type": { "const": "AzureResource" } } },
+            "then": { "properties": { "field_mappings": { "items": { "properties": { "identifier": { "enum": ["ResourceId"] } } } } } }
+          },
+          {
+            "if": { "properties": { "entity_type": { "const": "Mailbox" } } },
+            "then": { "properties": { "field_mappings": { "items": { "properties": { "identifier": { "enum": ["MailboxPrimaryAddress", "DisplayName", "Upn", "ExternalDirectoryObjectId", "RiskLevel"] } } } } } }
+          },
+          {
+            "if": { "properties": { "entity_type": { "const": "SecurityGroup" } } },
+            "then": { "properties": { "field_mappings": { "items": { "properties": { "identifier": { "enum": ["DistinguishedName", "SID", "ObjectGuid"] } } } } } }
+          }
+        ]
       }
     },
     "custom_details": {

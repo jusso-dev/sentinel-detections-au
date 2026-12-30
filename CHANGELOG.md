@@ -19,6 +19,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **ISOC test plan** ([docs/isoc-test-plan.md](docs/isoc-test-plan.md)): what should deploy where, and a blank results table.
 - **AI threat hunting pack** (`hunting/ai-threats/`) and [guide](docs/ai-threat-hunting.md): eight queries for agentic attack frameworks such as ARTEX and for local AI agents with risky settings, with Microsoft's advice on triage, logging and hardening. Checked against documented schemas only, not run in a live tenant.
 - **KQL test harness**: samples can cover several tables and set `now`, and queries can use tabular `let`, `ago()`, `parse_json()` and `leftanti` or `leftsemi` joins.
+- **KQL test harness** runs the KQL used by the imported packs: `order by`, `sort by`, `top`, `top-nested`, `distinct`, `project-away`, `project-rename`, `project-reorder`, `serialize`, `lookup`, `mv-apply`, every join kind, joins on a subquery or on `$left.A == $right.B`, inline `datatable`, user-defined functions, `toscalar()`, `in` with a subquery, arithmetic, `between`, verbatim strings, and many more [scalar](https://learn.microsoft.com/en-us/kusto/query/scalar-functions) and [aggregation](https://learn.microsoft.com/en-us/kusto/query/aggregation-functions) functions.
+- Rules can map the `AzureResource`, `Mailbox` and `SecurityGroup` [entity types](https://learn.microsoft.com/en-us/azure/sentinel/entities-reference) for Microsoft Sentinel. Defender XDR has no equivalent for `AzureResource` or `SecurityGroup`, so they are left out there. A mailbox mapped by its primary address becomes a Defender XDR mailbox.
+- The [SOC baseline guide](docs/soc-baseline.md) documents two more packs, `soc_ad_*` for Active Directory and `soc_devops_*` for Azure DevOps, and the logging each needs.
+
+### Changed
+
+- **The KQL test harness follows Kusto more closely.** Comparisons with a null value are false, a missing string value equals `""`, aggregations ignore nulls, `make_set()` flattens arrays, `summarize` without `by` returns one row for no input, `mv-expand` of a null value returns one row, `tostring()` writes compact JSON, and right-hand join columns that clash with left-hand ones get a numeric suffix such as `Key1`.
 
 ### Removed
 
