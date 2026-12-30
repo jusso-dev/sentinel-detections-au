@@ -1,0 +1,111 @@
+id: 55ad1446-9377-5c51-a2be-145bb3782423
+name: ClickFix OpenCode Campaign Fake PDF Viewer Extension and Staging Files
+description: >-
+  Detects files and browser launches from the ClickFix OpenCode campaign: the unpacked fake PDF
+  Viewer extension in %LOCALAPPDATA%\PDFViewerExt (extension ID kklpcoclpjjfiboodbmcpogicnanoopp),
+  the i.ps1 installer and run-ai.ps1 task runner, the OpenCode prompt and configuration files under
+  PDFViewer\ai, the rescue_stage1 and stage1 ZIP archives of stolen browser data, files matching the
+  SHA-256 hashes Microsoft published, and Chrome, Edge, Brave or Opera started with
+  --load-extension pointing at AppData, Temp or ProgramData. The extension steals cookies, history,
+  screenshots and form input. Tuning: exclude approved browser extension developer workstations,
+  which load unpacked extensions from local folders.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - Persistence
+  - CredentialAccess
+  - Collection
+techniques:
+  - T1176.001
+  - T1539
+  - T1005
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-0843
+tables:
+  - DeviceFileEvents
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceFileEvents
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: Context
+custom_details:
+  SourceTable: SourceTable
+  Indicator: Indicator
+  ActionType: ActionType
+defender_xdr:
+  recommended_actions: Delete the PDFViewerMaintenance task first, then remove the extension and the
+    PDFViewer folder, revoke the user's browser sessions and rotate credentials.
+query: |
+  // SHA-256 hashes of i.ps1, prompt-default.json, background.js, inject-runner.js and manifest.json from the Microsoft report.
+  let CampaignHashes = dynamic([
+      "138386e8b4363a5fed9e2cb4a0614589241172633439c6f970abccc6b23eccd4",
+      "64cf02d9ee87bf0748fc8f7d9a6d7fb741e5f68c2644186c3bc29719decdc998",
+      "4066a01d6bd9119bc2f99812e2c9d4824d1679103686f5dc25f5bee66deda2ee",
+      "ba8ca9e5dd7a27baeef6eb94a08dd0ba8d8f8a01d945c987f656b53f522acd57",
+      "0d0ec67ee49d35e22089ec55abffb62ed4a86ef2d2941a87af5a315e2a581de7"]);
+  union isfuzzy=true
+      (DeviceFileEvents
+      | where FolderPath has_any (@"\AppData\Local\PDFViewerExt", @"\AppData\Local\PDFViewer", "kklpcoclpjjfiboodbmcpogicnanoopp", "rescue_stage1")
+          or FileName in~ ("run-ai.ps1", "i.ps1")
+          or (FolderPath has @"\PDFViewer\ai" and FileName in~ ("payload.json", "prompt.md", "opencode.json", "attempt_run.cmd"))
+          or (FileName startswith "stage1_" and FileName endswith ".zip")
+          or SHA256 in~ (CampaignHashes)
+      | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,
+          SourceTable = "DeviceFileEvents", ActionType, FileName, FolderPath, SHA256, Indicator = FolderPath, Context = InitiatingProcessCommandLine, ReportId),
+      (DeviceProcessEvents
+      | where FileName in~ ("chrome.exe", "msedge.exe", "brave.exe", "opera.exe")
+      | where ProcessCommandLine has_any ("PDFViewerExt", "kklpcoclpjjfiboodbmcpogicnanoopp")
+          or (ProcessCommandLine contains "--load-extension="
+              and ProcessCommandLine has_any (@"\AppData\Local\", @"\Temp\", @"\ProgramData\"))
+      | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain,
+          SourceTable = "DeviceProcessEvents", ActionType, FileName, FolderPath, SHA256, Indicator = FileName, Context = ProcessCommandLine, ReportId)
+  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
+false_positives:
+  - Extension developers loading unpacked builds from a local folder.
+  - Unrelated scripts that happen to be named i.ps1.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/12/08/clickfix-campaign-targets-crypto-users-with-ai-coding-agent/
+  - https://attack.mitre.org/techniques/T1176/001/
+  - https://attack.mitre.org/techniques/T1539/
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicefileevents-table

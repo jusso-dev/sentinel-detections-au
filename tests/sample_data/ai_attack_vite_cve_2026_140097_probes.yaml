@@ -1,0 +1,65 @@
+rule: detections/rules/ai_attack_vite_cve_2026_140097_probes.yaml
+now: '2026-12-20T04:00:00Z'
+positive_cases:
+  - name: Exploit request through Application Gateway from a known indicator address
+    tables:
+      W3CIISLog: []
+      AGWFirewallLogs: []
+      AzureDiagnostics: []
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-20T03:40:00Z'
+          ClientIp: 203.0.113.99
+          Host: dev.contoso.example
+          RequestUri: /@id/__vite-browser-external:`process`
+          RequestQuery: ''
+          OriginalRequestUriWithArgs: /@id/__vite-browser-external:%60process%60
+          HttpStatus: 200
+          UserAgent: python-requests/2.32
+      ThreatIntelIndicators:
+        - TimeGenerated: '2026-12-19T00:00:00Z'
+          Id: indicator--00000000-0000-0000-0000-000000000001
+          ObservableKey: ipv4-addr:value
+          ObservableValue: 203.0.113.99
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: '2027-01-30T00:00:00Z'
+          Confidence: 80
+  - name: URL-encoded probe in Front Door logs with no indicator match
+    tables:
+      W3CIISLog: []
+      AGWFirewallLogs: []
+      AGWAccessLogs: []
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-20T03:45:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 198.51.100.99
+          host_s: preview.contoso.example
+          Resource: CONTOSO-AFD
+          requestUri_s: https://preview.contoso.example/@id/__vite-optional-peer-dep%3Aabc
+          httpStatusCode_s: '404'
+          userAgent_s: Nuclei - Open-source project (github.com/projectdiscovery/nuclei)
+      ThreatIntelIndicators: []
+negative_cases:
+  - name: Normal Vite asset requests and an old probe outside the window
+    tables:
+      AGWFirewallLogs: []
+      AzureDiagnostics: []
+      W3CIISLog:
+        - TimeGenerated: '2026-12-20T03:40:00Z'
+          cIP: 192.0.2.30
+          Computer: web01.contoso.example
+          csUriStem: /@vite/client
+          csUriQuery: '-'
+          scStatus: '200'
+          csUserAgent: Mozilla/5.0
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-20T01:00:00Z'
+          ClientIp: 203.0.113.99
+          Host: dev.contoso.example
+          RequestUri: /@id/__vite-browser-external:x
+          RequestQuery: ''
+          OriginalRequestUriWithArgs: /@id/__vite-browser-external:x
+          HttpStatus: 200
+          UserAgent: python-requests/2.32
+      ThreatIntelIndicators: []

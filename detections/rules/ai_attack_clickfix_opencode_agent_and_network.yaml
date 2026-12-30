@@ -1,0 +1,101 @@
+id: fea3a6ab-7aa7-515d-a018-94e633e38b7c
+name: ClickFix OpenCode Campaign Unattended OpenCode Agent or Campaign Network Activity
+description: >-
+  Detects the OpenCode AI coding agent running from the ClickFix campaign's %LOCALAPPDATA%\PDFViewer
+  folder, or from Temp or ProgramData, or started by hidden PowerShell, svchost or the task
+  scheduler with the run-ai.ps1 runner, plus device connections to the campaign infrastructure
+  Microsoft published (wln.ink, its WebSocket command channel on port 8791, the
+  pt.macbookboost.pro, pt.macosboost.pro and c.doghodl.com fallbacks, and the
+  Castro02980/pdf-viewer-extension repository). The attacker runs OpenCode with automatic
+  approval and their own prompt to copy browser cookie databases for upload. OpenCode itself is
+  legitimate, so a developer install in the normal location does not match. Review the related
+  hunt 'AI Threats Local AI Agents With Risky Settings' for other agents running without approval.
+  Tuning: exclude sanctioned OpenCode deployments that run from ProgramData by folder path.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - Execution
+  - CommandAndControl
+techniques:
+  - T1059.001
+  - T1071.001
+  - T1105
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-0843
+tables:
+  - DeviceProcessEvents
+  - DeviceNetworkEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+      - DeviceNetworkEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: RemoteIP
+  - entity_type: URL
+    field_mappings:
+      - identifier: Url
+        column_name: RemoteUrl
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: CommandLine
+custom_details:
+  SourceTable: SourceTable
+  Indicator: Indicator
+  Details: Details
+defender_xdr:
+  recommended_actions: Isolate the device, delete the PDFViewerMaintenance task, remove the PDFViewer
+    folder and OpenCode if nobody installed it on purpose, then revoke browser sessions and rotate
+    credentials.
+query: |
+  let CampaignInfrastructure = dynamic(["wln.ink", "pt.macbookboost.pro", "pt.macosboost.pro", "c.doghodl.com", "Castro02980/pdf-viewer-extension"]);
+  union isfuzzy=true
+      (DeviceProcessEvents
+      | where FolderPath has @"\PDFViewer\"
+          or (FileName in~ ("opencode.exe", "opencode")
+              and (FolderPath has_any (@"\AppData\Local\PDFViewer", @"\Temp\", @"\ProgramData\")
+                  or InitiatingProcessFileName in~ ("powershell.exe", "pwsh.exe", "svchost.exe", "taskeng.exe")
+                  or InitiatingProcessCommandLine has_any ("run-ai.ps1", "PDFViewer", "-WindowStyle Hidden")))
+      | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, SourceTable = "DeviceProcessEvents",
+          Indicator = FolderPath, Details = strcat(InitiatingProcessFileName, " -> ", FileName),
+          CommandLine = ProcessCommandLine, RemoteIP = "", RemoteUrl = "", ReportId),
+      (DeviceNetworkEvents
+      | where RemoteUrl has_any (CampaignInfrastructure)
+      | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,
+          SourceTable = "DeviceNetworkEvents", Indicator = RemoteUrl,
+          Details = strcat(InitiatingProcessFileName, " -> ", RemoteIP, ":", tostring(RemotePort)),
+          CommandLine = InitiatingProcessCommandLine, RemoteIP, RemoteUrl, ReportId)
+false_positives:
+  - Security staff browsing the campaign infrastructure during an investigation.
+  - OpenCode deliberately deployed to ProgramData and started by a scheduled task.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/12/08/clickfix-campaign-targets-crypto-users-with-ai-coding-agent/
+  - https://attack.mitre.org/techniques/T1071/001/
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicenetworkevents-table

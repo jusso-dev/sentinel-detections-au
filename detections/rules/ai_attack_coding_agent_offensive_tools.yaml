@@ -1,0 +1,81 @@
+id: 58fd3050-22b3-5be0-a68a-68671bff4b2d
+name: AI Coding Agent Starting Offensive Security Tools
+description: >-
+  Detects an AI coding assistant (Claude Code, Codex, Cursor, Aider, Cline or OpenCode) starting
+  reconnaissance, exploitation, Active Directory enumeration or red-team tools such as nmap, sqlmap,
+  nuclei, hydra, Metasploit, Impacket, BloodHound, Rubeus, Certipy, NetExec or Sliver.
+  Coding agents act with the developer's access, so a prompt injection or a malicious instruction can
+  turn one into an attack tool. Add approved AppSec and red-team developer devices to
+  ApprovedDevices. Related hunt: 'AI Threats Local AI Agents With Risky Settings'.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - Execution
+  - Discovery
+techniques:
+  - T1059
+  - T1046
+  - T1087
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-0843
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+custom_details:
+  CodingAgent: InitiatingProcessFileName
+  SpawnedBinary: FileName
+  InitiatingCommand: InitiatingProcessCommandLine
+query: |
+  // Approved AppSec or red-team developer devices, by DeviceName. Empty by default.
+  let ApprovedDevices = dynamic([]);
+  let CodingAgents = dynamic(["claude", "claude.exe", "codex", "codex.exe", "cursor", "cursor.exe", "aider", "cline", "opencode"]);
+  let OffensiveTools = dynamic([
+      "nmap", "nmap.exe", "masscan", "sqlmap", "nuclei", "nikto", "gobuster", "ffuf", "feroxbuster", "hydra",
+      "john", "hashcat", "msfconsole", "impacket", "bloodhound", "sharphound", "rubeus", "certipy", "netexec",
+      "crackmapexec", "chisel", "sliver-client", "wafw00f",
+      "arjun", "dirsearch"]);
+  // "john" is matched on the file name only, because it is a common user name in command-line paths.
+  let OffensiveCmdTerms = set_difference(OffensiveTools, dynamic(["john"]));
+  DeviceProcessEvents
+  | where InitiatingProcessFileName in~ (CodingAgents) or InitiatingProcessCommandLine has_any (CodingAgents)
+  | where FileName in~ (OffensiveTools) or ProcessCommandLine has_any (OffensiveCmdTerms)
+  | where DeviceName !in~ (ApprovedDevices)
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, ProcessCommandLine, ReportId
+false_positives:
+  - AppSec engineers who ask a coding agent to run approved scans.
+  - Developers whose project or repository paths contain a tool name such as nuclei or chisel.
+references:
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://attack.mitre.org/techniques/T1059/
+  - https://attack.mitre.org/techniques/T1046/

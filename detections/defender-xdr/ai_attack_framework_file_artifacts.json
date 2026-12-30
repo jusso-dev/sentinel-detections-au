@@ -1,0 +1,71 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "d4b53719-f969-5b69-88c5-f9124cfc0e8e",
+  "displayName": "Autonomous AI Pentest Framework Files or Working Directories Written",
+  "description": "Detects files created or changed in the working directories, scripts and probe markers of autonomous AI penetration testing frameworks such as ARTEX (ProgramData\\artx and artex- files), HexStrike, Strix, Shannon, PentAGI, CyberStrikeAI and PentestGPT. Files often land before the framework first runs, so this can catch staging. Add approved red-team devices to ApprovedDevices. Related rule: 'Autonomous AI Pentest Framework Run on an Endpoint'. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "// Approved red-team devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nDeviceFileEvents\n| where FolderPath has_any (@\"\\ProgramData\\artx\\\", \"/.local/share/hexstrike/\", \"/opt/strix/\", \"/tmp/shannon/\", \"hexstrike\", \"pentagi\", \"cyberstrike\", \"cyberstrikeai\", \"pentestgpt\")\n    or FileName startswith \"artex-\"\n    or FileName in~ (\"hexstrike_server.py\", \"hexstrike_mcp.py\", \"pentestgpt.py\", \"strix_agent.py\", \"shannon_core.py\")\n| where DeviceName !in~ (ApprovedDevices)\n| extend HashAlgorithm = \"SHA256\"\n| project Timestamp, DeviceId, DeviceName, ActionType, FileName, FolderPath, SHA256, HashAlgorithm, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Autonomous AI Pentest Framework Files or Working Directories Written",
+      "description": "Detects files created or changed in the working directories, scripts and probe markers of autonomous AI penetration testing frameworks such as ARTEX (ProgramData\\artx and artex- files), HexStrike, Strix, Shannon, PentAGI, CyberStrikeAI and PentestGPT. Files often land before the framework first runs, so this can catch staging. Add approved red-team devices to ApprovedDevices. Related rule: 'Autonomous AI Pentest Framework Run on an Endpoint'. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "medium",
+      "recommendedActions": "Investigate the impacted device or account in Microsoft Defender XDR, verify whether the activity matches authorised administration, and review linked ASD/ACSC guidance (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1059"
+            }
+          ]
+        },
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1543",
+              "subTechniques": [
+                "T1543.001",
+                "T1543.002"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "Collection",
+          "techniques": [
+            {
+              "technique": "T1005"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName",
+            "sha256Column": "SHA256"
+          }
+        ]
+      }
+    }
+  }
+}

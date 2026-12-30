@@ -1,0 +1,59 @@
+id: 9d5d4224-bf02-57f9-bca1-8bac4148cdb2
+name: Azure DevOps Audit Stream Disabled, Deleted or Changed
+description: >-
+  Detects the Azure DevOps audit stream being turned off, deleted or redirected, or audit logging
+  being switched off in organisation policy. Every other Azure DevOps rule goes blind when this
+  happens, so confirm each event against a change record. Azure DevOps disables a stream itself
+  when it cannot deliver events for a long time, so a system disable usually means the workspace
+  key or the target changed. Events are read by ingestion time so that each one alerts once even
+  when it arrives late.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT3H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1685.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AzureDevOpsAuditing
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IpAddress
+custom_details:
+  OperationName: OperationName
+  Organisation: Organisation
+  ProjectName: ProjectName
+  AuthMechanism: AuthenticationMechanism
+query: |
+  AzureDevOpsAuditing
+  | where ingestion_time() > ago(1h)
+  | where OperationName in ("AuditLog.StreamDeleted", "AuditLog.StreamDisabledByUser", "AuditLog.StreamDisabledBySystem", "AuditLog.StreamModified")
+      or (OperationName == "OrganizationPolicy.PolicyValueUpdated" and tostring(Data.PolicyName) contains "Audit")
+  | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId)
+  | project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details
+false_positives:
+  - An approved change to the stream target, such as moving to a new workspace.
+  - Azure DevOps disabling a stream after repeated delivery failures.
+references:
+  - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/auditing-streaming
+  - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
+  - https://attack.mitre.org/techniques/T1685/002/

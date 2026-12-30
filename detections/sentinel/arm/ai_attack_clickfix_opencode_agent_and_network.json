@@ -1,0 +1,118 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/fea3a6ab-7aa7-515d-a018-94e633e38b7c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/fea3a6ab-7aa7-515d-a018-94e633e38b7c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "ClickFix OpenCode Campaign Unattended OpenCode Agent or Campaign Network Activity",
+        "description": "Detects the OpenCode AI coding agent running from the ClickFix campaign's %LOCALAPPDATA%\\PDFViewer folder, or from Temp or ProgramData, or started by hidden PowerShell, svchost or the task scheduler with the run-ai.ps1 runner, plus device connections to the campaign infrastructure Microsoft published (wln.ink, its WebSocket command channel on port 8791, the pt.macbookboost.pro, pt.macosboost.pro and c.doghodl.com fallbacks, and the Castro02980/pdf-viewer-extension repository). The attacker runs OpenCode with automatic approval and their own prompt to copy browser cookie databases for upload. OpenCode itself is legitimate, so a developer install in the normal location does not match. Review the related hunt 'AI Threats Local AI Agents With Risky Settings' for other agents running without approval. Tuning: exclude sanctioned OpenCode deployments that run from ProgramData by folder path. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let CampaignInfrastructure = dynamic([\"wln.ink\", \"pt.macbookboost.pro\", \"pt.macosboost.pro\", \"c.doghodl.com\", \"Castro02980/pdf-viewer-extension\"]);\nunion isfuzzy=true\n    (DeviceProcessEvents\n    | where FolderPath has @\"\\PDFViewer\\\"\n        or (FileName in~ (\"opencode.exe\", \"opencode\")\n            and (FolderPath has_any (@\"\\AppData\\Local\\PDFViewer\", @\"\\Temp\\\", @\"\\ProgramData\\\")\n                or InitiatingProcessFileName in~ (\"powershell.exe\", \"pwsh.exe\", \"svchost.exe\", \"taskeng.exe\")\n                or InitiatingProcessCommandLine has_any (\"run-ai.ps1\", \"PDFViewer\", \"-WindowStyle Hidden\")))\n    | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, SourceTable = \"DeviceProcessEvents\",\n        Indicator = FolderPath, Details = strcat(InitiatingProcessFileName, \" -> \", FileName),\n        CommandLine = ProcessCommandLine, RemoteIP = \"\", RemoteUrl = \"\", ReportId),\n    (DeviceNetworkEvents\n    | where RemoteUrl has_any (CampaignInfrastructure)\n    | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,\n        SourceTable = \"DeviceNetworkEvents\", Indicator = RemoteUrl,\n        Details = strcat(InitiatingProcessFileName, \" -> \", RemoteIP, \":\", tostring(RemotePort)),\n        CommandLine = InitiatingProcessCommandLine, RemoteIP, RemoteUrl, ReportId)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1059",
+          "T1071",
+          "T1105"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.001",
+          "T1071.001"
+        ],
+        "customDetails": {
+          "SourceTable": "SourceTable",
+          "Indicator": "Indicator",
+          "Details": "Details"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "RemoteIP"
+              }
+            ]
+          },
+          {
+            "entityType": "URL",
+            "fieldMappings": [
+              {
+                "identifier": "Url",
+                "columnName": "RemoteUrl"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "CommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

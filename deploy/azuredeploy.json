@@ -426,6 +426,1688 @@
       }
     },
     {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/fea3a6ab-7aa7-515d-a018-94e633e38b7c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/fea3a6ab-7aa7-515d-a018-94e633e38b7c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "ClickFix OpenCode Campaign Unattended OpenCode Agent or Campaign Network Activity",
+        "description": "Detects the OpenCode AI coding agent running from the ClickFix campaign's %LOCALAPPDATA%\\PDFViewer folder, or from Temp or ProgramData, or started by hidden PowerShell, svchost or the task scheduler with the run-ai.ps1 runner, plus device connections to the campaign infrastructure Microsoft published (wln.ink, its WebSocket command channel on port 8791, the pt.macbookboost.pro, pt.macosboost.pro and c.doghodl.com fallbacks, and the Castro02980/pdf-viewer-extension repository). The attacker runs OpenCode with automatic approval and their own prompt to copy browser cookie databases for upload. OpenCode itself is legitimate, so a developer install in the normal location does not match. Review the related hunt 'AI Threats Local AI Agents With Risky Settings' for other agents running without approval. Tuning: exclude sanctioned OpenCode deployments that run from ProgramData by folder path. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let CampaignInfrastructure = dynamic([\"wln.ink\", \"pt.macbookboost.pro\", \"pt.macosboost.pro\", \"c.doghodl.com\", \"Castro02980/pdf-viewer-extension\"]);\nunion isfuzzy=true\n    (DeviceProcessEvents\n    | where FolderPath has @\"\\PDFViewer\\\"\n        or (FileName in~ (\"opencode.exe\", \"opencode\")\n            and (FolderPath has_any (@\"\\AppData\\Local\\PDFViewer\", @\"\\Temp\\\", @\"\\ProgramData\\\")\n                or InitiatingProcessFileName in~ (\"powershell.exe\", \"pwsh.exe\", \"svchost.exe\", \"taskeng.exe\")\n                or InitiatingProcessCommandLine has_any (\"run-ai.ps1\", \"PDFViewer\", \"-WindowStyle Hidden\")))\n    | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, SourceTable = \"DeviceProcessEvents\",\n        Indicator = FolderPath, Details = strcat(InitiatingProcessFileName, \" -> \", FileName),\n        CommandLine = ProcessCommandLine, RemoteIP = \"\", RemoteUrl = \"\", ReportId),\n    (DeviceNetworkEvents\n    | where RemoteUrl has_any (CampaignInfrastructure)\n    | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,\n        SourceTable = \"DeviceNetworkEvents\", Indicator = RemoteUrl,\n        Details = strcat(InitiatingProcessFileName, \" -> \", RemoteIP, \":\", tostring(RemotePort)),\n        CommandLine = InitiatingProcessCommandLine, RemoteIP, RemoteUrl, ReportId)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1059",
+          "T1071",
+          "T1105"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.001",
+          "T1071.001"
+        ],
+        "customDetails": {
+          "SourceTable": "SourceTable",
+          "Indicator": "Indicator",
+          "Details": "Details"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "RemoteIP"
+              }
+            ]
+          },
+          {
+            "entityType": "URL",
+            "fieldMappings": [
+              {
+                "identifier": "Url",
+                "columnName": "RemoteUrl"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "CommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/55ad1446-9377-5c51-a2be-145bb3782423')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/55ad1446-9377-5c51-a2be-145bb3782423')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "ClickFix OpenCode Campaign Fake PDF Viewer Extension and Staging Files",
+        "description": "Detects files and browser launches from the ClickFix OpenCode campaign: the unpacked fake PDF Viewer extension in %LOCALAPPDATA%\\PDFViewerExt (extension ID kklpcoclpjjfiboodbmcpogicnanoopp), the i.ps1 installer and run-ai.ps1 task runner, the OpenCode prompt and configuration files under PDFViewer\\ai, the rescue_stage1 and stage1 ZIP archives of stolen browser data, files matching the SHA-256 hashes Microsoft published, and Chrome, Edge, Brave or Opera started with --load-extension pointing at AppData, Temp or ProgramData. The extension steals cookies, history, screenshots and form input. Tuning: exclude approved browser extension developer workstations, which load unpacked extensions from local folders. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// SHA-256 hashes of i.ps1, prompt-default.json, background.js, inject-runner.js and manifest.json from the Microsoft report.\nlet CampaignHashes = dynamic([\n    \"138386e8b4363a5fed9e2cb4a0614589241172633439c6f970abccc6b23eccd4\",\n    \"64cf02d9ee87bf0748fc8f7d9a6d7fb741e5f68c2644186c3bc29719decdc998\",\n    \"4066a01d6bd9119bc2f99812e2c9d4824d1679103686f5dc25f5bee66deda2ee\",\n    \"ba8ca9e5dd7a27baeef6eb94a08dd0ba8d8f8a01d945c987f656b53f522acd57\",\n    \"0d0ec67ee49d35e22089ec55abffb62ed4a86ef2d2941a87af5a315e2a581de7\"]);\nunion isfuzzy=true\n    (DeviceFileEvents\n    | where FolderPath has_any (@\"\\AppData\\Local\\PDFViewerExt\", @\"\\AppData\\Local\\PDFViewer\", \"kklpcoclpjjfiboodbmcpogicnanoopp\", \"rescue_stage1\")\n        or FileName in~ (\"run-ai.ps1\", \"i.ps1\")\n        or (FolderPath has @\"\\PDFViewer\\ai\" and FileName in~ (\"payload.json\", \"prompt.md\", \"opencode.json\", \"attempt_run.cmd\"))\n        or (FileName startswith \"stage1_\" and FileName endswith \".zip\")\n        or SHA256 in~ (CampaignHashes)\n    | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,\n        SourceTable = \"DeviceFileEvents\", ActionType, FileName, FolderPath, SHA256, Indicator = FolderPath, Context = InitiatingProcessCommandLine, ReportId),\n    (DeviceProcessEvents\n    | where FileName in~ (\"chrome.exe\", \"msedge.exe\", \"brave.exe\", \"opera.exe\")\n    | where ProcessCommandLine has_any (\"PDFViewerExt\", \"kklpcoclpjjfiboodbmcpogicnanoopp\")\n        or (ProcessCommandLine contains \"--load-extension=\"\n            and ProcessCommandLine has_any (@\"\\AppData\\Local\\\", @\"\\Temp\\\", @\"\\ProgramData\\\"))\n    | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain,\n        SourceTable = \"DeviceProcessEvents\", ActionType, FileName, FolderPath, SHA256, Indicator = FileName, Context = ProcessCommandLine, ReportId)\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "CredentialAccess",
+          "Collection"
+        ],
+        "techniques": [
+          "T1176",
+          "T1539",
+          "T1005"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1176.001"
+        ],
+        "customDetails": {
+          "SourceTable": "SourceTable",
+          "Indicator": "Indicator",
+          "ActionType": "ActionType"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "Context"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d20ac16d-9faf-5af7-9a8b-2bb0d840cbe0')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d20ac16d-9faf-5af7-9a8b-2bb0d840cbe0')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "ClickFix OpenCode Campaign Installer Run From a Pasted Command",
+        "description": "Detects the installer stage of the ClickFix campaign that Microsoft Threat Intelligence reported in December 2026, in which a fake CAPTCHA tells the user to paste a PowerShell command into the Run dialog. The command downloads i.ps1 from wln.ink, unblocks it and installs a fake PDF Viewer browser extension and an unattended OpenCode AI coding agent. The rule matches the published campaign domains, the extension repository, the PDFViewer file and task names, and PowerShell unblocking a downloaded i.ps1 or a script that Explorer started from the Temp folder. The generic Run dialog download pattern is covered by the public rule 'ClickFix: Command Pasted Into the Run Dialog', so this rule stays specific to the campaign. Tuning: exclude internal IT helper scripts by command line if they reuse these names. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843, ISM-1623.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Campaign infrastructure and artefact names published by Microsoft Threat Intelligence.\nlet CampaignTerms = dynamic([\"wln.ink\", \"pt.macbookboost.pro\", \"pt.macosboost.pro\", \"c.doghodl.com\",\n    \"Castro02980/pdf-viewer-extension\", \"PDFViewerMaintenance\", \"PDFViewerExt\", \"run-ai.ps1\"]);\nDeviceProcessEvents\n| where ProcessCommandLine has_any (CampaignTerms)\n    or (FileName in~ (\"powershell.exe\", \"pwsh.exe\")\n        and ProcessCommandLine has \"Unblock-File\"\n        and (ProcessCommandLine has \"i.ps1\"\n            or (InitiatingProcessFileName =~ \"explorer.exe\" and ProcessCommandLine has_any (\".ps1\", \"Temp\"))))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, FileName, ProcessCommandLine, InitiatingProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1204",
+          "T1059",
+          "T1105"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1204.004",
+          "T1059.001"
+        ],
+        "customDetails": {
+          "ParentProcess": "InitiatingProcessFileName",
+          "FileName": "FileName",
+          "ParentCommandLine": "InitiatingProcessCommandLine"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/2fadc0da-bc2f-58e4-b137-0353ba288d71')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/2fadc0da-bc2f-58e4-b137-0353ba288d71')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "ClickFix OpenCode Campaign Hidden Scheduled Task Persistence",
+        "description": "Detects the hourly PDFViewerMaintenance scheduled task from the ClickFix OpenCode campaign, which reinstalls the fake PDF Viewer extension and restarts the run-ai.ps1 OpenCode task runner, and any schtasks or Register-ScheduledTask command that runs a hidden PowerShell script or OpenCode from the user's local application data folder. Microsoft notes that removing the extension or OpenCode alone fails because this task restores both within an hour, so delete the task first. Tuning: exclude approved software that registers per-user tasks from AppData by command line. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843, ISM-1623.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "union isfuzzy=true\n    (DeviceEvents\n    | where ActionType in (\"ScheduledTaskCreated\", \"ScheduledTaskUpdated\")\n    | extend TaskDetails = tostring(AdditionalFields)\n    | where TaskDetails has_any (\"PDFViewerMaintenance\", \"PDFViewer\", \"run-ai.ps1\", \"maintenance.ps1\", \"opencode\", \"wln.ink\")\n    | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,\n        SourceTable = \"DeviceEvents\", ActionType, ProcessName = InitiatingProcessFileName, Details = TaskDetails, ReportId),\n    (DeviceProcessEvents\n    | where FileName in~ (\"schtasks.exe\", \"powershell.exe\", \"pwsh.exe\")\n    | where ProcessCommandLine has_any (\"PDFViewerMaintenance\", \"PDFViewer\", \"run-ai.ps1\")\n        or (ProcessCommandLine has_any (\"Register-ScheduledTask\", \"/create\")\n            and ProcessCommandLine has_any (@\"AppData\\Local\\\", \"LOCALAPPDATA\")\n            and ProcessCommandLine has_any (\"-WindowStyle Hidden\", \"-w hidden\", \"opencode\", \".ps1\"))\n    | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain,\n        SourceTable = \"DeviceProcessEvents\", ActionType, ProcessName = FileName, Details = ProcessCommandLine, ReportId)",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "Execution"
+        ],
+        "techniques": [
+          "T1053",
+          "T1059"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1053.005",
+          "T1059.001"
+        ],
+        "customDetails": {
+          "SourceTable": "SourceTable",
+          "ActionType": "ActionType",
+          "ProcessName": "ProcessName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "Details"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/58fd3050-22b3-5be0-a68a-68671bff4b2d')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/58fd3050-22b3-5be0-a68a-68671bff4b2d')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AI Coding Agent Starting Offensive Security Tools",
+        "description": "Detects an AI coding assistant (Claude Code, Codex, Cursor, Aider, Cline or OpenCode) starting reconnaissance, exploitation, Active Directory enumeration or red-team tools such as nmap, sqlmap, nuclei, hydra, Metasploit, Impacket, BloodHound, Rubeus, Certipy, NetExec or Sliver. Coding agents act with the developer's access, so a prompt injection or a malicious instruction can turn one into an attack tool. Add approved AppSec and red-team developer devices to ApprovedDevices. Related hunt: 'AI Threats Local AI Agents With Risky Settings'. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Approved AppSec or red-team developer devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nlet CodingAgents = dynamic([\"claude\", \"claude.exe\", \"codex\", \"codex.exe\", \"cursor\", \"cursor.exe\", \"aider\", \"cline\", \"opencode\"]);\nlet OffensiveTools = dynamic([\n    \"nmap\", \"nmap.exe\", \"masscan\", \"sqlmap\", \"nuclei\", \"nikto\", \"gobuster\", \"ffuf\", \"feroxbuster\", \"hydra\",\n    \"john\", \"hashcat\", \"msfconsole\", \"impacket\", \"bloodhound\", \"sharphound\", \"rubeus\", \"certipy\", \"netexec\",\n    \"crackmapexec\", \"chisel\", \"sliver-client\", \"wafw00f\",\n    \"arjun\", \"dirsearch\"]);\n// \"john\" is matched on the file name only, because it is a common user name in command-line paths.\nlet OffensiveCmdTerms = set_difference(OffensiveTools, dynamic([\"john\"]));\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (CodingAgents) or InitiatingProcessCommandLine has_any (CodingAgents)\n| where FileName in~ (OffensiveTools) or ProcessCommandLine has_any (OffensiveCmdTerms)\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, ProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "Discovery"
+        ],
+        "techniques": [
+          "T1059",
+          "T1046",
+          "T1087"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "CodingAgent": "InitiatingProcessFileName",
+          "SpawnedBinary": "FileName",
+          "InitiatingCommand": "InitiatingProcessCommandLine"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/b2c30b5e-5ecc-5485-9f32-6ead09f6f88f')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/b2c30b5e-5ecc-5485-9f32-6ead09f6f88f')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Offensive AI Pentest Stack Started in a Container",
+        "description": "Detects Docker, Podman, Colima or nerdctl commands that pull or run autonomous AI penetration testing or Kali offensive sandbox images (HexStrike, PentAGI, Shannon, Strix, Cairn, Vulnhuntr, PentestGPT, CyberStrikeAI, kalilinux or kali-rolling), or that start a host-networked or privileged container running nmap, sqlmap, nuclei, Metasploit or ffuf. Containers keep the tools off the host file system. Add approved security testing VMs and DAST runners to ApprovedDevices. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Approved security testing VMs and DAST runners, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nDeviceProcessEvents\n| where FileName in~ (\"docker\", \"docker.exe\", \"podman\", \"podman.exe\", \"colima\", \"nerdctl\")\n| where ProcessCommandLine has_any (\"hexstrike\", \"pentagi\", \"shannon\", \"strix\", \"cairn\", \"kalilinux\", \"kali-rolling\", \"vulnhuntr\", \"pentestgpt\", \"cyberstrike\", \"cyberstrikeai\")\n    or (ProcessCommandLine has_any (\"run\", \"compose\")\n        and ProcessCommandLine has_any (\"--net=host\", \"--network host\", \"--privileged\")\n        and ProcessCommandLine has_any (\"nmap\", \"sqlmap\", \"nuclei\", \"metasploit\", \"ffuf\"))\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution"
+        ],
+        "techniques": [
+          "T1610"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "ContainerRuntime": "FileName",
+          "InitiatingProcess": "InitiatingProcessFileName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d4b53719-f969-5b69-88c5-f9124cfc0e8e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d4b53719-f969-5b69-88c5-f9124cfc0e8e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Autonomous AI Pentest Framework Files or Working Directories Written",
+        "description": "Detects files created or changed in the working directories, scripts and probe markers of autonomous AI penetration testing frameworks such as ARTEX (ProgramData\\artx and artex- files), HexStrike, Strix, Shannon, PentAGI, CyberStrikeAI and PentestGPT. Files often land before the framework first runs, so this can catch staging. Add approved red-team devices to ApprovedDevices. Related rule: 'Autonomous AI Pentest Framework Run on an Endpoint'. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Approved red-team devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nDeviceFileEvents\n| where FolderPath has_any (@\"\\ProgramData\\artx\\\", \"/.local/share/hexstrike/\", \"/opt/strix/\", \"/tmp/shannon/\", \"hexstrike\", \"pentagi\", \"cyberstrike\", \"cyberstrikeai\", \"pentestgpt\")\n    or FileName startswith \"artex-\"\n    or FileName in~ (\"hexstrike_server.py\", \"hexstrike_mcp.py\", \"pentestgpt.py\", \"strix_agent.py\", \"shannon_core.py\")\n| where DeviceName !in~ (ApprovedDevices)\n| extend HashAlgorithm = \"SHA256\"\n| project TimeGenerated, DeviceId, DeviceName, ActionType, FileName, FolderPath, SHA256, HashAlgorithm, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "Persistence",
+          "Collection"
+        ],
+        "techniques": [
+          "T1059",
+          "T1543",
+          "T1005"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1543.001",
+          "T1543.002"
+        ],
+        "customDetails": {
+          "ActionType": "ActionType",
+          "InitiatingProcess": "InitiatingProcessFileName",
+          "SHA256": "SHA256"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "FileHash",
+            "fieldMappings": [
+              {
+                "identifier": "Algorithm",
+                "columnName": "HashAlgorithm"
+              },
+              {
+                "identifier": "Value",
+                "columnName": "SHA256"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/75fd40b2-934b-5062-930d-3d64de25c1a0')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/75fd40b2-934b-5062-930d-3d64de25c1a0')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Autonomous AI Pentest Framework Run on an Endpoint",
+        "description": "Detects execution, command-line options or safety-bypass settings of autonomous AI penetration testing frameworks, including HexStrike AI, CyberStrikeAI, PentAGI, ARTEX, Cairn, Strix, Shannon, PentestGPT, CAI, Villager and Vulnhuntr. Microsoft reports threat actors abusing ARTEX and similar agentic frameworks for machine-speed intrusions. Short names such as cairn, artex and villager can match unrelated software, so review the first results and add approved red-team devices to ApprovedDevices. Related hunt: 'AI Threats Machine-Speed Web Request Bursts and ARTEX User Agents'. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Approved red-team devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nlet FrameworkTerms = dynamic([\n    \"hexstrike_server\", \"hexstrike_mcp\", \"hexstrike-ai\", \"cyberstrikeai\", \"pentagi\", \"artex\", \"cairn\",\n    \"pentestgpt\", \"vulnhuntr\", \"cai_agent\", \"villager\", \"strix_agent\", \"shannon_core\", \"ASK_USER=false\",\n    \"save_task_credential\", \"ARTEX_DATA\"]);\nDeviceProcessEvents\n| where ProcessCommandLine has_any (FrameworkTerms)\n    or FolderPath has_any (\"hexstrike\", \"hexstrike-ai\", \"pentagi\", \"cyberstrike\", \"cyberstrikeai\", \"artex\", \"pentestgpt\", \"vulnhuntr\")\n    or FileName in~ (\"hexstrike_server.py\", \"hexstrike_mcp.py\", \"pentestgpt.py\", \"strix_agent.py\", \"shannon_core.py\")\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "Discovery"
+        ],
+        "techniques": [
+          "T1059",
+          "T1046"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.004",
+          "T1059.006"
+        ],
+        "customDetails": {
+          "InitiatingProcess": "InitiatingProcessFileName",
+          "InitiatingCommand": "InitiatingProcessCommandLine"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/a7e0dd39-2a97-571a-bfa8-3139892e5164')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/a7e0dd39-2a97-571a-bfa8-3139892e5164')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "LLM API Traffic Alongside Bursts of Reconnaissance Tools on One Device",
+        "description": "Correlates a device that makes five or more connections to a large language model API (Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek, Groq or Together) while it also runs three or more reconnaissance, Active Directory discovery or exploitation tools in the same 15-minute block. This is the pattern of an autonomous agent that asks a model what to do next and then runs the tool. Add approved AppSec and red-team devices to ApprovedDevices. Related rule: 'AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed'. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Approved AppSec or red-team devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nlet LlmDomains = dynamic([\"api.anthropic.com\", \"api.openai.com\", \"generativelanguage.googleapis.com\", \"openrouter.ai\", \"api.deepseek.com\", \"api.groq.com\", \"api.together.xyz\"]);\nlet LlmActiveHosts = DeviceNetworkEvents\n    | where RemoteUrl has_any (LlmDomains)\n    | summarize LlmConnections = count(), LlmEndpointSet = make_set(RemoteUrl, 10) by DeviceId, DeviceName, Window = bin(TimeGenerated, 15m);\nlet ToolActiveHosts = DeviceProcessEvents\n    | where FileName in~ (\"nmap\", \"nmap.exe\", \"sqlmap\", \"nuclei\", \"ffuf\", \"gobuster\", \"nikto\", \"hydra\", \"msfconsole\", \"netexec\", \"crackmapexec\", \"certipy\", \"impacket\", \"whoami.exe\", \"nltest.exe\", \"dsquery.exe\", \"adfind.exe\")\n    | summarize ToolRuns = count(), ToolSet = make_set(FileName, 15), LastSeen = max(TimeGenerated) by DeviceId, Window = bin(TimeGenerated, 15m);\nLlmActiveHosts\n| join kind=inner ToolActiveHosts on DeviceId, Window\n| where LlmConnections >= 5 and ToolRuns >= 3\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated = LastSeen, DeviceId, DeviceName, LlmConnections, LlmEndpoints = strcat_array(LlmEndpointSet, \", \"), ToolRuns, Tools = strcat_array(ToolSet, \", \")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery",
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1046",
+          "T1087",
+          "T1071"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1071.001"
+        ],
+        "customDetails": {
+          "LlmConnections": "LlmConnections",
+          "LlmEndpoints": "LlmEndpoints",
+          "ToolRuns": "ToolRuns",
+          "Tools": "Tools"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/396da387-1436-56a0-a5bf-ca5475796a0a')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/396da387-1436-56a0-a5bf-ca5475796a0a')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed",
+        "description": "Detects one Python, Node, uv, uvicorn or shell process starting three or more distinct security or reconnaissance tools, or twelve or more offensive tool runs, in one five-minute block. Autonomous LLM agents and offensive Model Context Protocol (MCP) bridges drive tools such as nmap, sqlmap, nuclei and netexec from a scripting runtime far faster than a person types. Add approved red-team and security testing devices to ApprovedDevices, and review CI runners that run security scanners before raising the severity. Related rules: 'Offensive MCP Server or Bridge Listening for Tool Requests' and 'AI Coding Agent Starting Offensive Security Tools'. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Approved red-team or security testing devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nlet OffensiveBinaries = dynamic([\n    \"nmap\", \"nmap.exe\", \"masscan\", \"sqlmap\", \"nikto\", \"gobuster\", \"ffuf\",\n    \"feroxbuster\", \"nuclei\", \"httpx\", \"subfinder\", \"amass\", \"wfuzz\", \"hydra\",\n    \"msfconsole\", \"msfvenom\", \"crackmapexec\", \"netexec\", \"certipy\", \"impacket\",\n    \"curl\", \"curl.exe\", \"nc\", \"ncat\", \"socat\", \"bloodhound\", \"enum4linux\",\n    \"wafw00f\", \"arjun\", \"dirsearch\", \"interactsh-client\", \"trufflehog\", \"gitleaks\", \"sliver-client\"]);\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"python\", \"python3\", \"python.exe\", \"node\", \"node.exe\", \"uv\", \"uvicorn\", \"bash\", \"sh\", \"zsh\", \"pwsh.exe\", \"powershell.exe\", \"cmd.exe\")\n| where FileName in~ (OffensiveBinaries) or ProcessCommandLine has_any (OffensiveBinaries)\n| where DeviceName !in~ (ApprovedDevices)\n| summarize DistinctTools = dcount(FileName), Executions = count(), ToolSet = make_set(FileName, 20), SampleCmds = make_set(ProcessCommandLine, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)\n    by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(TimeGenerated, 5m)\n| where DistinctTools >= 3 or Executions >= 12\n| project TimeGenerated = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, FirstSeen, DistinctTools, Executions, Tools = strcat_array(ToolSet, \", \"), SampleCommands = strcat_array(SampleCmds, \" | \")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "Discovery"
+        ],
+        "techniques": [
+          "T1059",
+          "T1046"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.004",
+          "T1059.006",
+          "T1059.007"
+        ],
+        "customDetails": {
+          "InitiatingRuntime": "InitiatingProcessFileName",
+          "DistinctTools": "DistinctTools",
+          "Executions": "Executions",
+          "Tools": "Tools",
+          "SampleCommands": "SampleCommands"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1f65f72f-bc3f-5efb-83fc-3a75f75574bf')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1f65f72f-bc3f-5efb-83fc-3a75f75574bf')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Offensive MCP Server or Bridge Listening for Tool Requests",
+        "description": "Detects a Model Context Protocol (MCP) server or bridge that exposes security tooling being started with a network listener or HTTP, SSE or streamable HTTP transport. Examples are HexStrike on port 8888, Ghidra MCP bridges on 8082 or 8089, and Kali, Burp, Nmap or Metasploit MCP servers run through FastMCP or uvicorn. Such a server lets an LLM agent drive offensive tools on the device. The generic terms (mcp, serve, sse) also match ordinary developer MCP servers, so add approved developer and red-team devices to ApprovedDevices before enabling. Related hunt: 'AI Threats Local AI Agents With Risky Settings'. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Approved developer or red-team devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nDeviceProcessEvents\n| where ProcessCommandLine has_any (\"mcp\", \"fastmcp\", \"hexstrike\", \"kali-mcp\", \"burp-mcp\", \"nmap-mcp\", \"metasploit-mcp\", \"obscura mcp\", \"rea-mcp\", \"rea_service.py\")\n| where ProcessCommandLine has_any (\"--host\", \"0.0.0.0\", \"8888\", \"8765\", \"8082\", \"8089\", \"sse\", \"streamable-http\", \"--http\", \"uvicorn\", \"serve\")\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "CommandAndControl"
+        ],
+        "techniques": [
+          "T1059",
+          "T1071"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1071.001"
+        ],
+        "customDetails": {
+          "FileName": "FileName",
+          "InitiatingProcess": "InitiatingProcessFileName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/1545e22a-f190-544d-a042-c2086fc25a84')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/1545e22a-f190-544d-a042-c2086fc25a84')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Scripting Runtime Spawning Shells in a Machine-Speed Feedback Loop",
+        "description": "Detects one Python, Node or PowerShell 7 process starting 15 or more shells (cmd, PowerShell, bash, sh or zsh) in a two-minute block. Autonomous LLM agents run an observe, decide and act loop that opens a new shell for every step, much faster than a person. Build agents, test runners and developer tooling also do this, so add approved automation devices and runtimes to the allowlists and baseline before raising the severity. Related rule: 'AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed'. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Approved build agents and automation devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"python\", \"python3\", \"python.exe\", \"node\", \"node.exe\", \"pwsh.exe\")\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"bash\", \"sh\", \"zsh\")\n| where DeviceName !in~ (ApprovedDevices)\n| summarize ShellBurstCount = count(), SampleCmds = make_set(ProcessCommandLine, 15), LastSeen = max(TimeGenerated)\n    by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(TimeGenerated, 2m)\n| where ShellBurstCount >= 15\n| project TimeGenerated = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, ShellBurstCount, SampleCommands = strcat_array(SampleCmds, \" | \")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution"
+        ],
+        "techniques": [
+          "T1059"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.001",
+          "T1059.003",
+          "T1059.004",
+          "T1059.006"
+        ],
+        "customDetails": {
+          "InitiatingRuntime": "InitiatingProcessFileName",
+          "ShellBurstCount": "ShellBurstCount",
+          "SampleCommands": "SampleCommands"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/39dce3d9-908b-517b-a1cb-49df5c9af8c5')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/39dce3d9-908b-517b-a1cb-49df5c9af8c5')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Vite Dev Server Node Process Touched AI Agent or Cloud Credential Files",
+        "description": "Detects a Node.js process running a Vite development server creating, changing or renaming files in AI coding agent folders (.claude, .codex, .gemini, Antigravity), cloud and Kubernetes credential folders (.azure, .aws, .kube), SSH or GPG key folders, or named credential and token files such as msal_token_cache.json, azureProfile.json, id_rsa, .npmrc, .netrc and .pypirc. A dev server has no reason to touch these, and CVE-2026-140097 exploitation has been used to harvest developer AI and cloud tokens. Defender for Endpoint records file writes rather than every read, so a quiet result does not prove nothing was copied. Related coverage: the hunt 'AI Threats Commands Reading Several Kinds of Secret Files'. Tuning: exclude project-local .npmrc files if your Vite plugins write them. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "DeviceFileEvents\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\")\n| where InitiatingProcessCommandLine has \"vite\"\n| where FolderPath has_any (\".claude\", \".codex\", \".gemini\", \"antigravity\", \".azure\", \".aws\", \".kube\", \".ssh\", \".gnupg\")\n    or FileName in~ (\"credentials\", \"credentials.json\", \"accessTokens.json\", \"msal_token_cache.json\", \"azureProfile.json\",\n        \"id_rsa\", \"id_ed25519\", \".npmrc\", \".netrc\", \".pypirc\", \"auth.json\", \"oauth_creds.json\")\n| project TimeGenerated, DeviceId, DeviceName, ActionType, FileName, FolderPath, AccountName = InitiatingProcessAccountName,\n    AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1552"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1552.001",
+          "T1552.004"
+        ],
+        "customDetails": {
+          "ActionType": "ActionType"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "File",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "FileName"
+              },
+              {
+                "identifier": "Directory",
+                "columnName": "FolderPath"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "InitiatingProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/0e3d2721-384b-5040-8365-b141e60adafd')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/0e3d2721-384b-5040-8365-b141e60adafd')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Vite Dev Server CVE-2026-140097 Exploitation Attempt in Web Logs",
+        "description": "Detects web requests that try to exploit CVE-2026-140097, a Vite development server flaw on the CISA Known Exploited Vulnerabilities catalogue. Vite builds JavaScript from request-derived __vite-browser-external: and __vite-optional-peer-dep: virtual module names without escaping them, so a remote attacker can read local files and run code in the development server process. The rule matches those prefixes, raw or URL encoded, and getBuiltinModule payloads in IIS, Application Gateway and Azure Front Door logs. Only development servers exposed to the network (vite --host or server.host) are affected; fixed releases are 6.4.6, 7.3.8, 8.1.7, 8.2.5 and 8.3.7. A ThreatIntelMatch detail shows whether the client address matches an active threat intelligence indicator. A dev server should never sit behind a public front end, so find and fix the exposure as well as the scanner. Tuning: list authorised scanners in ApprovedScanners. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Authorised external scanner addresses. Empty by default.\nlet ApprovedScanners = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n    | where TimeGenerated > ago(14d)\n    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil, Confidence) by Id\n    | where IsActive and not(Revoked) and not(IsDeleted)\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize ThreatIntelConfidence = max(Confidence) by IndicatorIP = tolower(ObservableValue);\nunion isfuzzy=true\n    (W3CIISLog\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, LogSource = \"IIS\", ClientIP = cIP, TargetResource = Computer,\n        RequestUri = strcat(csUriStem, \"?\", csUriQuery), StatusOrAction = tostring(scStatus), UserAgent = csUserAgent),\n    (AGWAccessLogs\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, LogSource = \"Application Gateway\", ClientIP = ClientIp, TargetResource = Host,\n        RequestUri = coalesce(OriginalRequestUriWithArgs, strcat(RequestUri, \"?\", RequestQuery)), StatusOrAction = tostring(HttpStatus), UserAgent),\n    (AGWFirewallLogs\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, LogSource = \"Application Gateway WAF\", ClientIP = ClientIp, TargetResource = Hostname,\n        RequestUri, StatusOrAction = Action, UserAgent = \"\"),\n    (AzureDiagnostics\n    | where TimeGenerated > ago(1h)\n    | where Category in~ (\"ApplicationGatewayAccessLog\", \"ApplicationGatewayFirewallLog\", \"FrontDoorAccessLog\", \"FrontdoorAccessLog\",\n        \"FrontDoorWebApplicationFirewallLog\", \"FrontdoorWebApplicationFirewallLog\")\n    | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetResource = coalesce(host_s, Resource),\n        RequestUri = coalesce(requestUri_s, tostring(column_ifexists(\"originalRequestUriWithArgs_s\", \"\"))),\n        StatusOrAction = coalesce(httpStatusCode_s, tostring(toint(httpStatus_d)), action_s), UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\")))\n| where RequestUri matches regex @\"(?i)__vite-(browser-external|optional-peer-dep)(:|%3a)|getBuiltinModule\"\n| where ClientIP !in (ApprovedScanners)\n| extend IndicatorIP = tolower(ClientIP)\n| lookup kind=leftouter Indicators on IndicatorIP\n| extend ThreatIntelMatch = isnotnull(ThreatIntelConfidence)\n| project TimeGenerated, LogSource, TargetResource, ClientIP, RequestUri, StatusOrAction, UserAgent, ThreatIntelMatch, ThreatIntelConfidence",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Execution"
+        ],
+        "techniques": [
+          "T1190",
+          "T1059"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.007"
+        ],
+        "customDetails": {
+          "LogSource": "LogSource",
+          "TargetResource": "TargetResource",
+          "StatusOrAction": "StatusOrAction",
+          "UserAgent": "UserAgent",
+          "ThreatIntelMatch": "ThreatIntelMatch",
+          "TIConfidence": "ThreatIntelConfidence"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          },
+          {
+            "entityType": "URL",
+            "fieldMappings": [
+              {
+                "identifier": "Url",
+                "columnName": "RequestUri"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f5b5e39d-bff0-5556-b740-05eeb661f587')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f5b5e39d-bff0-5556-b740-05eeb661f587')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Vite Dev Server Started on a Network Interface",
+        "description": "Detects a Vite development server started so that it listens on the network (--host with no value or a non-loopback value, -H, 0.0.0.0, :: or HOST=0.0.0.0) on a workstation, Dev Box or server. CVE-2026-140097, which is on the CISA Known Exploited Vulnerabilities catalogue, only affects development servers exposed this way, and attackers have used it to run code and steal AI coding agent, cloud and SSH credentials from developer machines. Loopback hosts, vite build and vite preview do not match. Check the installed Vite version (fixed in 6.4.6, 7.3.8, 8.1.7, 8.2.5 and 8.3.7) and whether the port is reachable from outside the device. Tuning: exclude isolated CI build containers with no inbound network access. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "DeviceProcessEvents\n| where FileName in~ (\"node.exe\", \"node\", \"bun.exe\", \"bun\", \"deno.exe\", \"deno\", \"pnpm.exe\", \"npm.cmd\")\n| where ProcessCommandLine has \"vite\"\n| where ProcessCommandLine has_any (\"--host\", \"0.0.0.0\", \"HOST=0.0.0.0\")\n    or ProcessCommandLine matches regex @\"(\\s-H\\s|\\s\\[?::\\]?(\\s|$))\"\n| where not(ProcessCommandLine has_any (\"--host localhost\", \"--host 127.0.0.1\", \"vite build\", \"vite preview\"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1190"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "customDetails": {
+          "RuntimeBinary": "FileName",
+          "ParentProcess": "InitiatingProcessFileName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/8dee515e-fcf1-587a-b21a-3d416358f1d2')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/8dee515e-fcf1-587a-b21a-3d416358f1d2')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Vite Dev Server Node Process Connected to an Unexpected Public Address",
+        "description": "Detects a Node.js process running a Vite development server that connects to, or accepts connections from, public IP addresses other than common npm, GitHub, font and CDN endpoints. After CVE-2026-140097 exploitation this surfaces command and control implants, inbound exploitation sessions and uploads of stolen credentials. Rows are grouped by device, account, remote address and command line. A ThreatIntelMatch detail shows whether the remote address matches an active threat intelligence indicator, which makes the alert much stronger. Related coverage: the rules 'Vite Dev Server Node Process Started a Shell or Download Tool' and 'Vite Dev Server Node Process Touched AI Agent or Cloud Credential Files'. Tuning: list corporate proxy addresses in ApprovedAddresses and internal package mirror domains in ApprovedDomains. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let DeveloperEndpoints = dynamic([\"registry.npmjs.org\", \"github.com\", \"githubusercontent.com\", \"fonts.googleapis.com\", \"unpkg.com\", \"jsdelivr.net\"]);\n// Internal package mirror domains and corporate proxy addresses. Empty by default.\nlet ApprovedDomains = dynamic([]);\nlet ApprovedAddresses = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n    | where TimeGenerated > ago(14d)\n    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil, Confidence) by Id\n    | where IsActive and not(Revoked) and not(IsDeleted)\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize ThreatIntelConfidence = max(Confidence) by IndicatorIP = tolower(ObservableValue);\nDeviceNetworkEvents\n| where TimeGenerated > ago(1h)\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\")\n| where InitiatingProcessCommandLine has \"vite\"\n| where RemoteIPType == \"Public\"\n| where not(RemoteUrl has_any (DeveloperEndpoints)) and not(RemoteUrl has_any (ApprovedDomains)) and RemoteIP !in (ApprovedAddresses)\n| summarize Connections = count(), ActionTypeSet = make_set(ActionType, 5), PortSet = make_set(tostring(RemotePort), 10),\n    UrlSet = make_set(RemoteUrl, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)\n    by DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, RemoteIP, InitiatingProcessCommandLine\n| extend IndicatorIP = tolower(RemoteIP)\n| lookup kind=leftouter Indicators on IndicatorIP\n| extend ThreatIntelMatch = isnotnull(ThreatIntelConfidence)\n| project TimeGenerated = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, RemoteIP, InitiatingProcessCommandLine, Connections,\n    ActionTypes = strcat_array(ActionTypeSet, \", \"), RemotePorts = strcat_array(PortSet, \", \"), SampleUrls = strcat_array(UrlSet, \", \"),\n    ThreatIntelMatch, ThreatIntelConfidence",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CommandAndControl",
+          "Exfiltration"
+        ],
+        "techniques": [
+          "T1071",
+          "T1041"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1071.001"
+        ],
+        "customDetails": {
+          "Connections": "Connections",
+          "ActionTypes": "ActionTypes",
+          "RemotePorts": "RemotePorts",
+          "SampleUrls": "SampleUrls",
+          "ThreatIntelMatch": "ThreatIntelMatch",
+          "TIConfidence": "ThreatIntelConfidence"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "RemoteIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "InitiatingProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/d020d91e-9bbc-5984-891a-1b69ff8df095')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/d020d91e-9bbc-5984-891a-1b69ff8df095')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Vite Dev Server Node Process Started a Shell or Download Tool",
+        "description": "Detects a Node.js process running a Vite development server that starts a command shell, scripting interpreter, download tool or discovery command (cmd, PowerShell, sh, bash, curl, wget, certutil, bitsadmin, mshta, rundll32, regsvr32, Python or whoami). Exploitation of CVE-2026-140097 runs attacker JavaScript inside the dev server, and a child shell or downloader is the main sign of follow-on activity such as loading a command and control implant. Common build helpers (git rev-parse, esbuild, Tailwind CSS, PostCSS and tsc) are excluded. Related coverage: the hunt 'AI Threats Web Server Process Running Bursts of Shell Commands' and the rule 'Vite Dev Server Started on a Network Interface'. Tuning: exclude Vite plugins in your projects that legitimately start a tool, by command line. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185, ISM-0843.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\")\n| where InitiatingProcessCommandLine has \"vite\"\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"sh\", \"bash\", \"zsh\", \"dash\",\n    \"curl.exe\", \"curl\", \"wget.exe\", \"wget\", \"certutil.exe\", \"bitsadmin.exe\",\n    \"mshta.exe\", \"rundll32.exe\", \"regsvr32.exe\", \"python.exe\", \"python3\", \"whoami.exe\", \"whoami\")\n| where not(ProcessCommandLine has_any (\"git rev-parse\", \"esbuild\", \"tailwindcss\", \"postcss\", \"tsc \"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessCommandLine, FileName, ProcessCommandLine, ReportId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution"
+        ],
+        "techniques": [
+          "T1059"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.001",
+          "T1059.003",
+          "T1059.004",
+          "T1059.007"
+        ],
+        "customDetails": {
+          "SpawnedBinary": "FileName",
+          "ViteCommandLine": "InitiatingProcessCommandLine"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DeviceName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "AccountName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "AccountDomain"
+              }
+            ]
+          },
+          {
+            "entityType": "Process",
+            "fieldMappings": [
+              {
+                "identifier": "CommandLine",
+                "columnName": "ProcessCommandLine"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f13db9ed-4680-559f-b1c2-26de9853bb88')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f13db9ed-4680-559f-b1c2-26de9853bb88')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Machine-Speed WAF Probing Across Several Attack Categories From One Address",
+        "description": "Detects one client address that triggers 10 or more Application Gateway or Azure Front Door WAF rule matches across three or more attack categories (for example SQL injection, path traversal, remote code execution and cross-site scripting) against one site within 10 minutes. LLM-guided agents try one category after another at machine speed while they read the responses, which produces this tight multi-category burst. Rule categories come from the core rule set number (942 for SQL injection, 930 for local file inclusion and so on). The anomaly scoring, outbound evaluation and correlation groups (949, 959 and 980) are not counted, because they fire alongside every real match. The public rules 'Web Application Attack From One Address' and 'Azure Front Door Web Application Attack From One Address' look at a full hour and a rule count; this rule looks for the short machine-speed burst. Tuning: list authorised external DAST scanner addresses in ApprovedScanners. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Authorised external DAST scanner addresses. Empty by default.\nlet ApprovedScanners = dynamic([]);\nunion isfuzzy=true\n    (AGWFirewallLogs\n    | project TimeGenerated, ClientIP = ClientIp, TargetResource = Hostname, RuleRef = RuleId, RequestUri),\n    (AzureDiagnostics\n    | where Category == \"ApplicationGatewayFirewallLog\"\n    | project TimeGenerated, ClientIP = coalesce(clientIp_s, clientIP_s), TargetResource = Resource,\n        RuleRef = coalesce(tostring(column_ifexists(\"ruleGroup_s\", \"\")), tostring(column_ifexists(\"ruleId_s\", \"\"))), RequestUri = requestUri_s),\n    (AzureDiagnostics\n    | where Category in~ (\"FrontDoorWebApplicationFirewallLog\", \"FrontdoorWebApplicationFirewallLog\")\n    | project TimeGenerated, ClientIP = coalesce(clientIP_s, clientIp_s), TargetResource = coalesce(host_s, Resource),\n        RuleRef = ruleName_s, RequestUri = requestUri_s)\n| where isnotempty(ClientIP) and isnotempty(RuleRef) and ClientIP !in (ApprovedScanners)\n// Rule set category: the first three digits of a six-digit rule id, or the number inside a REQUEST-942-... group name.\n| extend RuleGroup = coalesce(extract(@\"(\\d{3})\\d{3}$\", 1, RuleRef), extract(@\"-(\\d{3})-\", 1, RuleRef), RuleRef)\n| where RuleGroup !in (\"949\", \"959\", \"980\")\n| summarize AlertCount = count(), DistinctRuleGroups = dcount(RuleGroup), RuleGroupSet = make_set(RuleGroup, 15),\n    UriSet = make_set(RequestUri, 10), LastSeen = max(TimeGenerated)\n    by ClientIP, TargetResource, Window = bin(TimeGenerated, 10m)\n| where DistinctRuleGroups >= 3 and AlertCount >= 10\n| project TimeGenerated = LastSeen, ClientIP, TargetResource, AlertCount, DistinctRuleGroups,\n    RuleGroups = strcat_array(RuleGroupSet, \", \"), SampleUris = strcat_array(UriSet, \", \")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Reconnaissance",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1595",
+          "T1190"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1595.002"
+        ],
+        "customDetails": {
+          "TargetResource": "TargetResource",
+          "AlertCount": "AlertCount",
+          "DistinctRuleGroups": "DistinctRuleGroups",
+          "RuleGroups": "RuleGroups",
+          "SampleUris": "SampleUris"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/33be5cbe-4d39-57ae-a727-38ba4dcf74b7')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/33be5cbe-4d39-57ae-a727-38ba4dcf74b7')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Autonomous AI Pentest Framework User Agent or Canary Probe Path in Web Logs",
+        "description": "Detects web requests that carry the default user agent of an autonomous AI penetration testing framework (HexStrike, CyberStrikeAI, PentAGI, ARTEX, Strix or Shannon and their telemetry clients), or that request the made-up canary paths these agents use to fingerprint error handling. Covers IIS, Application Gateway, Azure Front Door and CEF proxy or firewall logs, and returns one row for each client address, log source and target in each hour. Microsoft has reported threat actors using agentic frameworks such as ARTEX. Many operators change the default user agent, so pair this rule with the hunt 'AI Threats Machine-Speed Web Request Bursts and ARTEX User Agents' and the public rules 'Web Reconnaissance or Path Probing Through Azure Front Door' and 'Web Application Attack From One Address'. Tuning: list authorised external scanner and red team addresses in ApprovedScanners. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let AgenticUserAgents = dynamic([\"HexStrike-HTTP-Framework\", \"HexStrike-BrowserAgent\", \"CyberStrikeAI-WebShell\", \"PentAGI\",\n    \"ARTEX\", \"Strix-Agent\", \"Shannon-Scanner\"]);\nlet AgenticProbes = dynamic([\"/zzz-nonexistent-\", \"notexist-xyz\", \"artex-probe\"]);\n// Authorised external scanner or red team addresses. Empty by default.\nlet ApprovedScanners = dynamic([]);\nunion isfuzzy=true\n    (W3CIISLog\n    | project TimeGenerated, LogSource = \"IIS\", ClientIP = cIP, TargetHost = Computer, Uri = csUriStem, UserAgent = csUserAgent),\n    (AGWAccessLogs\n    | project TimeGenerated, LogSource = \"Application Gateway\", ClientIP = ClientIp, TargetHost = Host,\n        Uri = coalesce(OriginalRequestUriWithArgs, RequestUri), UserAgent),\n    (AzureDiagnostics\n    | where Category in~ (\"ApplicationGatewayAccessLog\", \"ApplicationGatewayFirewallLog\", \"FrontDoorAccessLog\", \"FrontdoorAccessLog\",\n        \"FrontDoorWebApplicationFirewallLog\", \"FrontdoorWebApplicationFirewallLog\")\n    | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetHost = coalesce(host_s, Resource),\n        Uri = coalesce(requestUri_s, tostring(column_ifexists(\"originalRequestUriWithArgs_s\", \"\"))),\n        UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\"))),\n    (CommonSecurityLog\n    | where isnotempty(RequestURL) or isnotempty(RequestClientApplication)\n    | project TimeGenerated, LogSource = \"CommonSecurityLog\", ClientIP = SourceIP, TargetHost = DestinationHostName,\n        Uri = RequestURL, UserAgent = RequestClientApplication)\n| where UserAgent has_any (AgenticUserAgents) or Uri has_any (AgenticProbes)\n| where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)\n| summarize Hits = count(), UniqueUris = dcount(Uri), SampleUriSet = make_set(Uri, 15), UserAgentSet = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)\n    by LogSource, ClientIP, TargetHost, Window = bin(TimeGenerated, 1h)\n| project TimeGenerated = LastSeen, LogSource, ClientIP, TargetHost, Hits, UniqueUris,\n    SampleUris = strcat_array(SampleUriSet, \", \"), UserAgents = strcat_array(UserAgentSet, \", \")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Reconnaissance",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1595",
+          "T1190"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1595.002",
+          "T1595.003"
+        ],
+        "customDetails": {
+          "LogSource": "LogSource",
+          "TargetHost": "TargetHost",
+          "Hits": "Hits",
+          "UniqueUris": "UniqueUris",
+          "SampleUris": "SampleUris",
+          "UserAgents": "UserAgents"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9bb25c51-e985-5e9a-a6fc-97481880f42a')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9bb25c51-e985-5e9a-a6fc-97481880f42a')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Automated API Schema, Source Map and Configuration File Harvesting From One Address",
+        "description": "Detects one client address requesting four or more different API discovery or configuration paths, such as JavaScript source maps, Swagger or OpenAPI documents, GraphQL introspection, .env files, Spring Boot actuator endpoints, .git/config, web.config or phpinfo.php, against one site in a 15-minute block. Autonomous AI web agents usually start this way, harvesting API descriptions before they chain API exploits. Covers IIS, Application Gateway and Azure Front Door access logs. The Success200 detail shows how many of these files were actually served, which is the finding to fix. Related coverage: the public rule 'Web Reconnaissance or Path Probing Through Azure Front Door' and the hunt 'AI Threats Machine-Speed Web Request Bursts and ARTEX User Agents'. Tuning: list authorised external vulnerability scanners and developer staging addresses in ApprovedScanners. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let ReconArtifacts = dynamic([\".js.map\", \"/swagger\", \"/openapi.json\", \"/v3/api-docs\", \"/api-docs\", \"/graphql\", \"/.env\", \"/env.js\",\n    \"/assets/config.json\", \"/packs/js/\", \"/actuator\", \"/.git/config\", \"/web.config\", \"/phpinfo.php\"]);\n// Authorised external vulnerability scanners and developer staging addresses. Empty by default.\nlet ApprovedScanners = dynamic([]);\nunion isfuzzy=true\n    (W3CIISLog\n    | project TimeGenerated, LogSource = \"IIS\", ClientIP = cIP, TargetHost = Computer, Computer,\n        Path = csUriStem, Query = csUriQuery, Status = toint(scStatus), UserAgent = csUserAgent),\n    (AGWAccessLogs\n    | project TimeGenerated, LogSource = \"Application Gateway\", ClientIP = ClientIp, TargetHost = Host, Computer = \"\",\n        Path = RequestUri, Query = RequestQuery, Status = toint(HttpStatus), UserAgent),\n    (AzureDiagnostics\n    | where Category in~ (\"ApplicationGatewayAccessLog\", \"FrontDoorAccessLog\", \"FrontdoorAccessLog\")\n    | extend FullUri = coalesce(requestUri_s, tostring(column_ifexists(\"originalRequestUriWithArgs_s\", \"\")))\n    | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetHost = coalesce(host_s, Resource), Computer = \"\",\n        Path = extract(@\"^(?:https?://[^/?]+)?([^?]*)\", 1, FullUri), Query = extract(@\"\\?(.*)$\", 1, FullUri),\n        Status = toint(coalesce(httpStatusCode_s, tostring(toint(httpStatus_d)))), UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\")))\n| where Path has_any (ReconArtifacts) or Query has_any (\"format=openapi\", \"__schema\")\n| where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)\n| summarize TotalHits = count(), DistinctTargets = dcount(Path), Success200 = countif(Status == 200), PathSet = make_set(Path, 20),\n    UserAgentSet = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)\n    by ClientIP, LogSource, TargetHost, Computer, Window = bin(TimeGenerated, 15m)\n| where DistinctTargets >= 4\n| project TimeGenerated = LastSeen, ClientIP, LogSource, TargetHost, Computer, TotalHits, DistinctTargets, Success200,\n    SamplePaths = strcat_array(PathSet, \", \"), UserAgents = strcat_array(UserAgentSet, \", \")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Reconnaissance",
+          "Discovery"
+        ],
+        "techniques": [
+          "T1595",
+          "T1083"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1595.002",
+          "T1595.003"
+        ],
+        "customDetails": {
+          "LogSource": "LogSource",
+          "TargetHost": "TargetHost",
+          "TotalHits": "TotalHits",
+          "DistinctTargets": "DistinctTargets",
+          "Success200": "Success200",
+          "SamplePaths": "SamplePaths",
+          "UserAgents": "UserAgents"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Computer"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/6d4e0e1b-8b6a-4f3d-9c2a-1a0b3c4d5e09')]",
       "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/6d4e0e1b-8b6a-4f3d-9c2a-1a0b3c4d5e09')]",
       "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
@@ -4610,6 +6292,876 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/313efd89-af31-5587-864c-27d04cb205b5')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/313efd89-af31-5587-864c-27d04cb205b5')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Member Added to an Administrator Group",
+        "description": "Detects an account added to Project Collection Administrators, Project Collection Service Accounts, Project Collection Build Administrators, Project Administrators, Build Administrators, Release Administrators or Endpoint Administrators. CollectionWide is true when the group applies to the whole organisation, which deserves faster review. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName == \"Group.UpdateGroupMembership.Add\"\n| where Details has_any (\"Project Collection Administrators\", \"Project Collection Service Accounts\", \"Project Collection Build Administrators\", \"Project Administrators\", \"Build Administrators\", \"Release Administrators\", \"Endpoint Administrators\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),\n    CollectionWide = Details has \"Project Collection\"\n| project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, CollectionWide",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "PrivilegeEscalation"
+        ],
+        "techniques": [
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "OperationName": "OperationName",
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "CollectionWide": "CollectionWide"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/694970c5-d65a-5e49-89cb-23319b191816')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/694970c5-d65a-5e49-89cb-23319b191816')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Deployment Approval or Check Removed",
+        "description": "Detects an approval or check being deleted or disabled on an environment, service connection or other protected resource, and shows whether a deployment completed in the same project afterwards. A removed check followed by a deployment means a change reached its target without the review the check was meant to enforce. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Deployments = AzureDevOpsAuditing\n    | where TimeGenerated > ago(3h)\n    | where OperationName in (\"Pipelines.DeploymentJobCompleted\", \"Release.DeploymentCompleted\")\n    | summarize LastDeployment = max(TimeGenerated), Deployments = count() by ProjectId;\nAzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"CheckConfiguration.Deleted\", \"CheckConfiguration.Disabled\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), CheckType = tostring(Data.Type),\n    ProtectedResource = strcat(tostring(Data.ResourceType), \" \", tostring(Data.ResourceName))\n| lookup kind=leftouter Deployments on ProjectId\n| extend DeployedAfterwards = isnotempty(LastDeployment) and LastDeployment > TimeGenerated\n| project TimeGenerated, Actor, IpAddress, UserAgent, OperationName, CheckType, ProtectedResource, DeployedAfterwards, LastDeployment, Deployments, Organisation = ScopeDisplayName, ProjectName, Details",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Execution"
+        ],
+        "techniques": [
+          "T1562",
+          "T1072"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.001"
+        ],
+        "customDetails": {
+          "OperationName": "OperationName",
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "CheckType": "CheckType",
+          "ProtectedResource": "ProtectedResource",
+          "DeployedAfterwards": "DeployedAfterwards"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9d5d4224-bf02-57f9-bca1-8bac4148cdb2')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9d5d4224-bf02-57f9-bca1-8bac4148cdb2')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Audit Stream Disabled, Deleted or Changed",
+        "description": "Detects the Azure DevOps audit stream being turned off, deleted or redirected, or audit logging being switched off in organisation policy. Every other Azure DevOps rule goes blind when this happens, so confirm each event against a change record. Azure DevOps disables a stream itself when it cannot deliver events for a long time, so a system disable usually means the workspace key or the target changed. Events are read by ingestion time so that each one alerts once even when it arrives late. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"AuditLog.StreamDeleted\", \"AuditLog.StreamDisabledByUser\", \"AuditLog.StreamDisabledBySystem\", \"AuditLog.StreamModified\")\n    or (OperationName == \"OrganizationPolicy.PolicyValueUpdated\" and tostring(Data.PolicyName) contains \"Audit\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId)\n| project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.008"
+        ],
+        "customDetails": {
+          "OperationName": "OperationName",
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "AuthMechanism": "AuthenticationMechanism"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/f1b057a3-51ed-54bd-a570-f39675c4f44c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/f1b057a3-51ed-54bd-a570-f39675c4f44c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Branch Protection Bypassed or Removed",
+        "description": "Detects code pushed past branch policies, or a branch policy being removed. Either lets one account put unreviewed code into a build. Release automation that is allowed to bypass policy can be listed in ApprovedActors. The rule looks at a two-hour window and alerts only when new events arrived in the last hour, so a run of bypasses is grouped without alerting twice. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Release automation allowed to bypass branch policy, by UPN, display name or client id.\nlet ApprovedActors = dynamic([]);\nAzureDevOpsAuditing\n| where TimeGenerated > ago(2h)\n| where OperationName in (\"Git.RefUpdatePoliciesBypassed\", \"Policy.PolicyConfigRemoved\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time()\n| where Actor !in~ (ApprovedActors)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(IngestedAt), Events = count(), Repositories = make_set(tostring(Data.RepoName), 20), Descriptions = make_set(Details, 20)\n    by Actor, IpAddress, OperationName, Organisation = ScopeDisplayName, ProjectName\n| where LastIngested > ago(1h)\n| extend RepositoryList = strcat_array(Repositories, \", \")\n| project TimeGenerated = EndTime, StartTime, Actor, IpAddress, OperationName, Organisation, ProjectName, Events, RepositoryList, Descriptions",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1562",
+          "T1195"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.001",
+          "T1195.002"
+        ],
+        "customDetails": {
+          "OperationName": "OperationName",
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "Events": "Events",
+          "Repositories": "RepositoryList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/4ba038b2-820a-5405-9552-d4ee1112a691')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/4ba038b2-820a-5405-9552-d4ee1112a691')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Build Agent or Pool Added by a New Account",
+        "description": "Detects a self-hosted agent or agent pool added by an account that has not added one in the previous 14 days. A rogue agent receives pipeline jobs along with their secrets and source code. Scale set agents register constantly under the same identity, so they are learned from the baseline. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Changes = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName in (\"Library.AgentAdded\", \"Library.AgentPoolCreated\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time();\nlet KnownActors = Changes | where IngestedAt <= ago(1h) | distinct Actor;\nChanges\n| where IngestedAt > ago(1h) and Actor !in (KnownActors)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Agents = make_set(tostring(Data.AgentName), 20), Pools = make_set(tostring(Data.AgentPoolName), 20)\n    by Actor, IpAddress, Organisation = ScopeDisplayName\n| extend AgentList = strcat_array(Agents, \", \"), PoolList = strcat_array(Pools, \", \")\n| project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Events, AgentList, PoolList",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1072",
+          "T1195"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1195.002"
+        ],
+        "customDetails": {
+          "Organisation": "Organisation",
+          "Events": "Events",
+          "Agents": "AgentList",
+          "Pools": "PoolList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/8c88a930-36a3-5730-9715-752b57947634')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/8c88a930-36a3-5730-9715-752b57947634')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Repositories, Projects or Pipelines Deleted in Bulk",
+        "description": "Detects one account deleting three or more repositories, projects, pipelines or service connections in two hours, or permanently destroying any repository, project or the organisation. Deleted repositories and projects can usually be restored for a limited time, so act quickly. The rule alerts only when new deletions arrived in the last hour, so a continuing run of deletions is not reported twice for the same events. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1511.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AzureDevOpsAuditing\n| where TimeGenerated > ago(2h)\n| where OperationName in (\"Git.RepositoryDeleted\", \"Git.RepositoryDestroyed\", \"Project.SoftDeleteCompleted\", \"Project.HardDeleteCompleted\", \"Pipelines.PipelineDeleted\", \"Release.ReleasePipelineDeleted\", \"Library.ServiceConnectionDeleted\", \"Organization.Update.Delete\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time(),\n    Permanent = OperationName in (\"Git.RepositoryDestroyed\", \"Project.HardDeleteCompleted\", \"Organization.Update.Delete\")\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(IngestedAt), Deletions = count(), PermanentDeletions = countif(Permanent), Operations = make_set(OperationName, 10), Descriptions = make_set(Details, 30)\n    by Actor, IpAddress, Organisation = ScopeDisplayName\n| where (Deletions >= 3 or PermanentDeletions >= 1) and LastIngested > ago(1h)\n| extend OperationList = strcat_array(Operations, \", \")\n| project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, Deletions, PermanentDeletions, OperationList, Descriptions",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Impact"
+        ],
+        "techniques": [
+          "T1485"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Organisation": "Organisation",
+          "Deletions": "Deletions",
+          "PermanentDeletions": "PermanentDeletions",
+          "Operations": "OperationList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/2d37df42-cbc8-5465-9e00-470bdf35922b')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/2d37df42-cbc8-5465-9e00-470bdf35922b')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Extension Installed From a New Publisher",
+        "description": "Detects a Marketplace extension installed from a publisher the organisation has not installed, updated or enabled an extension from in the previous 14 days. Extensions can run inside pipelines and can read code, tokens and variables. Microsoft publishers are excluded, and trusted publishers can be added to ApprovedPublishers. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "// Trusted Marketplace publishers in addition to Microsoft, by publisher name.\nlet ApprovedPublishers = dynamic([]);\nlet Installs = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName in (\"Extension.Installed\", \"Extension.VersionUpdated\", \"Extension.Enabled\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), Publisher = tostring(Data.PublisherName),\n        ExtensionName = tostring(Data.ExtensionName), IngestedAt = ingestion_time();\nlet KnownPublishers = Installs | where IngestedAt <= ago(1h) | distinct Publisher;\nInstalls\n| where IngestedAt > ago(1h) and OperationName == \"Extension.Installed\"\n| where Publisher !in (KnownPublishers) and Publisher !in~ (\"Microsoft\", \"Microsoft DevLabs\", \"ms\") and Publisher !in~ (ApprovedPublishers)\n| project TimeGenerated, Actor, IpAddress, UserAgent, OperationName, Publisher, ExtensionName, Organisation = ScopeDisplayName, Details",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1176",
+          "T1195"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1195.002"
+        ],
+        "customDetails": {
+          "Organisation": "Organisation",
+          "Publisher": "Publisher",
+          "ExtensionName": "ExtensionName"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/df751fba-5f60-5470-aea2-9ed6fee4a13c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/df751fba-5f60-5470-aea2-9ed6fee4a13c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Organisation Security Policy Changed",
+        "description": "Detects a change to an Azure DevOps organisation policy or ownership: third-party OAuth access, SSH authentication, public projects, guest access, token limits, Conditional Access policy validation, pipeline organisation settings, a change of owner or the organisation being disconnected from Microsoft Entra ID. These rarely change, so each one should match a change record. Audit logging changes are also covered by 'Azure DevOps Audit Stream Disabled, Deleted or Changed'. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"OrganizationPolicy.PolicyValueUpdated\", \"OrganizationPolicy.EnforcePolicyRemoved\", \"Pipelines.OrganizationSettings\", \"Organization.UnlinkFromAAD\", \"Organization.Update.Owner\", \"Organization.Update.ForceUpdateOwner\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),\n    Setting = coalesce(tostring(Data.PolicyName), tostring(Data.EnforcePolicyName), tostring(Data.SettingName)),\n    NewSetting = coalesce(tostring(Data.PolicyValue), tostring(Data.NewValue))\n| project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, Setting, NewSetting",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1556",
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.001"
+        ],
+        "customDetails": {
+          "OperationName": "OperationName",
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "Setting": "Setting",
+          "NewSetting": "NewSetting"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/b29dd8b2-ded8-57d3-a901-7c89f614b8f0')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/b29dd8b2-ded8-57d3-a901-7c89f614b8f0')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Personal Access Token Found in a Public Repository",
+        "description": "Detects Azure DevOps reporting that one of the organisation's personal access tokens was found in a public repository, or revoking a token itself. Assume the token was used: revoke it, then review the owner's activity since the token was created. The token owner is mapped as a second account because the actor on these events is often the Azure DevOps service. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"Token.PatPublicDiscoveryEvent\", \"Token.PatSystemRevokeEvent\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),\n    TokenName = tostring(Data.DisplayName), TokenOwner = tostring(Data.OwnerName)\n| project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, TokenName, TokenOwner",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1552",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1552.001",
+          "T1078.004"
+        ],
+        "customDetails": {
+          "OperationName": "OperationName",
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "TokenName": "TokenName",
+          "TokenOwner": "TokenOwner"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "TokenOwner"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/2d052655-d416-5bd3-815f-1cdf0829b3a2')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/2d052655-d416-5bd3-815f-1cdf0829b3a2')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Pipeline Changed by a New Account, Then a Service Connection Ran",
+        "description": "Detects an account that has not created or changed a pipeline in the previous 14 days doing so, followed within two hours by a service connection running in the same project. This is how a stolen developer account reaches production credentials. See also 'Azure DevOps Service Connection Created, Shared or Opened by a New Account'. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Edits = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName in (\"Pipelines.PipelineCreated\", \"Pipelines.PipelineModified\", \"Release.ReleasePipelineCreated\", \"Release.ReleasePipelineModified\", \"Pipelines.VariablesSetAtRuntime\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId);\nlet KnownEditors = Edits | where TimeGenerated < ago(4h) | distinct Actor;\nlet NewEdits = Edits\n    | where TimeGenerated > ago(4h) and Actor !in (KnownEditors)\n    | project EditTime = TimeGenerated, Actor, IpAddress, ProjectId, ProjectName, PipelineName = tostring(Data.PipelineName), Organisation = ScopeDisplayName;\nAzureDevOpsAuditing\n| where TimeGenerated > ago(4h) and ingestion_time() > ago(1h)\n| where OperationName == \"Library.ServiceConnectionExecuted\"\n| project RunTime = TimeGenerated, ProjectId, ConnectionName = tostring(Data.ConnectionName), ConnectionType = tostring(Data.ConnectionType)\n| join kind=inner NewEdits on ProjectId\n| where RunTime between (EditTime .. (EditTime + 2h))\n| summarize EditTime = min(EditTime), RunTime = min(RunTime), Pipelines = make_set(PipelineName, 10), Connections = make_set(ConnectionName, 10), ConnectionTypes = make_set(ConnectionType, 5)\n    by Actor, IpAddress, ProjectName, Organisation\n| extend PipelineList = strcat_array(Pipelines, \", \"), ConnectionList = strcat_array(Connections, \", \")\n| project TimeGenerated = RunTime, EditTime, RunTime, Actor, IpAddress, ProjectName, Organisation, PipelineList, ConnectionList, ConnectionTypes",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Execution",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1072",
+          "T1552"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "EditTime": "EditTime",
+          "RunTime": "RunTime",
+          "Pipelines": "PipelineList",
+          "Connections": "ConnectionList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/417fa29d-faf3-5116-a458-8c3c59ac9cab')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/417fa29d-faf3-5116-a458-8c3c59ac9cab')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Service Connection Created, Shared or Opened by a New Account",
+        "description": "Detects a service connection being created, modified, shared or opened to every pipeline in a project by an account that has not done so in the previous 14 days. Service connections hold the rights a pipeline uses in Azure and other clouds, so this is the bridge from code to cloud. See also 'Azure DevOps Pipeline Changed by a New Account, Then a Service Connection Ran'. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Changes = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName has_any (\"ServiceConnectionCreated\", \"ServiceConnectionCreatedForMultipleProjects\", \"ServiceConnectionModified\", \"ServiceConnectionForProjectModified\", \"ServiceConnectionShared\", \"ServiceConnectionSharedWithMultipleProjects\")\n        or (OperationName == \"Pipelines.ResourceAuthorizedForProject\" and tostring(Data.ResourceType) =~ \"endpoint\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time();\nlet KnownActors = Changes | where IngestedAt <= ago(1h) | distinct Actor;\nChanges\n| where IngestedAt > ago(1h) and Actor !in (KnownActors)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Operations = make_set(OperationName, 10), Connections = make_set(tostring(Data.ConnectionName), 20), Descriptions = make_set(Details, 20)\n    by Actor, IpAddress, Organisation = ScopeDisplayName, ProjectName\n| extend OperationList = strcat_array(Operations, \", \"), ConnectionList = strcat_array(Connections, \", \")\n| project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, ProjectName, Events, OperationList, ConnectionList, Descriptions",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1098",
+          "T1552"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1098.001"
+        ],
+        "customDetails": {
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "Events": "Events",
+          "Operations": "OperationList",
+          "Connections": "ConnectionList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/b966bf14-c695-5e6b-bd40-2d7d06e4b012')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/b966bf14-c695-5e6b-bd40-2d7d06e4b012')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Token Used From a New Address or Created in Bulk",
+        "description": "Detects audited activity through a personal access token from an IP address not seen for that account in the previous 14 days, and one account creating five or more personal access tokens or SSH keys in two hours. Azure DevOps does not audit every token read, so a quiet result does not prove a token is safe. See also 'Azure DevOps Personal Access Token Found in a Public Repository'. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": "[parameters('enableRulesOnDeploy')]",
+        "query": "let Activity = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time()\n    | where isnotempty(IpAddress) and isnotempty(Actor);\nlet KnownAddresses = Activity | where IngestedAt <= ago(1h) | distinct Actor, IpAddress;\nlet NewAddress = Activity\n    | where IngestedAt > ago(1h) and AuthenticationMechanism startswith \"PAT\"\n    | join kind=leftanti KnownAddresses on Actor, IpAddress\n    | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Operations = make_set(OperationName, 20), UserAgents = make_set(UserAgent, 5) by Actor, IpAddress, Organisation = ScopeDisplayName\n    | extend Finding = \"Token used from a new address\";\nlet Bulk = Activity\n    | where TimeGenerated > ago(2h) and OperationName in (\"Token.PatCreateEvent\", \"Token.SshCreateEvent\")\n    | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(IngestedAt), Events = count(), Operations = make_set(OperationName, 20), UserAgents = make_set(UserAgent, 5) by Actor, IpAddress, Organisation = ScopeDisplayName\n    | where Events >= 5 and LastIngested > ago(1h)\n    | extend Finding = \"Tokens created in bulk\";\nunion NewAddress, Bulk\n| extend OperationList = strcat_array(Operations, \", \"), UserAgentList = strcat_array(UserAgents, \", \")\n| project TimeGenerated = EndTime, StartTime, Finding, Actor, IpAddress, Organisation, Events, OperationList, UserAgentList",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "LateralMovement",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1550",
+          "T1098"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1550.001",
+          "T1098.001"
+        ],
+        "customDetails": {
+          "Finding": "Finding",
+          "Organisation": "Organisation",
+          "Events": "Events",
+          "Operations": "OperationList",
+          "UserAgents": "UserAgentList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
               }
             ]
           }

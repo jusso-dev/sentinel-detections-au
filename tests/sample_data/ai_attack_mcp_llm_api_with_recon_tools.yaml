@@ -1,0 +1,70 @@
+rule: detections/rules/ai_attack_mcp_llm_api_with_recon_tools.yaml
+positive_cases:
+  - name: Device calls an LLM API and runs discovery tools in the same block
+    tables:
+      DeviceNetworkEvents:
+        - _repeat: 6
+          Timestamp: '2026-12-01T03:02:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: dev-au-01.contoso.example
+          RemoteUrl: api.anthropic.com
+          RemoteIP: 203.0.113.50
+          RemotePort: 443
+          ReportId: 1
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-01T03:03:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: dev-au-01.contoso.example
+          FileName: nmap.exe
+          ProcessCommandLine: nmap.exe -sV 198.51.100.0/24
+          ReportId: 2
+        - Timestamp: '2026-12-01T03:04:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: dev-au-01.contoso.example
+          FileName: nltest.exe
+          ProcessCommandLine: nltest.exe /dclist:contoso.example
+          ReportId: 3
+        - Timestamp: '2026-12-01T03:05:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: dev-au-01.contoso.example
+          FileName: whoami.exe
+          ProcessCommandLine: whoami.exe /groups
+          ReportId: 4
+negative_cases:
+  - name: Developer uses an LLM API without running any tools
+    tables:
+      DeviceNetworkEvents:
+        - _repeat: 20
+          Timestamp: '2026-12-01T03:02:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: dev-au-01.contoso.example
+          RemoteUrl: api.openai.com
+          RemoteIP: 203.0.113.51
+          RemotePort: 443
+          ReportId: 1
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-01T03:03:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: dev-au-01.contoso.example
+          FileName: whoami.exe
+          ProcessCommandLine: whoami.exe
+          ReportId: 2
+  - name: Tools run in a different 15-minute block to the LLM traffic
+    tables:
+      DeviceNetworkEvents:
+        - _repeat: 6
+          Timestamp: '2026-12-01T03:02:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: dev-au-01.contoso.example
+          RemoteUrl: api.anthropic.com
+          RemoteIP: 203.0.113.50
+          RemotePort: 443
+          ReportId: 1
+      DeviceProcessEvents:
+        - _repeat: 3
+          Timestamp: '2026-12-01T03:40:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: dev-au-01.contoso.example
+          FileName: nmap.exe
+          ProcessCommandLine: nmap.exe -sV 198.51.100.{i}
+          ReportId: 2

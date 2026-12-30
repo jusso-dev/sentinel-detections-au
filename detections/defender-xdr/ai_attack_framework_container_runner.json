@@ -1,0 +1,50 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "b2c30b5e-5ecc-5485-9f32-6ead09f6f88f",
+  "displayName": "Offensive AI Pentest Stack Started in a Container",
+  "description": "Detects Docker, Podman, Colima or nerdctl commands that pull or run autonomous AI penetration testing or Kali offensive sandbox images (HexStrike, PentAGI, Shannon, Strix, Cairn, Vulnhuntr, PentestGPT, CyberStrikeAI, kalilinux or kali-rolling), or that start a host-networked or privileged container running nmap, sqlmap, nuclei, Metasploit or ffuf. Containers keep the tools off the host file system. Add approved security testing VMs and DAST runners to ApprovedDevices. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "// Approved security testing VMs and DAST runners, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nDeviceProcessEvents\n| where FileName in~ (\"docker\", \"docker.exe\", \"podman\", \"podman.exe\", \"colima\", \"nerdctl\")\n| where ProcessCommandLine has_any (\"hexstrike\", \"pentagi\", \"shannon\", \"strix\", \"cairn\", \"kalilinux\", \"kali-rolling\", \"vulnhuntr\", \"pentestgpt\", \"cyberstrike\", \"cyberstrikeai\")\n    or (ProcessCommandLine has_any (\"run\", \"compose\")\n        and ProcessCommandLine has_any (\"--net=host\", \"--network host\", \"--privileged\")\n        and ProcessCommandLine has_any (\"nmap\", \"sqlmap\", \"nuclei\", \"metasploit\", \"ffuf\"))\n| where DeviceName !in~ (ApprovedDevices)\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Offensive AI Pentest Stack Started in a Container",
+      "description": "Detects Docker, Podman, Colima or nerdctl commands that pull or run autonomous AI penetration testing or Kali offensive sandbox images (HexStrike, PentAGI, Shannon, Strix, Cairn, Vulnhuntr, PentestGPT, CyberStrikeAI, kalilinux or kali-rolling), or that start a host-networked or privileged container running nmap, sqlmap, nuclei, Metasploit or ffuf. Containers keep the tools off the host file system. Add approved security testing VMs and DAST runners to ApprovedDevices. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Investigate the impacted device or account in Microsoft Defender XDR, verify whether the activity matches authorised administration, and review linked ASD/ACSC guidance (ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1610"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,94 @@
+rule: detections/rules/ai_attack_waf_multi_category_probing.yaml
+positive_cases:
+  - name: SQL injection, traversal and command injection within minutes on Application Gateway
+    tables:
+      AGWFirewallLogs:
+        - _repeat: 4
+          TimeGenerated: '2026-12-20T03:01:00Z'
+          ClientIp: 203.0.113.45
+          Hostname: app.contoso.example
+          RuleId: '942100'
+          RequestUri: /api/items?id=1%27%20or%201=1--{i}
+        - _repeat: 4
+          TimeGenerated: '2026-12-20T03:02:00Z'
+          ClientIp: 203.0.113.45
+          Hostname: app.contoso.example
+          RuleId: '930100'
+          RequestUri: /download?file=../../etc/passwd{i}
+        - _repeat: 3
+          TimeGenerated: '2026-12-20T03:03:00Z'
+          ClientIp: 203.0.113.45
+          Hostname: app.contoso.example
+          RuleId: '932100'
+          RequestUri: /ping?host=127.0.0.1;id{i}
+      AzureDiagnostics: []
+  - name: Front Door WAF burst across categories
+    tables:
+      AGWFirewallLogs: []
+      AzureDiagnostics:
+        - _repeat: 4
+          TimeGenerated: '2026-12-20T03:04:00Z'
+          Category: FrontDoorWebApplicationFirewallLog
+          clientIP_s: 198.51.100.80
+          host_s: www.contoso.example
+          ruleName_s: Microsoft_DefaultRuleSet-2.1-SQLI-942100
+          requestUri_s: https://www.contoso.example/search?q=1%27or{i}
+        - _repeat: 4
+          TimeGenerated: '2026-12-20T03:04:30Z'
+          Category: FrontDoorWebApplicationFirewallLog
+          clientIP_s: 198.51.100.80
+          host_s: www.contoso.example
+          ruleName_s: Microsoft_DefaultRuleSet-2.1-XSS-941100
+          requestUri_s: https://www.contoso.example/search?q=<script>{i}
+        - _repeat: 4
+          TimeGenerated: '2026-12-20T03:05:00Z'
+          Category: FrontDoorWebApplicationFirewallLog
+          clientIP_s: 198.51.100.80
+          host_s: www.contoso.example
+          ruleName_s: Microsoft_DefaultRuleSet-2.1-RCE-932100
+          requestUri_s: https://www.contoso.example/run?cmd=id{i}
+negative_cases:
+  - name: Repeated SQL injection matches with anomaly scoring rows only
+    tables:
+      AGWFirewallLogs:
+        - _repeat: 6
+          TimeGenerated: '2026-12-20T03:01:00Z'
+          ClientIp: 203.0.113.46
+          Hostname: app.contoso.example
+          RuleId: '942100'
+          RequestUri: /api/items?id=1%27{i}
+        - _repeat: 6
+          TimeGenerated: '2026-12-20T03:01:00Z'
+          ClientIp: 203.0.113.46
+          Hostname: app.contoso.example
+          RuleId: '949110'
+          RequestUri: /api/items?id=1%27{i}
+        - _repeat: 6
+          TimeGenerated: '2026-12-20T03:01:00Z'
+          ClientIp: 203.0.113.46
+          Hostname: app.contoso.example
+          RuleId: '980130'
+          RequestUri: /api/items?id=1%27{i}
+      AzureDiagnostics: []
+  - name: Three categories spread over an hour
+    tables:
+      AGWFirewallLogs:
+        - _repeat: 4
+          TimeGenerated: '2026-12-20T03:01:00Z'
+          ClientIp: 203.0.113.47
+          Hostname: app.contoso.example
+          RuleId: '942100'
+          RequestUri: /a{i}
+        - _repeat: 4
+          TimeGenerated: '2026-12-20T03:25:00Z'
+          ClientIp: 203.0.113.47
+          Hostname: app.contoso.example
+          RuleId: '930100'
+          RequestUri: /b{i}
+        - _repeat: 4
+          TimeGenerated: '2026-12-20T03:45:00Z'
+          ClientIp: 203.0.113.47
+          Hostname: app.contoso.example
+          RuleId: '932100'
+          RequestUri: /c{i}
+      AzureDiagnostics: []

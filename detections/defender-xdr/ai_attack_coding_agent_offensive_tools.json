@@ -1,0 +1,61 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "58fd3050-22b3-5be0-a68a-68671bff4b2d",
+  "displayName": "AI Coding Agent Starting Offensive Security Tools",
+  "description": "Detects an AI coding assistant (Claude Code, Codex, Cursor, Aider, Cline or OpenCode) starting reconnaissance, exploitation, Active Directory enumeration or red-team tools such as nmap, sqlmap, nuclei, hydra, Metasploit, Impacket, BloodHound, Rubeus, Certipy, NetExec or Sliver. Coding agents act with the developer's access, so a prompt injection or a malicious instruction can turn one into an attack tool. Add approved AppSec and red-team developer devices to ApprovedDevices. Related hunt: 'AI Threats Local AI Agents With Risky Settings'. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "// Approved AppSec or red-team developer devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nlet CodingAgents = dynamic([\"claude\", \"claude.exe\", \"codex\", \"codex.exe\", \"cursor\", \"cursor.exe\", \"aider\", \"cline\", \"opencode\"]);\nlet OffensiveTools = dynamic([\n    \"nmap\", \"nmap.exe\", \"masscan\", \"sqlmap\", \"nuclei\", \"nikto\", \"gobuster\", \"ffuf\", \"feroxbuster\", \"hydra\",\n    \"john\", \"hashcat\", \"msfconsole\", \"impacket\", \"bloodhound\", \"sharphound\", \"rubeus\", \"certipy\", \"netexec\",\n    \"crackmapexec\", \"chisel\", \"sliver-client\", \"wafw00f\",\n    \"arjun\", \"dirsearch\"]);\n// \"john\" is matched on the file name only, because it is a common user name in command-line paths.\nlet OffensiveCmdTerms = set_difference(OffensiveTools, dynamic([\"john\"]));\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (CodingAgents) or InitiatingProcessCommandLine has_any (CodingAgents)\n| where FileName in~ (OffensiveTools) or ProcessCommandLine has_any (OffensiveCmdTerms)\n| where DeviceName !in~ (ApprovedDevices)\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, ProcessCommandLine, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "AI Coding Agent Starting Offensive Security Tools",
+      "description": "Detects an AI coding assistant (Claude Code, Codex, Cursor, Aider, Cline or OpenCode) starting reconnaissance, exploitation, Active Directory enumeration or red-team tools such as nmap, sqlmap, nuclei, hydra, Metasploit, Impacket, BloodHound, Rubeus, Certipy, NetExec or Sliver. Coding agents act with the developer's access, so a prompt injection or a malicious instruction can turn one into an attack tool. Add approved AppSec and red-team developer devices to ApprovedDevices. Related hunt: 'AI Threats Local AI Agents With Risky Settings'. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843.",
+      "severity": "high",
+      "recommendedActions": "Investigate the impacted device or account in Microsoft Defender XDR, verify whether the activity matches authorised administration, and review linked ASD/ACSC guidance (ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1059"
+            }
+          ]
+        },
+        {
+          "tactic": "Discovery",
+          "techniques": [
+            {
+              "technique": "T1046"
+            },
+            {
+              "technique": "T1087"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}

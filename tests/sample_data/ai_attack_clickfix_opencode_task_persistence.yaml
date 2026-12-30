@@ -1,0 +1,51 @@
+rule: detections/rules/ai_attack_clickfix_opencode_task_persistence.yaml
+positive_cases:
+  - name: Defender records the campaign task being created
+    tables:
+      DeviceEvents:
+        - Timestamp: '2026-12-20T03:05:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: ScheduledTaskCreated
+          AdditionalFields: '{"TaskName":"\\PDFViewerMaintenance","TaskContent":"powershell.exe -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\\Users\\jcitizen\\AppData\\Local\\PDFViewer\\maintenance\\maintenance.ps1"}'
+          InitiatingProcessAccountName: jcitizen
+          InitiatingProcessAccountDomain: contoso
+          InitiatingProcessFileName: powershell.exe
+          ReportId: 6001
+      DeviceProcessEvents: []
+  - name: Hidden PowerShell task registered from AppData
+    tables:
+      DeviceEvents: []
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-20T03:05:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          AccountName: jcitizen
+          AccountDomain: contoso
+          ActionType: ProcessCreated
+          FileName: schtasks.exe
+          ProcessCommandLine: schtasks /create /sc hourly /tn Updater /tr "powershell -w hidden -File C:\Users\jcitizen\AppData\Local\Updater\run.ps1"
+          ReportId: 6002
+negative_cases:
+  - name: Vendor updater task without hidden scripts
+    tables:
+      DeviceEvents:
+        - Timestamp: '2026-12-20T03:05:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: ScheduledTaskCreated
+          AdditionalFields: '{"TaskName":"\\GoogleUpdateTaskMachineUA","TaskContent":"C:\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe /ua"}'
+          InitiatingProcessAccountName: system
+          InitiatingProcessAccountDomain: nt authority
+          InitiatingProcessFileName: GoogleUpdate.exe
+          ReportId: 6003
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-20T03:05:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          AccountName: admin.jcitizen
+          AccountDomain: contoso
+          ActionType: ProcessCreated
+          FileName: schtasks.exe
+          ProcessCommandLine: schtasks /query /tn \Microsoft\Windows\Defrag\ScheduledDefrag
+          ReportId: 6004

@@ -1,0 +1,74 @@
+rule: detections/rules/ai_attack_clickfix_opencode_extension_sideload.yaml
+positive_cases:
+  - name: Fake extension manifest written to PDFViewerExt
+    tables:
+      DeviceFileEvents:
+        - Timestamp: '2026-12-20T03:06:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: FileCreated
+          FileName: manifest.json
+          FolderPath: C:\Users\jcitizen\AppData\Local\PDFViewerExt\manifest.json
+          SHA256: '1111111111111111111111111111111111111111111111111111111111111111'
+          InitiatingProcessAccountName: jcitizen
+          InitiatingProcessAccountDomain: contoso
+          InitiatingProcessCommandLine: powershell -ExecutionPolicy Bypass -File C:\Users\jcitizen\AppData\Local\Temp\i.ps1
+          ReportId: 7001
+      DeviceProcessEvents: []
+  - name: Stolen data staged as a stage1 archive
+    tables:
+      DeviceFileEvents:
+        - Timestamp: '2026-12-20T04:06:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: FileCreated
+          FileName: stage1_00000000-0000-0000-0000-0000000000d1.zip
+          FolderPath: C:\Users\jcitizen\AppData\Local\Temp\stage1_00000000-0000-0000-0000-0000000000d1.zip
+          SHA256: '2222222222222222222222222222222222222222222222222222222222222222'
+          InitiatingProcessAccountName: jcitizen
+          InitiatingProcessAccountDomain: contoso
+          InitiatingProcessCommandLine: opencode.exe run --auto
+          ReportId: 7002
+      DeviceProcessEvents: []
+  - name: Edge started with an extension loaded from AppData
+    tables:
+      DeviceFileEvents: []
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-20T03:07:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          AccountName: jcitizen
+          AccountDomain: contoso
+          ActionType: ProcessCreated
+          FileName: msedge.exe
+          FolderPath: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+          SHA256: '3333333333333333333333333333333333333333333333333333333333333333'
+          ProcessCommandLine: msedge.exe --load-extension=C:\Users\jcitizen\AppData\Local\Helper\ext
+          ReportId: 7003
+negative_cases:
+  - name: Normal browser start and an unrelated download
+    tables:
+      DeviceFileEvents:
+        - Timestamp: '2026-12-20T03:06:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          ActionType: FileCreated
+          FileName: report.pdf
+          FolderPath: C:\Users\jcitizen\Downloads\report.pdf
+          SHA256: '4444444444444444444444444444444444444444444444444444444444444444'
+          InitiatingProcessAccountName: jcitizen
+          InitiatingProcessAccountDomain: contoso
+          InitiatingProcessCommandLine: msedge.exe
+          ReportId: 7004
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-20T03:07:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: ws-au-01.contoso.example
+          AccountName: jcitizen
+          AccountDomain: contoso
+          ActionType: ProcessCreated
+          FileName: chrome.exe
+          FolderPath: C:\Program Files\Google\Chrome\Application\chrome.exe
+          SHA256: '5555555555555555555555555555555555555555555555555555555555555555'
+          ProcessCommandLine: chrome.exe --profile-directory=Default
+          ReportId: 7005

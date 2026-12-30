@@ -1,0 +1,84 @@
+id: d20ac16d-9faf-5af7-9a8b-2bb0d840cbe0
+name: ClickFix OpenCode Campaign Installer Run From a Pasted Command
+description: >-
+  Detects the installer stage of the ClickFix campaign that Microsoft Threat Intelligence reported
+  in December 2026, in which a fake CAPTCHA tells the user to paste a PowerShell command into the
+  Run dialog. The command downloads i.ps1 from wln.ink, unblocks it and installs a fake PDF Viewer
+  browser extension and an unattended OpenCode AI coding agent. The rule matches the published
+  campaign domains, the extension repository, the PDFViewer file and task names, and PowerShell
+  unblocking a downloaded i.ps1 or a script that Explorer started from the Temp folder. The
+  generic Run dialog download pattern is covered by the public rule 'ClickFix: Command Pasted Into
+  the Run Dialog', so this rule stays specific to the campaign. Tuning: exclude internal IT helper
+  scripts by command line if they reuse these names.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - Execution
+  - CommandAndControl
+techniques:
+  - T1204.004
+  - T1059.001
+  - T1105
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-0843
+  - ISM-1623
+tables:
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: ProcessCommandLine
+custom_details:
+  ParentProcess: InitiatingProcessFileName
+  FileName: FileName
+  ParentCommandLine: InitiatingProcessCommandLine
+defender_xdr:
+  recommended_actions: Isolate the device, delete the PDFViewerMaintenance scheduled task first, then
+    remove the PDFViewerExt extension, the PDFViewer folder and OpenCode, revoke the user's browser
+    sessions and rotate credentials.
+query: |
+  // Campaign infrastructure and artefact names published by Microsoft Threat Intelligence.
+  let CampaignTerms = dynamic(["wln.ink", "pt.macbookboost.pro", "pt.macosboost.pro", "c.doghodl.com",
+      "Castro02980/pdf-viewer-extension", "PDFViewerMaintenance", "PDFViewerExt", "run-ai.ps1"]);
+  DeviceProcessEvents
+  | where ProcessCommandLine has_any (CampaignTerms)
+      or (FileName in~ ("powershell.exe", "pwsh.exe")
+          and ProcessCommandLine has "Unblock-File"
+          and (ProcessCommandLine has "i.ps1"
+              or (InitiatingProcessFileName =~ "explorer.exe" and ProcessCommandLine has_any (".ps1", "Temp"))))
+  | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, FileName, ProcessCommandLine, InitiatingProcessCommandLine, ReportId
+false_positives:
+  - Security staff replaying the published campaign commands in a lab.
+  - An internal script that is also named i.ps1 and is unblocked after download.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/12/08/clickfix-campaign-targets-crypto-users-with-ai-coding-agent/
+  - https://attack.mitre.org/techniques/T1204/004/
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table

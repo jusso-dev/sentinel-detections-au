@@ -1,0 +1,62 @@
+id: df751fba-5f60-5470-aea2-9ed6fee4a13c
+name: Azure DevOps Organisation Security Policy Changed
+description: >-
+  Detects a change to an Azure DevOps organisation policy or ownership: third-party OAuth access,
+  SSH authentication, public projects, guest access, token limits, Conditional Access policy
+  validation, pipeline organisation settings, a change of owner or the organisation being
+  disconnected from Microsoft Entra ID. These rarely change, so each one should match a change
+  record. Audit logging changes are also covered by 'Azure DevOps Audit Stream Disabled, Deleted
+  or Changed'.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT3H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - DefenseEvasion
+  - Persistence
+techniques:
+  - T1556
+  - T1685
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1650
+tables:
+  - AzureDevOpsAuditing
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: Actor
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IpAddress
+custom_details:
+  OperationName: OperationName
+  Organisation: Organisation
+  ProjectName: ProjectName
+  Setting: Setting
+  NewSetting: NewSetting
+query: |
+  AzureDevOpsAuditing
+  | where ingestion_time() > ago(1h)
+  | where OperationName in ("OrganizationPolicy.PolicyValueUpdated", "OrganizationPolicy.EnforcePolicyRemoved", "Pipelines.OrganizationSettings", "Organization.UnlinkFromAAD", "Organization.Update.Owner", "Organization.Update.ForceUpdateOwner")
+  | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),
+      Setting = coalesce(tostring(Data.PolicyName), tostring(Data.EnforcePolicyName), tostring(Data.SettingName)),
+      NewSetting = coalesce(tostring(Data.PolicyValue), tostring(Data.NewValue))
+  | project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, Setting, NewSetting
+false_positives:
+  - Planned changes by organisation owners or Project Collection Administrators.
+references:
+  - https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/change-application-access-policies
+  - https://learn.microsoft.com/en-us/azure/devops/organizations/audit/azure-devops-auditing
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azuredevopsauditing
+  - https://attack.mitre.org/techniques/T1556/

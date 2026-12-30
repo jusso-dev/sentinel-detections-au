@@ -1,0 +1,73 @@
+id: a7e0dd39-2a97-571a-bfa8-3139892e5164
+name: LLM API Traffic Alongside Bursts of Reconnaissance Tools on One Device
+description: >-
+  Correlates a device that makes five or more connections to a large language model API (Anthropic,
+  OpenAI, Google Gemini, OpenRouter, DeepSeek, Groq or Together) while it also runs three or more
+  reconnaissance, Active Directory discovery or exploitation tools in the same 15-minute block. This is
+  the pattern of an autonomous agent that asks a model what to do next and then runs the tool. Add
+  approved AppSec and red-team devices to ApprovedDevices. Related rule: 'AI Agent Runtime
+  Orchestrating Several Offensive Tools at Machine Speed'.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - Discovery
+  - CommandAndControl
+techniques:
+  - T1046
+  - T1087
+  - T1071.001
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - DeviceNetworkEvents
+  - DeviceProcessEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceNetworkEvents
+      - DeviceProcessEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+custom_details:
+  LlmConnections: LlmConnections
+  LlmEndpoints: LlmEndpoints
+  ToolRuns: ToolRuns
+  Tools: Tools
+query: |
+  // Approved AppSec or red-team devices, by DeviceName. Empty by default.
+  let ApprovedDevices = dynamic([]);
+  let LlmDomains = dynamic(["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com", "openrouter.ai", "api.deepseek.com", "api.groq.com", "api.together.xyz"]);
+  let LlmActiveHosts = DeviceNetworkEvents
+      | where RemoteUrl has_any (LlmDomains)
+      | summarize LlmConnections = count(), LlmEndpointSet = make_set(RemoteUrl, 10) by DeviceId, DeviceName, Window = bin(Timestamp, 15m);
+  let ToolActiveHosts = DeviceProcessEvents
+      | where FileName in~ ("nmap", "nmap.exe", "sqlmap", "nuclei", "ffuf", "gobuster", "nikto", "hydra", "msfconsole", "netexec", "crackmapexec", "certipy", "impacket", "whoami.exe", "nltest.exe", "dsquery.exe", "adfind.exe")
+      | summarize ToolRuns = count(), ToolSet = make_set(FileName, 15), LastSeen = max(Timestamp) by DeviceId, Window = bin(Timestamp, 15m);
+  LlmActiveHosts
+  | join kind=inner ToolActiveHosts on DeviceId, Window
+  | where LlmConnections >= 5 and ToolRuns >= 3
+  | where DeviceName !in~ (ApprovedDevices)
+  | project Timestamp = LastSeen, DeviceId, DeviceName, LlmConnections, LlmEndpoints = strcat_array(LlmEndpointSet, ", "), ToolRuns, Tools = strcat_array(ToolSet, ", ")
+false_positives:
+  - Security engineers using an AI assistant during authorised testing.
+  - Administrators who use an AI assistant while running directory discovery commands such as nltest or whoami.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicenetworkevents-table
+  - https://attack.mitre.org/techniques/T1046/
+  - https://attack.mitre.org/techniques/T1087/

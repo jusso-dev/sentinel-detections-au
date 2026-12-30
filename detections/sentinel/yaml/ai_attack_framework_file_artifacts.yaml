@@ -1,0 +1,67 @@
+id: d4b53719-f969-5b69-88c5-f9124cfc0e8e
+name: Autonomous AI Pentest Framework Files or Working Directories Written
+description: 'Detects files created or changed in the working directories, scripts and probe markers of
+  autonomous AI penetration testing frameworks such as ARTEX (ProgramData\artx and artex- files), HexStrike,
+  Strix, Shannon, PentAGI, CyberStrikeAI and PentestGPT. Files often land before the framework first runs,
+  so this can catch staging. Add approved red-team devices to ApprovedDevices. Related rule: ''Autonomous
+  AI Pentest Framework Run on an Endpoint''. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- Persistence
+- Collection
+relevantTechniques:
+- T1059
+- T1543.001
+- T1543.002
+- T1005
+query: "// Approved red-team devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\n\
+  DeviceFileEvents\n| where FolderPath has_any (@\"\\ProgramData\\artx\\\", \"/.local/share/hexstrike/\"\
+  , \"/opt/strix/\", \"/tmp/shannon/\", \"hexstrike\", \"pentagi\", \"cyberstrike\", \"cyberstrikeai\"\
+  , \"pentestgpt\")\n    or FileName startswith \"artex-\"\n    or FileName in~ (\"hexstrike_server.py\"\
+  , \"hexstrike_mcp.py\", \"pentestgpt.py\", \"strix_agent.py\", \"shannon_core.py\")\n| where DeviceName\
+  \ !in~ (ApprovedDevices)\n| extend HashAlgorithm = \"SHA256\"\n| project TimeGenerated, DeviceId, DeviceName,\
+  \ ActionType, FileName, FolderPath, SHA256, HashAlgorithm, AccountName = InitiatingProcessAccountName,\
+  \ AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine,\
+  \ ReportId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceFileEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
+- entityType: FileHash
+  fieldMappings:
+  - identifier: Algorithm
+    columnName: HashAlgorithm
+  - identifier: Value
+    columnName: SHA256
+customDetails:
+  ActionType: ActionType
+  InitiatingProcess: InitiatingProcessFileName
+  SHA256: SHA256
+eventGroupingSettings:
+  aggregationKind: SingleAlert

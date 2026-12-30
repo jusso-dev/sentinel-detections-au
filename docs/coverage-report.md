@@ -14,9 +14,9 @@ hunting queries via `python -m pipeline.coverage`.
 | --- | ---: |
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 9 |
-| Canonical detection rules (Sentinel and/or Defender XDR) | 277 |
+| Canonical detection rules (Sentinel and/or Defender XDR) | 309 |
 | Threat hunting queries | 15 |
-| Unique MITRE ATT&CK Enterprise techniques covered | 167 |
+| Unique MITRE ATT&CK Enterprise techniques covered | 180 |
 | Unique ASD ISM controls referenced | 10 |
 
 ## MITRE ATT&CK Navigator layer
@@ -29,16 +29,16 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 292 |
-| `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 50 |
-| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 136 |
-| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 292 |
+| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 324 |
+| `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 62 |
+| `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 156 |
+| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 324 |
 | `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 48 |
-| `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 10 |
-| `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 8 |
-| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 54 |
+| `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 11 |
+| `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 10 |
+| `ISM-1650` | Guidelines for System Access | Central logging of privileged account and security group management events | 57 |
 | `ISM-1683` | Guidelines for System Access | Central logging of multi-factor authentication events | 5 |
-| `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 13 |
+| `ISM-2185` | Guidelines for System Management | Rapid mitigation and remediation of exploited vulnerabilities in exposed assets | 21 |
 
 ### Detections and hunting queries by ISM control
 
@@ -51,6 +51,26 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Permission to Control AI Agent Identities Granted](../detections/rules/agentid_control_permission_granted.yaml) (`T1098.003`)
 - **Detection:** [AI Agent Signed In From a New Network](../detections/rules/agentid_new_network_signin.yaml) (`T1078.004`)
 - **Detection:** [Tenant-Wide Consent to Let an AI Agent Act for Users](../detections/rules/agentid_tenant_wide_agent_consent.yaml) (`T1528`)
+- **Detection:** [ClickFix OpenCode Campaign Unattended OpenCode Agent or Campaign Network Activity](../detections/rules/ai_attack_clickfix_opencode_agent_and_network.yaml) (`T1059.001, T1071.001, T1105`)
+- **Detection:** [ClickFix OpenCode Campaign Fake PDF Viewer Extension and Staging Files](../detections/rules/ai_attack_clickfix_opencode_extension_sideload.yaml) (`T1176.001, T1539, T1005`)
+- **Detection:** [ClickFix OpenCode Campaign Installer Run From a Pasted Command](../detections/rules/ai_attack_clickfix_opencode_lure.yaml) (`T1204.004, T1059.001, T1105`)
+- **Detection:** [ClickFix OpenCode Campaign Hidden Scheduled Task Persistence](../detections/rules/ai_attack_clickfix_opencode_task_persistence.yaml) (`T1053.005, T1059.001`)
+- **Detection:** [AI Coding Agent Starting Offensive Security Tools](../detections/rules/ai_attack_coding_agent_offensive_tools.yaml) (`T1059, T1046, T1087`)
+- **Detection:** [Offensive AI Pentest Stack Started in a Container](../detections/rules/ai_attack_framework_container_runner.yaml) (`T1610`)
+- **Detection:** [Autonomous AI Pentest Framework Files or Working Directories Written](../detections/rules/ai_attack_framework_file_artifacts.yaml) (`T1059, T1543.001, T1543.002, T1005`)
+- **Detection:** [Autonomous AI Pentest Framework Run on an Endpoint](../detections/rules/ai_attack_framework_process_execution.yaml) (`T1059.004, T1059.006, T1046`)
+- **Detection:** [LLM API Traffic Alongside Bursts of Reconnaissance Tools on One Device](../detections/rules/ai_attack_mcp_llm_api_with_recon_tools.yaml) (`T1046, T1087, T1071.001`)
+- **Detection:** [AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed](../detections/rules/ai_attack_mcp_multi_tool_orchestration.yaml) (`T1059.004, T1059.006, T1059.007, T1046`)
+- **Detection:** [Offensive MCP Server or Bridge Listening for Tool Requests](../detections/rules/ai_attack_mcp_offensive_server.yaml) (`T1059, T1071.001`)
+- **Detection:** [Scripting Runtime Spawning Shells in a Machine-Speed Feedback Loop](../detections/rules/ai_attack_mcp_shell_feedback_loop.yaml) (`T1059.001, T1059.003, T1059.004, T1059.006`)
+- **Detection:** [Vite Dev Server Node Process Touched AI Agent or Cloud Credential Files](../detections/rules/ai_attack_vite_credential_access.yaml) (`T1552.001, T1552.004`)
+- **Detection:** [Vite Dev Server CVE-2026-140097 Exploitation Attempt in Web Logs](../detections/rules/ai_attack_vite_cve_2026_140097_probes.yaml) (`T1190, T1059.007`)
+- **Detection:** [Vite Dev Server Started on a Network Interface](../detections/rules/ai_attack_vite_exposed_dev_server.yaml) (`T1190`)
+- **Detection:** [Vite Dev Server Node Process Connected to an Unexpected Public Address](../detections/rules/ai_attack_vite_public_network.yaml) (`T1071.001, T1041`)
+- **Detection:** [Vite Dev Server Node Process Started a Shell or Download Tool](../detections/rules/ai_attack_vite_shell_spawned.yaml) (`T1059.001, T1059.003, T1059.004, T1059.007`)
+- **Detection:** [Machine-Speed WAF Probing Across Several Attack Categories From One Address](../detections/rules/ai_attack_waf_multi_category_probing.yaml) (`T1595.002, T1190`)
+- **Detection:** [Autonomous AI Pentest Framework User Agent or Canary Probe Path in Web Logs](../detections/rules/ai_attack_web_agentic_user_agents.yaml) (`T1595.002, T1595.003, T1190`)
+- **Detection:** [Automated API Schema, Source Map and Configuration File Harvesting From One Address](../detections/rules/ai_attack_web_api_recon_harvesting.yaml) (`T1595.002, T1595.003, T1083`)
 - **Detection:** [Password-Protected Archive Staging for Data Exfiltration](../detections/rules/apt_archive_staging_exfil.yaml) (`T1560.001`)
 - **Detection:** [LSASS Memory Dump via Comsvcs or Native Dump Utilities](../detections/rules/apt_lsass_memory_access.yaml) (`T1003.001`)
 - **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112`)
@@ -114,6 +134,18 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Virtual Machine Extension Added](../detections/rules/soc_azure_vm_extension_added.yaml) (`T1651, T1098`)
 - **Detection:** [Command Run on a Virtual Machine Through Azure](../detections/rules/soc_azure_vm_run_command.yaml) (`T1651`)
 - **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
+- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
+- **Detection:** [Azure DevOps Deployment Approval or Check Removed](../detections/rules/soc_devops_approval_check_removed.yaml) (`T1685, T1072`)
+- **Detection:** [Azure DevOps Audit Stream Disabled, Deleted or Changed](../detections/rules/soc_devops_audit_stream_disabled.yaml) (`T1685.002`)
+- **Detection:** [Azure DevOps Branch Protection Bypassed or Removed](../detections/rules/soc_devops_branch_policy_bypassed.yaml) (`T1685, T1195.002`)
+- **Detection:** [Azure DevOps Build Agent or Pool Added by a New Account](../detections/rules/soc_devops_build_agent_new_actor.yaml) (`T1072, T1195.002`)
+- **Detection:** [Azure DevOps Repositories, Projects or Pipelines Deleted in Bulk](../detections/rules/soc_devops_bulk_deletion.yaml) (`T1485`)
+- **Detection:** [Azure DevOps Extension Installed From a New Publisher](../detections/rules/soc_devops_extension_new_publisher.yaml) (`T1176, T1195.002`)
+- **Detection:** [Azure DevOps Organisation Security Policy Changed](../detections/rules/soc_devops_org_policy_changed.yaml) (`T1556, T1685`)
+- **Detection:** [Azure DevOps Personal Access Token Found in a Public Repository](../detections/rules/soc_devops_pat_leaked.yaml) (`T1552.001, T1078.004`)
+- **Detection:** [Azure DevOps Pipeline Changed by a New Account, Then a Service Connection Ran](../detections/rules/soc_devops_pipeline_change_then_connection.yaml) (`T1072, T1552`)
+- **Detection:** [Azure DevOps Service Connection Created, Shared or Opened by a New Account](../detections/rules/soc_devops_service_connection_new_actor.yaml) (`T1098.001, T1552`)
+- **Detection:** [Azure DevOps Token Used From a New Address or Created in Bulk](../detections/rules/soc_devops_token_new_address_or_bulk.yaml) (`T1550.001, T1098.001`)
 - **Detection:** [Email Bombing of One Recipient](../detections/rules/soc_email_bombing.yaml) (`T1667`)
 - **Detection:** [Impersonation or Spoofed Email Delivered](../detections/rules/soc_email_impersonation_delivered.yaml) (`T1684.001, T1684.002, T1566`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
@@ -339,6 +371,18 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 #### `ISM-0843`: Application control on workstations
 
+- **Detection:** [ClickFix OpenCode Campaign Unattended OpenCode Agent or Campaign Network Activity](../detections/rules/ai_attack_clickfix_opencode_agent_and_network.yaml) (`T1059.001, T1071.001, T1105`)
+- **Detection:** [ClickFix OpenCode Campaign Fake PDF Viewer Extension and Staging Files](../detections/rules/ai_attack_clickfix_opencode_extension_sideload.yaml) (`T1176.001, T1539, T1005`)
+- **Detection:** [ClickFix OpenCode Campaign Installer Run From a Pasted Command](../detections/rules/ai_attack_clickfix_opencode_lure.yaml) (`T1204.004, T1059.001, T1105`)
+- **Detection:** [ClickFix OpenCode Campaign Hidden Scheduled Task Persistence](../detections/rules/ai_attack_clickfix_opencode_task_persistence.yaml) (`T1053.005, T1059.001`)
+- **Detection:** [AI Coding Agent Starting Offensive Security Tools](../detections/rules/ai_attack_coding_agent_offensive_tools.yaml) (`T1059, T1046, T1087`)
+- **Detection:** [Offensive AI Pentest Stack Started in a Container](../detections/rules/ai_attack_framework_container_runner.yaml) (`T1610`)
+- **Detection:** [Autonomous AI Pentest Framework Files or Working Directories Written](../detections/rules/ai_attack_framework_file_artifacts.yaml) (`T1059, T1543.001, T1543.002, T1005`)
+- **Detection:** [Autonomous AI Pentest Framework Run on an Endpoint](../detections/rules/ai_attack_framework_process_execution.yaml) (`T1059.004, T1059.006, T1046`)
+- **Detection:** [AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed](../detections/rules/ai_attack_mcp_multi_tool_orchestration.yaml) (`T1059.004, T1059.006, T1059.007, T1046`)
+- **Detection:** [Offensive MCP Server or Bridge Listening for Tool Requests](../detections/rules/ai_attack_mcp_offensive_server.yaml) (`T1059, T1071.001`)
+- **Detection:** [Scripting Runtime Spawning Shells in a Machine-Speed Feedback Loop](../detections/rules/ai_attack_mcp_shell_feedback_loop.yaml) (`T1059.001, T1059.003, T1059.004, T1059.006`)
+- **Detection:** [Vite Dev Server Node Process Started a Shell or Download Tool](../detections/rules/ai_attack_vite_shell_spawned.yaml) (`T1059.001, T1059.003, T1059.004, T1059.007`)
 - **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112`)
 - **Detection:** [Certutil Abuse for Remote File Download or Decoding](../detections/rules/lotl_certutil_remote_download.yaml) (`T1105`)
 - **Detection:** [Netsh Portproxy Tunnel Configuration](../detections/rules/lotl_netsh_portproxy_tunnel.yaml) (`T1090.001`)
@@ -396,6 +440,20 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Agent Identity Blueprint Signed In With a Client Secret](../detections/rules/agentid_blueprint_secret_signin.yaml) (`T1078.004`)
 - **Detection:** [AI Agent Signed In From a New Network](../detections/rules/agentid_new_network_signin.yaml) (`T1078.004`)
 - **Detection:** [Tenant-Wide Consent to Let an AI Agent Act for Users](../detections/rules/agentid_tenant_wide_agent_consent.yaml) (`T1528`)
+- **Detection:** [ClickFix OpenCode Campaign Unattended OpenCode Agent or Campaign Network Activity](../detections/rules/ai_attack_clickfix_opencode_agent_and_network.yaml) (`T1059.001, T1071.001, T1105`)
+- **Detection:** [ClickFix OpenCode Campaign Fake PDF Viewer Extension and Staging Files](../detections/rules/ai_attack_clickfix_opencode_extension_sideload.yaml) (`T1176.001, T1539, T1005`)
+- **Detection:** [ClickFix OpenCode Campaign Installer Run From a Pasted Command](../detections/rules/ai_attack_clickfix_opencode_lure.yaml) (`T1204.004, T1059.001, T1105`)
+- **Detection:** [ClickFix OpenCode Campaign Hidden Scheduled Task Persistence](../detections/rules/ai_attack_clickfix_opencode_task_persistence.yaml) (`T1053.005, T1059.001`)
+- **Detection:** [AI Coding Agent Starting Offensive Security Tools](../detections/rules/ai_attack_coding_agent_offensive_tools.yaml) (`T1059, T1046, T1087`)
+- **Detection:** [Offensive AI Pentest Stack Started in a Container](../detections/rules/ai_attack_framework_container_runner.yaml) (`T1610`)
+- **Detection:** [Autonomous AI Pentest Framework Run on an Endpoint](../detections/rules/ai_attack_framework_process_execution.yaml) (`T1059.004, T1059.006, T1046`)
+- **Detection:** [LLM API Traffic Alongside Bursts of Reconnaissance Tools on One Device](../detections/rules/ai_attack_mcp_llm_api_with_recon_tools.yaml) (`T1046, T1087, T1071.001`)
+- **Detection:** [AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed](../detections/rules/ai_attack_mcp_multi_tool_orchestration.yaml) (`T1059.004, T1059.006, T1059.007, T1046`)
+- **Detection:** [Offensive MCP Server or Bridge Listening for Tool Requests](../detections/rules/ai_attack_mcp_offensive_server.yaml) (`T1059, T1071.001`)
+- **Detection:** [Vite Dev Server Node Process Touched AI Agent or Cloud Credential Files](../detections/rules/ai_attack_vite_credential_access.yaml) (`T1552.001, T1552.004`)
+- **Detection:** [Vite Dev Server CVE-2026-140097 Exploitation Attempt in Web Logs](../detections/rules/ai_attack_vite_cve_2026_140097_probes.yaml) (`T1190, T1059.007`)
+- **Detection:** [Vite Dev Server Node Process Started a Shell or Download Tool](../detections/rules/ai_attack_vite_shell_spawned.yaml) (`T1059.001, T1059.003, T1059.004, T1059.007`)
+- **Detection:** [Machine-Speed WAF Probing Across Several Attack Categories From One Address](../detections/rules/ai_attack_waf_multi_category_probing.yaml) (`T1595.002, T1190`)
 - **Detection:** [LSASS Memory Dump via Comsvcs or Native Dump Utilities](../detections/rules/apt_lsass_memory_access.yaml) (`T1003.001`)
 - **Detection:** [High-Risk OAuth Permission Consent Granted in Microsoft Entra ID](../detections/rules/identity_ai_high_risk_oauth_consent.yaml) (`T1528, T1550.001`)
 - **Detection:** [Remote Process Creation via WMIC](../detections/rules/lotl_wmic_remote_process_create.yaml) (`T1047`)
@@ -427,6 +485,12 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Unusual Number of Virtual Machines Created](../detections/rules/soc_azure_mass_vm_creation.yaml) (`T1496.001, T1578.002`)
 - **Detection:** [Azure SQL Firewall Opened or Security Auditing Changed](../detections/rules/soc_azure_sql_firewall_or_audit_changed.yaml) (`T1686.001, T1685.002`)
 - **Detection:** [Storage Account Keys Listed](../detections/rules/soc_azure_storage_keys_listed.yaml) (`T1552`)
+- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
+- **Detection:** [Azure DevOps Deployment Approval or Check Removed](../detections/rules/soc_devops_approval_check_removed.yaml) (`T1685, T1072`)
+- **Detection:** [Azure DevOps Audit Stream Disabled, Deleted or Changed](../detections/rules/soc_devops_audit_stream_disabled.yaml) (`T1685.002`)
+- **Detection:** [Azure DevOps Repositories, Projects or Pipelines Deleted in Bulk](../detections/rules/soc_devops_bulk_deletion.yaml) (`T1485`)
+- **Detection:** [Azure DevOps Personal Access Token Found in a Public Repository](../detections/rules/soc_devops_pat_leaked.yaml) (`T1552.001, T1078.004`)
+- **Detection:** [Azure DevOps Pipeline Changed by a New Account, Then a Service Connection Ran](../detections/rules/soc_devops_pipeline_change_then_connection.yaml) (`T1072, T1552`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
 - **Detection:** [Phishing Link Click Followed by a Sign-In From a New Network](../detections/rules/soc_email_phish_click_new_network_signin.yaml) (`T1566.002, T1557, T1539`)
 - **Detection:** [User Opened a Phishing or Malware Link](../detections/rules/soc_email_phish_url_click.yaml) (`T1204.001, T1566.002`)
@@ -538,6 +602,26 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Permission to Control AI Agent Identities Granted](../detections/rules/agentid_control_permission_granted.yaml) (`T1098.003`)
 - **Detection:** [AI Agent Signed In From a New Network](../detections/rules/agentid_new_network_signin.yaml) (`T1078.004`)
 - **Detection:** [Tenant-Wide Consent to Let an AI Agent Act for Users](../detections/rules/agentid_tenant_wide_agent_consent.yaml) (`T1528`)
+- **Detection:** [ClickFix OpenCode Campaign Unattended OpenCode Agent or Campaign Network Activity](../detections/rules/ai_attack_clickfix_opencode_agent_and_network.yaml) (`T1059.001, T1071.001, T1105`)
+- **Detection:** [ClickFix OpenCode Campaign Fake PDF Viewer Extension and Staging Files](../detections/rules/ai_attack_clickfix_opencode_extension_sideload.yaml) (`T1176.001, T1539, T1005`)
+- **Detection:** [ClickFix OpenCode Campaign Installer Run From a Pasted Command](../detections/rules/ai_attack_clickfix_opencode_lure.yaml) (`T1204.004, T1059.001, T1105`)
+- **Detection:** [ClickFix OpenCode Campaign Hidden Scheduled Task Persistence](../detections/rules/ai_attack_clickfix_opencode_task_persistence.yaml) (`T1053.005, T1059.001`)
+- **Detection:** [AI Coding Agent Starting Offensive Security Tools](../detections/rules/ai_attack_coding_agent_offensive_tools.yaml) (`T1059, T1046, T1087`)
+- **Detection:** [Offensive AI Pentest Stack Started in a Container](../detections/rules/ai_attack_framework_container_runner.yaml) (`T1610`)
+- **Detection:** [Autonomous AI Pentest Framework Files or Working Directories Written](../detections/rules/ai_attack_framework_file_artifacts.yaml) (`T1059, T1543.001, T1543.002, T1005`)
+- **Detection:** [Autonomous AI Pentest Framework Run on an Endpoint](../detections/rules/ai_attack_framework_process_execution.yaml) (`T1059.004, T1059.006, T1046`)
+- **Detection:** [LLM API Traffic Alongside Bursts of Reconnaissance Tools on One Device](../detections/rules/ai_attack_mcp_llm_api_with_recon_tools.yaml) (`T1046, T1087, T1071.001`)
+- **Detection:** [AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed](../detections/rules/ai_attack_mcp_multi_tool_orchestration.yaml) (`T1059.004, T1059.006, T1059.007, T1046`)
+- **Detection:** [Offensive MCP Server or Bridge Listening for Tool Requests](../detections/rules/ai_attack_mcp_offensive_server.yaml) (`T1059, T1071.001`)
+- **Detection:** [Scripting Runtime Spawning Shells in a Machine-Speed Feedback Loop](../detections/rules/ai_attack_mcp_shell_feedback_loop.yaml) (`T1059.001, T1059.003, T1059.004, T1059.006`)
+- **Detection:** [Vite Dev Server Node Process Touched AI Agent or Cloud Credential Files](../detections/rules/ai_attack_vite_credential_access.yaml) (`T1552.001, T1552.004`)
+- **Detection:** [Vite Dev Server CVE-2026-140097 Exploitation Attempt in Web Logs](../detections/rules/ai_attack_vite_cve_2026_140097_probes.yaml) (`T1190, T1059.007`)
+- **Detection:** [Vite Dev Server Started on a Network Interface](../detections/rules/ai_attack_vite_exposed_dev_server.yaml) (`T1190`)
+- **Detection:** [Vite Dev Server Node Process Connected to an Unexpected Public Address](../detections/rules/ai_attack_vite_public_network.yaml) (`T1071.001, T1041`)
+- **Detection:** [Vite Dev Server Node Process Started a Shell or Download Tool](../detections/rules/ai_attack_vite_shell_spawned.yaml) (`T1059.001, T1059.003, T1059.004, T1059.007`)
+- **Detection:** [Machine-Speed WAF Probing Across Several Attack Categories From One Address](../detections/rules/ai_attack_waf_multi_category_probing.yaml) (`T1595.002, T1190`)
+- **Detection:** [Autonomous AI Pentest Framework User Agent or Canary Probe Path in Web Logs](../detections/rules/ai_attack_web_agentic_user_agents.yaml) (`T1595.002, T1595.003, T1190`)
+- **Detection:** [Automated API Schema, Source Map and Configuration File Harvesting From One Address](../detections/rules/ai_attack_web_api_recon_harvesting.yaml) (`T1595.002, T1595.003, T1083`)
 - **Detection:** [Password-Protected Archive Staging for Data Exfiltration](../detections/rules/apt_archive_staging_exfil.yaml) (`T1560.001`)
 - **Detection:** [LSASS Memory Dump via Comsvcs or Native Dump Utilities](../detections/rules/apt_lsass_memory_access.yaml) (`T1003.001`)
 - **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112`)
@@ -601,6 +685,18 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Virtual Machine Extension Added](../detections/rules/soc_azure_vm_extension_added.yaml) (`T1651, T1098`)
 - **Detection:** [Command Run on a Virtual Machine Through Azure](../detections/rules/soc_azure_vm_run_command.yaml) (`T1651`)
 - **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
+- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
+- **Detection:** [Azure DevOps Deployment Approval or Check Removed](../detections/rules/soc_devops_approval_check_removed.yaml) (`T1685, T1072`)
+- **Detection:** [Azure DevOps Audit Stream Disabled, Deleted or Changed](../detections/rules/soc_devops_audit_stream_disabled.yaml) (`T1685.002`)
+- **Detection:** [Azure DevOps Branch Protection Bypassed or Removed](../detections/rules/soc_devops_branch_policy_bypassed.yaml) (`T1685, T1195.002`)
+- **Detection:** [Azure DevOps Build Agent or Pool Added by a New Account](../detections/rules/soc_devops_build_agent_new_actor.yaml) (`T1072, T1195.002`)
+- **Detection:** [Azure DevOps Repositories, Projects or Pipelines Deleted in Bulk](../detections/rules/soc_devops_bulk_deletion.yaml) (`T1485`)
+- **Detection:** [Azure DevOps Extension Installed From a New Publisher](../detections/rules/soc_devops_extension_new_publisher.yaml) (`T1176, T1195.002`)
+- **Detection:** [Azure DevOps Organisation Security Policy Changed](../detections/rules/soc_devops_org_policy_changed.yaml) (`T1556, T1685`)
+- **Detection:** [Azure DevOps Personal Access Token Found in a Public Repository](../detections/rules/soc_devops_pat_leaked.yaml) (`T1552.001, T1078.004`)
+- **Detection:** [Azure DevOps Pipeline Changed by a New Account, Then a Service Connection Ran](../detections/rules/soc_devops_pipeline_change_then_connection.yaml) (`T1072, T1552`)
+- **Detection:** [Azure DevOps Service Connection Created, Shared or Opened by a New Account](../detections/rules/soc_devops_service_connection_new_actor.yaml) (`T1098.001, T1552`)
+- **Detection:** [Azure DevOps Token Used From a New Address or Created in Bulk](../detections/rules/soc_devops_token_new_address_or_bulk.yaml) (`T1550.001, T1098.001`)
 - **Detection:** [Email Bombing of One Recipient](../detections/rules/soc_email_bombing.yaml) (`T1667`)
 - **Detection:** [Impersonation or Spoofed Email Delivered](../detections/rules/soc_email_impersonation_delivered.yaml) (`T1684.001, T1684.002, T1566`)
 - **Detection:** [Internal Account Sending Phishing or Malware](../detections/rules/soc_email_internal_phish.yaml) (`T1534`)
@@ -882,6 +978,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Azure Backup Protection Removed](../detections/rules/soc_azure_backup_deleted.yaml) (`T1490`)
 - **Detection:** [Mass Deletion of Azure Resources](../detections/rules/soc_azure_mass_resource_deletion.yaml) (`T1485`)
 - **Detection:** [Mass Deletion of Azure Storage Blobs](../detections/rules/soc_azure_storage_mass_deletion.yaml) (`T1485`)
+- **Detection:** [Azure DevOps Repositories, Projects or Pipelines Deleted in Bulk](../detections/rules/soc_devops_bulk_deletion.yaml) (`T1485`)
 - **Detection:** [VMware ESXi Virtual Machines Killed, Snapshots Removed or Host Hardening Disabled](../detections/rules/soc_endpoint_esxi_ransomware_commands.yaml) (`T1489, T1490, T1685`)
 - **Detection:** [Ransom Note Written to Many Folders](../detections/rules/soc_endpoint_ransom_note.yaml) (`T1486`)
 - **Detection:** [Ransomware: Many Files Renamed by One Process](../detections/rules/soc_endpoint_ransomware_mass_rename.yaml) (`T1486`)
@@ -890,6 +987,8 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 #### `ISM-1623`: Central logging of PowerShell module, script block and transcription events
 
+- **Detection:** [ClickFix OpenCode Campaign Installer Run From a Pasted Command](../detections/rules/ai_attack_clickfix_opencode_lure.yaml) (`T1204.004, T1059.001, T1105`)
+- **Detection:** [ClickFix OpenCode Campaign Hidden Scheduled Task Persistence](../detections/rules/ai_attack_clickfix_opencode_task_persistence.yaml) (`T1053.005, T1059.001`)
 - **Detection:** [Microsoft Defender Antivirus Exclusion Added via Command Line](../detections/rules/crypter_defender_exclusion_tampering.yaml) (`T1027, T1112`)
 - **Detection:** [Encoded PowerShell Execution via Living off the Land](../detections/rules/lotl_encoded_powershell.yaml) (`T1059.001`)
 - **Detection:** [Suspicious Scheduled Task Creation Invoking Script Engine](../detections/rules/lotl_schtasks_suspicious_persistence.yaml) (`T1053.005`)
@@ -914,6 +1013,9 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Cluster Administrator Role Bound in Kubernetes](../detections/rules/soc_azure_aks_cluster_admin_binding.yaml) (`T1098.006`)
 - **Detection:** [Credential Added to a Managed Identity](../detections/rules/soc_azure_federated_credential_added.yaml) (`T1098.001`)
 - **Detection:** [Owner or Access Administrator Role Assigned in Azure](../detections/rules/soc_azure_privileged_role_assignment.yaml) (`T1098.003`)
+- **Detection:** [Azure DevOps Member Added to an Administrator Group](../detections/rules/soc_devops_admin_group_member_added.yaml) (`T1098`)
+- **Detection:** [Azure DevOps Organisation Security Policy Changed](../detections/rules/soc_devops_org_policy_changed.yaml) (`T1556, T1685`)
+- **Detection:** [Azure DevOps Service Connection Created, Shared or Opened by a New Account](../detections/rules/soc_devops_service_connection_new_actor.yaml) (`T1098.001, T1552`)
 - **Detection:** [Account Added to the Local Administrators Group](../detections/rules/soc_endpoint_local_admin_added.yaml) (`T1098.007`)
 - **Detection:** [SSH Authorised Keys File Changed](../detections/rules/soc_endpoint_ssh_authorized_keys.yaml) (`T1098.004`)
 - **Detection:** [Administrator Changed Another User's Authentication Methods, Password or Sessions](../detections/rules/soc_identity_admin_changed_user_auth.yaml) (`T1098, T1556.006`)
@@ -966,6 +1068,14 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 #### `ISM-2185`: Rapid mitigation and remediation of exploited vulnerabilities in exposed assets
 
+- **Detection:** [Vite Dev Server Node Process Touched AI Agent or Cloud Credential Files](../detections/rules/ai_attack_vite_credential_access.yaml) (`T1552.001, T1552.004`)
+- **Detection:** [Vite Dev Server CVE-2026-140097 Exploitation Attempt in Web Logs](../detections/rules/ai_attack_vite_cve_2026_140097_probes.yaml) (`T1190, T1059.007`)
+- **Detection:** [Vite Dev Server Started on a Network Interface](../detections/rules/ai_attack_vite_exposed_dev_server.yaml) (`T1190`)
+- **Detection:** [Vite Dev Server Node Process Connected to an Unexpected Public Address](../detections/rules/ai_attack_vite_public_network.yaml) (`T1071.001, T1041`)
+- **Detection:** [Vite Dev Server Node Process Started a Shell or Download Tool](../detections/rules/ai_attack_vite_shell_spawned.yaml) (`T1059.001, T1059.003, T1059.004, T1059.007`)
+- **Detection:** [Machine-Speed WAF Probing Across Several Attack Categories From One Address](../detections/rules/ai_attack_waf_multi_category_probing.yaml) (`T1595.002, T1190`)
+- **Detection:** [Autonomous AI Pentest Framework User Agent or Canary Probe Path in Web Logs](../detections/rules/ai_attack_web_agentic_user_agents.yaml) (`T1595.002, T1595.003, T1190`)
+- **Detection:** [Automated API Schema, Source Map and Configuration File Harvesting From One Address](../detections/rules/ai_attack_web_api_recon_harvesting.yaml) (`T1595.002, T1595.003, T1083`)
 - **Detection:** [Web Server Process Spawning Command Shell (Web Shell Follow-On)](../detections/rules/edge_citrix_webshell_followup.yaml) (`T1190, T1505.003`)
 - **Detection:** [Azure WAF Policy or Front Door Configuration Changed or Deleted](../detections/rules/soc_azure_waf_or_frontdoor_changed.yaml) (`T1686.001`)
 - **Detection:** [Azure Firewall Intrusion Detection High-Severity Match](../detections/rules/soc_network_azure_firewall_idps.yaml) (`T1190, T1071`)
@@ -1006,6 +1116,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1003.004` | LSA Secrets | credential-access | 1 |
 | `T1003.006` | DCSync | credential-access | 2 |
 | `T1003.008` | /etc/passwd and /etc/shadow | credential-access | 2 |
+| `T1005` | Data from Local System | collection | 2 |
 | `T1018` | Remote System Discovery | discovery | 1 |
 | `T1021` | Remote Services | lateral-movement | 2 |
 | `T1021.001` | Remote Desktop Protocol | lateral-movement | 2 |
@@ -1016,18 +1127,21 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1033` | System Owner/User Discovery | discovery | 2 |
 | `T1036` | Masquerading | stealth | 1 |
 | `T1036.005` | Match Legitimate Resource Name or Location | stealth | 1 |
+| `T1041` | Exfiltration Over C2 Channel | exfiltration | 1 |
+| `T1046` | Network Service Discovery | discovery | 4 |
 | `T1047` | Windows Management Instrumentation | execution | 2 |
 | `T1048` | Exfiltration Over Alternative Protocol | exfiltration | 2 |
 | `T1053` | Scheduled Task/Job | execution, persistence, privilege-escalation | 1 |
 | `T1053.003` | Cron | execution, persistence, privilege-escalation | 1 |
-| `T1053.005` | Scheduled Task | execution, persistence, privilege-escalation | 2 |
+| `T1053.005` | Scheduled Task | execution, persistence, privilege-escalation | 3 |
 | `T1056.002` | GUI Input Capture | collection, credential-access | 1 |
-| `T1059` | Command and Scripting Interpreter | execution | 4 |
-| `T1059.001` | PowerShell | execution | 5 |
+| `T1059` | Command and Scripting Interpreter | execution | 7 |
+| `T1059.001` | PowerShell | execution | 10 |
 | `T1059.002` | AppleScript | execution | 1 |
-| `T1059.004` | Unix Shell | execution | 3 |
-| `T1059.006` | Python | execution | 2 |
-| `T1059.007` | JavaScript | execution | 2 |
+| `T1059.003` | Windows Command Shell | execution | 2 |
+| `T1059.004` | Unix Shell | execution | 7 |
+| `T1059.006` | Python | execution | 5 |
+| `T1059.007` | JavaScript | execution | 5 |
 | `T1068` | Exploitation for Privilege Escalation | privilege-escalation | 2 |
 | `T1069.002` | Domain Groups | discovery | 1 |
 | `T1069.003` | Cloud Groups | discovery | 2 |
@@ -1035,27 +1149,30 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1070.003` | Clear Command History | stealth | 1 |
 | `T1070.004` | File Deletion | stealth | 1 |
 | `T1071` | Application Layer Protocol | command-and-control | 4 |
+| `T1071.001` | Web Protocols | command-and-control | 4 |
 | `T1071.004` | DNS | command-and-control | 2 |
-| `T1072` | Software Deployment Tools | execution, lateral-movement | 1 |
+| `T1072` | Software Deployment Tools | execution, lateral-movement | 4 |
 | `T1078` | Valid Accounts | initial-access, persistence, privilege-escalation, stealth | 3 |
 | `T1078.002` | Domain Accounts | initial-access, persistence, privilege-escalation, stealth | 1 |
-| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 45 |
+| `T1078.004` | Cloud Accounts | initial-access, persistence, privilege-escalation, stealth | 46 |
 | `T1080` | Taint Shared Content | lateral-movement | 1 |
 | `T1082` | System Information Discovery | discovery | 1 |
+| `T1083` | File and Directory Discovery | discovery | 1 |
+| `T1087` | Account Discovery | discovery | 2 |
 | `T1087.002` | Domain Account | discovery | 1 |
 | `T1087.004` | Cloud Account | discovery | 3 |
 | `T1090` | Proxy | command-and-control | 1 |
 | `T1090.001` | Internal Proxy | command-and-control | 1 |
 | `T1090.003` | Multi-hop Proxy | command-and-control | 1 |
-| `T1098` | Account Manipulation | persistence, privilege-escalation | 12 |
-| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 9 |
+| `T1098` | Account Manipulation | persistence, privilege-escalation | 13 |
+| `T1098.001` | Additional Cloud Credentials | persistence, privilege-escalation | 11 |
 | `T1098.002` | Additional Email Delegate Permissions | persistence, privilege-escalation | 1 |
 | `T1098.003` | Additional Cloud Roles | persistence, privilege-escalation | 15 |
 | `T1098.004` | SSH Authorized Keys | persistence, privilege-escalation | 1 |
 | `T1098.005` | Device Registration | persistence, privilege-escalation | 2 |
 | `T1098.006` | Additional Container Cluster Roles | persistence, privilege-escalation | 1 |
 | `T1098.007` | Additional Local or Domain Groups | persistence, privilege-escalation | 2 |
-| `T1105` | Ingress Tool Transfer | command-and-control | 6 |
+| `T1105` | Ingress Tool Transfer | command-and-control | 8 |
 | `T1110` | Brute Force | credential-access | 2 |
 | `T1110.001` | Password Guessing | credential-access | 5 |
 | `T1110.003` | Password Spraying | credential-access | 4 |
@@ -1072,13 +1189,16 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1136.001` | Local Account | persistence | 1 |
 | `T1136.002` | Domain Account | persistence | 1 |
 | `T1136.003` | Cloud Account | persistence | 1 |
-| `T1190` | Exploit Public-Facing Application | initial-access | 11 |
+| `T1176` | Software Extensions | persistence | 1 |
+| `T1176.001` | Browser Extensions | persistence | 1 |
+| `T1190` | Exploit Public-Facing Application | initial-access | 15 |
+| `T1195.002` | Compromise Software Supply Chain | initial-access | 3 |
 | `T1197` | BITS Jobs | execution, persistence, stealth | 1 |
 | `T1199` | Trusted Relationship | initial-access | 3 |
 | `T1204` | User Execution | execution | 4 |
 | `T1204.001` | Malicious Link | execution | 1 |
 | `T1204.002` | Malicious File | execution | 4 |
-| `T1204.004` | Malicious Copy and Paste | execution | 1 |
+| `T1204.004` | Malicious Copy and Paste | execution | 2 |
 | `T1213` | Data from Information Repositories | collection | 2 |
 | `T1213.002` | Sharepoint | collection | 2 |
 | `T1218` | System Binary Proxy Execution | stealth | 1 |
@@ -1092,7 +1212,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1484` | Domain or Tenant Policy Modification | defense-impairment, privilege-escalation | 5 |
 | `T1484.001` | Group Policy Modification | defense-impairment, privilege-escalation | 1 |
 | `T1484.002` | Trust Modification | defense-impairment, privilege-escalation | 2 |
-| `T1485` | Data Destruction | impact | 6 |
+| `T1485` | Data Destruction | impact | 7 |
 | `T1486` | Data Encrypted for Impact | impact | 3 |
 | `T1489` | Service Stop | impact | 3 |
 | `T1490` | Inhibit System Recovery | impact | 5 |
@@ -1105,8 +1225,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1531` | Account Access Removal | impact | 2 |
 | `T1534` | Internal Spearphishing | lateral-movement | 3 |
 | `T1537` | Transfer Data to Cloud Account | exfiltration | 2 |
-| `T1539` | Steal Web Session Cookie | credential-access | 6 |
+| `T1539` | Steal Web Session Cookie | credential-access | 7 |
 | `T1543` | Create or Modify System Process | persistence, privilege-escalation | 1 |
+| `T1543.001` | Launch Agent | persistence, privilege-escalation | 1 |
+| `T1543.002` | Systemd Service | persistence, privilege-escalation | 1 |
 | `T1543.003` | Windows Service | persistence, privilege-escalation | 2 |
 | `T1546` | Event Triggered Execution | persistence, privilege-escalation | 1 |
 | `T1546.003` | Windows Management Instrumentation Event Subscription | persistence, privilege-escalation | 1 |
@@ -1115,16 +1237,16 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1547` | Boot or Logon Autostart Execution | persistence, privilege-escalation | 2 |
 | `T1547.001` | Registry Run Keys / Startup Folder | persistence, privilege-escalation | 2 |
 | `T1548.002` | Bypass User Account Control | privilege-escalation | 1 |
-| `T1550.001` | Application Access Token | lateral-movement | 5 |
+| `T1550.001` | Application Access Token | lateral-movement | 6 |
 | `T1550.004` | Web Session Cookie | lateral-movement | 1 |
-| `T1552` | Unsecured Credentials | credential-access | 3 |
-| `T1552.001` | Credentials In Files | credential-access | 2 |
-| `T1552.004` | Private Keys | credential-access | 2 |
+| `T1552` | Unsecured Credentials | credential-access | 5 |
+| `T1552.001` | Credentials In Files | credential-access | 4 |
+| `T1552.004` | Private Keys | credential-access | 3 |
 | `T1552.007` | Container API | credential-access | 1 |
 | `T1555` | Credentials from Password Stores | credential-access | 1 |
 | `T1555.003` | Credentials from Web Browsers | credential-access | 2 |
 | `T1555.006` | Cloud Secrets Management Stores | credential-access | 3 |
-| `T1556` | Modify Authentication Process | credential-access, defense-impairment, persistence | 2 |
+| `T1556` | Modify Authentication Process | credential-access, defense-impairment, persistence | 3 |
 | `T1556.006` | Multi-Factor Authentication | credential-access, defense-impairment, persistence | 5 |
 | `T1556.007` | Hybrid Identity | credential-access, defense-impairment, persistence | 1 |
 | `T1556.009` | Conditional Access Policies | credential-access, defense-impairment, persistence | 10 |
@@ -1149,20 +1271,21 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1572` | Protocol Tunneling | command-and-control | 2 |
 | `T1578.001` | Create Snapshot | defense-impairment | 1 |
 | `T1578.002` | Create Cloud Instance | defense-impairment | 1 |
-| `T1595.002` | Vulnerability Scanning | reconnaissance | 6 |
-| `T1595.003` | Wordlist Scanning | reconnaissance | 2 |
+| `T1595.002` | Vulnerability Scanning | reconnaissance | 9 |
+| `T1595.003` | Wordlist Scanning | reconnaissance | 4 |
 | `T1606` | Forge Web Credentials | credential-access | 1 |
 | `T1606.002` | SAML Tokens | credential-access | 1 |
 | `T1609` | Container Administration Command | execution | 2 |
+| `T1610` | Deploy Container | execution | 1 |
 | `T1621` | Multi-Factor Authentication Request Generation | credential-access | 2 |
 | `T1649` | Steal or Forge Authentication Certificates | credential-access | 3 |
 | `T1651` | Cloud Administration Command | execution | 3 |
 | `T1667` | Email Bombing | impact | 1 |
 | `T1684.001` | Impersonation | stealth | 2 |
 | `T1684.002` | Email Spoofing | stealth | 1 |
-| `T1685` | Disable or Modify Tools | defense-impairment | 22 |
+| `T1685` | Disable or Modify Tools | defense-impairment | 25 |
 | `T1685.001` | Disable or Modify Windows Event Log | defense-impairment | 2 |
-| `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 8 |
+| `T1685.002` | Disable or Modify Cloud Log | defense-impairment | 9 |
 | `T1685.005` | Clear Windows Event Logs | defense-impairment | 3 |
 | `T1686.001` | Cloud Firewall | defense-impairment | 5 |
 | `T1686.003` | Windows Host Firewall | defense-impairment | 1 |

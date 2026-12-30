@@ -1,0 +1,88 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/0e3d2721-384b-5040-8365-b141e60adafd')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/0e3d2721-384b-5040-8365-b141e60adafd')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Vite Dev Server CVE-2026-140097 Exploitation Attempt in Web Logs",
+        "description": "Detects web requests that try to exploit CVE-2026-140097, a Vite development server flaw on the CISA Known Exploited Vulnerabilities catalogue. Vite builds JavaScript from request-derived __vite-browser-external: and __vite-optional-peer-dep: virtual module names without escaping them, so a remote attacker can read local files and run code in the development server process. The rule matches those prefixes, raw or URL encoded, and getBuiltinModule payloads in IIS, Application Gateway and Azure Front Door logs. Only development servers exposed to the network (vite --host or server.host) are affected; fixed releases are 6.4.6, 7.3.8, 8.1.7, 8.2.5 and 8.3.7. A ThreatIntelMatch detail shows whether the client address matches an active threat intelligence indicator. A dev server should never sit behind a public front end, so find and fix the exposure as well as the scanner. Tuning: list authorised scanners in ApprovedScanners. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-2185.",
+        "severity": "High",
+        "enabled": false,
+        "query": "// Authorised external scanner addresses. Empty by default.\nlet ApprovedScanners = dynamic([]);\nlet Indicators = ThreatIntelIndicators\n    | where TimeGenerated > ago(14d)\n    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil, Confidence) by Id\n    | where IsActive and not(Revoked) and not(IsDeleted)\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize ThreatIntelConfidence = max(Confidence) by IndicatorIP = tolower(ObservableValue);\nunion isfuzzy=true\n    (W3CIISLog\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, LogSource = \"IIS\", ClientIP = cIP, TargetResource = Computer,\n        RequestUri = strcat(csUriStem, \"?\", csUriQuery), StatusOrAction = tostring(scStatus), UserAgent = csUserAgent),\n    (AGWAccessLogs\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, LogSource = \"Application Gateway\", ClientIP = ClientIp, TargetResource = Host,\n        RequestUri = coalesce(OriginalRequestUriWithArgs, strcat(RequestUri, \"?\", RequestQuery)), StatusOrAction = tostring(HttpStatus), UserAgent),\n    (AGWFirewallLogs\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated, LogSource = \"Application Gateway WAF\", ClientIP = ClientIp, TargetResource = Hostname,\n        RequestUri, StatusOrAction = Action, UserAgent = \"\"),\n    (AzureDiagnostics\n    | where TimeGenerated > ago(1h)\n    | where Category in~ (\"ApplicationGatewayAccessLog\", \"ApplicationGatewayFirewallLog\", \"FrontDoorAccessLog\", \"FrontdoorAccessLog\",\n        \"FrontDoorWebApplicationFirewallLog\", \"FrontdoorWebApplicationFirewallLog\")\n    | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetResource = coalesce(host_s, Resource),\n        RequestUri = coalesce(requestUri_s, tostring(column_ifexists(\"originalRequestUriWithArgs_s\", \"\"))),\n        StatusOrAction = coalesce(httpStatusCode_s, tostring(toint(httpStatus_d)), action_s), UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\")))\n| where RequestUri matches regex @\"(?i)__vite-(browser-external|optional-peer-dep)(:|%3a)|getBuiltinModule\"\n| where ClientIP !in (ApprovedScanners)\n| extend IndicatorIP = tolower(ClientIP)\n| lookup kind=leftouter Indicators on IndicatorIP\n| extend ThreatIntelMatch = isnotnull(ThreatIntelConfidence)\n| project TimeGenerated, LogSource, TargetResource, ClientIP, RequestUri, StatusOrAction, UserAgent, ThreatIntelMatch, ThreatIntelConfidence",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "InitialAccess",
+          "Execution"
+        ],
+        "techniques": [
+          "T1190",
+          "T1059"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1059.007"
+        ],
+        "customDetails": {
+          "LogSource": "LogSource",
+          "TargetResource": "TargetResource",
+          "StatusOrAction": "StatusOrAction",
+          "UserAgent": "UserAgent",
+          "ThreatIntelMatch": "ThreatIntelMatch",
+          "TIConfidence": "ThreatIntelConfidence"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          },
+          {
+            "entityType": "URL",
+            "fieldMappings": [
+              {
+                "identifier": "Url",
+                "columnName": "RequestUri"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

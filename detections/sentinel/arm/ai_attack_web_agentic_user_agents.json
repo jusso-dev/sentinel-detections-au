@@ -1,0 +1,80 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/33be5cbe-4d39-57ae-a727-38ba4dcf74b7')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/33be5cbe-4d39-57ae-a727-38ba4dcf74b7')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Autonomous AI Pentest Framework User Agent or Canary Probe Path in Web Logs",
+        "description": "Detects web requests that carry the default user agent of an autonomous AI penetration testing framework (HexStrike, CyberStrikeAI, PentAGI, ARTEX, Strix or Shannon and their telemetry clients), or that request the made-up canary paths these agents use to fingerprint error handling. Covers IIS, Application Gateway, Azure Front Door and CEF proxy or firewall logs, and returns one row for each client address, log source and target in each hour. Microsoft has reported threat actors using agentic frameworks such as ARTEX. Many operators change the default user agent, so pair this rule with the hunt 'AI Threats Machine-Speed Web Request Bursts and ARTEX User Agents' and the public rules 'Web Reconnaissance or Path Probing Through Azure Front Door' and 'Web Application Attack From One Address'. Tuning: list authorised external scanner and red team addresses in ApprovedScanners. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let AgenticUserAgents = dynamic([\"HexStrike-HTTP-Framework\", \"HexStrike-BrowserAgent\", \"CyberStrikeAI-WebShell\", \"PentAGI\",\n    \"ARTEX\", \"Strix-Agent\", \"Shannon-Scanner\"]);\nlet AgenticProbes = dynamic([\"/zzz-nonexistent-\", \"notexist-xyz\", \"artex-probe\"]);\n// Authorised external scanner or red team addresses. Empty by default.\nlet ApprovedScanners = dynamic([]);\nunion isfuzzy=true\n    (W3CIISLog\n    | project TimeGenerated, LogSource = \"IIS\", ClientIP = cIP, TargetHost = Computer, Uri = csUriStem, UserAgent = csUserAgent),\n    (AGWAccessLogs\n    | project TimeGenerated, LogSource = \"Application Gateway\", ClientIP = ClientIp, TargetHost = Host,\n        Uri = coalesce(OriginalRequestUriWithArgs, RequestUri), UserAgent),\n    (AzureDiagnostics\n    | where Category in~ (\"ApplicationGatewayAccessLog\", \"ApplicationGatewayFirewallLog\", \"FrontDoorAccessLog\", \"FrontdoorAccessLog\",\n        \"FrontDoorWebApplicationFirewallLog\", \"FrontdoorWebApplicationFirewallLog\")\n    | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetHost = coalesce(host_s, Resource),\n        Uri = coalesce(requestUri_s, tostring(column_ifexists(\"originalRequestUriWithArgs_s\", \"\"))),\n        UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\"))),\n    (CommonSecurityLog\n    | where isnotempty(RequestURL) or isnotempty(RequestClientApplication)\n    | project TimeGenerated, LogSource = \"CommonSecurityLog\", ClientIP = SourceIP, TargetHost = DestinationHostName,\n        Uri = RequestURL, UserAgent = RequestClientApplication)\n| where UserAgent has_any (AgenticUserAgents) or Uri has_any (AgenticProbes)\n| where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)\n| summarize Hits = count(), UniqueUris = dcount(Uri), SampleUriSet = make_set(Uri, 15), UserAgentSet = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)\n    by LogSource, ClientIP, TargetHost, Window = bin(TimeGenerated, 1h)\n| project TimeGenerated = LastSeen, LogSource, ClientIP, TargetHost, Hits, UniqueUris,\n    SampleUris = strcat_array(SampleUriSet, \", \"), UserAgents = strcat_array(UserAgentSet, \", \")",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Reconnaissance",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1595",
+          "T1190"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "SingleAlert"
+        },
+        "subTechniques": [
+          "T1595.002",
+          "T1595.003"
+        ],
+        "customDetails": {
+          "LogSource": "LogSource",
+          "TargetHost": "TargetHost",
+          "Hits": "Hits",
+          "UniqueUris": "UniqueUris",
+          "SampleUris": "SampleUris",
+          "UserAgents": "UserAgents"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "ClientIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

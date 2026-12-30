@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9d5d4224-bf02-57f9-bca1-8bac4148cdb2')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9d5d4224-bf02-57f9-bca1-8bac4148cdb2')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Audit Stream Disabled, Deleted or Changed",
+        "description": "Detects the Azure DevOps audit stream being turned off, deleted or redirected, or audit logging being switched off in organisation policy. Every other Azure DevOps rule goes blind when this happens, so confirm each event against a change record. Azure DevOps disables a stream itself when it cannot deliver events for a long time, so a system disable usually means the workspace key or the target changed. Events are read by ingestion time so that each one alerts once even when it arrives late. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"AuditLog.StreamDeleted\", \"AuditLog.StreamDisabledByUser\", \"AuditLog.StreamDisabledBySystem\", \"AuditLog.StreamModified\")\n    or (OperationName == \"OrganizationPolicy.PolicyValueUpdated\" and tostring(Data.PolicyName) contains \"Audit\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId)\n| project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.008"
+        ],
+        "customDetails": {
+          "OperationName": "OperationName",
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "AuthMechanism": "AuthenticationMechanism"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

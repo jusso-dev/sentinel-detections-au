@@ -1,0 +1,48 @@
+id: b29dd8b2-ded8-57d3-a901-7c89f614b8f0
+name: Azure DevOps Personal Access Token Found in a Public Repository
+description: 'Detects Azure DevOps reporting that one of the organisation''s personal access tokens was
+  found in a public repository, or revoking a token itself. Assume the token was used: revoke it, then
+  review the owner''s activity since the token was created. The token owner is mapped as a second account
+  because the actor on these events is often the Azure DevOps service. ISM controls: ISM-0580, ISM-1405,
+  ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT3H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1552.001
+- T1078.004
+query: "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"Token.PatPublicDiscoveryEvent\"\
+  , \"Token.PatSystemRevokeEvent\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),\n\
+  \    TokenName = tostring(Data.DisplayName), TokenOwner = tostring(Data.OwnerName)\n| project TimeGenerated,\
+  \ Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName,\
+  \ ProjectName, Details, TokenName, TokenOwner\n"
+version: 1.0.0
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: TokenOwner
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Actor
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IpAddress
+customDetails:
+  OperationName: OperationName
+  Organisation: Organisation
+  ProjectName: ProjectName
+  TokenName: TokenName
+  TokenOwner: TokenOwner
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

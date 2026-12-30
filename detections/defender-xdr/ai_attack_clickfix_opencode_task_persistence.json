@@ -1,0 +1,65 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "2fadc0da-bc2f-58e4-b137-0353ba288d71",
+  "displayName": "ClickFix OpenCode Campaign Hidden Scheduled Task Persistence",
+  "description": "Detects the hourly PDFViewerMaintenance scheduled task from the ClickFix OpenCode campaign, which reinstalls the fake PDF Viewer extension and restarts the run-ai.ps1 OpenCode task runner, and any schtasks or Register-ScheduledTask command that runs a hidden PowerShell script or OpenCode from the user's local application data folder. Microsoft notes that removing the extension or OpenCode alone fails because this task restores both within an hour, so delete the task first. Tuning: exclude approved software that registers per-user tasks from AppData by command line. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843, ISM-1623.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "union isfuzzy=true\n    (DeviceEvents\n    | where ActionType in (\"ScheduledTaskCreated\", \"ScheduledTaskUpdated\")\n    | extend TaskDetails = tostring(AdditionalFields)\n    | where TaskDetails has_any (\"PDFViewerMaintenance\", \"PDFViewer\", \"run-ai.ps1\", \"maintenance.ps1\", \"opencode\", \"wln.ink\")\n    | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,\n        SourceTable = \"DeviceEvents\", ActionType, ProcessName = InitiatingProcessFileName, Details = TaskDetails, ReportId),\n    (DeviceProcessEvents\n    | where FileName in~ (\"schtasks.exe\", \"powershell.exe\", \"pwsh.exe\")\n    | where ProcessCommandLine has_any (\"PDFViewerMaintenance\", \"PDFViewer\", \"run-ai.ps1\")\n        or (ProcessCommandLine has_any (\"Register-ScheduledTask\", \"/create\")\n            and ProcessCommandLine has_any (@\"AppData\\Local\\\", \"LOCALAPPDATA\")\n            and ProcessCommandLine has_any (\"-WindowStyle Hidden\", \"-w hidden\", \"opencode\", \".ps1\"))\n    | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain,\n        SourceTable = \"DeviceProcessEvents\", ActionType, ProcessName = FileName, Details = ProcessCommandLine, ReportId)"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "ClickFix OpenCode Campaign Hidden Scheduled Task Persistence",
+      "description": "Detects the hourly PDFViewerMaintenance scheduled task from the ClickFix OpenCode campaign, which reinstalls the fake PDF Viewer extension and restarts the run-ai.ps1 OpenCode task runner, and any schtasks or Register-ScheduledTask command that runs a hidden PowerShell script or OpenCode from the user's local application data folder. Microsoft notes that removing the extension or OpenCode alone fails because this task restores both within an hour, so delete the task first. Tuning: exclude approved software that registers per-user tasks from AppData by command line. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843, ISM-1623.",
+      "severity": "high",
+      "recommendedActions": "Delete the PDFViewerMaintenance task before removing the extension and OpenCode, then revoke the user's browser sessions and rotate credentials (ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843, ISM-1623).",
+      "tactics": [
+        {
+          "tactic": "Persistence",
+          "techniques": [
+            {
+              "technique": "T1053",
+              "subTechniques": [
+                "T1053.005"
+              ]
+            }
+          ]
+        },
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1053",
+              "subTechniques": [
+                "T1053.005"
+              ]
+            },
+            {
+              "technique": "T1059",
+              "subTechniques": [
+                "T1059.001"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
+          }
+        ]
+      }
+    }
+  }
+}
