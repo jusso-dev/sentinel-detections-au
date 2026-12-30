@@ -32,8 +32,9 @@ query: "// Optional watchlist, one row for each application. Without it nothing 
   \ AppId = take_any(AppId), IPAddress = take_any(IPAddress), UserAgents = make_set(UserAgent, 10) by\
   \ Id\n| where EndpointCount >= MinimumEndpoints\n| join kind=leftouter Apps on Id\n| where ExemptRules\
   \ !has \"probing\"\n| project TimeGenerated = LastDenied, ServicePrincipalId = Id, AppId, IPAddress,\
-  \ EndpointCount, DeniedEndpoints, Requests, UserAgents, Tier\n"
-version: 1.0.0
+  \ EndpointCount, DeniedEndpoints = strcat_array(DeniedEndpoints, \", \"), Requests, UserAgents = strcat_array(UserAgents,\
+  \ \", \"), Tier\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:

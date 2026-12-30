@@ -1,0 +1,128 @@
+id: 97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e13
+name: Service Principal Used Microsoft Graph From a New Network
+description: >-
+  Detects an established service principal signing in from a network it has not used in the
+  previous 14 days and then calling Microsoft Graph from the same address, when at least one call
+  adds credentials, grants roles or permissions, changes policies or domains, reads mail or files,
+  or lists the directory. A new network alone can be a move to a new host. Using it to change
+  access or read data is what an attacker with a stolen credential does next. Service Principal
+  Signed In From a New Network or Country (workload_rare_signin_location) alerts on the new
+  network alone, and Service Principal Activity From a Known Malicious Address
+  (workload_ti_activity) alerts on Graph calls from threat intelligence addresses. Exempt an
+  application with the `location` keyword in the WorkloadIdentities watchlist.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - InitialAccess
+  - Persistence
+  - Discovery
+  - Collection
+techniques:
+  - T1078.004
+  - T1098.001
+  - T1087.004
+  - T1114.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AADServicePrincipalSignInLogs
+  - MicrosoftGraphActivityLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AADServicePrincipalSignInLogs
+      - MicrosoftGraphActivityLogs
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppName
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+custom_details:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  Asn: Asn
+  Country: Country
+  GraphCalls: GraphCalls
+  SuccessfulCalls: SuccessCalls
+  Categories: CategoryList
+  Methods: MethodList
+  SampleUris: SampleUriList
+  UserAgents: UserAgentList
+  Tier: Tier
+query: |
+  // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
+  let Apps = _GetWatchlist("WorkloadIdentities")
+      | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
+      | mv-expand Id = Ids to typeof(string)
+      | extend Id = tolower(Id)
+      | where isnotempty(Id)
+      | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;
+  let Access = materialize(AADServicePrincipalSignInLogs
+      | where ResultType == "0" and isnotempty(AutonomousSystemNumber) and isnotempty(IPAddress)
+      | extend Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()
+      | summarize FirstSeen = min(IngestedAt), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Country = take_any(Location) by ServicePrincipalId, Asn, IPAddress);
+  // Networks used before this hour. A week of history is needed, so new applications do not alert.
+  let Established = Access
+      | where FirstSeen <= ago(1h)
+      | summarize HistoryStart = min(FirstSeen), KnownAsns = make_set(Asn, 100) by ServicePrincipalId
+      | where HistoryStart <= ago(7d);
+  // Addresses on a network the application first used in this hour.
+  let NewNetworks = Access
+      | where FirstSeen > ago(1h)
+      | join kind=inner Established on ServicePrincipalId
+      | where not(set_has_element(KnownAsns, Asn))
+      | project ServicePrincipalId = tolower(ServicePrincipalId), IPAddress = tolower(IPAddress), Asn, Country, AppName, SignInAppId = AppId;
+  // App-only Graph calls from those addresses in the same hour.
+  MicrosoftGraphActivityLogs
+  | where ingestion_time() > ago(1h)
+  | where isempty(UserId) and isnotempty(ServicePrincipalId)
+  | extend ServicePrincipalId = tolower(ServicePrincipalId), IPAddress = tolower(IPAddress), Path = tostring(split(RequestUri, "?")[0])
+  | join kind=inner NewNetworks on ServicePrincipalId, IPAddress
+  // Order matters: /applications/{id}/addPassword is a credential change, not a directory read.
+  | extend Uri = tolower(Path)
+  | extend Category = case(
+      Uri has_any ("addpassword", "addkey", "federatedidentitycredentials"), "CredentialPersistence",
+      Uri has_any ("rolemanagement", "approleassignedto", "approleassignments", "oauth2permissiongrants"), "PrivilegeEscalation",
+      Uri has_any ("conditionalaccess", "policies", "domains"), "PolicyOrTenantChange",
+      Uri has_any ("messages", "mailfolders", "sendmail", "mailboxsettings"), "MailboxAccess",
+      Uri has_any ("drive", "drives", "sites", "items", "onenote"), "SharePointOneDriveAccess",
+      Uri has_any ("users", "groups", "serviceprincipals", "applications", "directoryroles"), "DirectoryRecon",
+      "OtherGraphAPI")
+  | summarize LastCall = max(TimeGenerated), GraphCalls = count(), SuccessCalls = countif(ResponseStatusCode between (200 .. 299)), SensitiveCalls = countif(Category != "OtherGraphAPI"), Categories = make_set_if(Category, Category != "OtherGraphAPI", 10), Methods = make_set(RequestMethod, 5), SampleUris = make_set(Path, 10), UserAgents = make_set(UserAgent, 5), GraphAppId = take_any(AppId), AppName = take_any(AppName), SignInAppId = take_any(SignInAppId), Country = take_any(Country) by ServicePrincipalId, IPAddress, Asn
+  // Calls that only touch other resources, such as the application's own data, stop here.
+  | where SensitiveCalls > 0
+  | extend Id = ServicePrincipalId, AppId = coalesce(SignInAppId, GraphAppId)
+  | join kind=leftouter Apps on Id
+  | where ExemptRules !has "graphlocation"
+  | extend CategoryList = strcat_array(Categories, ", "), MethodList = strcat_array(Methods, ", "), SampleUriList = strcat_array(SampleUris, ", "), UserAgentList = strcat_array(UserAgents, ", ")
+  | project TimeGenerated = LastCall, AppName, AppId, ServicePrincipalId, IPAddress, Asn, Country, GraphCalls, SuccessCalls, CategoryList, MethodList, SampleUriList, UserAgentList, Tier
+false_positives:
+  - An application moved to a new host or cloud region that starts its normal Graph work from there.
+  - Directory synchronisation or backup products whose vendor changed hosting.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/microsoftgraphactivitylogs
+  - https://learn.microsoft.com/en-us/graph/microsoft-graph-activity-logs-overview
+  - https://attack.mitre.org/techniques/T1078/004/
+  - https://attack.mitre.org/techniques/T1098/001/
+  - https://attack.mitre.org/techniques/T1087/004/
+  - https://attack.mitre.org/techniques/T1114/002/

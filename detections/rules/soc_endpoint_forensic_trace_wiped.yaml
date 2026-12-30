@@ -1,0 +1,69 @@
+id: 6c1d0081-43db-5e56-a565-ce2a4960a12a
+name: USN Change Journal or PowerShell History Deleted to Hide Activity
+description: >-
+  Detects the NTFS change journal being deleted with fsutil usn deletejournal, and the PowerShell
+  command history file (ConsoleHost_history.txt) being deleted. Attackers remove both to hide which
+  files they touched and which commands they ran. Event log clearing is covered by Windows Event
+  Log Cleared or Disabled by Command.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - DefenseEvasion
+techniques:
+  - T1070
+  - T1070.003
+  - T1070.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1623
+  - ISM-1228
+tables:
+  - DeviceProcessEvents
+  - DeviceFileEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceProcessEvents
+      - DeviceFileEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+custom_details:
+  Actions: Actions
+  Evidence: Evidence
+defender_xdr:
+  recommended_actions: Collect an investigation package now, before more evidence is lost, and
+    review what the account did on the device.
+query: |
+  let Commands = DeviceProcessEvents
+      | where FileName =~ "fsutil.exe" and ProcessCommandLine has "usn" and ProcessCommandLine has "deletejournal"
+      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName, Evidence = ProcessCommandLine;
+  let History = DeviceFileEvents
+      | where ActionType == "FileDeleted" and FileName =~ "ConsoleHost_history.txt"
+      | project Timestamp, ReportId, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, Evidence = strcat("PowerShell history deleted by ", InitiatingProcessCommandLine);
+  union Commands, History
+  | summarize arg_max(Timestamp, ReportId), StartTime = min(Timestamp), Actions = count(), Evidence = strcat_array(make_set(Evidence, 25), " | ")
+      by DeviceId, DeviceName, AccountName
+  | extend Evidence = substring(Evidence, 0, 1500)
+false_positives:
+  - Privacy or clean-up tools that clear PowerShell history, and disk maintenance scripts that reset the change journal.
+references:
+  - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-usn
+  - https://learn.microsoft.com/en-us/powershell/module/psreadline/about/about_psreadline
+  - https://attack.mitre.org/techniques/T1070/003/

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/af877dc1-0873-5d99-9477-b9c83454a470')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/af877dc1-0873-5d99-9477-b9c83454a470')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "SID History Added to an Active Directory Account",
+        "description": "Detects SID history being added to an account (events 4765 and 4766), or a user or computer account change that writes SID history (events 4738 and 4742). SID history can give a normal user hidden domain administrator rights. PrivilegedSid is true when the SID ends in a privileged relative identifier such as 500, 512 or 519. Expected only during a planned domain migration. Needs the Audit User Account Management and Computer Account Management subcategories on domain controllers. ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-1650.",
+        "severity": "High",
+        "enabled": false,
+        "query": "SecurityEvent\n| where TimeGenerated > ago(75m)\n| where EventID in (4765, 4766)\n    or (EventID in (4738, 4742) and SidHistory contains \"S-1-\")\n| extend PrivilegedSid = SidHistory matches regex @\"-(500|512|516|518|519|520)\\b\"\n| project TimeGenerated, SubjectUserName, SubjectDomainName, TargetAccountName = TargetUserName, SidHistory, PrivilegedSid, EventID, DomainController = Computer",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT2H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "PrivilegeEscalation",
+          "DefenseEvasion"
+        ],
+        "techniques": [
+          "T1134"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1134.005"
+        ],
+        "customDetails": {
+          "TargetAccountName": "TargetAccountName",
+          "SidHistory": "SidHistory",
+          "PrivilegedSid": "PrivilegedSid"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "SubjectUserName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "SubjectDomainName"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "TargetAccountName"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DomainController"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

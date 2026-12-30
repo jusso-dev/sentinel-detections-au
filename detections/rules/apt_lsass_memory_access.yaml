@@ -2,9 +2,12 @@ id: 6d4e0e1b-8b6a-4f3d-9c2a-1a0b3c4d5e10
 name: LSASS Memory Dump via Comsvcs or Native Dump Utilities
 description: >-
   Detects attempts to dump Local Security Authority Subsystem Service (LSASS) process memory
-  using rundll32 with comsvcs.dll MiniDump or Sysinternals procdump.
+  using comsvcs.dll MiniDump, including calls by ordinal such as #24 and from renamed rundll32
+  copies, or Sysinternals ProcDump against lsass, matched by original file name so renamed copies
+  are caught. Related rules: Active Directory Database or LSASS Memory Dump Written to Disk, and
+  Credential Theft From LSASS Blocked or Audited by Attack Surface Reduction.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
@@ -55,11 +58,13 @@ defender_xdr:
       column: DeviceId
 query: |
   DeviceProcessEvents
-  | where (FileName =~ "rundll32.exe" and ProcessCommandLine has_all ("comsvcs", "minidump"))
-      or (FileName in~ ("procdump.exe", "procdump64.exe") and ProcessCommandLine has_all ("-ma", "lsass"))
+  | extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))
+  | where (ProcessCommandLine has "comsvcs" and ProcessCommandLine matches regex @"(?i)minidump|#\s*[+-]?\d+")
+      or (Tool startswith "procdump" and ProcessCommandLine has "lsass")
   | project Timestamp, DeviceId, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, ReportId
 false_positives:
   - Rare crash-dump collection by Microsoft Support during authorised LSASS troubleshooting.
 references:
+  - https://attack.mitre.org/techniques/T1003/001/
   - https://www.cyber.gov.au/advisory/chinese-government-linked-cyber-threat-actors-combine-automated-and-hands-on-hacking-tools-to-steal-sensitive-data
   - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table

@@ -1,9 +1,11 @@
 id: 1dcd3eeb-480e-58f8-bd7c-4b7c0ab46cf0
 name: Directory Reconnaissance Tool Calling Microsoft Graph
 description: Detects Microsoft Graph requests whose user agent names a known Entra ID reconnaissance
-  or attack tool.
+  or attack tool, such as AzureHound, ROADtools, GraphRunner, TokenTactics, MicroBurst or
+  Stormspotter, from a user or an application. Service Principal Signed In With an Attack Tool or
+  a New Scripting Client looks for the same tools when an application signs in.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
@@ -24,13 +26,21 @@ ism_controls:
 tables:
   - MicrosoftGraphActivityLogs
 entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: UserId
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
   - entity_type: IP
     field_mappings:
       - identifier: Address
         column_name: IPAddress
 query: |
   MicrosoftGraphActivityLogs
-  | where UserAgent has_any ("azurehound", "bloodhound", "roadtools", "roadrecon", "aadinternals", "graphrunner", "teamfiltration", "scoutsuite")
+  | where UserAgent has_any ("azurehound", "bloodhound", "roadtools", "roadrecon", "aadinternals", "graphrunner", "teamfiltration", "scoutsuite", "tokentactics", "microburst", "stormspotter")
   | summarize Requests = count(), Uris = make_set(RequestUri, 25), LastSeen = max(TimeGenerated) by UserId, ServicePrincipalId, AppId, IPAddress, UserAgent
   | project TimeGenerated = LastSeen, UserId, ServicePrincipalId, AppId, IPAddress, UserAgent, Requests, Uris
 false_positives:

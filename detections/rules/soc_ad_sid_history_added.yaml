@@ -1,0 +1,69 @@
+id: af877dc1-0873-5d99-9477-b9c83454a470
+name: SID History Added to an Active Directory Account
+description: >-
+  Detects SID history being added to an account (events 4765 and 4766), or a user or computer
+  account change that writes SID history (events 4738 and 4742). SID history can give a normal
+  user hidden domain administrator rights. PrivilegedSid is true when the SID ends in a
+  privileged relative identifier such as 500, 512 or 519. Expected only during a planned domain
+  migration. Needs the Audit User Account Management and Computer Account Management
+  subcategories on domain controllers.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT2H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - PrivilegeEscalation
+  - DefenseEvasion
+techniques:
+  - T1134
+  - T1134.005
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-1650
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+      - identifier: NTDomain
+        column_name: SubjectDomainName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: TargetAccountName
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DomainController
+custom_details:
+  TargetAccountName: TargetAccountName
+  SidHistory: SidHistory
+  PrivilegedSid: PrivilegedSid
+event_grouping: AlertPerResult
+query: |
+  SecurityEvent
+  | where TimeGenerated > ago(75m)
+  | where EventID in (4765, 4766)
+      or (EventID in (4738, 4742) and SidHistory contains "S-1-")
+  | extend PrivilegedSid = SidHistory matches regex @"-(500|512|516|518|519|520)\b"
+  | project TimeGenerated, SubjectUserName, SubjectDomainName, TargetAccountName = TargetUserName, SidHistory, PrivilegedSid, EventID, DomainController = Computer
+false_positives:
+  - Planned domain migrations with tools such as the Active Directory Migration Tool.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4765
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4738
+  - https://attack.mitre.org/techniques/T1134/005/

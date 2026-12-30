@@ -1,0 +1,98 @@
+id: 490e5ced-b631-5163-bd61-997719fd0429
+name: Service Principal Blocked by Conditional Access From a New Address
+description: >-
+  Detects the first time in 14 days that Conditional Access for workload identities blocks a
+  service principal from an address. A location or risk policy blocking a token request is either
+  an attacker using a stolen credential from outside the allowed networks, or a pipeline that has
+  moved. Both need a look, but each address alerts only once, so a broken pipeline does not alert
+  every hour. AddressHistory shows whether the address had signed in before. Conditional Access for
+  workload identities needs Microsoft Entra Workload ID Premium and covers single-tenant service
+  principals only. Service Principal Signed In From a New Network or Country covers addresses that
+  are not blocked.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - InitialAccess
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AADServicePrincipalSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AADServicePrincipalSignInLogs
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppName
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+custom_details:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  Blocks: Blocks
+  Policies: PolicyList
+  AddressHistory: AddressHistory
+  Country: Country
+  Resources: ResourceList
+  Tier: Tier
+query: |
+  // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
+  let Apps = _GetWatchlist("WorkloadIdentities")
+      | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
+      | mv-expand Id = Ids to typeof(string)
+      | extend Id = tolower(Id)
+      | where isnotempty(Id)
+      | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;
+  // 53003 means Conditional Access blocked the token request.
+  let SignIns = materialize(AADServicePrincipalSignInLogs
+      | where isnotempty(IPAddress)
+      | extend Blocked = ResultType == "53003" or ConditionalAccessStatus =~ "failure"
+      | where Blocked or ResultType == "0"
+      | extend Id = tolower(coalesce(ServicePrincipalId, AppId)), IngestedAt = ingestion_time()
+      | project TimeGenerated, IngestedAt, Id, AppId, ServicePrincipalName, IPAddress, Location, ResultType, ResourceDisplayName, ConditionalAccessPolicies, Blocked);
+  // Names of the policies that blocked the new attempts.
+  let Policies = SignIns
+      | where Blocked and IngestedAt > ago(1h)
+      | mv-expand Policy = todynamic(ConditionalAccessPolicies)
+      | where tostring(Policy.result) =~ "failure"
+      | extend PolicyName = tostring(Policy.displayName)
+      | summarize PolicySet = make_set(PolicyName, 10) by Id, IPAddress;
+  SignIns
+  | summarize FirstBlocked = minif(IngestedAt, Blocked), LastBlocked = maxif(TimeGenerated, Blocked), Blocks = countif(Blocked), Successes = countif(ResultType == "0"), Resources = make_set_if(ResourceDisplayName, Blocked, 20), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), Country = take_anyif(Location, Blocked) by Id, IPAddress
+  // Alert once for each address: the first block from it in 14 days arrived in the past hour.
+  | where FirstBlocked > ago(1h)
+  | join kind=leftouter Policies on Id, IPAddress
+  | join kind=leftouter Apps on Id
+  | where ExemptRules !has "blocked"
+  | extend AddressHistory = iff(Successes > 0, "Signed in from here in the past 14 days", "No successful sign-in from here in the past 14 days")
+  | extend PolicyList = strcat_array(PolicySet, ", "), ResourceList = strcat_array(Resources, ", ")
+  | project TimeGenerated = LastBlocked, AppName, AppId, ServicePrincipalId = Id, IPAddress, Country, Blocks, PolicyList, AddressHistory, ResourceList, Tier
+false_positives:
+  - A build agent or service that moved to a network the policy does not allow.
+  - A new deployment tested from a developer's network.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/workload-identity
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
+  - https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes
+  - https://attack.mitre.org/techniques/T1078/004/

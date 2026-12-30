@@ -1,0 +1,91 @@
+id: cba0e9a8-b609-50c8-a422-8060177f4d04
+name: Risky Service Principal Still Signing In
+description: 'Detects a service principal that Microsoft Entra ID Protection still marks as at risk or
+  compromised and that keeps signing in successfully more than four hours after the risk was raised. A
+  risky identity that still gets tokens usually means its credentials were not rotated and it was not
+  disabled. Runs daily, so an identity that stays risky alerts once a day until the risk is remediated
+  or dismissed. Risky Service Principal or Rising Workload Identity Risk alerts when the risk first appears;
+  this rule follows up on containment. Needs Microsoft Entra Workload ID Premium for the risk tables.
+  Raise GracePeriod if the organisation needs longer to contain. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: P1D
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- Persistence
+relevantTechniques:
+- T1078.004
+query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
+  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
+  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
+  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
+  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
+  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
+  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\n// Time the\
+  \ SOC has to contain the identity before sign-ins count against it.\nlet GracePeriod = 4h;\n// Overall\
+  \ risk of each service principal. Only the latest record counts.\nlet Overall = AADRiskyServicePrincipals\n\
+  \    | summarize arg_max(TimeGenerated, RiskState, RiskLevel, RiskLastUpdatedDateTime) by Id\n    |\
+  \ extend Id = tolower(Id);\nlet OpenOverall = Overall\n    | where RiskState in~ (\"atRisk\", \"confirmedCompromised\"\
+  )\n    | project Id, RiskRaised = todatetime(coalesce(RiskLastUpdatedDateTime, TimeGenerated)), RiskLevel,\
+  \ RiskState, RiskEventType = \"\";\n// Entra ID Protection writes a detection again when it changes,\
+  \ so keep the latest version.\nlet OpenDetections = AADServicePrincipalRiskEvents\n    | summarize arg_max(TimeGenerated,\
+  \ ServicePrincipalId, RiskState, RiskLevel, RiskEventType, DetectedDateTime) by DetectionId = Id\n \
+  \   | where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n    | project Id = tolower(ServicePrincipalId),\
+  \ RiskRaised = todatetime(coalesce(DetectedDateTime, TimeGenerated)), RiskLevel, RiskState, RiskEventType;\n\
+  // A service principal whose overall risk was remediated or dismissed is closed, whatever its detections\
+  \ say.\nlet Closed = Overall\n    | where RiskState in~ (\"remediated\", \"dismissed\", \"confirmedSafe\"\
+  )\n    | project Id;\nlet OpenRisk = union isfuzzy=true OpenOverall, OpenDetections\n    | extend Rank\
+  \ = case(RiskState =~ \"confirmedCompromised\", 4, RiskLevel =~ \"high\", 3, RiskLevel =~ \"medium\"\
+  , 2, RiskLevel =~ \"low\", 1, 0)\n    | summarize arg_max(Rank, RiskLevel, RiskState), RiskRaised =\
+  \ min(RiskRaised), RiskEventTypes = make_set_if(RiskEventType, isnotempty(RiskEventType), 10) by Id\n\
+  \    | join kind=leftanti Closed on Id;\n// Successful sign-ins that arrived in the past day.\nAADServicePrincipalSignInLogs\n\
+  | where ingestion_time() > ago(1d)\n| where ResultType == \"0\"\n| extend Id = tolower(coalesce(ServicePrincipalId,\
+  \ AppId))\n| join kind=inner OpenRisk on Id\n| where TimeGenerated > RiskRaised + GracePeriod\n| summarize\
+  \ LastSignIn = max(TimeGenerated), SignIns = count(), IPs = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName,\
+  \ 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName),\
+  \ AppId = take_any(AppId), RiskLevel = take_any(RiskLevel), RiskState = take_any(RiskState), RiskRaised\
+  \ = take_any(RiskRaised), RiskEventTypes = take_any(RiskEventTypes) by Id\n| join kind=leftouter Apps\
+  \ on Id\n| where ExemptRules !has \"riskongoing\"\n| extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs,\
+  \ \", \"), ResourceList = strcat_array(Resources, \", \"), CredentialKeyIdList = strcat_array(CredentialKeyIds,\
+  \ \", \"), RiskEventTypeList = strcat_array(RiskEventTypes, \", \")\n| project TimeGenerated = LastSignIn,\
+  \ AppName, AppId, ServicePrincipalId = Id, IPAddress, RiskLevel, RiskState, RiskRaised, RiskEventTypeList,\
+  \ SignIns, IPList, ResourceList, CredentialKeyIdList, Tier\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AADRiskyServicePrincipals
+  - AADServicePrincipalRiskEvents
+  - AADServicePrincipalSignInLogs
+entityMappings:
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppName
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: ServicePrincipalId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+customDetails:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  RiskLevel: RiskLevel
+  RiskState: RiskState
+  RiskRaised: RiskRaised
+  RiskEventTypes: RiskEventTypeList
+  SignIns: SignIns
+  IPAddresses: IPList
+  Resources: ResourceList
+  CredentialKeyIds: CredentialKeyIdList
+  Tier: Tier
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

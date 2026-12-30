@@ -1,0 +1,172 @@
+rule: detections/rules/workload_conditional_access_blocked.yaml
+now: '2026-12-16T01:30:00Z'
+positive_cases:
+- name: Blocked from a new address
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '53003'
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: failure
+      ConditionalAccessPolicies: '[{"id": "eeeeeeee-0000-0000-0000-000000000001",
+        "displayName": "Workload identities from approved networks", "result": "failure"},
+        {"id": "eeeeeeee-0000-0000-0000-000000000002", "displayName": "Report only
+        test", "result": "reportOnlyFailure"}]'
+- name: Blocked from an address it used before
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-10T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: success
+      ConditionalAccessPolicies: '[]'
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '53003'
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: failure
+      ConditionalAccessPolicies: '[{"id": "eeeeeeee-0000-0000-0000-000000000001",
+        "displayName": "Workload identities from approved networks", "result": "failure"},
+        {"id": "eeeeeeee-0000-0000-0000-000000000002", "displayName": "Report only
+        test", "result": "reportOnlyFailure"}]'
+- name: Second address after one already reported
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-15T20:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '53003'
+      IPAddress: 203.0.113.10
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: failure
+      ConditionalAccessPolicies: '[{"id": "eeeeeeee-0000-0000-0000-000000000001",
+        "displayName": "Workload identities from approved networks", "result": "failure"},
+        {"id": "eeeeeeee-0000-0000-0000-000000000002", "displayName": "Report only
+        test", "result": "reportOnlyFailure"}]'
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '53003'
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: failure
+      ConditionalAccessPolicies: '[{"id": "eeeeeeee-0000-0000-0000-000000000001",
+        "displayName": "Workload identities from approved networks", "result": "failure"},
+        {"id": "eeeeeeee-0000-0000-0000-000000000002", "displayName": "Report only
+        test", "result": "reportOnlyFailure"}]'
+- name: Block that arrived late
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-15T20:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '53003'
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: failure
+      ConditionalAccessPolicies: '[{"id": "eeeeeeee-0000-0000-0000-000000000001",
+        "displayName": "Workload identities from approved networks", "result": "failure"},
+        {"id": "eeeeeeee-0000-0000-0000-000000000002", "displayName": "Report only
+        test", "result": "reportOnlyFailure"}]'
+      _IngestionTime: '2026-12-16T01:00:00Z'
+negative_cases:
+- name: Same address already reported
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-15T20:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '53003'
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: failure
+      ConditionalAccessPolicies: '[{"id": "eeeeeeee-0000-0000-0000-000000000001",
+        "displayName": "Workload identities from approved networks", "result": "failure"},
+        {"id": "eeeeeeee-0000-0000-0000-000000000002", "displayName": "Report only
+        test", "result": "reportOnlyFailure"}]'
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '53003'
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: failure
+      ConditionalAccessPolicies: '[{"id": "eeeeeeee-0000-0000-0000-000000000001",
+        "displayName": "Workload identities from approved networks", "result": "failure"},
+        {"id": "eeeeeeee-0000-0000-0000-000000000002", "displayName": "Report only
+        test", "result": "reportOnlyFailure"}]'
+- name: Successful sign-in
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '0'
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: success
+      ConditionalAccessPolicies: '[]'
+- name: Wrong secret, not Conditional Access
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '7000215'
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: notApplied
+      ConditionalAccessPolicies: '[]'
+- name: Exempt application
+  tables:
+    AADServicePrincipalSignInLogs:
+    - TimeGenerated: '2026-12-16T01:00:00Z'
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      ServicePrincipalName: Payroll Sync
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      ResultType: '53003'
+      IPAddress: 198.51.100.7
+      Location: RO
+      ResourceDisplayName: Microsoft Graph
+      ConditionalAccessStatus: failure
+      ConditionalAccessPolicies: '[{"id": "eeeeeeee-0000-0000-0000-000000000001",
+        "displayName": "Workload identities from approved networks", "result": "failure"},
+        {"id": "eeeeeeee-0000-0000-0000-000000000002", "displayName": "Report only
+        test", "result": "reportOnlyFailure"}]'
+    WorkloadIdentities:
+    - SearchKey: bbbbbbbb-0000-0000-0000-000000000001
+      AppId: bbbbbbbb-0000-0000-0000-000000000001
+      AppObjectId: cccccccc-0000-0000-0000-000000000001
+      ServicePrincipalId: aaaaaaaa-0000-0000-0000-000000000001
+      DisplayName: Payroll Sync
+      Tier: Standard
+      Owners: ''
+      ExemptRules: blocked

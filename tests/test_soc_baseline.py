@@ -16,6 +16,7 @@ RULES = {
     for path in sorted((REPO_ROOT / "detections" / "rules").glob("*.yaml"))
 }
 PACKS = ("identity", "endpoint", "email", "m365", "azure", "network", "health", "devops")
+PACKS = ("identity", "endpoint", "email", "m365", "azure", "network", "health", "ad")
 
 
 @pytest.mark.parametrize("pack", PACKS)

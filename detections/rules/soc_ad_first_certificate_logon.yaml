@@ -1,0 +1,67 @@
+id: 3c86d41f-b0be-538e-8fb8-f3fcfe1213cd
+name: First Certificate-Based Kerberos Logon for an Account
+description: >-
+  Detects an account receiving a Kerberos ticket through certificate (PKINIT) pre-authentication
+  for the first time in 14 days. This is the step that follows most AD CS abuse with tools such as
+  Certipy and Rubeus, and Shadow Credentials attacks, whatever weakness produced the certificate.
+  Smart card and Windows Hello for Business users are absorbed by the 14-day baseline, so expect
+  noise during a rollout. Needs the Audit Kerberos Authentication Service subcategory on domain
+  controllers. Related rules: AD CS: Requester-Supplied Subject Alternative Name or Certificate
+  Template Change, and Shadow Credentials: Key Credential Written to an Account by Another Account.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+  - PrivilegeEscalation
+techniques:
+  - T1649
+  - T1558
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: LogonAccount
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIP
+custom_details:
+  IsMachineAccount: IsMachineAccount
+  Logons: Logons
+event_grouping: AlertPerResult
+query: |
+  SecurityEvent
+  | where TimeGenerated > ago(14d)
+  | where EventID == 4768
+  | where EventData has_any ('Name="PreAuthType">15<', 'Name="PreAuthType">16<', 'Name="PreAuthType">17<')
+  | extend LogonAccount = extract(@'Name="TargetUserName">([^<]*)<', 1, EventData), TicketStatus = extract(@'Name="Status">([^<]*)<', 1, EventData), CertIssuer = extract(@'Name="CertIssuerName">([^<]*)<', 1, EventData),
+      CertThumbprint = extract(@'Name="CertThumbprint">([^<]*)<', 1, EventData), SourceIP = replace_string(extract(@'Name="IpAddress">([^<]*)<', 1, EventData), "::ffff:", "")
+  | where TicketStatus == "0x0"
+  | summarize FirstSeen = min(TimeGenerated), Logons = count(), Issuers = make_set(CertIssuer, 5), Thumbprints = make_set(CertThumbprint, 5), SourceIPs = make_set(SourceIP, 10)
+      by LogonAccount
+  | where FirstSeen > ago(75m)
+  | extend SourceIP = tostring(SourceIPs[0]), IsMachineAccount = LogonAccount endswith "$"
+false_positives:
+  - New smart card or Windows Hello for Business users, and devices enrolled for certificate authentication.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4768
+  - https://attack.mitre.org/techniques/T1649/
+  - https://www.cyber.gov.au/sites/default/files/2026-10/Detecting%20and%20mitigating%20Active%20Directory%20compromises%20(August%202026).pdf

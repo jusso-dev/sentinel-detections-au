@@ -27,7 +27,8 @@ query: "// Optional watchlist, one row for each application. Without it nothing 
   \ of each indicator. Sentinel writes them again regularly, so 14 days is enough.\nlet Indicators = ThreatIntelIndicators\n\
   \    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\", \"network-traffic:src_ref.value\"\
   , \"network-traffic:dst_ref.value\")\n    | summarize arg_max(TimeGenerated, ObservableValue, IsActive,\
-  \ IsDeleted, Confidence, ValidUntil) by Id\n    | where IsActive == true and IsDeleted != true and Confidence\
+  \ Revoked, IsDeleted, Confidence, ValidUntil) by Id\n    // Skip indicators that were revoked, deleted\
+  \ or turned off.\n    | where IsActive == true and Revoked != true and IsDeleted != true and Confidence\
   \ >= 50\n    | where isnull(ValidUntil) or ValidUntil > now()\n    | summarize Confidence = max(Confidence),\
   \ IndicatorIds = make_set(Id, 10) by IPAddress = tolower(ObservableValue);\n// Each part keeps applications\
   \ only. A client that lacks one of these tables still gets the others.\nlet Activity = union isfuzzy=true\n\
@@ -45,8 +46,9 @@ query: "// Optional watchlist, one row for each application. Without it nothing 
   \ Events = count(), Services = make_set(Service, 5), Actions = make_set(Action, 25), AppId = take_anyif(AppId,\
   \ isnotempty(AppId)) by Id, IPAddress\n| join kind=inner Indicators on IPAddress\n| join kind=leftouter\
   \ Apps on Id\n| where ExemptRules !has \"tiactivity\"\n| project TimeGenerated = LastActivity, ServicePrincipalId\
-  \ = Id, AppId, IPAddress, Services, Actions, Events, Confidence, IndicatorIds, Tier\n"
-version: 1.0.0
+  \ = Id, AppId, IPAddress, Services = strcat_array(Services, \", \"), Actions = strcat_array(Actions,\
+  \ \"; \"), Events, Confidence, IndicatorIds = strcat_array(IndicatorIds, \", \"), Tier\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:

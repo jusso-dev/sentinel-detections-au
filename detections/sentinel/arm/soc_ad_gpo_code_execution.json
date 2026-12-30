@@ -1,0 +1,91 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/5aed0559-3767-59e9-95d5-270dd87b5943')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/5aed0559-3767-59e9-95d5-270dd87b5943')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Group Policy Changed to Run Code or Edited by a New Account",
+        "description": "Detects a Group Policy Object gaining a scripts, scheduled tasks or software installation client-side extension, or being edited by an account that has not edited Group Policy in the previous 14 days. Ransomware operators use Group Policy to run their payload on every domain joined computer at once. Needs the Audit Directory Service Changes subcategory on domain controllers. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "let CodeExtensions = dynamic([\n    \"AADCED64-746C-4633-A97C-D61349046527\",  // scheduled tasks (computer)\n    \"CAB54552-DEEA-4691-817E-ED4A4D1AFC72\",  // scheduled tasks (tool extension)\n    \"42B5FAAE-6536-11D2-AE5A-0000F87571E3\",  // scripts\n    \"C6DC5466-785A-11D2-84D0-00C04FB169F7\"   // software installation\n]);\nlet PolicyEdits = SecurityEvent\n    | where TimeGenerated > ago(14d)\n    | where EventID == 5136 and EventData has \"groupPolicyContainer\" and EventData has \"%%14674\"\n    | extend Attribute = extract(@'Name=\"AttributeLDAPDisplayName\">([^<]*)<', 1, EventData), NewValue = extract(@'Name=\"AttributeValue\">([^<]*)<', 1, EventData), PolicyDN = extract(@'Name=\"ObjectDN\">([^<]*)<', 1, EventData);\nlet KnownEditors = PolicyEdits | where TimeGenerated < ago(75m) | distinct SubjectUserName;\nPolicyEdits\n| where TimeGenerated > ago(75m)\n| extend RunsCode = Attribute in~ (\"gPCMachineExtensionNames\", \"gPCUserExtensionNames\") and NewValue has_any (CodeExtensions),\n    NewEditor = SubjectUserName !in (KnownEditors)\n| where RunsCode or NewEditor\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), RunsCode = max(toint(RunsCode)), NewEditor = max(toint(NewEditor)), Policies = make_set(PolicyDN, 20), Attributes = make_set(Attribute, 10)\n    by SubjectUserName, SubjectDomainName, DomainController = Computer\n| extend FirstPolicy = tostring(Policies[0])",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "PrivilegeEscalation",
+          "Execution"
+        ],
+        "techniques": [
+          "T1484",
+          "T1053"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1484.001",
+          "T1053.005"
+        ],
+        "customDetails": {
+          "RunsCode": "RunsCode",
+          "NewEditor": "NewEditor",
+          "FirstPolicy": "FirstPolicy"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "Name",
+                "columnName": "SubjectUserName"
+              },
+              {
+                "identifier": "NTDomain",
+                "columnName": "SubjectDomainName"
+              }
+            ]
+          },
+          {
+            "entityType": "Host",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "DomainController"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

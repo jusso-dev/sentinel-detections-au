@@ -1,0 +1,75 @@
+id: 3505f5e7-afdb-522f-bb9d-0440b78aaf08
+name: Computer Account Created by an Unusual User or Renamed Without a Trailing Dollar Sign
+description: >-
+  Detects a computer account created by a user who has not created one in the previous 14 days,
+  which is how attackers abuse the machine account quota as the first step of delegation attacks,
+  and a computer account renamed so that it no longer ends in $, the noPac technique
+  (CVE-2021-42278 and CVE-2021-42287). Set ms-DS-MachineAccountQuota to 0 to prevent the first.
+  Needs the Audit Computer Account Management and Audit User Account Management subcategories on
+  domain controllers.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+techniques:
+  - T1136
+  - T1136.002
+  - T1078
+  - T1078.002
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+  - ISM-1650
+tables:
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: SubjectUserName
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DomainController
+custom_details:
+  Finding: Finding
+  ComputerAccounts: ComputerAccounts
+event_grouping: AlertPerResult
+query: |
+  let Creations = SecurityEvent
+      | where TimeGenerated > ago(14d)
+      | where EventID == 4741 and SubjectUserName !endswith "$";
+  let KnownCreators = Creations | where TimeGenerated < ago(75m) | distinct SubjectUserName;
+  let NewCreators = Creations
+      | where TimeGenerated > ago(75m) and SubjectUserName !in (KnownCreators)
+      | project TimeGenerated, SubjectUserName, Computer, ComputerAccount = TargetUserName, Finding = "Computer account created by a user who does not normally create them";
+  let Renames = SecurityEvent
+      | where TimeGenerated > ago(75m)
+      | where EventID == 4781
+      | extend OldName = extract(@'Name="OldTargetUserName">([^<]*)<', 1, EventData), NewName = extract(@'Name="NewTargetUserName">([^<]*)<', 1, EventData)
+      | where OldName endswith "$" and NewName !endswith "$"
+      | project TimeGenerated, SubjectUserName, Computer, ComputerAccount = strcat(OldName, " -> ", NewName), Finding = "Computer account renamed without $ (noPac)";
+  union NewCreators, Renames
+  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), ComputerAccounts = strcat_array(make_set(ComputerAccount, 25), "; ")
+      by SubjectUserName, Finding, DomainController = Computer
+false_positives:
+  - New help desk or deployment staff joining computers to the domain.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4741
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4781
+  - https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/default-workstation-numbers-join-domain
+  - https://attack.mitre.org/techniques/T1136/002/
