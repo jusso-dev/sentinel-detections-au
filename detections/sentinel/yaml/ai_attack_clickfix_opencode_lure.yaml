@@ -1,0 +1,60 @@
+id: d20ac16d-9faf-5af7-9a8b-2bb0d840cbe0
+name: ClickFix OpenCode Campaign Installer Run From a Pasted Command
+description: 'Detects the installer stage of the ClickFix campaign that Microsoft Threat Intelligence
+  reported in December 2026, in which a fake CAPTCHA tells the user to paste a PowerShell command into
+  the Run dialog. The command downloads i.ps1 from wln.ink, unblocks it and installs a fake PDF Viewer
+  browser extension and an unattended OpenCode AI coding agent. The rule matches the published campaign
+  domains, the extension repository, the PDFViewer file and task names, and PowerShell unblocking a downloaded
+  i.ps1 or a script that Explorer started from the Temp folder. The generic Run dialog download pattern
+  is covered by the public rule ''ClickFix: Command Pasted Into the Run Dialog'', so this rule stays specific
+  to the campaign. Tuning: exclude internal IT helper scripts by command line if they reuse these names.
+  ISM controls: ISM-0580, ISM-1405, ISM-1228, ISM-0843, ISM-1623.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- CommandAndControl
+relevantTechniques:
+- T1204.004
+- T1059.001
+- T1105
+query: "// Campaign infrastructure and artefact names published by Microsoft Threat Intelligence.\nlet\
+  \ CampaignTerms = dynamic([\"wln.ink\", \"pt.macbookboost.pro\", \"pt.macosboost.pro\", \"c.doghodl.com\"\
+  ,\n    \"Castro02980/pdf-viewer-extension\", \"PDFViewerMaintenance\", \"PDFViewerExt\", \"run-ai.ps1\"\
+  ]);\nDeviceProcessEvents\n| where ProcessCommandLine has_any (CampaignTerms)\n    or (FileName in~ (\"\
+  powershell.exe\", \"pwsh.exe\")\n        and ProcessCommandLine has \"Unblock-File\"\n        and (ProcessCommandLine\
+  \ has \"i.ps1\"\n            or (InitiatingProcessFileName =~ \"explorer.exe\" and ProcessCommandLine\
+  \ has_any (\".ps1\", \"Temp\"))))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain,\
+  \ InitiatingProcessFileName, FileName, ProcessCommandLine, InitiatingProcessCommandLine, ReportId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine
+customDetails:
+  ParentProcess: InitiatingProcessFileName
+  FileName: FileName
+  ParentCommandLine: InitiatingProcessCommandLine
+eventGroupingSettings:
+  aggregationKind: SingleAlert

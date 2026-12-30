@@ -1,0 +1,116 @@
+id: cba0e9a8-b609-50c8-a422-8060177f4d04
+name: Risky Service Principal Still Signing In
+description: >-
+  Detects a service principal that Microsoft Entra ID Protection still marks as at risk or
+  compromised and that keeps signing in successfully more than four hours after the risk was
+  raised. A risky identity that still gets tokens usually means its credentials were not rotated
+  and it was not disabled. Runs daily, so an identity that stays risky alerts once a day until the
+  risk is remediated or dismissed. Risky Service Principal or Rising Workload Identity Risk alerts
+  when the risk first appears; this rule follows up on containment. Needs Microsoft Entra Workload
+  ID Premium for the risk tables. Raise GracePeriod if the organisation needs longer to contain.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: P1D
+query_period: P14D
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: AlertPerResult
+tactics:
+  - InitialAccess
+  - Persistence
+techniques:
+  - T1078.004
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AADRiskyServicePrincipals
+  - AADServicePrincipalRiskEvents
+  - AADServicePrincipalSignInLogs
+required_data_connectors:
+  - connector_id: AzureActiveDirectory
+    data_types:
+      - AADRiskyServicePrincipals
+      - AADServicePrincipalRiskEvents
+      - AADServicePrincipalSignInLogs
+entity_mappings:
+  - entity_type: CloudApplication
+    field_mappings:
+      - identifier: Name
+        column_name: AppName
+  - entity_type: Account
+    field_mappings:
+      - identifier: AadUserId
+        column_name: ServicePrincipalId
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: IPAddress
+custom_details:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  RiskLevel: RiskLevel
+  RiskState: RiskState
+  RiskRaised: RiskRaised
+  RiskEventTypes: RiskEventTypeList
+  SignIns: SignIns
+  IPAddresses: IPList
+  Resources: ResourceList
+  CredentialKeyIds: CredentialKeyIdList
+  Tier: Tier
+query: |
+  // Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.
+  let Apps = _GetWatchlist("WorkloadIdentities")
+      | project Ids = pack_array(tostring(column_ifexists("AppId", "")), tostring(column_ifexists("AppObjectId", "")), tostring(column_ifexists("ServicePrincipalId", ""))), Tier = tostring(column_ifexists("Tier", "")), Owners = tostring(column_ifexists("Owners", "")), ExemptRules = tostring(column_ifexists("ExemptRules", ""))
+      | mv-expand Id = Ids to typeof(string)
+      | extend Id = tolower(Id)
+      | where isnotempty(Id)
+      | summarize Tier = take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;
+  // Time the SOC has to contain the identity before sign-ins count against it.
+  let GracePeriod = 4h;
+  // Overall risk of each service principal. Only the latest record counts.
+  let Overall = AADRiskyServicePrincipals
+      | summarize arg_max(TimeGenerated, RiskState, RiskLevel, RiskLastUpdatedDateTime) by Id
+      | extend Id = tolower(Id);
+  let OpenOverall = Overall
+      | where RiskState in~ ("atRisk", "confirmedCompromised")
+      | project Id, RiskRaised = todatetime(coalesce(RiskLastUpdatedDateTime, TimeGenerated)), RiskLevel, RiskState, RiskEventType = "";
+  // Entra ID Protection writes a detection again when it changes, so keep the latest version.
+  let OpenDetections = AADServicePrincipalRiskEvents
+      | summarize arg_max(TimeGenerated, ServicePrincipalId, RiskState, RiskLevel, RiskEventType, DetectedDateTime) by DetectionId = Id
+      | where RiskState in~ ("atRisk", "confirmedCompromised")
+      | project Id = tolower(ServicePrincipalId), RiskRaised = todatetime(coalesce(DetectedDateTime, TimeGenerated)), RiskLevel, RiskState, RiskEventType;
+  // A service principal whose overall risk was remediated or dismissed is closed, whatever its detections say.
+  let Closed = Overall
+      | where RiskState in~ ("remediated", "dismissed", "confirmedSafe")
+      | project Id;
+  let OpenRisk = union isfuzzy=true OpenOverall, OpenDetections
+      | extend Rank = case(RiskState =~ "confirmedCompromised", 4, RiskLevel =~ "high", 3, RiskLevel =~ "medium", 2, RiskLevel =~ "low", 1, 0)
+      | summarize arg_max(Rank, RiskLevel, RiskState), RiskRaised = min(RiskRaised), RiskEventTypes = make_set_if(RiskEventType, isnotempty(RiskEventType), 10) by Id
+      | join kind=leftanti Closed on Id;
+  // Successful sign-ins that arrived in the past day.
+  AADServicePrincipalSignInLogs
+  | where ingestion_time() > ago(1d)
+  | where ResultType == "0"
+  | extend Id = tolower(coalesce(ServicePrincipalId, AppId))
+  | join kind=inner OpenRisk on Id
+  | where TimeGenerated > RiskRaised + GracePeriod
+  | summarize LastSignIn = max(TimeGenerated), SignIns = count(), IPs = make_set(IPAddress, 20), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), RiskLevel = take_any(RiskLevel), RiskState = take_any(RiskState), RiskRaised = take_any(RiskRaised), RiskEventTypes = take_any(RiskEventTypes) by Id
+  | join kind=leftouter Apps on Id
+  | where ExemptRules !has "riskongoing"
+  | extend IPAddress = tostring(IPs[0]), IPList = strcat_array(IPs, ", "), ResourceList = strcat_array(Resources, ", "), CredentialKeyIdList = strcat_array(CredentialKeyIds, ", "), RiskEventTypeList = strcat_array(RiskEventTypes, ", ")
+  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId = Id, IPAddress, RiskLevel, RiskState, RiskRaised, RiskEventTypeList, SignIns, IPList, ResourceList, CredentialKeyIdList, Tier
+false_positives:
+  - A risk that analysts have contained in another way but not yet marked as remediated or dismissed in Entra ID Protection.
+  - Approved penetration tests that set off a workload identity risk detection.
+references:
+  - https://learn.microsoft.com/en-us/entra/id-protection/concept-workload-identity-risk
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadriskyserviceprincipals
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalriskevents
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
+  - https://attack.mitre.org/techniques/T1078/004/

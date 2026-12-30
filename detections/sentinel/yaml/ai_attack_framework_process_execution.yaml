@@ -1,0 +1,65 @@
+id: 75fd40b2-934b-5062-930d-3d64de25c1a0
+name: Autonomous AI Pentest Framework Run on an Endpoint
+description: 'Detects execution, command-line options or safety-bypass settings of autonomous AI penetration
+  testing frameworks, including HexStrike AI, CyberStrikeAI, PentAGI, ARTEX, Cairn, Strix, Shannon, PentestGPT,
+  CAI, Villager and Vulnhuntr. Microsoft reports threat actors abusing ARTEX and similar agentic frameworks
+  for machine-speed intrusions. Short names such as cairn, artex and villager can match unrelated software,
+  so review the first results and add approved red-team devices to ApprovedDevices. Related hunt: ''AI
+  Threats Machine-Speed Web Request Bursts and ARTEX User Agents''. ISM controls: ISM-0580, ISM-1405,
+  ISM-1228, ISM-0843.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Execution
+- Discovery
+relevantTechniques:
+- T1059.004
+- T1059.006
+- T1046
+query: "// Approved red-team devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\n\
+  let FrameworkTerms = dynamic([\n    \"hexstrike_server\", \"hexstrike_mcp\", \"hexstrike-ai\", \"cyberstrikeai\"\
+  , \"pentagi\", \"artex\", \"cairn\",\n    \"pentestgpt\", \"vulnhuntr\", \"cai_agent\", \"villager\"\
+  , \"strix_agent\", \"shannon_core\", \"ASK_USER=false\",\n    \"save_task_credential\", \"ARTEX_DATA\"\
+  ]);\nDeviceProcessEvents\n| where ProcessCommandLine has_any (FrameworkTerms)\n    or FolderPath has_any\
+  \ (\"hexstrike\", \"hexstrike-ai\", \"pentagi\", \"cyberstrike\", \"cyberstrikeai\", \"artex\", \"pentestgpt\"\
+  , \"vulnhuntr\")\n    or FileName in~ (\"hexstrike_server.py\", \"hexstrike_mcp.py\", \"pentestgpt.py\"\
+  , \"strix_agent.py\", \"shannon_core.py\")\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated,\
+  \ DeviceId, DeviceName, AccountName, AccountDomain, FileName, FolderPath, ProcessCommandLine, InitiatingProcessFileName,\
+  \ InitiatingProcessCommandLine, ReportId\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: ProcessCommandLine
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+  - identifier: Directory
+    columnName: FolderPath
+customDetails:
+  InitiatingProcess: InitiatingProcessFileName
+  InitiatingCommand: InitiatingProcessCommandLine
+eventGroupingSettings:
+  aggregationKind: SingleAlert

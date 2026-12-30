@@ -1,0 +1,40 @@
+rule: detections/rules/ai_attack_framework_container_runner.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: PentAGI stack started
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: lnx-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        FileName: docker
+        ProcessCommandLine: docker compose -f pentagi/docker-compose.yml up -d
+        InitiatingProcessFileName: bash
+        InitiatingProcessCommandLine: bash
+        ReportId: 1
+  - name: Privileged host-network container running nmap
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: lnx-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        FileName: docker
+        ProcessCommandLine: docker run --rm --privileged --net=host instrumentisto/nmap -sS 198.51.100.0/24
+        InitiatingProcessFileName: bash
+        InitiatingProcessCommandLine: bash
+        ReportId: 2
+negative_cases:
+  - name: Ordinary web container
+    rows:
+      - Timestamp: '2026-12-01T03:00:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: lnx-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        FileName: docker
+        ProcessCommandLine: docker run -d -p 8080:80 nginx:stable
+        InitiatingProcessFileName: bash
+        InitiatingProcessCommandLine: bash
+        ReportId: 1

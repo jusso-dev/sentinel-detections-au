@@ -1,9 +1,13 @@
 id: 6d663f44-b77b-53a7-9891-eb8d057f4faa
 name: Azure Backup Protection Removed
-description: Detects a Recovery Services or Backup vault, protected item or backup instance being
-  deleted.
+description: Detects a Recovery Services or Backup vault, protected item, protection container, backup
+  instance or backup policy being deleted. Attackers such as Storm-0501 remove backups before they
+  delete or encrypt data so it cannot be recovered. Removing a backup policy stops every item that uses
+  it from being backed up. The Azure Backup Security Settings Weakened or Policy Changed rule covers soft
+  delete, immutability and multi-user authorisation, and Mass Deletion of Azure Resources covers wider
+  destruction.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: production
 targets:
@@ -35,13 +39,22 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Operation: OperationNameValue
+  SubscriptionId: SubscriptionId
+event_grouping: AlertPerResult
 query: |
   AzureActivity
-  | where OperationNameValue in~ ("Microsoft.RecoveryServices/vaults/delete", "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete", "Microsoft.DataProtection/backupVaults/delete", "Microsoft.DataProtection/backupVaults/backupInstances/delete")
+  | where OperationNameValue in~ ("Microsoft.RecoveryServices/vaults/delete", "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/protectedItems/delete", "Microsoft.RecoveryServices/vaults/backupFabrics/protectionContainers/delete", "Microsoft.RecoveryServices/vaults/backupPolicies/delete", "Microsoft.DataProtection/backupVaults/delete", "Microsoft.DataProtection/backupVaults/backupInstances/delete", "Microsoft.DataProtection/backupVaults/backupPolicies/delete")
   | where ActivityStatusValue in~ ("Success", "Succeeded")
   | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
 false_positives:
-  - Retiring a workload.
+  - Decommissioning workloads and their backups.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/backup/backup-azure-delete-vault
   - https://attack.mitre.org/techniques/T1490/

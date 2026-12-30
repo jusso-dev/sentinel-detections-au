@@ -1,14 +1,21 @@
 id: bece0fd4-cc87-5c25-9b6a-c04473303fd5
-name: Defender for Cloud Plan or Alerting Changed
-description: Detects changes to Defender for Cloud plans, alert suppression rules or security contacts.
+name: Defender for Cloud Plan, Protection or Alerting Weakened
+description: Detects changes that blind Microsoft Defender for Cloud. It alerts when a Defender plan is
+  set back to the Free tier or deleted, when a plan change has no request body in the Activity log so
+  the tier is unknown, when automatic agent provisioning is turned off, when Defender for Storage or
+  advanced threat protection is turned off for a resource, when the Defender workspace setting or server
+  vulnerability assessment is removed, when an alert suppression rule is written, and when security
+  contacts are deleted. Upgrading a plan to Standard does not alert when the request body shows the
+  tier. Changes by the identities in ApprovedCallers, such as the Azure Policy remediation identity or an
+  infrastructure pipeline, are ignored. When the tier is unknown, check the plan in Defender for Cloud.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P1D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -33,13 +40,50 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  Change: Change
+  Plan: Plan
+  Operation: OperationNameValue
+event_grouping: AlertPerResult
 query: |
+  // Add identities that manage Defender for Cloud, such as the Azure Policy remediation identity or an infrastructure pipeline.
+  let ApprovedCallers = dynamic([]);
   AzureActivity
-  | where OperationNameValue in~ ("Microsoft.Security/pricings/write", "Microsoft.Security/alertsSuppressionRules/write", "Microsoft.Security/securityContacts/delete", "Microsoft.Security/pricings/delete")
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | where OperationNameValue in~ ("Microsoft.Security/pricings/write", "Microsoft.Security/pricings/delete", "Microsoft.Security/alertsSuppressionRules/write", "Microsoft.Security/securityContacts/delete", "Microsoft.Security/autoProvisioningSettings/write", "Microsoft.Security/advancedThreatProtectionSettings/write", "Microsoft.Security/defenderForStorageSettings/write", "Microsoft.Security/workspaceSettings/delete", "Microsoft.Security/serverVulnerabilityAssessments/delete")
+  | extend Details = todynamic(Properties)
+  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody))
+  | extend Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time()
+  // The request body is often only in the Start record, and the outcome only in a later one, so read them together.
+  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)
+  // Alert once, in the hour the successful result arrives.
+  | where CompletedIngestedAt > ago(1h)
+  | where Caller !in~ (ApprovedCallers)
+  | extend Props = todynamic(RawBody).properties
+  | extend Tier = tostring(Props.pricingTier), Enabled = tostring(Props.isEnabled), AutoProvision = tostring(Props.autoProvision), Operation = tolower(OperationNameValue)
+  | extend Change = case(
+      Operation endswith "pricings/write" and Tier =~ "Free", "Defender plan set to Free",
+      Operation endswith "pricings/write" and isempty(RawBody), "Defender plan changed (tier not in Activity log)",
+      Operation endswith "pricings/delete", "Defender plan deleted",
+      Operation endswith "autoprovisioningsettings/write" and AutoProvision =~ "Off", "Automatic provisioning turned off",
+      Operation endswith "advancedthreatprotectionsettings/write" and Enabled =~ "false", "Advanced threat protection turned off",
+      Operation endswith "defenderforstoragesettings/write" and Enabled =~ "false", "Defender for Storage turned off",
+      Operation endswith "alertssuppressionrules/write", "Alert suppression rule written",
+      Operation endswith "securitycontacts/delete", "Security contacts deleted",
+      Operation endswith "workspacesettings/delete", "Defender workspace setting deleted",
+      Operation endswith "servervulnerabilityassessments/delete", "Server vulnerability assessment removed",
+      "")
+  | where isnotempty(Change)
+  | extend Plan = iff(Operation has "pricings", tostring(split(ResourceId, "/")[-1]), "")
+  | project TimeGenerated, Change, Plan, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
 false_positives:
-  - Approved plan changes and alert tuning.
+  - Planned cost reductions that move non-production subscriptions to the Free tier.
+  - Suppression rules written by the security team to tune known benign alerts.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/defender-for-cloud/connect-azure-subscription
+  - https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-suppression-rules
   - https://attack.mitre.org/techniques/T1685/

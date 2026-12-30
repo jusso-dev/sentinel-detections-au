@@ -1,0 +1,85 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/9f4bfdd9-3636-5477-822d-0c2583c63bb8')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/9f4bfdd9-3636-5477-822d-0c2583c63bb8')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Anonymous or Refused Requests to a Kubernetes API Server",
+        "description": "Detects one source address making twenty or more anonymous, unauthenticated (401) or forbidden (403) requests to an AKS cluster API server in an hour. Internet scanners probe exposed API servers for anonymous access, and an attacker with a stolen or low-privilege credential produces many refused requests while working out what it can do. ToolUserAgent is true when the user agent belongs to a known Kubernetes attack or audit tool, or a generic scripting client. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. Restricting the API server with authorised IP ranges or a private cluster removes most of this traffic. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\nAKSAudit\n| where TimeGenerated > ago(1h)\n| extend UserName = tostring(User.username), Code = toint(ResponseStatus.code)\n| where UserName == \"system:anonymous\" or Code in (401, 403)\n| summarize TimeGenerated = max(TimeGenerated), Requests = count(), Forbidden = countif(Code == 403), Unauthorised = countif(Code == 401), Uris = make_set(RequestUri, 15), Users = make_set(UserName, 10), UserAgents = make_set(UserAgent, 5) by SourceIP = tostring(SourceIps[0]), Cluster = _ResourceId\n| where Requests >= 20\n| extend ToolUserAgent = strcat_array(UserAgents, \" \") matches regex @\"(?i)(kubectl-who-can|peirates|kube-hunter|kubescape|kubiscan|trivy|curl/|python-requests|go-http-client|nuclei|zgrab|masscan)\"\n| extend IpKey = tolower(SourceIP)\n| lookup kind=leftouter Indicators on IpKey\n| extend UserList = strcat_array(Users, \", \")\n| project TimeGenerated, SourceIP, Cluster, Requests, Forbidden, Unauthorised, ToolUserAgent, UserList, ThreatIntelMatch, Uris, UserAgents\n| order by Requests desc",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1613",
+          "T1190"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "Requests": "Requests",
+          "Forbidden": "Forbidden",
+          "Unauthorised": "Unauthorised",
+          "ToolUserAgent": "ToolUserAgent",
+          "Users": "UserList",
+          "ThreatIntelMatch": "ThreatIntelMatch"
+        },
+        "entityMappings": [
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "SourceIP"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "Cluster"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

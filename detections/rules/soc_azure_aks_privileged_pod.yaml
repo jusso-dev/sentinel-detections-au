@@ -1,0 +1,85 @@
+id: 66189fc3-85f4-5bd2-b866-cf90582d2e4d
+name: Privileged or Host-Access Workload Created in Kubernetes
+description: Detects a person or non-system identity creating or changing a pod, deployment, daemon set,
+  stateful set, replica set, job or cron job in an AKS cluster with settings that let the container
+  escape to the node. These are privileged mode, host PID, network or IPC namespaces, allowing privilege
+  escalation, powerful Linux capabilities such as SYS_ADMIN, SYS_PTRACE or NET_ADMIN, a mount of the
+  container runtime socket, or a host path mount of /, /etc, /root, /proc or /var/lib/kubelet. From the
+  node an attacker can read every pod's secrets and the kubelet credentials. Add namespaces that are
+  approved to run privileged agents to AllowedNamespaces.
+author: sentinel-detections-au
+version: 1.0.0
+severity: High
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - Execution
+  - PrivilegeEscalation
+techniques:
+  - T1610
+  - T1611
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - AKSAudit
+required_data_connectors:
+  - connector_id: AzureKubernetes
+    data_types:
+      - AKSAudit
+entity_mappings:
+  - entity_type: Account
+    field_mappings:
+      - identifier: FullName
+        column_name: UserName
+  - entity_type: IP
+    field_mappings:
+      - identifier: Address
+        column_name: SourceIP
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: Cluster
+custom_details:
+  Workload: ObjectName
+  Kind: Resource
+  Flags: FlagList
+  Capabilities: CapabilityList
+  HostPaths: HostPathList
+  Images: ImageList
+event_grouping: AlertPerResult
+query: |
+  // Namespaces approved to run privileged workloads, such as monitoring or security agents.
+  let AllowedNamespaces = dynamic([]);
+  AKSAudit
+  | where Verb in ("create", "update", "patch")
+  | where Stage == "ResponseComplete" and toint(ResponseStatus.code) between (200 .. 299)
+  | extend Resource = tostring(ObjectRef.resource), Namespace = tostring(ObjectRef.namespace), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0])
+  | where Resource in ("pods", "deployments", "daemonsets", "statefulsets", "replicasets", "jobs", "cronjobs")
+  | where UserName !startswith "system:serviceaccount:kube-system:" and UserName !startswith "system:node:" and UserName !in ("aksService", "masterclient", "nodeclient")
+  | where not(Namespace in (AllowedNamespaces))
+  | extend Spec = tostring(RequestObject)
+  | extend Flags = extract_all(@'"(privileged|hostPID|hostNetwork|hostIPC|allowPrivilegeEscalation)"\s*:\s*true', Spec)
+  | extend Capabilities = extract_all(@'"(SYS_ADMIN|SYS_PTRACE|SYS_MODULE|NET_ADMIN|DAC_READ_SEARCH|BPF)"', Spec)
+  | extend HostPaths = extract_all(@'"hostPath"\s*:\s*\{[^}]*"path"\s*:\s*"([^"]+)"', Spec)
+  | extend RuntimeSocket = Spec contains "docker.sock" or Spec contains "containerd.sock" or Spec contains "crio.sock"
+  | extend SensitiveHostPath = strcat("|", strcat_array(HostPaths, "|"), "|") matches regex @"\|/(etc|root|proc|var/lib/kubelet)?/?\|"
+  | where array_length(Flags) > 0 or array_length(Capabilities) > 0 or RuntimeSocket or SensitiveHostPath
+  | extend Images = extract_all(@'"image"\s*:\s*"([^"]+)"', Spec)
+  | extend ObjectName = strcat(Namespace, "/", tostring(ObjectRef.name)), FlagList = strcat_array(Flags, ", "), CapabilityList = strcat_array(Capabilities, ", "), HostPathList = strcat_array(HostPaths, ", "), ImageList = strcat_array(Images, ", ")
+  | project TimeGenerated, UserName, SourceIP, Cluster = _ResourceId, Verb, Resource, ObjectName, FlagList, CapabilityList, HostPathList, RuntimeSocket, ImageList, UserAgent
+false_positives:
+  - Monitoring, logging, networking and security agents installed by platform teams, which often need
+    host access. Add their namespaces to AllowedNamespaces after review.
+references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aksaudit
+  - https://learn.microsoft.com/en-us/azure/aks/developer-best-practices-pod-security
+  - https://kubernetes.io/docs/concepts/security/pod-security-standards/
+  - https://attack.mitre.org/techniques/T1610/
+  - https://attack.mitre.org/techniques/T1611/

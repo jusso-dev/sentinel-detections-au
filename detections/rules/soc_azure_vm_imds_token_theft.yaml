@@ -1,0 +1,72 @@
+id: 91a37f21-0769-5f8e-8f44-ce78f9aaef6b
+name: Managed Identity Token Requested From the Instance Metadata Service by a Command
+description: Detects a command line on a Windows machine (Security event 4688 with command line
+  auditing), or a Linux audit or Syslog record, that calls the Azure Instance Metadata Service at
+  169.254.169.254 for a managed identity OAuth token. Azure agents and SDKs request these tokens
+  internally, so a token request made with curl, wget, Invoke-WebRequest or a script usually means
+  someone on the machine is stealing the machine's identity to use against Azure from elsewhere. There
+  is one alert for each machine and log source. Machines onboarded to Defender for Endpoint can be
+  covered with DeviceNetworkEvents or DeviceProcessEvents instead.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+tactics:
+  - CredentialAccess
+techniques:
+  - T1552.005
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-1228
+tables:
+  - Syslog
+  - SecurityEvent
+required_data_connectors:
+  - connector_id: SyslogAma
+    data_types:
+      - Syslog
+  - connector_id: WindowsSecurityEvents
+    data_types:
+      - SecurityEvent
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: Computer
+  - entity_type: Process
+    field_mappings:
+      - identifier: CommandLine
+        column_name: PrimaryCommandLine
+custom_details:
+  LogSource: Source
+  Events: Events
+event_grouping: AlertPerResult
+query: |
+  union isfuzzy=true
+      (Syslog
+      | where SyslogMessage contains "169.254.169.254"
+      | where SyslogMessage matches regex @"(?i)(metadata/identity|oauth2/token)"
+      | project TimeGenerated, Computer, Source = "Syslog", Detail = substring(SyslogMessage, 0, 500)),
+      (SecurityEvent
+      | where EventID == 4688
+      | where CommandLine contains "169.254.169.254"
+      | where CommandLine matches regex @"(?i)(metadata/identity|oauth2/token)"
+      | project TimeGenerated, Computer, Source = "SecurityEvent", Detail = strcat(NewProcessName, " ", substring(CommandLine, 0, 400)))
+  | summarize TimeGenerated = max(TimeGenerated), FirstSeen = min(TimeGenerated), Events = count(), Details = make_set(Detail, 10) by Computer, Source
+  | extend PrimaryCommandLine = tostring(Details[0])
+  | project TimeGenerated, Computer, Source, Events, FirstSeen, PrimaryCommandLine, Details
+false_positives:
+  - Administrators testing managed identity access with curl or PowerShell, and scripts that call the
+    metadata service directly instead of using an Azure SDK. Confirm with the machine owner.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/how-to-use-vm-token
+  - https://learn.microsoft.com/en-us/azure/virtual-machines/instance-metadata-service
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/securityevent
+  - https://attack.mitre.org/techniques/T1552/005/

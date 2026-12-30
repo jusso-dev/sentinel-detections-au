@@ -1,0 +1,30 @@
+rule: detections/rules/ai_attack_mcp_shell_feedback_loop.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: Python agent starts 16 shells in under two minutes
+    rows:
+      - _repeat: 16
+        Timestamp: '2026-12-01T03:00:30Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: python.exe
+        InitiatingProcessId: 4242
+        FileName: cmd.exe
+        ProcessCommandLine: cmd.exe /c whoami /all & net user {i}
+        ReportId: 1
+negative_cases:
+  - name: Python script starts five shells
+    rows:
+      - _repeat: 5
+        Timestamp: '2026-12-01T03:00:30Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: python.exe
+        InitiatingProcessId: 4242
+        FileName: cmd.exe
+        ProcessCommandLine: cmd.exe /c echo {i}
+        ReportId: 1

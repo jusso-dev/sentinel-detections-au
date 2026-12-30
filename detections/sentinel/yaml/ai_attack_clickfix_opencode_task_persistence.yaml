@@ -1,0 +1,63 @@
+id: 2fadc0da-bc2f-58e4-b137-0353ba288d71
+name: ClickFix OpenCode Campaign Hidden Scheduled Task Persistence
+description: 'Detects the hourly PDFViewerMaintenance scheduled task from the ClickFix OpenCode campaign,
+  which reinstalls the fake PDF Viewer extension and restarts the run-ai.ps1 OpenCode task runner, and
+  any schtasks or Register-ScheduledTask command that runs a hidden PowerShell script or OpenCode from
+  the user''s local application data folder. Microsoft notes that removing the extension or OpenCode alone
+  fails because this task restores both within an hour, so delete the task first. Tuning: exclude approved
+  software that registers per-user tasks from AppData by command line. ISM controls: ISM-0580, ISM-1405,
+  ISM-1228, ISM-0843, ISM-1623.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Persistence
+- Execution
+relevantTechniques:
+- T1053.005
+- T1059.001
+query: "union isfuzzy=true\n    (DeviceEvents\n    | where ActionType in (\"ScheduledTaskCreated\", \"\
+  ScheduledTaskUpdated\")\n    | extend TaskDetails = tostring(AdditionalFields)\n    | where TaskDetails\
+  \ has_any (\"PDFViewerMaintenance\", \"PDFViewer\", \"run-ai.ps1\", \"maintenance.ps1\", \"opencode\"\
+  , \"wln.ink\")\n    | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,\
+  \ AccountDomain = InitiatingProcessAccountDomain,\n        SourceTable = \"DeviceEvents\", ActionType,\
+  \ ProcessName = InitiatingProcessFileName, Details = TaskDetails, ReportId),\n    (DeviceProcessEvents\n\
+  \    | where FileName in~ (\"schtasks.exe\", \"powershell.exe\", \"pwsh.exe\")\n    | where ProcessCommandLine\
+  \ has_any (\"PDFViewerMaintenance\", \"PDFViewer\", \"run-ai.ps1\")\n        or (ProcessCommandLine\
+  \ has_any (\"Register-ScheduledTask\", \"/create\")\n            and ProcessCommandLine has_any (@\"\
+  AppData\\Local\\\", \"LOCALAPPDATA\")\n            and ProcessCommandLine has_any (\"-WindowStyle Hidden\"\
+  , \"-w hidden\", \"opencode\", \".ps1\"))\n    | project TimeGenerated, DeviceId, DeviceName, AccountName,\
+  \ AccountDomain,\n        SourceTable = \"DeviceProcessEvents\", ActionType, ProcessName = FileName,\
+  \ Details = ProcessCommandLine, ReportId)\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: MicrosoftThreatProtection
+  dataTypes:
+  - DeviceEvents
+  - DeviceProcessEvents
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: DeviceName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+  - identifier: NTDomain
+    columnName: AccountDomain
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: Details
+customDetails:
+  SourceTable: SourceTable
+  ActionType: ActionType
+  ProcessName: ProcessName
+eventGroupingSettings:
+  aggregationKind: SingleAlert

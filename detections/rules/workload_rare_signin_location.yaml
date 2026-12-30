@@ -3,9 +3,13 @@ name: Service Principal Signed In From a New Network or Country
 description: >-
   Detects an established service principal signing in from a network and country it has not used
   in the previous 14 days. Third-party and crown jewel applications alert on either one, and
-  crown jewels with stable addresses also alert on a new IP address.
+  crown jewels with stable addresses also alert on a new IP address. Any application also alerts
+  on a new network when it signed in from two or more countries in the same hour, which suggests
+  a copy of its credential is in use while the real workload keeps running. Service Principal
+  Credential Used From a New Network While Still in Use looks at the same pattern for a single
+  credential.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: Medium
 status: experimental
 targets:
@@ -52,6 +56,7 @@ custom_details:
   KnownCountries: KnownCountries
   KnownAsns: KnownAsns
   Reasons: Reasons
+  CountriesThisHour: CountriesThisHour
   Resources: Resources
   CredentialKeyIds: CredentialKeyIds
   AppType: AppType
@@ -70,27 +75,35 @@ query: |
       | where ResultType == "0" and isnotempty(IPAddress)
       | extend Country = coalesce(tostring(todynamic(LocationDetails).countryOrRegion), Location), Asn = tostring(AutonomousSystemNumber), IngestedAt = ingestion_time()
       | where isnotempty(Country) and isnotempty(Asn)
-      | summarize FirstSeen = min(IngestedAt), LastSignIn = max(TimeGenerated), SignIns = count(), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId), HomeTenant = take_any(AADTenantId) by ServicePrincipalId, IPAddress, Asn, Country);
+      | summarize FirstSeen = min(IngestedAt), LastIngested = max(IngestedAt), LastSignIn = max(TimeGenerated), SignIns = count(), Resources = make_set(ResourceDisplayName, 20), CredentialKeyIds = make_set(ServicePrincipalCredentialKeyId, 10), AppName = take_any(ServicePrincipalName), AppId = take_any(AppId), OwnerTenant = take_any(AppOwnerTenantId), HomeTenant = take_any(AADTenantId) by ServicePrincipalId, IPAddress, Asn, Country);
   // A week of history is needed, so new applications do not alert.
   let Baseline = Access
       | where FirstSeen <= ago(1h)
       | summarize HistoryStart = min(FirstSeen), KnownIps = make_set(IPAddress, 100), KnownAsns = make_set(Asn, 100), KnownCountries = make_set(Country, 100) by ServicePrincipalId
       | where HistoryStart <= ago(7d);
+  // Countries each application signed in from in the past hour, known or new.
+  let ActiveCountries = Access
+      | where LastIngested > ago(1h)
+      | summarize CountriesThisHour = dcount(Country) by ServicePrincipalId;
   Access
   | where FirstSeen > ago(1h)
   | join kind=inner Baseline on ServicePrincipalId
+  | join kind=leftouter ActiveCountries on ServicePrincipalId
+  | extend CountriesThisHour = coalesce(CountriesThisHour, 1)
   | extend Id = tolower(ServicePrincipalId)
   | join kind=leftouter Apps on Id
   | where ExemptRules !has "location"
   | extend NewCountry = not(set_has_element(KnownCountries, Country)), NewAsn = not(set_has_element(KnownAsns, Asn)), NewIp = not(set_has_element(KnownIps, IPAddress))
   | extend IsCrownJewel = Tier =~ "CrownJewel", IsThirdParty = isnotempty(OwnerTenant) and OwnerTenant !~ HomeTenant and OwnerTenant !in~ (MicrosoftTenants)
   // Hosted build agents change address and region inside one network, so ordinary applications need both.
-  | where (NewCountry and NewAsn) or ((IsCrownJewel or IsThirdParty) and (NewCountry or NewAsn)) or (IsCrownJewel and NewIp and array_length(KnownIps) <= 10)
-  | extend AppType = iff(IsThirdParty, "Third-party multi-tenant", "Own tenant or Microsoft"), Reasons = trim_end("; ", strcat(iff(NewCountry, "New country; ", ""), iff(NewAsn, "New network; ", ""), iff(NewIp, "New IP address; ", "")))
-  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, Country, Asn, KnownCountries, KnownAsns, Reasons, SignIns, Resources, CredentialKeyIds, AppType, Tier
+  // A new network while the application is also active in another country suggests parallel use.
+  | where (NewCountry and NewAsn) or ((IsCrownJewel or IsThirdParty) and (NewCountry or NewAsn)) or (IsCrownJewel and NewIp and array_length(KnownIps) <= 10) or (NewAsn and CountriesThisHour >= 2)
+  | extend AppType = iff(IsThirdParty, "Third-party multi-tenant", "Own tenant or Microsoft"), Reasons = trim_end("; ", strcat(iff(NewCountry, "New country; ", ""), iff(NewAsn, "New network; ", ""), iff(NewIp, "New IP address; ", ""), iff(CountriesThisHour >= 2, "Two or more countries in the same hour; ", "")))
+  | project TimeGenerated = LastSignIn, AppName, AppId, ServicePrincipalId, IPAddress, Country, Asn, KnownCountries = strcat_array(KnownCountries, ", "), KnownAsns = strcat_array(KnownAsns, ", "), Reasons, CountriesThisHour, SignIns, Resources = strcat_array(Resources, ", "), CredentialKeyIds = strcat_array(CredentialKeyIds, ", "), AppType, Tier
 false_positives:
   - Software vendors that move workloads between cloud providers or regions.
   - An application moved to a new host.
+  - Globally distributed applications that run in several countries at once and change networks.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadserviceprincipalsigninlogs
   - https://learn.microsoft.com/en-us/entra/architecture/security-operations-applications

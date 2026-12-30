@@ -1,0 +1,97 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/b29dd8b2-ded8-57d3-a901-7c89f614b8f0')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/b29dd8b2-ded8-57d3-a901-7c89f614b8f0')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Personal Access Token Found in a Public Repository",
+        "description": "Detects Azure DevOps reporting that one of the organisation's personal access tokens was found in a public repository, or revoking a token itself. Assume the token was used: revoke it, then review the owner's activity since the token was created. The token owner is mapped as a second account because the actor on these events is often the Azure DevOps service. ISM controls: ISM-0580, ISM-1405, ISM-1228.",
+        "severity": "High",
+        "enabled": false,
+        "query": "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"Token.PatPublicDiscoveryEvent\", \"Token.PatSystemRevokeEvent\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),\n    TokenName = tostring(Data.DisplayName), TokenOwner = tostring(Data.OwnerName)\n| project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, TokenName, TokenOwner",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "CredentialAccess",
+          "InitialAccess"
+        ],
+        "techniques": [
+          "T1552",
+          "T1078"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1552.001",
+          "T1078.004"
+        ],
+        "customDetails": {
+          "OperationName": "OperationName",
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "TokenName": "TokenName",
+          "TokenOwner": "TokenOwner"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "TokenOwner"
+              }
+            ]
+          },
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

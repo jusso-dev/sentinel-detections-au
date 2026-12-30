@@ -1,0 +1,91 @@
+rule: detections/rules/soc_devops_service_connection_new_actor.yaml
+now: '2026-12-20T12:00:00Z'
+positive_cases:
+- name: Account shares a service connection for the first time
+  tables:
+    AzureDevOpsAuditing:
+    - &id001
+      TimeGenerated: '2026-12-12T09:00:00Z'
+      OperationName: Library.ServiceConnectionCreated
+      ActorUPN: platform@contoso.example
+      ActorDisplayName: platform
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        ConnectionName: azure-prod
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Library.ServiceConnectionShared
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: Shared service connection azure-prod with project Payments
+      Data:
+        ConnectionName: azure-prod
+- name: Service connection opened to all pipelines
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Pipelines.ResourceAuthorizedForProject
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        ResourceType: endpoint
+        ConnectionName: azure-prod
+negative_cases:
+- name: Known platform account modifies a connection
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Library.ServiceConnectionModified
+      ActorUPN: platform@contoso.example
+      ActorDisplayName: platform
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        ConnectionName: azure-prod
+- name: Agent pool authorised for all pipelines
+  tables:
+    AzureDevOpsAuditing:
+    - *id001
+    - TimeGenerated: '2026-12-20T11:30:00Z'
+      OperationName: Pipelines.ResourceAuthorizedForProject
+      ActorUPN: dev.user@contoso.example
+      ActorDisplayName: dev.user
+      ActorClientId: ''
+      IpAddress: 203.0.113.10
+      UserAgent: Mozilla/5.0
+      AuthenticationMechanism: AadToken
+      ScopeDisplayName: contoso-example (Organization)
+      ProjectName: Payments
+      ProjectId: 11111111-0000-0000-0000-000000000001
+      Details: ''
+      Data:
+        ResourceType: queue

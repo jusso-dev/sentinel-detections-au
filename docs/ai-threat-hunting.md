@@ -41,6 +41,10 @@ This pack changes three of Microsoft's queries:
 
 **Windows gap in queries 1 and 2:** the process lists match IIS, SQL Server and PHP on Windows, but not names such as `java.exe`, `node.exe`, `httpd.exe`, `nginx.exe` or `mysqld.exe`. Add those if you run them.
 
+## Analytics rules
+
+The experimental `ai_attack_*` rules turn the same behaviours into scheduled alerts: AI penetration testing frameworks running or leaving files on an endpoint, offensive containers, coding agents starting offensive tools, offensive MCP servers and machine-speed MCP tool use, agentic user agents and API reconnaissance at the web tier, WAF probing across many attack categories, the ClickFix lure that installs the OpenCode agent, and exploitation of the Vite development server (CVE-2026-140097). Each rule's description names the hunting query it follows up. Run the hunts first to see what is normal in your environment.
+
 ## What to look at first
 
 Prioritise these behaviours:

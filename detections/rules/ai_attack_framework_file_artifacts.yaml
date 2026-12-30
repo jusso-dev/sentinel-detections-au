@@ -1,0 +1,83 @@
+id: d4b53719-f969-5b69-88c5-f9124cfc0e8e
+name: Autonomous AI Pentest Framework Files or Working Directories Written
+description: >-
+  Detects files created or changed in the working directories, scripts and probe markers of
+  autonomous AI penetration testing frameworks such as ARTEX (ProgramData\artx and artex- files),
+  HexStrike, Strix, Shannon, PentAGI, CyberStrikeAI and PentestGPT. Files often land before the
+  framework first runs, so this can catch staging. Add
+  approved red-team devices to ApprovedDevices. Related rule: 'Autonomous AI Pentest Framework Run on
+  an Endpoint'.
+author: sentinel-detections-au
+version: 1.0.0
+severity: Medium
+status: experimental
+targets:
+  - sentinel
+  - defender_xdr
+query_frequency: PT1H
+query_period: PT1H
+trigger_operator: gt
+trigger_threshold: 0
+event_grouping: SingleAlert
+tactics:
+  - Execution
+  - Persistence
+  - Collection
+techniques:
+  - T1059
+  - T1543.001
+  - T1543.002
+  - T1005
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+  - ISM-0843
+tables:
+  - DeviceFileEvents
+required_data_connectors:
+  - connector_id: MicrosoftThreatProtection
+    data_types:
+      - DeviceFileEvents
+entity_mappings:
+  - entity_type: Host
+    field_mappings:
+      - identifier: FullName
+        column_name: DeviceName
+  - entity_type: Account
+    field_mappings:
+      - identifier: Name
+        column_name: AccountName
+      - identifier: NTDomain
+        column_name: AccountDomain
+  - entity_type: File
+    field_mappings:
+      - identifier: Name
+        column_name: FileName
+      - identifier: Directory
+        column_name: FolderPath
+  - entity_type: FileHash
+    field_mappings:
+      - identifier: Algorithm
+        column_name: HashAlgorithm
+      - identifier: Value
+        column_name: SHA256
+custom_details:
+  ActionType: ActionType
+  InitiatingProcess: InitiatingProcessFileName
+  SHA256: SHA256
+query: |
+  // Approved red-team devices, by DeviceName. Empty by default.
+  let ApprovedDevices = dynamic([]);
+  DeviceFileEvents
+  | where FolderPath has_any (@"\ProgramData\artx\", "/.local/share/hexstrike/", "/opt/strix/", "/tmp/shannon/", "hexstrike", "pentagi", "cyberstrike", "cyberstrikeai", "pentestgpt")
+      or FileName startswith "artex-"
+      or FileName in~ ("hexstrike_server.py", "hexstrike_mcp.py", "pentestgpt.py", "strix_agent.py", "shannon_core.py")
+  | where DeviceName !in~ (ApprovedDevices)
+  | extend HashAlgorithm = "SHA256"
+  | project Timestamp, DeviceId, DeviceName, ActionType, FileName, FolderPath, SHA256, HashAlgorithm, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId
+false_positives:
+  - Authorised red-team devices and security researchers cloning these projects.
+references:
+  - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
+  - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-devicefileevents-table
+  - https://attack.mitre.org/techniques/T1005/

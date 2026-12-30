@@ -1,0 +1,51 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "1545e22a-f190-544d-a042-c2086fc25a84",
+  "displayName": "Scripting Runtime Spawning Shells in a Machine-Speed Feedback Loop",
+  "description": "Detects one Python, Node or PowerShell 7 process starting 15 or more shells (cmd, PowerShell, bash, sh or zsh) in a two-minute block. Autonomous LLM agents run an observe, decide and act loop that opens a new shell for every step, much faster than a person. Build agents, test runners and developer tooling also do this, so add approved automation devices and runtimes to the allowlists and baseline before raising the severity. Related rule: 'AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed'. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "// Approved build agents and automation devices, by DeviceName. Empty by default.\nlet ApprovedDevices = dynamic([]);\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"python\", \"python3\", \"python.exe\", \"node\", \"node.exe\", \"pwsh.exe\")\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"bash\", \"sh\", \"zsh\")\n| where DeviceName !in~ (ApprovedDevices)\n| summarize ShellBurstCount = count(), SampleCmds = make_set(ProcessCommandLine, 15), LastSeen = max(Timestamp)\n    by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(Timestamp, 2m)\n| where ShellBurstCount >= 15\n| project Timestamp = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, ShellBurstCount, SampleCommands = strcat_array(SampleCmds, \" | \")"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Scripting Runtime Spawning Shells in a Machine-Speed Feedback Loop",
+      "description": "Detects one Python, Node or PowerShell 7 process starting 15 or more shells (cmd, PowerShell, bash, sh or zsh) in a two-minute block. Autonomous LLM agents run an observe, decide and act loop that opens a new shell for every step, much faster than a person. Build agents, test runners and developer tooling also do this, so add approved automation devices and runtimes to the allowlists and baseline before raising the severity. Related rule: 'AI Agent Runtime Orchestrating Several Offensive Tools at Machine Speed'. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "severity": "medium",
+      "recommendedActions": "Investigate the impacted device or account in Microsoft Defender XDR, verify whether the activity matches authorised administration, and review linked ASD/ACSC guidance (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
+      "tactics": [
+        {
+          "tactic": "Execution",
+          "techniques": [
+            {
+              "technique": "T1059",
+              "subTechniques": [
+                "T1059.001",
+                "T1059.003",
+                "T1059.004",
+                "T1059.006"
+              ]
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,15 +1,22 @@
 id: e9f08803-e871-55bf-a6ff-575b142df39a
 name: Command Run on a Virtual Machine Through Azure
-description: Detects Run Command or a script extension being used to run code on a virtual machine
-  from the Azure control plane.
+description: Detects Run Command, or a script extension such as the Custom Script Extension, being used
+  to run code on Azure virtual machines, scale set instances or Azure Arc machines from the Azure control
+  plane. This is the most common way an attacker with Contributor or Virtual Machine Contributor rights
+  runs code as SYSTEM or root, as seen with Storm-0501, Octo Tempest and Scattered Spider. There is one
+  alert for each caller and subscription, listing the machines, command ids and the first part of any
+  script that was logged. NewCaller is true when the caller has not used Run Command or extensions in
+  the past fourteen days, and these alerts deserve the most attention, as do callers touching many
+  machines at once. Other extensions are reported by Virtual Machine Extension Added, and VMAccess
+  password or SSH key resets by Virtual Machine Password or SSH Key Reset Through Azure.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.1.0
 severity: High
 status: experimental
 targets:
   - sentinel
 query_frequency: PT1H
-query_period: PT1H
+query_period: P14D
 trigger_operator: gt
 trigger_threshold: 0
 tactics:
@@ -19,6 +26,7 @@ techniques:
 ism_controls:
   - ISM-0580
   - ISM-1405
+  - ISM-1228
 tables:
   - AzureActivity
 required_data_connectors:
@@ -34,13 +42,48 @@ entity_mappings:
     field_mappings:
       - identifier: Address
         column_name: CallerIpAddress
+  - entity_type: AzureResource
+    field_mappings:
+      - identifier: ResourceId
+        column_name: ResourceId
+custom_details:
+  NewCaller: NewCaller
+  Machines: Machines
+  Operations: OperationList
+  Commands: CommandList
+  Scripts: ScriptList
+event_grouping: AlertPerResult
 query: |
+  let RunOps = dynamic(["Microsoft.Compute/virtualMachines/runCommand/action", "Microsoft.Compute/virtualMachines/runCommands/write", "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/runCommand/action", "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/runCommands/write", "Microsoft.HybridCompute/machines/runCommands/write"]);
+  let ExtensionOps = dynamic(["Microsoft.Compute/virtualMachines/extensions/write", "Microsoft.Compute/virtualMachineScaleSets/extensions/write", "Microsoft.HybridCompute/machines/extensions/write", "Microsoft.ClassicCompute/virtualMachines/extensions/write"]);
+  let ScriptExtensions = dynamic(["customscriptextension", "customscript", "customscriptforlinux", "runcommandwindows", "runcommandlinux", "runcommandhandlerwindows", "runcommandhandlerlinux"]);
+  let Known = AzureActivity
+  | where TimeGenerated between (ago(14d) .. ago(1h))
+  | where OperationNameValue in~ (RunOps) or OperationNameValue in~ (ExtensionOps)
+  | distinct Caller;
   AzureActivity
-  | where OperationNameValue in~ ("Microsoft.Compute/virtualMachines/runCommand/action", "Microsoft.Compute/virtualMachines/runCommands/write", "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/runCommand/action", "Microsoft.HybridCompute/machines/runCommands/write")
-  | where ActivityStatusValue in~ ("Success", "Succeeded")
-  | project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId
+  | where TimeGenerated > ago(1h)
+  | where OperationNameValue in~ (RunOps) or OperationNameValue in~ (ExtensionOps)
+  | where ActivityStatusValue in~ ("Start", "Started", "Accepted", "Success", "Succeeded")
+  | extend Body = tostring(Properties_d.requestbody)
+  | extend ExtensionType = tolower(coalesce(extract(@'"type"\s*:\s*"([^"]+)"', 1, Body), extract(@"(?i)/extensions/([^/]+)$", 1, ResourceId)))
+  | where OperationNameValue in~ (RunOps) or ExtensionType in (ScriptExtensions)
+  | extend CommandId = coalesce(extract(@'"commandId"\s*:\s*"([^"]+)"', 1, Body), ExtensionType)
+  | extend Script = substring(extract(@'"(?:script|commandToExecute)"\s*:\s*(\[[^\]]*\]|"[^"]*")', 1, Body), 0, 300)
+  | extend Machine = tolower(extract(@"(?i)^(.+?/(?:virtualmachines|machines)/[^/]+)", 1, ResourceId))
+  | extend Machine = iff(isempty(Machine), tolower(ResourceId), Machine)
+  | summarize TimeGenerated = max(TimeGenerated), Ops = dcount(CorrelationId), Machines = dcount(Machine), Targets = make_set(Machine, 25), Operations = make_set(OperationNameValue, 6), Commands = make_set_if(CommandId, isnotempty(CommandId), 10), Scripts = make_set_if(Script, isnotempty(Script), 5), IPs = make_set(CallerIpAddress, 5) by Caller, SubscriptionId
+  | extend NewCaller = not(Caller in (Known))
+  | extend CallerIpAddress = tostring(IPs[0]), ResourceId = tostring(Targets[0]), OperationList = strcat_array(Operations, ", "), CommandList = strcat_array(Commands, ", "), ScriptList = substring(strcat_array(Scripts, " | "), 0, 1000)
+  | project TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceId, NewCaller, Machines, Ops, OperationList, CommandList, ScriptList, Targets, IPs
+  | order by NewCaller desc, Machines desc
 false_positives:
-  - Patching and automation tools.
+  - Patching, configuration management and deployment tools that use Run Command or the Custom Script
+    Extension. Exclude their service principals once you have confirmed what they run.
+  - Administrators troubleshooting a machine with no network access through Run Command.
 references:
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azureactivity
+  - https://learn.microsoft.com/en-us/azure/virtual-machines/run-command-overview
+  - https://learn.microsoft.com/en-us/azure/virtual-machines/extensions/custom-script-windows
+  - https://www.microsoft.com/en-us/security/blog/2024/09/26/storm-0501-ransomware-attacks-expanding-to-hybrid-cloud-environments/
   - https://attack.mitre.org/techniques/T1651/

@@ -1,0 +1,90 @@
+rule: detections/rules/ai_attack_mcp_multi_tool_orchestration.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: Python agent runs nmap, nuclei and sqlmap within five minutes
+    rows:
+      - Timestamp: '2026-12-01T03:00:10Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: python3
+        InitiatingProcessId: 4242
+        FileName: nmap
+        ProcessCommandLine: nmap -sV -p- 198.51.100.20
+        ReportId: 1
+      - Timestamp: '2026-12-01T03:01:10Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: python3
+        InitiatingProcessId: 4242
+        FileName: nuclei
+        ProcessCommandLine: nuclei -u https://app.example.com -severity high,critical
+        ReportId: 2
+      - Timestamp: '2026-12-01T03:02:10Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: python3
+        InitiatingProcessId: 4242
+        FileName: sqlmap
+        ProcessCommandLine: sqlmap -u https://app.example.com/item?id=1 --batch
+        ReportId: 3
+negative_cases:
+  - name: Python script runs one nmap scan
+    rows:
+      - Timestamp: '2026-12-01T03:00:10Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: python3
+        InitiatingProcessId: 4242
+        FileName: nmap
+        ProcessCommandLine: nmap -sn 198.51.100.0/24
+        ReportId: 1
+      - Timestamp: '2026-12-01T03:01:10Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: python3
+        InitiatingProcessId: 4242
+        FileName: git
+        ProcessCommandLine: git status
+        ReportId: 2
+  - name: Tools started by a person from Explorer
+    rows:
+      - Timestamp: '2026-12-01T03:00:10Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: explorer.exe
+        InitiatingProcessId: 100
+        FileName: nmap.exe
+        ProcessCommandLine: nmap.exe 198.51.100.20
+        ReportId: 1
+      - Timestamp: '2026-12-01T03:01:10Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: explorer.exe
+        InitiatingProcessId: 100
+        FileName: curl.exe
+        ProcessCommandLine: curl.exe https://app.example.com
+        ReportId: 2
+      - Timestamp: '2026-12-01T03:02:10Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: dev-au-01.contoso.example
+        AccountName: jcitizen
+        AccountDomain: contoso
+        InitiatingProcessFileName: explorer.exe
+        InitiatingProcessId: 100
+        FileName: ncat.exe
+        ProcessCommandLine: ncat.exe 198.51.100.20 443
+        ReportId: 3

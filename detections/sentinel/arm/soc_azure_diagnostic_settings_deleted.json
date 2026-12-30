@@ -17,13 +17,13 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Azure Diagnostic Settings Deleted",
-        "description": "Detects diagnostic settings being deleted, which stops resource or directory logs from reaching the workspace. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Azure Diagnostic Settings Deleted or Logging Turned Off",
+        "description": "Detects a diagnostic setting being deleted, or rewritten with every log category turned off, which stops resource or directory logs from reaching the workspace. Leaving metrics on does not hide the change. Changes by the identities in ApprovedCallers, such as the Azure Policy remediation identity or an infrastructure pipeline, are ignored. Not covered is a setting repointed to another workspace, because the Activity log does not show the old destination. Entra ID diagnostic settings are written to the tenant activity log, which the Azure Activity connector does not collect. The Azure Monitoring, Alerting or Data Collection Removed rule covers data collection rules and alerts. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": true,
-        "query": "AzureActivity\n| where OperationNameValue in~ (\"Microsoft.Insights/diagnosticSettings/delete\", \"microsoft.aadiam/diagnosticSettings/delete\")\n| where ActivityStatusValue in~ (\"Success\", \"Succeeded\")\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
+        "query": "// Add identities that manage diagnostic settings, such as the Azure Policy remediation identity or an infrastructure pipeline.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.Insights/diagnosticSettings/delete\", \"microsoft.aadiam/diagnosticSettings/delete\", \"Microsoft.Insights/diagnosticSettings/write\")\n| extend Details = todynamic(Properties)\n| extend Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\\\\" ]', \"\")\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body, isnotempty(Body)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend LogSettings = extract(@\"logs:\\[([^\\]]*)\\]\", 1, Body)\n| extend Change = case(\n    OperationNameValue endswith \"/delete\", \"Diagnostic setting deleted\",\n    isnotempty(LogSettings) and LogSettings contains \"enabled:false\" and not(LogSettings contains \"enabled:true\"), \"Diagnostic setting rewritten with every log category off\",\n    \"\")\n| where isnotempty(Change)\n| project TimeGenerated, Change, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId, CorrelationId",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
@@ -47,11 +47,15 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.008"
         ],
+        "customDetails": {
+          "Change": "Change",
+          "Operation": "OperationNameValue"
+        },
         "entityMappings": [
           {
             "entityType": "Account",
@@ -68,6 +72,15 @@
               {
                 "identifier": "Address",
                 "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
               }
             ]
           }

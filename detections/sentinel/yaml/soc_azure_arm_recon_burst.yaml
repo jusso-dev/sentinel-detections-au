@@ -1,0 +1,55 @@
+id: c4ce4706-bcaf-5762-bd6f-20948f5c2536
+name: Azure Resource Manager Reconnaissance Burst by One Identity
+description: 'Detects one identity running a burst of Azure Resource Manager list, read and secret listing
+  operations, or many failed operations, in fifteen minutes. Tools such as AzureHound, ROADtools, Stormspotter,
+  MicroBurst and ScoutSuite enumerate subscriptions this way after a token or service principal secret
+  is stolen. Read operations are not in the subscription Activity log by default, so the rule also counts
+  list and secret listing actions and bursts of failures across many resource providers. It alerts on
+  fifteen or more distinct operations, five or more subscriptions, or fifty or more failures across five
+  or more resource providers. Exclude cloud security posture and inventory tools by adding them to ApprovedCallers.
+  ISM controls: ISM-0580, ISM-1405.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- Discovery
+relevantTechniques:
+- T1580
+- T1526
+query: "// Add cloud security posture, inventory and backup tools that enumerate the estate.\nlet ApprovedCallers\
+  \ = dynamic([]);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue contains\
+  \ \"/list\" or OperationNameValue endswith \"/read\" or OperationNameValue has_any (\"listKeys\", \"\
+  listSecrets\", \"listCredential\", \"listCredentials\")\n    or ActivityStatusValue in~ (\"Failed\"\
+  , \"Failure\")\n| where isnotempty(Caller) and Caller !in~ (ApprovedCallers)\n| summarize Ops = count(),\
+  \ DistinctOps = dcount(OperationNameValue), Failures = countif(ActivityStatusValue in~ (\"Failed\",\
+  \ \"Failure\")), Subscriptions = dcount(SubscriptionId), ResourceTypes = dcount(ResourceProviderValue),\
+  \ SampleOps = make_set(OperationNameValue, 20), IPs = make_set(CallerIpAddress, 5)\n    by Caller, Window\
+  \ = bin(TimeGenerated, 15m)\n| where DistinctOps >= 15 or Subscriptions >= 5 or (Failures >= 50 and\
+  \ ResourceTypes >= 5)\n| extend PrimaryIP = tostring(IPs[0])\n| project TimeGenerated = Window, Caller,\
+  \ PrimaryIP, Ops, DistinctOps, Failures, Subscriptions, ResourceTypes, SampleOps, IPs\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActivity
+  dataTypes:
+  - AzureActivity
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: Caller
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: PrimaryIP
+customDetails:
+  DistinctOps: DistinctOps
+  Failures: Failures
+  Subscriptions: Subscriptions
+  ResourceTypes: ResourceTypes
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

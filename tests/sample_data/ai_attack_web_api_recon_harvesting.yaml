@@ -1,0 +1,102 @@
+rule: detections/rules/ai_attack_web_api_recon_harvesting.yaml
+positive_cases:
+  - name: One address sweeps source maps, OpenAPI, .env and actuator on IIS
+    tables:
+      W3CIISLog:
+        - TimeGenerated: '2026-12-20T03:01:00Z'
+          cIP: 203.0.113.45
+          Computer: web01.contoso.example
+          csUriStem: /static/js/main.4f1c.js.map
+          csUriQuery: '-'
+          scStatus: '200'
+          csUserAgent: Mozilla/5.0
+        - TimeGenerated: '2026-12-20T03:01:05Z'
+          cIP: 203.0.113.45
+          Computer: web01.contoso.example
+          csUriStem: /v3/api-docs
+          csUriQuery: '-'
+          scStatus: '404'
+          csUserAgent: Mozilla/5.0
+        - TimeGenerated: '2026-12-20T03:01:09Z'
+          cIP: 203.0.113.45
+          Computer: web01.contoso.example
+          csUriStem: /.env
+          csUriQuery: '-'
+          scStatus: '404'
+          csUserAgent: Mozilla/5.0
+        - TimeGenerated: '2026-12-20T03:01:12Z'
+          cIP: 203.0.113.45
+          Computer: web01.contoso.example
+          csUriStem: /actuator/env
+          csUriQuery: '-'
+          scStatus: '404'
+          csUserAgent: Mozilla/5.0
+      AGWAccessLogs: []
+      AzureDiagnostics: []
+  - name: Front Door sweep including GraphQL introspection
+    tables:
+      W3CIISLog: []
+      AGWAccessLogs: []
+      AzureDiagnostics:
+        - TimeGenerated: '2026-12-20T03:02:00Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 198.51.100.70
+          host_s: api.contoso.example
+          requestUri_s: https://api.contoso.example/swagger/index.html
+          httpStatusCode_s: '200'
+          userAgent_s: python-httpx/0.27
+        - TimeGenerated: '2026-12-20T03:02:02Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 198.51.100.70
+          host_s: api.contoso.example
+          requestUri_s: https://api.contoso.example/openapi.json
+          httpStatusCode_s: '200'
+          userAgent_s: python-httpx/0.27
+        - TimeGenerated: '2026-12-20T03:02:04Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 198.51.100.70
+          host_s: api.contoso.example
+          requestUri_s: https://api.contoso.example/graphql?query={__schema{types{name}}}
+          httpStatusCode_s: '400'
+          userAgent_s: python-httpx/0.27
+        - TimeGenerated: '2026-12-20T03:02:06Z'
+          Category: FrontDoorAccessLog
+          clientIp_s: 198.51.100.70
+          host_s: api.contoso.example
+          requestUri_s: https://api.contoso.example/.git/config
+          httpStatusCode_s: '403'
+          userAgent_s: python-httpx/0.27
+negative_cases:
+  - name: Developer loads the API document and two source maps
+    tables:
+      W3CIISLog:
+        - TimeGenerated: '2026-12-20T03:01:00Z'
+          cIP: 192.0.2.25
+          Computer: web01.contoso.example
+          csUriStem: /static/js/main.4f1c.js.map
+          csUriQuery: '-'
+          scStatus: '200'
+          csUserAgent: Mozilla/5.0
+        - TimeGenerated: '2026-12-20T03:01:02Z'
+          cIP: 192.0.2.25
+          Computer: web01.contoso.example
+          csUriStem: /static/js/vendor.9a2b.js.map
+          csUriQuery: '-'
+          scStatus: '200'
+          csUserAgent: Mozilla/5.0
+        - TimeGenerated: '2026-12-20T03:01:04Z'
+          cIP: 192.0.2.25
+          Computer: web01.contoso.example
+          csUriStem: /swagger/index.html
+          csUriQuery: '-'
+          scStatus: '200'
+          csUserAgent: Mozilla/5.0
+      AGWAccessLogs:
+        - TimeGenerated: '2026-12-20T03:03:00Z'
+          ClientIp: 198.51.100.71
+          Host: app.contoso.example
+          RequestUri: /index.html
+          RequestQuery: ''
+          HttpStatus: 200
+          UserAgent: Mozilla/5.0
+      AzureDiagnostics: []

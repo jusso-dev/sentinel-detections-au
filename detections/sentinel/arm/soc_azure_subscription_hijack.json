@@ -1,0 +1,95 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/b0f616f2-4c08-518e-a7f2-4ca1f2e4784e')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/b0f616f2-4c08-518e-a7f2-4ca1f2e4784e')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Subscription or Management Group Moved, Transferred or Cancelled",
+        "description": "Detects a subscription or management group being moved, transferred, cancelled or renamed, a subscription being moved to another directory, a billing ownership transfer, subscription policy changes that allow subscriptions to leave or enter the directory, and resources being moved between resource groups. An attacker with Owner can move a subscription into a tenant they control, out of reach of your policy, logging and Defender for Cloud, or cancel it to destroy workloads. Changes by the identities in ApprovedCallers, such as a landing zone vending pipeline, are ignored. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "High",
+        "enabled": false,
+        "query": "// Add identities that manage subscriptions, such as a landing zone vending pipeline.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where OperationNameValue in~ (\"Microsoft.Subscription/aliases/write\", \"Microsoft.Subscription/subscriptions/cancel/action\", \"Microsoft.Subscription/subscriptions/rename/action\", \"Microsoft.Subscription/changeTenantRequest/action\", \"Microsoft.Subscription/policies/write\", \"Microsoft.Management/managementGroups/subscriptions/write\", \"Microsoft.Management/managementGroups/subscriptions/delete\", \"Microsoft.Management/managementGroups/write\", \"Microsoft.Management/managementGroups/delete\", \"Microsoft.Billing/billingAccounts/billingSubscriptions/move/action\", \"Microsoft.Resources/subscriptions/resourceGroups/moveResources/action\")\n| extend Details = todynamic(Properties)\n| extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| project TimeGenerated, OperationNameValue, Caller, CallerIpAddress, SubscriptionId, ResourceId, RequestBody = substring(RawBody, 0, 1000), CorrelationId",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P1D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "PrivilegeEscalation",
+          "Impact"
+        ],
+        "techniques": [
+          "T1666",
+          "T1484",
+          "T1485"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1484.002"
+        ],
+        "customDetails": {
+          "Operation": "OperationNameValue",
+          "SubscriptionId": "SubscriptionId"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "CallerIpAddress"
+              }
+            ]
+          },
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

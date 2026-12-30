@@ -1,0 +1,87 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/df751fba-5f60-5470-aea2-9ed6fee4a13c')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/df751fba-5f60-5470-aea2-9ed6fee4a13c')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Organisation Security Policy Changed",
+        "description": "Detects a change to an Azure DevOps organisation policy or ownership: third-party OAuth access, SSH authentication, public projects, guest access, token limits, Conditional Access policy validation, pipeline organisation settings, a change of owner or the organisation being disconnected from Microsoft Entra ID. These rarely change, so each one should match a change record. Audit logging changes are also covered by 'Azure DevOps Audit Stream Disabled, Deleted or Changed'. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "AzureDevOpsAuditing\n| where ingestion_time() > ago(1h)\n| where OperationName in (\"OrganizationPolicy.PolicyValueUpdated\", \"OrganizationPolicy.EnforcePolicyRemoved\", \"Pipelines.OrganizationSettings\", \"Organization.UnlinkFromAAD\", \"Organization.Update.Owner\", \"Organization.Update.ForceUpdateOwner\")\n| extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId),\n    Setting = coalesce(tostring(Data.PolicyName), tostring(Data.EnforcePolicyName), tostring(Data.SettingName)),\n    NewSetting = coalesce(tostring(Data.PolicyValue), tostring(Data.NewValue))\n| project TimeGenerated, Actor, IpAddress, UserAgent, AuthenticationMechanism, OperationName, Organisation = ScopeDisplayName, ProjectName, Details, Setting, NewSetting",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT3H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "DefenseEvasion",
+          "Persistence"
+        ],
+        "techniques": [
+          "T1556",
+          "T1562"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1562.001"
+        ],
+        "customDetails": {
+          "OperationName": "OperationName",
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "Setting": "Setting",
+          "NewSetting": "NewSetting"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

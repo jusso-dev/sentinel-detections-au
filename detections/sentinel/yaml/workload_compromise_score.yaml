@@ -1,0 +1,135 @@
+id: 97e2f8a1-2c44-5b6d-8e1f-4a7b2c9d0e01
+name: Service Principal With Several Signs of Compromise
+description: 'Scores each established service principal on signs of compromise in the sign-ins received
+  in the past day, compared with the previous 13 days: open Workload ID risk (40), a sign-in or bad credential
+  from a threat intelligence address (40), a new country (20), a new credential (20), a new network (15),
+  a new resource (15), three or more bad credentials followed by a sign-in (15), and sign-ins from two
+  or more countries (10). Alerts when the score reaches 30 and at least two different signs are present.
+  Each sign on its own is often benign, but together they point to a stolen credential. Single strong
+  signs already alert through Risky Service Principal or Rising Workload Identity Risk and Service Principal
+  Sign-In From a Known Malicious Address, so this rule needs a second sign. It still runs without Workload
+  ID Premium or a threat intelligence feed, without those signs. Exempt applications with `score` in the
+  WorkloadIdentities watchlist, and raise `MinimumScore` if a client is noisy. ISM controls: ISM-0580,
+  ISM-1405, ISM-1228.'
+severity: High
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: P1D
+queryPeriod: P14D
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- InitialAccess
+- CredentialAccess
+- Persistence
+relevantTechniques:
+- T1078.004
+- T1110.001
+query: "// Optional watchlist, one row for each application. Without it nothing is exempt or a crown jewel.\n\
+  let Apps = _GetWatchlist(\"WorkloadIdentities\")\n    | project Ids = pack_array(tostring(column_ifexists(\"\
+  AppId\", \"\")), tostring(column_ifexists(\"AppObjectId\", \"\")), tostring(column_ifexists(\"ServicePrincipalId\"\
+  , \"\"))), Tier = tostring(column_ifexists(\"Tier\", \"\")), Owners = tostring(column_ifexists(\"Owners\"\
+  , \"\")), ExemptRules = tostring(column_ifexists(\"ExemptRules\", \"\"))\n    | mv-expand Id = Ids to\
+  \ typeof(string)\n    | extend Id = tolower(Id)\n    | where isnotempty(Id)\n    | summarize Tier =\
+  \ take_any(Tier), Owners = take_any(Owners), ExemptRules = take_any(ExemptRules) by Id;\nlet MinimumScore\
+  \ = 30;\nlet MinimumSignals = 2;\n// Wrong secret, expired secret, bad certificate signature, and an\
+  \ assertion outside its valid time.\nlet CredErrors = dynamic([\"7000215\", \"7000222\", \"700027\"\
+  , \"700024\"]);\n// Latest state of each indicator. The empty table keeps the rule working without a\
+  \ feed.\nlet Indicators = union isfuzzy=true\n    (datatable(TimeGenerated: datetime, Id: string, ObservableKey:\
+  \ string, ObservableValue: string, IsActive: bool, Revoked: bool, IsDeleted: bool, ValidUntil: datetime)[]),\n\
+  \    (ThreatIntelIndicators | project TimeGenerated, Id, ObservableKey, ObservableValue, IsActive, Revoked,\
+  \ IsDeleted, ValidUntil)\n    | where ObservableKey in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n\
+  \    | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by\
+  \ Id\n    | where IsActive == true and Revoked != true and IsDeleted != true\n    | where isnull(ValidUntil)\
+  \ or ValidUntil > now()\n    | summarize by IPAddress = tolower(ObservableValue);\n// Open Workload\
+  \ ID risk, keyed by both the service principal id and the application id. Empty without Workload ID\
+  \ Premium.\nlet OpenRisk = union isfuzzy=true\n    (datatable(TimeGenerated: datetime, Id: string, AppId:\
+  \ string, RiskState: string, RiskLevel: string)[]),\n    (AADRiskyServicePrincipals | project TimeGenerated,\
+  \ Id, AppId, RiskState, RiskLevel)\n    | summarize arg_max(TimeGenerated, AppId, RiskState, RiskLevel)\
+  \ by Id\n    | where RiskState in~ (\"atRisk\", \"confirmedCompromised\")\n    | extend Keys = pack_array(tolower(Id),\
+  \ tolower(AppId))\n    | mv-expand Key = Keys to typeof(string)\n    | where isnotempty(Key)\n    |\
+  \ summarize RiskState = take_any(RiskState), RiskLevel = take_any(RiskLevel) by Key;\n// Records received\
+  \ in the past day are recent. Everything older is history.\nlet SignIns = materialize(AADServicePrincipalSignInLogs\n\
+  \    | where ResultType == \"0\" or ResultType in (CredErrors)\n    | extend Recent = ingestion_time()\
+  \ > ago(1d), Success = ResultType == \"0\"\n    | extend Id = tolower(ServicePrincipalId), IPAddress\
+  \ = tolower(IPAddress), Country = coalesce(tostring(todynamic(LocationDetails).countryOrRegion), Location),\
+  \ Asn = tostring(AutonomousSystemNumber), CredentialId = coalesce(ServicePrincipalCredentialKeyId, ServicePrincipalCredentialThumbprint,\
+  \ FederatedCredentialId)\n    | project TimeGenerated, Recent, Success, Id, AppId, ServicePrincipalName,\
+  \ IPAddress, Country, Asn, ResourceDisplayName, CredentialId);\n// Only service principals that signed\
+  \ in before the recent window, so new applications do not alert.\nlet Baseline = SignIns\n    | where\
+  \ not(Recent) and Success\n    | summarize KnownCountries = make_set(Country, 200), KnownAsns = make_set(Asn,\
+  \ 200), KnownResources = make_set(ResourceDisplayName, 200), KnownCredentials = make_set(CredentialId,\
+  \ 200) by Id;\nSignIns\n| where Recent\n| join kind=inner Baseline on Id\n| extend NewCountry = Success\
+  \ and isnotempty(Country) and not(set_has_element(KnownCountries, Country)), NewAsn = Success and isnotempty(Asn)\
+  \ and not(set_has_element(KnownAsns, Asn)), NewResource = Success and isnotempty(ResourceDisplayName)\
+  \ and not(set_has_element(KnownResources, ResourceDisplayName)), NewCredential = Success and isnotempty(CredentialId)\
+  \ and not(set_has_element(KnownCredentials, CredentialId)), IsThreatIntel = isnotempty(IPAddress) and\
+  \ IPAddress in (Indicators)\n| summarize SuccessCount = countif(Success), CredFailureCount = countif(not(Success)),\
+  \ FirstFailure = minif(TimeGenerated, not(Success)), LastSuccess = maxif(TimeGenerated, Success), LastSeen\
+  \ = max(TimeGenerated), ThreatIntelIPs = make_set_if(IPAddress, IsThreatIntel, 10), NewCountries = make_set_if(Country,\
+  \ NewCountry, 10), NewIPs = make_set_if(IPAddress, NewAsn and isnotempty(IPAddress), 10), NewAsns =\
+  \ make_set_if(Asn, NewAsn, 10), NewResources = make_set_if(ResourceDisplayName, NewResource, 10), NewKeyIds\
+  \ = make_set_if(CredentialId, NewCredential, 10), Countries = dcountif(Country, Success and isnotempty(Country)),\
+  \ AnyIP = take_anyif(IPAddress, isnotempty(IPAddress)), AppId = take_any(AppId), AppName = take_any(ServicePrincipalName)\
+  \ by Id\n// Match open risk on the service principal id, or failing that the application id.\n| extend\
+  \ AppKey = tolower(AppId)\n| join kind=leftouter (OpenRisk | project Id = Key, SpRiskState = RiskState,\
+  \ SpRiskLevel = RiskLevel) on Id\n| join kind=leftouter (OpenRisk | project AppKey = Key, AppRiskState\
+  \ = RiskState, AppRiskLevel = RiskLevel) on AppKey\n| extend RiskState = coalesce(SpRiskState, AppRiskState),\
+  \ RiskLevel = coalesce(SpRiskLevel, AppRiskLevel)\n| extend HasOpenRisk = isnotempty(RiskState), HasThreatIntel\
+  \ = array_length(ThreatIntelIPs) > 0, HasNewCountry = array_length(NewCountries) > 0, HasNewCredential\
+  \ = array_length(NewKeyIds) > 0, HasNewAsn = array_length(NewAsns) > 0, HasNewResource = array_length(NewResources)\
+  \ > 0, FailThenSuccess = CredFailureCount >= 3 and SuccessCount >= 1 and LastSuccess > FirstFailure,\
+  \ MultiCountry = Countries >= 2\n| extend RiskScore = iff(HasOpenRisk, 40, 0) + iff(HasThreatIntel,\
+  \ 40, 0) + iff(HasNewCountry, 20, 0) + iff(HasNewCredential, 20, 0) + iff(HasNewAsn, 15, 0) + iff(HasNewResource,\
+  \ 15, 0) + iff(FailThenSuccess, 15, 0) + iff(MultiCountry, 10, 0)\n| extend SignalCount = iff(HasOpenRisk,\
+  \ 1, 0) + iff(HasThreatIntel, 1, 0) + iff(HasNewCountry, 1, 0) + iff(HasNewCredential, 1, 0) + iff(HasNewAsn,\
+  \ 1, 0) + iff(HasNewResource, 1, 0) + iff(FailThenSuccess, 1, 0) + iff(MultiCountry, 1, 0)\n| where\
+  \ RiskScore >= MinimumScore and SignalCount >= MinimumSignals\n| join kind=leftouter Apps on Id\n| where\
+  \ ExemptRules !has \"score\"\n| extend Reasons = trim_end(\"; \", strcat(iff(HasOpenRisk, strcat(\"\
+  Open Workload ID risk, \", RiskLevel, \"; \"), \"\"), iff(HasThreatIntel, \"Threat intelligence address;\
+  \ \", \"\"), iff(HasNewCountry, \"New country; \", \"\"), iff(HasNewCredential, \"New credential; \"\
+  , \"\"), iff(HasNewAsn, \"New network; \", \"\"), iff(HasNewResource, \"New resource; \", \"\"), iff(FailThenSuccess,\
+  \ \"Bad credentials, then a sign-in; \", \"\"), iff(MultiCountry, strcat(Countries, \" countries; \"\
+  ), \"\")))\n| extend IPAddress = coalesce(tostring(ThreatIntelIPs[0]), tostring(NewIPs[0]), AnyIP)\n\
+  | extend ThreatIntelIPList = strcat_array(ThreatIntelIPs, \", \"), NewCountryList = strcat_array(NewCountries,\
+  \ \", \"), NewIPList = strcat_array(NewIPs, \", \"), NewResourceList = strcat_array(NewResources, \"\
+  , \"), NewKeyIdList = strcat_array(NewKeyIds, \", \")\n| project TimeGenerated = LastSeen, AppName,\
+  \ AppId, ServicePrincipalId = Id, IPAddress, RiskScore, SignalCount, Reasons, SuccessCount, CredFailureCount,\
+  \ RiskLevel, ThreatIntelIPList, NewCountryList, NewIPList, NewResourceList, NewKeyIdList, Tier\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: AzureActiveDirectory
+  dataTypes:
+  - AADServicePrincipalSignInLogs
+  - AADRiskyServicePrincipals
+entityMappings:
+- entityType: CloudApplication
+  fieldMappings:
+  - identifier: Name
+    columnName: AppName
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: ServicePrincipalId
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+customDetails:
+  AppId: AppId
+  ServicePrincipalId: ServicePrincipalId
+  RiskScore: RiskScore
+  Reasons: Reasons
+  SignalCount: SignalCount
+  SuccessCount: SuccessCount
+  CredFailureCount: CredFailureCount
+  RiskLevel: RiskLevel
+  ThreatIntelIPs: ThreatIntelIPList
+  NewCountries: NewCountryList
+  NewIPs: NewIPList
+  NewResources: NewResourceList
+  NewKeyIds: NewKeyIdList
+  Tier: Tier
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

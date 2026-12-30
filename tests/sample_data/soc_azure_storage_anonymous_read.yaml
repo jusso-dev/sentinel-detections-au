@@ -1,28 +1,85 @@
 rule: detections/rules/soc_azure_storage_anonymous_read.yaml
-table: StorageBlobLogs
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Sixty blobs read anonymously
-    rows:
-      - _repeat: 60
-        TimeGenerated: '2026-12-01T03:00:00Z'
-        AccountName: stprod
-        OperationName: GetBlob
-        StatusCode: '200'
-        AuthenticationType: Anonymous
-        CallerIpAddress: 203.0.113.60:5123
-        ResponseBodySize: 1000
-        UserAgentHeader: curl/8
-        Uri: https://stprod.blob.core.windows.net/c/{i}
+- name: Sixty blobs read anonymously
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusCode: '200'
+      AuthenticationType: Anonymous
+      ResponseBodySize: 1000
+      UserAgentHeader: curl/8
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      ObjectKey: /stprod/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      _repeat: 60
+      CallerIpAddress: 203.0.113.60:5123
+- name: Sixty blobs read anonymously across two source ports, address in threat intelligence
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusCode: '200'
+      AuthenticationType: Anonymous
+      ResponseBodySize: 1000
+      UserAgentHeader: curl/8
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      ObjectKey: /stprod/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      _repeat: 30
+      CallerIpAddress: 203.0.113.60:5123
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusCode: '200'
+      AuthenticationType: Anonymous
+      ResponseBodySize: 1000
+      UserAgentHeader: curl/8
+      Uri: https://stprod.blob.core.windows.net/c/{i}-b
+      ObjectKey: /stprod/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      _repeat: 30
+      CallerIpAddress: 203.0.113.60:6200
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T00:00:00Z'
+      Id: indicator--2
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.60
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-01-30T00:00:00Z'
 negative_cases:
-  - name: Sixty blobs read with a user identity
-    rows:
-      - _repeat: 60
-        TimeGenerated: '2026-12-01T03:00:00Z'
-        AccountName: stprod
-        OperationName: GetBlob
-        StatusCode: '200'
-        AuthenticationType: OAuth
-        CallerIpAddress: 203.0.113.60:5123
-        ResponseBodySize: 1000
-        UserAgentHeader: curl/8
-        Uri: https://stprod.blob.core.windows.net/c/{i}
+- name: Sixty blobs read with a user identity
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusCode: '200'
+      AuthenticationType: OAuth
+      ResponseBodySize: 1000
+      UserAgentHeader: curl/8
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      ObjectKey: /stprod/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      _repeat: 60
+      CallerIpAddress: 203.0.113.60:5123
+- name: Ten blobs read anonymously
+  tables:
+    StorageBlobLogs:
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      AccountName: stprod
+      OperationName: GetBlob
+      StatusCode: '200'
+      AuthenticationType: Anonymous
+      ResponseBodySize: 1000
+      UserAgentHeader: curl/8
+      Uri: https://stprod.blob.core.windows.net/c/{i}
+      ObjectKey: /stprod/c/{i}
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stprod
+      _repeat: 10
+      CallerIpAddress: 203.0.113.60:5123

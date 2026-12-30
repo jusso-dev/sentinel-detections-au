@@ -17,19 +17,20 @@
       "kind": "Scheduled",
       "apiVersion": "2023-11-01",
       "properties": {
-        "displayName": "Microsoft Sentinel Data Connector Failing",
-        "description": "Detects a data connector that reports a failure to collect data. ISM controls: ISM-0580, ISM-1405.",
+        "displayName": "Microsoft Sentinel Data Connector or Data Collection Rule Failing",
+        "description": "Detects a Microsoft Sentinel data connector whose latest health status changed to Failure in the past hour, and a data collection rule that rejected ten or more records in an hour. There is one alert for each failing resource, with the last failure, the last success and the reason, so a connector that keeps failing alerts once rather than every hour. Needs Sentinel auditing and health monitoring turned on. SentinelHealth reports connector health only for some connectors, such as Office 365, Defender for Endpoint, Threat Intelligence and Codeless Connector Framework connectors, so use the Log Source Silent or Ingestion Dropped Against Its Baseline rule for every other source. The data collection rule branch needs DCR error logs turned on and is skipped when the DCRLogErrors table does not exist. Analytics rule, automation rule and playbook failures are covered by the Microsoft Sentinel Analytics Rule, Automation Rule or Playbook Failing rule. ISM controls: ISM-0580, ISM-1405.",
         "severity": "High",
         "enabled": true,
-        "query": "SentinelHealth\n| where SentinelResourceType =~ \"Data connector\"\n| where Status =~ \"Failure\"\n| summarize Failures = count(), Reasons = make_set(Reason, 5), arg_max(TimeGenerated, Description) by SentinelResourceName, SentinelResourceKind\n| project TimeGenerated, SentinelResourceName, SentinelResourceKind, Failures, Reasons, Description",
+        "query": "let Health = SentinelHealth\n| where TimeGenerated > ago(1d)\n| where SentinelResourceType =~ \"Data connector\";\nlet LastSuccess = Health\n| where Status =~ \"Success\"\n| summarize LastSuccess = max(TimeGenerated) by ResourceId = SentinelResourceId;\n// Status change records are written only when the status changes, so the latest one is the current state.\nlet Connectors = Health\n| where OperationName =~ \"Data fetch status change\"\n| summarize arg_max(TimeGenerated, Status, Reason, Description, SentinelResourceName, SentinelResourceKind), FailureCount = countif(Status =~ \"Failure\") by ResourceId = SentinelResourceId\n| where Status =~ \"Failure\" and TimeGenerated > ago(1h)\n| project ResourceId, ResourceName = SentinelResourceName, ResourceType = \"Data connector\", ResourceKind = SentinelResourceKind, LastFailure = TimeGenerated, FailureCount, Reason = coalesce(Reason, Description);\nunion isfuzzy=true Connectors,\n    (DCRLogErrors\n    | where TimeGenerated > ago(1h)\n    | summarize LastFailure = max(TimeGenerated), FailureCount = count(), Reason = take_any(strcat(InputStreamId, \": \", Message)) by ResourceId = _ResourceId\n    | where FailureCount >= 10\n    | extend ResourceName = tostring(split(ResourceId, \"/\")[-1]), ResourceType = \"Data collection rule\", ResourceKind = \"DCR error logs\")\n| lookup kind=leftouter LastSuccess on ResourceId\n| extend Reason = substring(Reason, 0, 500), HoursSinceSuccess = iff(isnull(LastSuccess), real(null), round((now() - LastSuccess) / 1h, 1))\n| project TimeGenerated = LastFailure, LastFailure, ResourceType, ResourceKind, ResourceName, ResourceId, FailureCount, LastSuccess, HoursSinceSuccess, Reason",
         "queryFrequency": "PT1H",
-        "queryPeriod": "PT1H",
+        "queryPeriod": "P1D",
         "triggerOperator": "GreaterThan",
         "triggerThreshold": 0,
         "suppressionDuration": "PT5H",
         "suppressionEnabled": false,
         "tactics": [
-          "DefenseEvasion"
+          "DefenseEvasion",
+          "Impact"
         ],
         "techniques": [
           "T1562"
@@ -47,10 +48,30 @@
           }
         },
         "eventGroupingSettings": {
-          "aggregationKind": "SingleAlert"
+          "aggregationKind": "AlertPerResult"
         },
         "subTechniques": [
           "T1562.008"
+        ],
+        "customDetails": {
+          "ResourceName": "ResourceName",
+          "ResourceType": "ResourceType",
+          "ResourceKind": "ResourceKind",
+          "LastFailure": "LastFailure",
+          "FailureCount": "FailureCount",
+          "LastSuccess": "LastSuccess",
+          "Reason": "Reason"
+        },
+        "entityMappings": [
+          {
+            "entityType": "AzureResource",
+            "fieldMappings": [
+              {
+                "identifier": "ResourceId",
+                "columnName": "ResourceId"
+              }
+            ]
+          }
         ]
       }
     }

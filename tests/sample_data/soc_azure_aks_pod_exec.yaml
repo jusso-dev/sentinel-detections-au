@@ -1,38 +1,102 @@
 rule: detections/rules/soc_azure_aks_pod_exec.yaml
-table: AKSAudit
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Shell opened in a pod
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        Verb: create
-        ObjectRef:
-          resource: pods
-          subresource: exec
-          namespace: prod
-          name: web-1
-        User:
-          username: jcitizen@example.com.au
-        SourceIps:
-          - 203.0.113.70
-        ResponseStatus:
-          code: 101
-        RequestObject: {}
-        UserAgent: kubectl
+  - name: Shell opened in a kube-system pod by a new user
+    tables:
+      AKSAudit:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          AuditId: 00000000-0000-0000-0000-000000000001
+          Stage: ResponseStarted
+          Verb: create
+          ObjectRef:
+            resource: pods
+            subresource: exec
+            namespace: kube-system
+            name: coredns-1
+          User:
+            username: jcitizen@contoso.example
+          SourceIps:
+            - 203.0.113.70
+          ResponseStatus:
+            code: 101
+          RequestUri: /api/v1/namespaces/kube-system/pods/coredns-1/exec?command=%2Fbin%2Fsh&command=-c&command=id&stdin=true&tty=true
+          UserAgent: kubectl/v1.31.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Port forward by a user seen before
+    tables:
+      AKSAudit:
+        - TimeGenerated: '2026-11-25T03:00:00Z'
+          AuditId: 00000000-0000-0000-0000-000000000002
+          Verb: create
+          ObjectRef:
+            resource: pods
+            subresource: portforward
+            namespace: prod
+            name: db-0
+          User:
+            username: jcitizen@contoso.example
+          SourceIps:
+            - 203.0.113.70
+          ResponseStatus:
+            code: 101
+          RequestUri: /api/v1/namespaces/prod/pods/db-0/portforward
+          UserAgent: kubectl/v1.31.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          AuditId: 00000000-0000-0000-0000-000000000003
+          Verb: create
+          ObjectRef:
+            resource: pods
+            subresource: portforward
+            namespace: prod
+            name: db-0
+          User:
+            username: jcitizen@contoso.example
+          SourceIps:
+            - 203.0.113.70
+          ResponseStatus:
+            code: 101
+          RequestUri: /api/v1/namespaces/prod/pods/db-0/portforward
+          UserAgent: kubectl/v1.31.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
 negative_cases:
   - name: Pod logs read
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        Verb: create
-        ObjectRef:
-          resource: pods
-          subresource: log
-          namespace: prod
-          name: web-1
-        User:
-          username: jcitizen@example.com.au
-        SourceIps:
-          - 203.0.113.70
-        ResponseStatus:
-          code: 101
-        RequestObject: {}
-        UserAgent: kubectl
+    tables:
+      AKSAudit:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          AuditId: 00000000-0000-0000-0000-000000000004
+          Verb: get
+          ObjectRef:
+            resource: pods
+            subresource: log
+            namespace: prod
+            name: web-1
+          User:
+            username: jcitizen@contoso.example
+          SourceIps:
+            - 203.0.113.70
+          ResponseStatus:
+            code: 200
+          RequestUri: /api/v1/namespaces/prod/pods/web-1/log
+          UserAgent: kubectl/v1.31.0
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: Exec by a system component
+    tables:
+      AKSAudit:
+        - TimeGenerated: '2026-12-01T03:00:00Z'
+          AuditId: 00000000-0000-0000-0000-000000000005
+          Verb: create
+          ObjectRef:
+            resource: pods
+            subresource: exec
+            namespace: prod
+            name: web-1
+          User:
+            username: system:serviceaccount:kube-system:probe
+          SourceIps:
+            - 10.0.0.4
+          ResponseStatus:
+            code: 101
+          RequestUri: /api/v1/namespaces/prod/pods/web-1/exec?command=true
+          UserAgent: probe
+          _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod

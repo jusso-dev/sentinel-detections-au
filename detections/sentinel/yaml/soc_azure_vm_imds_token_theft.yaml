@@ -1,0 +1,52 @@
+id: 91a37f21-0769-5f8e-8f44-ce78f9aaef6b
+name: Managed Identity Token Requested From the Instance Metadata Service by a Command
+description: 'Detects a command line on a Windows machine (Security event 4688 with command line auditing),
+  or a Linux audit or Syslog record, that calls the Azure Instance Metadata Service at 169.254.169.254
+  for a managed identity OAuth token. Azure agents and SDKs request these tokens internally, so a token
+  request made with curl, wget, Invoke-WebRequest or a script usually means someone on the machine is
+  stealing the machine''s identity to use against Azure from elsewhere. There is one alert for each machine
+  and log source. Machines onboarded to Defender for Endpoint can be covered with DeviceNetworkEvents
+  or DeviceProcessEvents instead. ISM controls: ISM-0580, ISM-1405, ISM-1228.'
+severity: Medium
+status: Experimental
+kind: Scheduled
+enabled: false
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1552.005
+query: "union isfuzzy=true\n    (Syslog\n    | where SyslogMessage contains \"169.254.169.254\"\n    |\
+  \ where SyslogMessage matches regex @\"(?i)(metadata/identity|oauth2/token)\"\n    | project TimeGenerated,\
+  \ Computer, Source = \"Syslog\", Detail = substring(SyslogMessage, 0, 500)),\n    (SecurityEvent\n \
+  \   | where EventID == 4688\n    | where CommandLine contains \"169.254.169.254\"\n    | where CommandLine\
+  \ matches regex @\"(?i)(metadata/identity|oauth2/token)\"\n    | project TimeGenerated, Computer, Source\
+  \ = \"SecurityEvent\", Detail = strcat(NewProcessName, \" \", substring(CommandLine, 0, 400)))\n| summarize\
+  \ TimeGenerated = max(TimeGenerated), FirstSeen = min(TimeGenerated), Events = count(), Details = make_set(Detail,\
+  \ 10) by Computer, Source\n| extend PrimaryCommandLine = tostring(Details[0])\n| project TimeGenerated,\
+  \ Computer, Source, Events, FirstSeen, PrimaryCommandLine, Details\n"
+version: 1.0.0
+requiredDataConnectors:
+- connectorId: SyslogAma
+  dataTypes:
+  - Syslog
+- connectorId: WindowsSecurityEvents
+  dataTypes:
+  - SecurityEvent
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: FullName
+    columnName: Computer
+- entityType: Process
+  fieldMappings:
+  - identifier: CommandLine
+    columnName: PrimaryCommandLine
+customDetails:
+  LogSource: Source
+  Events: Events
+eventGroupingSettings:
+  aggregationKind: AlertPerResult

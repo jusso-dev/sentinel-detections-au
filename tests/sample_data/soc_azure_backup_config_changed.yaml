@@ -1,28 +1,151 @@
 rule: detections/rules/soc_azure_backup_config_changed.yaml
 table: AzureActivity
+now: '2026-12-01T03:30:00Z'
 positive_cases:
-  - name: Operation succeeds
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
-        CallerIpAddress: 203.0.113.20
-        ActivityStatusValue: Success
-        ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
-        Properties: '{}'
-        OperationNameValue: MICROSOFT.RECOVERYSERVICES/VAULTS/BACKUPCONFIG/WRITE
+- name: Recovery Services vault soft delete turned off
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.RecoveryServices/vaults/rsv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-1
+    Properties: '{"requestbody":"{\"properties\":{\"securitySettings\":{\"softDeleteSettings\":{\"softDeleteState\":\"Disabled\",\"softDeleteRetentionPeriodInDays\":14}}}}"}'
+    OperationNameValue: Microsoft.RecoveryServices/vaults/write
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.RecoveryServices/vaults/rsv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-1
+    Properties: '{}'
+    OperationNameValue: Microsoft.RecoveryServices/vaults/write
+- name: Backup vault immutability turned off
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.DataProtection/backupVaults/bv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-2
+    Properties: '{"requestbody":"{\"properties\":{\"securitySettings\":{\"immutabilitySettings\":{\"state\":\"Disabled\"},\"softDeleteSettings\":{\"state\":\"On\"}}}}"}'
+    OperationNameValue: Microsoft.DataProtection/backupVaults/write
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.DataProtection/backupVaults/bv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-2
+    Properties: '{}'
+    OperationNameValue: Microsoft.DataProtection/backupVaults/write
+- name: Resource guard deleted
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sec/providers/Microsoft.DataProtection/resourceGuards/rg-guard
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: 00000000-0000-0000-0000-000000000001
+    Properties: '{}'
+    OperationNameValue: Microsoft.DataProtection/resourceGuards/delete
+- name: Backup policy written
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.RecoveryServices/vaults/rsv-prod/backupPolicies/daily
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-4
+    Properties: '{"requestbody":"{\"properties\":{\"backupManagementType\":\"AzureIaasVM\"}}"}'
+    OperationNameValue: Microsoft.RecoveryServices/vaults/backupPolicies/write
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.RecoveryServices/vaults/rsv-prod/backupPolicies/daily
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-4
+    Properties: '{}'
+    OperationNameValue: Microsoft.RecoveryServices/vaults/backupPolicies/write
+- name: Vault security configuration written
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.RecoveryServices/vaults/rsv-prod/backupconfig/vaultconfig
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: 00000000-0000-0000-0000-000000000001
+    Properties: '{}'
+    OperationNameValue: MICROSOFT.RECOVERYSERVICES/VAULTS/BACKUPCONFIG/WRITE
 negative_cases:
-  - name: Unrelated operation
-    rows:
-      - TimeGenerated: '2026-12-01T03:00:00Z'
-        Caller: admin@example.com.au
-        CallerIpAddress: 203.0.113.20
-        ActivityStatusValue: Success
-        ResourceGroup: rg-prod
-        ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
-        SubscriptionId: 00000000-0000-0000-0000-000000000000
-        CorrelationId: z-1
-        Properties: '{}'
-        OperationNameValue: Microsoft.RecoveryServices/vaults/read
+- name: Backup vault updated with soft delete always on
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.DataProtection/backupVaults/bv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-5
+    Properties: '{"requestbody":"{\"properties\":{\"securitySettings\":{\"immutabilitySettings\":{\"state\":\"Locked\"},\"softDeleteSettings\":{\"state\":\"AlwaysOn\"}}}}"}'
+    OperationNameValue: Microsoft.DataProtection/backupVaults/write
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.DataProtection/backupVaults/bv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-5
+    Properties: '{}'
+    OperationNameValue: Microsoft.DataProtection/backupVaults/write
+- name: Vault tags updated
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Start
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.RecoveryServices/vaults/rsv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-6
+    Properties: '{"requestbody":"{\"tags\":{\"owner\":\"ops\"}}"}'
+    OperationNameValue: Microsoft.RecoveryServices/vaults/write
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Success
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-bkp/providers/Microsoft.RecoveryServices/vaults/rsv-prod
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: c-6
+    Properties: '{}'
+    OperationNameValue: Microsoft.RecoveryServices/vaults/write
+- name: Resource guard deletion failed
+  rows:
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@contoso.example
+    CallerIpAddress: 203.0.113.20
+    ActivityStatusValue: Failure
+    ResourceGroup: rg-prod
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/x
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    CorrelationId: 00000000-0000-0000-0000-000000000001
+    Properties: '{}'
+    OperationNameValue: Microsoft.DataProtection/resourceGuards/delete

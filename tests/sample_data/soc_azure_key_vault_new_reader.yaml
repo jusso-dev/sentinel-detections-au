@@ -1,0 +1,77 @@
+rule: detections/rules/soc_azure_key_vault_new_reader.yaml
+now: '2026-12-01T03:30:00Z'
+positive_cases:
+- name: Developer reads a vault for the first time
+  tables:
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-11-25T03:00:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity:
+        claim:
+          appid: app-1
+          oid: oid-1
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s{i}?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity:
+        claim:
+          appid: app-1
+          oid: oid-1
+          http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn: dev@contoso.example
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s{i}?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+      _repeat: 3
+negative_cases:
+- name: Application that reads the vault every day
+  tables:
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-11-25T03:00:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity:
+        claim:
+          appid: app-1
+          oid: oid-1
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s{i}?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 200
+      ResultSignature: OK
+      CallerIpAddress: 203.0.113.30
+      Identity:
+        claim:
+          appid: app-1
+          oid: oid-1
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s{i}?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net
+      _repeat: 3
+- name: New reader refused
+  tables:
+    AZKVAuditLogs:
+    - TimeGenerated: '2026-12-01T03:10:00Z'
+      OperationName: SecretGet
+      HttpStatusCode: 403
+      ResultSignature: Forbidden
+      CallerIpAddress: 203.0.113.30
+      Identity:
+        claim:
+          appid: app-1
+          oid: oid-1
+          http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn: dev@contoso.example
+      RequestUri: https://kv-prod.vault.azure.net/secrets/s{i}?api-version=7.4
+      _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.KeyVault/vaults/kv-prod
+      ClientInfo: azsdk-net

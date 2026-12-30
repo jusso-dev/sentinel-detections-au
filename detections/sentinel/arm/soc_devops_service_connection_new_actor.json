@@ -1,0 +1,87 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/417fa29d-faf3-5116-a458-8c3c59ac9cab')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/417fa29d-faf3-5116-a458-8c3c59ac9cab')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure DevOps Service Connection Created, Shared or Opened by a New Account",
+        "description": "Detects a service connection being created, modified, shared or opened to every pipeline in a project by an account that has not done so in the previous 14 days. Service connections hold the rights a pipeline uses in Azure and other clouds, so this is the bridge from code to cloud. See also 'Azure DevOps Pipeline Changed by a New Account, Then a Service Connection Ran'. ISM controls: ISM-0580, ISM-1405, ISM-1650.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "let Changes = AzureDevOpsAuditing\n    | where TimeGenerated > ago(14d)\n    | where OperationName has_any (\"ServiceConnectionCreated\", \"ServiceConnectionCreatedForMultipleProjects\", \"ServiceConnectionModified\", \"ServiceConnectionForProjectModified\", \"ServiceConnectionShared\", \"ServiceConnectionSharedWithMultipleProjects\")\n        or (OperationName == \"Pipelines.ResourceAuthorizedForProject\" and tostring(Data.ResourceType) =~ \"endpoint\")\n    | extend Actor = coalesce(ActorUPN, ActorDisplayName, ActorClientId), IngestedAt = ingestion_time();\nlet KnownActors = Changes | where IngestedAt <= ago(1h) | distinct Actor;\nChanges\n| where IngestedAt > ago(1h) and Actor !in (KnownActors)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events = count(), Operations = make_set(OperationName, 10), Connections = make_set(tostring(Data.ConnectionName), 20), Descriptions = make_set(Details, 20)\n    by Actor, IpAddress, Organisation = ScopeDisplayName, ProjectName\n| extend OperationList = strcat_array(Operations, \", \"), ConnectionList = strcat_array(Connections, \", \")\n| project TimeGenerated = EndTime, StartTime, Actor, IpAddress, Organisation, ProjectName, Events, OperationList, ConnectionList, Descriptions",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "P14D",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Persistence",
+          "CredentialAccess"
+        ],
+        "techniques": [
+          "T1098",
+          "T1552"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "subTechniques": [
+          "T1098.001"
+        ],
+        "customDetails": {
+          "Organisation": "Organisation",
+          "ProjectName": "ProjectName",
+          "Events": "Events",
+          "Operations": "OperationList",
+          "Connections": "ConnectionList"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Actor"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "IpAddress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

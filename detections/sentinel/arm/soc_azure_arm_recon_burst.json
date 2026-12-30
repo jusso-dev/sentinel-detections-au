@@ -1,0 +1,82 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "workspace": {
+      "type": "string",
+      "metadata": {
+        "description": "Name of the Log Analytics workspace where Microsoft Sentinel is enabled."
+      }
+    }
+  },
+  "resources": [
+    {
+      "id": "[concat(resourceId('Microsoft.OperationalInsights/workspaces/providers', parameters('workspace'), 'Microsoft.SecurityInsights'), '/alertRules/c4ce4706-bcaf-5762-bd6f-20948f5c2536')]",
+      "name": "[concat(parameters('workspace'), '/Microsoft.SecurityInsights/c4ce4706-bcaf-5762-bd6f-20948f5c2536')]",
+      "type": "Microsoft.OperationalInsights/workspaces/providers/alertRules",
+      "kind": "Scheduled",
+      "apiVersion": "2023-11-01",
+      "properties": {
+        "displayName": "Azure Resource Manager Reconnaissance Burst by One Identity",
+        "description": "Detects one identity running a burst of Azure Resource Manager list, read and secret listing operations, or many failed operations, in fifteen minutes. Tools such as AzureHound, ROADtools, Stormspotter, MicroBurst and ScoutSuite enumerate subscriptions this way after a token or service principal secret is stolen. Read operations are not in the subscription Activity log by default, so the rule also counts list and secret listing actions and bursts of failures across many resource providers. It alerts on fifteen or more distinct operations, five or more subscriptions, or fifty or more failures across five or more resource providers. Exclude cloud security posture and inventory tools by adding them to ApprovedCallers. ISM controls: ISM-0580, ISM-1405.",
+        "severity": "Medium",
+        "enabled": false,
+        "query": "// Add cloud security posture, inventory and backup tools that enumerate the estate.\nlet ApprovedCallers = dynamic([]);\nAzureActivity\n| where TimeGenerated > ago(1h)\n| where OperationNameValue contains \"/list\" or OperationNameValue endswith \"/read\" or OperationNameValue has_any (\"listKeys\", \"listSecrets\", \"listCredential\", \"listCredentials\")\n    or ActivityStatusValue in~ (\"Failed\", \"Failure\")\n| where isnotempty(Caller) and Caller !in~ (ApprovedCallers)\n| summarize Ops = count(), DistinctOps = dcount(OperationNameValue), Failures = countif(ActivityStatusValue in~ (\"Failed\", \"Failure\")), Subscriptions = dcount(SubscriptionId), ResourceTypes = dcount(ResourceProviderValue), SampleOps = make_set(OperationNameValue, 20), IPs = make_set(CallerIpAddress, 5)\n    by Caller, Window = bin(TimeGenerated, 15m)\n| where DistinctOps >= 15 or Subscriptions >= 5 or (Failures >= 50 and ResourceTypes >= 5)\n| extend PrimaryIP = tostring(IPs[0])\n| project TimeGenerated = Window, Caller, PrimaryIP, Ops, DistinctOps, Failures, Subscriptions, ResourceTypes, SampleOps, IPs",
+        "queryFrequency": "PT1H",
+        "queryPeriod": "PT1H",
+        "triggerOperator": "GreaterThan",
+        "triggerThreshold": 0,
+        "suppressionDuration": "PT5H",
+        "suppressionEnabled": false,
+        "tactics": [
+          "Discovery"
+        ],
+        "techniques": [
+          "T1580",
+          "T1526"
+        ],
+        "incidentConfiguration": {
+          "createIncident": true,
+          "groupingConfiguration": {
+            "enabled": true,
+            "reopenClosedIncident": false,
+            "lookbackDuration": "PT5H",
+            "matchingMethod": "AllEntities",
+            "groupByEntities": [],
+            "groupByAlertDetails": [],
+            "groupByCustomDetails": []
+          }
+        },
+        "eventGroupingSettings": {
+          "aggregationKind": "AlertPerResult"
+        },
+        "customDetails": {
+          "DistinctOps": "DistinctOps",
+          "Failures": "Failures",
+          "Subscriptions": "Subscriptions",
+          "ResourceTypes": "ResourceTypes"
+        },
+        "entityMappings": [
+          {
+            "entityType": "Account",
+            "fieldMappings": [
+              {
+                "identifier": "FullName",
+                "columnName": "Caller"
+              }
+            ]
+          },
+          {
+            "entityType": "IP",
+            "fieldMappings": [
+              {
+                "identifier": "Address",
+                "columnName": "PrimaryIP"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

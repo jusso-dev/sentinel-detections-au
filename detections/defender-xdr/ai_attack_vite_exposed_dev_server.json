@@ -1,0 +1,50 @@
+{
+  "@odata.type": "#microsoft.graph.security.detectionRule",
+  "id": "f5b5e39d-bff0-5556-b740-05eeb661f587",
+  "displayName": "Vite Dev Server Started on a Network Interface",
+  "description": "Detects a Vite development server started so that it listens on the network (--host with no value or a non-loopback value, -H, 0.0.0.0, :: or HOST=0.0.0.0) on a workstation, Dev Box or server. CVE-2026-140097, which is on the CISA Known Exploited Vulnerabilities catalogue, only affects development servers exposed this way, and attackers have used it to run code and steal AI coding agent, cloud and SSH credentials from developer machines. Loopback hosts, vite build and vite preview do not match. Check the installed Vite version (fixed in 6.4.6, 7.3.8, 8.1.7, 8.2.5 and 8.3.7) and whether the port is reachable from outside the device. Tuning: exclude isolated CI build containers with no inbound network access. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+  "status": "disabled",
+  "queryCondition": {
+    "queryText": "DeviceProcessEvents\n| where FileName in~ (\"node.exe\", \"node\", \"bun.exe\", \"bun\", \"deno.exe\", \"deno\", \"pnpm.exe\", \"npm.cmd\")\n| where ProcessCommandLine has \"vite\"\n| where ProcessCommandLine has_any (\"--host\", \"0.0.0.0\", \"HOST=0.0.0.0\")\n    or ProcessCommandLine matches regex @\"(\\s-H\\s|\\s\\[?::\\]?(\\s|$))\"\n| where not(ProcessCommandLine has_any (\"--host localhost\", \"--host 127.0.0.1\", \"vite build\", \"vite preview\"))\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, ReportId"
+  },
+  "schedule": {
+    "frequency": "PT1H"
+  },
+  "detectionAction": {
+    "alertTemplate": {
+      "title": "Vite Dev Server Started on a Network Interface",
+      "description": "Detects a Vite development server started so that it listens on the network (--host with no value or a non-loopback value, -H, 0.0.0.0, :: or HOST=0.0.0.0) on a workstation, Dev Box or server. CVE-2026-140097, which is on the CISA Known Exploited Vulnerabilities catalogue, only affects development servers exposed this way, and attackers have used it to run code and steal AI coding agent, cloud and SSH credentials from developer machines. Loopback hosts, vite build and vite preview do not match. Check the installed Vite version (fixed in 6.4.6, 7.3.8, 8.1.7, 8.2.5 and 8.3.7) and whether the port is reachable from outside the device. Tuning: exclude isolated CI build containers with no inbound network access. ISM controls: ISM-0580, ISM-1405, ISM-2185.",
+      "severity": "medium",
+      "recommendedActions": "Confirm the Vite version is patched, bind the dev server to localhost, and check the device for CVE-2026-140097 exploitation such as shells spawned by node (ISM controls: ISM-0580, ISM-1405, ISM-2185).",
+      "tactics": [
+        {
+          "tactic": "InitialAccess",
+          "techniques": [
+            {
+              "technique": "T1190"
+            }
+          ]
+        }
+      ],
+      "entityMappings": {
+        "hosts": [
+          {
+            "deviceIdColumn": "DeviceId",
+            "nameColumn": "DeviceName"
+          }
+        ],
+        "accounts": [
+          {
+            "nameColumn": "AccountName",
+            "ntDomainColumn": "AccountDomain"
+          }
+        ],
+        "files": [
+          {
+            "nameColumn": "FileName"
+          }
+        ]
+      }
+    }
+  }
+}
