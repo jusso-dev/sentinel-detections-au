@@ -35,6 +35,14 @@ jobs:
           python -m pipeline.package --check
           pytest -v
 
+      - name: Build Defender imports and compile native packs
+        run: |
+          python -m pipeline.defender_imports
+          unzip -q dist/defender-imports.zip -d "$RUNNER_TEMP/defender-imports"
+          for pack in "$RUNNER_TEMP"/defender-imports/repositories/*.bicep; do
+            az bicep build --file "$pack" --stdout > /dev/null
+          done
+
       - name: Build release archive
         env:
           TAG_NAME: ${{ github.ref_name }}
@@ -43,6 +51,7 @@ jobs:
           tar -czf "dist/sentinel-detections-au-${TAG_NAME}.tar.gz" \
             README.md \
             LICENSE \
+            bicepconfig.json \
             CHANGELOG.md \
             advisories \
             deploy \

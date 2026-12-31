@@ -1,0 +1,13 @@
+extension MicrosoftSecurity
+
+var enabledIds = []
+var rules = loadJsonContent('../data/__PACK__.json')
+
+resource detection 'Microsoft.Security/detectionRules@2026-06-01-preview' = [for rule in rules: {
+  id: rule.id
+  displayName: rule.displayName
+  status: contains(enabledIds, rule.id) ? 'enabled' : 'disabled'
+  queryCondition: rule.queryCondition
+  schedule: rule.schedule
+  detectionAction: rule.detectionAction
+}]

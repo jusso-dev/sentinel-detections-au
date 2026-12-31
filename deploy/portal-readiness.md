@@ -2,6 +2,8 @@
 
 [Sentinel support in the Azure portal ends after 31 March 2027](https://learn.microsoft.com/en-us/azure/sentinel/microsoft-sentinel-defender-portal). Use the Defender portal for Sentinel operations. The Azure deployment button provisions ARM resources. It does not migrate detections.
 
+For all packs, see [Defender imports](defender-imports.md). Use the endpoint pilot below only as a separate alternative for its 14 rules. The full bundle includes these IDs.
+
 ## Custom detections pilot
 
 [Repositories preview](https://learn.microsoft.com/en-us/azure/sentinel/ci-cd-custom-content) requires an onboarded workspace, an eligible Defender XDR licence and repository permissions. The [pilot](custom-detections/endpoint.bicep) reads 14 rendered XDR definitions for ClickFix, remote access tools, ransomware precursors and impact, and Teams help desk impersonation. It keeps their IDs, schedules, entity columns and ATT&CK mappings. The empty enabledIds list disables every pilot rule even if its source Graph JSON is enabled. Sync can overwrite existing rules. Compare IDs with the existing XDR inventory and back up settings before connecting. Never manage the same ID with Graph and Repositories concurrently.

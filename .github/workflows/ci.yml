@@ -48,3 +48,18 @@ jobs:
 
       - name: Compile disabled Defender Repositories pilot
         run: az bicep build --file deploy/custom-detections/endpoint.bicep --stdout > /dev/null
+
+      - name: Build Defender imports and compile native packs
+        run: |
+          python -m pipeline.defender_imports
+          unzip -q dist/defender-imports.zip -d "$RUNNER_TEMP/defender-imports"
+          for pack in "$RUNNER_TEMP"/defender-imports/repositories/*.bicep; do
+            az bicep build --file "$pack" --stdout > /dev/null
+          done
+
+      - name: Upload Defender imports
+        uses: actions/upload-artifact@v4
+        with:
+          name: defender-imports
+          path: ${{ runner.temp }}/defender-imports/
+          if-no-files-found: error
