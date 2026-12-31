@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- [Defender imports](deploy/defender-imports.md) with disabled Analytics batches, a rule index and optional native Repositories templates. CI and releases package the ZIP.
+
 - **SOC baseline** (`detections/rules/soc_*.yaml`) and [guide](docs/soc-baseline.md): seven packs for identity, endpoint, email, Microsoft 365, Azure, network and SOC health. Compiled against the documented Microsoft table schemas and tested against sample data only.
 - **Bulk import with Drover** ([drover.yaml](drover.yaml)): imports every Microsoft Sentinel rule, disabled, with one line for each pack.
 - **Workload identity rules** (`detections/rules/workload_*.yaml`) and [guide](docs/workload-identities.md): 13 experimental Microsoft Sentinel rules for service principals, app registrations and managed identities, including credential spraying, brute force and threat intelligence matches, with one watchlist for exemptions and crown jewels. Compiled against documented columns and tested against sample data only.

@@ -4,6 +4,10 @@ Deploy the Microsoft Sentinel analytics rules pack or Microsoft Defender XDR cus
 
 > This is an independent community project. It is not produced, endorsed or supported by ASD, the ACSC or Microsoft. Test rules in a non-production workspace before enabling in production.
 
+## Import in the Defender portal
+
+Start with the [Defender import guide](defender-imports.md). Extract the **defender-imports** ZIP and use rules.csv to choose an Analytics batch or a native Repositories pack. Existing rules can be managed in Defender without importing them again.
+
 ## Option 1: Deploy to Microsoft Sentinel (ARM Template)
 
 [![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fjusso-dev%2Fsentinel-detections-au%2Fmain%2Fdeploy%2Fazuredeploy.json)
@@ -32,7 +36,7 @@ python -m pipeline.package
 
 ## Option 2: Bulk import to Microsoft Sentinel with Drover
 
-[Drover](https://github.com/jusso-dev/drover) reads [drover.yaml](../drover.yaml) at the root of this repository. It shows what will change before it changes anything, and you can run it again to update rules. Every rule file sets `enabled: false`, so once you have enabled rules, add `--skip-existing-enabled` to later runs. Without it, Drover disables them again. Delete the line of any pack you do not collect data for.
+[Drover](https://github.com/jusso-dev/drover) reads [drover.yaml](../drover.yaml) at the root of this repository. It shows what will change before it changes anything, and you can run it again to update rules. Individual rule files can start enabled. Review their states before importing and use `--skip-existing-enabled` to protect enabled rules on later runs. Delete the line of any pack you do not collect data for.
 
 ```bash
 export SENTINEL_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000000
@@ -43,7 +47,7 @@ export SENTINEL_WORKSPACE_NAME=law-sentinel-au
 drover schema export schema.json
 drover validate drover.yaml --schema schema.json
 
-# 2. Preview, then import (rules arrive disabled)
+# 2. Preview, check enabled states, then import
 drover apply drover.yaml --dry-run
 drover apply drover.yaml
 

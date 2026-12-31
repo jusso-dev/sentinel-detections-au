@@ -13,7 +13,11 @@ ASD's ACSC publishes advisories and alerts with techniques and indicators, but t
 3. Maps each advisory to existing or new KQL detections for Defender XDR custom detections and Sentinel analytics rules, plus ISM controls.
 4. Opens a pull request automatically when a new advisory needs content, so a human reviews every rule before it merges.
 
-All rules are tested against sample data in CI and packaged for one-step deployment.
+## Import into Microsoft Defender
+
+[Download and import the Defender pack](deploy/defender-imports.md). The **defender-imports** ZIP contains disabled Sentinel Analytics batches of up to 50 rules, a searchable CSV index and optional native custom detections for Repositories. Existing Sentinel workspaces keep their rules when moving to Defender.
+
+The Azure button below provisions the combined ARM template.
 
 [![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fjusso-dev%2Fsentinel-detections-au%2Fmain%2Fdeploy%2Fazuredeploy.json)
 
