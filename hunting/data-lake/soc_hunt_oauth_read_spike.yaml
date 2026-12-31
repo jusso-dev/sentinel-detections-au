@@ -1,0 +1,49 @@
+id: 643fa91f-1436-4179-8dd6-9b38aae9e617
+name: External OAuth Application Graph Read Spike in the Data Lake
+description: >-
+  Hunt for an externally owned application reading mail or files at five times its busy-hour
+  average. Requires owner evidence in non-interactive sign-ins. Review Microsoft and approved
+  publishers locally. This Graph-only investigation complements the scheduled analytics rule.
+author: sentinel-detections-au
+tactics:
+  - Collection
+techniques:
+  - T1114.002
+  - T1530
+ism_controls:
+  - ISM-0580
+  - ISM-1405
+tables:
+  - AADNonInteractiveUserSignInLogs
+  - MicrosoftGraphActivityLogs
+query: |
+  // Interactive companion to soc_m365_oauth_app_read_spike (T1114.002, T1530).
+  // Select a single workspace and at least 14 days. Backtest completed hours by changing the offset.
+  // Exclude approved backup, archive and first-party application IDs locally, in lower case.
+  let ExcludedApps = dynamic([]);
+  let SpikeStart = bin(ago(3h), 1h);
+  let SpikeEnd = SpikeStart + 1h;
+  let WindowStart = SpikeEnd - 14d;
+  let ExternalApps = AADNonInteractiveUserSignInLogs
+  | where TimeGenerated >= WindowStart and TimeGenerated < SpikeEnd
+  | where isnotempty(AppId) and isnotempty(AppOwnerTenantId) and isnotempty(AADTenantId)
+  | where AppOwnerTenantId !~ AADTenantId
+  | summarize arg_max(TimeGenerated, AppDisplayName, AppOwnerTenantId) by AppId = tolower(AppId);
+  MicrosoftGraphActivityLogs
+  | where TimeGenerated >= WindowStart and TimeGenerated < SpikeEnd
+  | where RequestMethod == "GET" and ResponseStatusCode between (200 .. 299)
+  | where RequestUri has_any ("messages", "mailFolders", "attachments", "drive", "drives", "sites", "content")
+  | where isnotempty(AppId) and tolower(AppId) !in (ExcludedApps)
+  | summarize Reads = count(), Users = dcount(UserId) by AppId = tolower(AppId), Hour = bin(TimeGenerated, 1h)
+  | summarize Recent = sumif(Reads, Hour == SpikeStart), Targets = sumif(Users, Hour == SpikeStart),
+      BusyHours = countif(Hour < SpikeStart), Mean = avgif(Reads, Hour < SpikeStart) by AppId
+  | where Recent >= 500 and (BusyHours == 0 or Recent >= 5.0 * Mean)
+  | join kind=inner ExternalApps on AppId
+  | project SpikeStart, AppId, AppDisplayName, AppOwnerTenantId, Recent, Targets, BusyHours, Mean
+  | order by Recent desc
+false_positives:
+  - Approved external archiving and migration jobs or a first-party app.
+references:
+  - https://learn.microsoft.com/en-us/azure/sentinel/datalake/kql-queries
+  - https://learn.microsoft.com/en-us/graph/microsoft-graph-activity-logs-overview
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/aadnoninteractiveusersigninlogs

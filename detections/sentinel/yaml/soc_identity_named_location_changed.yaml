@@ -4,9 +4,9 @@ description: 'Detects a Conditional Access named location being added, changed o
   whether the location is marked as trusted, the IP ranges that were added and the countries it covers.
   Attackers add their own egress range as a trusted location so that location-based Conditional Access,
   and multi-factor authentication on untrusted networks, stop applying to them. Conditional Access Policy
-  Changed or Deleted (soc_identity_ca_policy_changed) also alerts on named location updates and deletions;
-  this rule adds new locations and the trust and range detail needed to triage them. Check any newly trusted
-  range against the organisation''s known office and VPN egress addresses. ISM controls: ISM-0580, ISM-1405,
+  Changed (soc_identity_ca_policy_changed) also alerts on named location updates and deletions; this rule
+  adds new locations and the trust and range detail needed to triage them. Check any newly trusted range
+  against the organisation''s known office and VPN egress addresses. ISM controls: ISM-0580, ISM-1405,
   ISM-1504, ISM-1650.'
 severity: High
 status: Experimental
@@ -32,7 +32,7 @@ query: "AuditLogs\n| where OperationName in~ (\"Add named location\", \"Update n
   \ CountryList = tostring(N.countriesAndRegions)\n| project TimeGenerated, OperationName, Actor, ActorId,\
   \ ActorIP, Location = coalesce(tostring(N.displayName), tostring(Target.displayName)),\n    IsTrusted,\
   \ NewRangeList, CountryList, NewRanges, Countries = N.countriesAndRegions, CorrelationId\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:

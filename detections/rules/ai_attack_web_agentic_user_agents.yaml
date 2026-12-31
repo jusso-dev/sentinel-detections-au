@@ -12,7 +12,7 @@ description: >-
   'Web Application Attack From One Address'. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. Tuning: list authorised external scanner and red team
   addresses in ApprovedScanners.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.1.0
 severity: Medium
 status: experimental
 targets:
@@ -36,6 +36,7 @@ ism_controls:
 tables:
   - W3CIISLog
   - AGWAccessLogs
+  - AGWFirewallLogs
   - AzureDiagnostics
   - CommonSecurityLog
   - ThreatIntelIndicators
@@ -43,6 +44,7 @@ required_data_connectors:
   - connector_id: WAF
     data_types:
       - AGWAccessLogs
+      - AGWFirewallLogs
       - AzureDiagnostics
 entity_mappings:
   - entity_type: IP
@@ -80,6 +82,10 @@ query: |
       | where TimeGenerated > ago(1h)
       | project TimeGenerated, LogSource = "Application Gateway", ClientIP = ClientIp, TargetHost = Host,
           Uri = coalesce(OriginalRequestUriWithArgs, RequestUri), UserAgent),
+      (AGWFirewallLogs
+      | where TimeGenerated > ago(1h)
+      | project TimeGenerated, LogSource = "ApplicationGatewayFirewallLog", ClientIP = ClientIp,
+          TargetHost = Hostname, Uri = RequestUri, UserAgent = ""),
       (AzureDiagnostics
       | where TimeGenerated > ago(1h)
       | where Category in~ ("ApplicationGatewayAccessLog", "ApplicationGatewayFirewallLog", "FrontDoorAccessLog", "FrontdoorAccessLog",
@@ -104,6 +110,7 @@ false_positives:
   - An authorised penetration test that uses one of these frameworks.
   - Security researchers testing the frameworks against their own sites.
 references:
+  - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/agwfirewalllogs
   - https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/
   - https://attack.mitre.org/techniques/T1595/002/
   - https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/w3ciislog

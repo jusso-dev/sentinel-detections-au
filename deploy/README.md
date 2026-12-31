@@ -81,3 +81,5 @@ python deploy/deploy_defender_xdr.py --rules-dir detections/defender-xdr --apply
 Use `--include` to import one pack at a time, for example `--include 'soc_endpoint_*'`. A rule the service rejects is listed under `failed`, the rest still import, and the script exits with code 1.
 
 Pass `--update` to update existing rules matching the rule id or `displayName`, and `--enable` only when ready to activate rules immediately.
+
+See [Defender portal cutover](portal-readiness.md) for the disabled Repositories pilot, lake hunting and rollback.
