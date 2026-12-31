@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from pipeline.kql_harness import evaluate_kql, render_datatable_kql, run_harness
 
@@ -87,6 +88,29 @@ def test_render_datatable_kql_wraps_query() -> None:
     )
     assert kql.startswith("let DeviceProcessEvents = datatable(DeviceName:string, ReportId:long)")
     assert '"ws-01", 42' in kql
+
+
+def test_syncjacking_datatables_supply_audit_fields_and_typed_expiry() -> None:
+    path = REPO_ROOT / "tests/sample_data/soc_identity_syncjacking_source_anchor.yaml"
+    sample = yaml.safe_load(path.read_text())
+    for case in sample["positive_cases"] + sample["negative_cases"]:
+        tables = case.get("tables") or {sample["table"]: case["rows"]}
+        query = render_datatable_kql("AuditLogs", tables["AuditLogs"], "AuditLogs | take 1")
+        for column in (
+            "TimeGenerated:datetime",
+            "OperationName:string",
+            "Result:string",
+            "ResultReason:string",
+            "AdditionalDetails:dynamic",
+            "InitiatedBy:dynamic",
+            "TargetResources:dynamic",
+        ):
+            assert column in query.splitlines()[0], case["name"]
+        if "ThreatIntelIndicators" in tables:
+            ti = render_datatable_kql(
+                "ThreatIntelIndicators", tables["ThreatIntelIndicators"], "ThreatIntelIndicators"
+            )
+            assert "ValidUntil:datetime" in ti.splitlines()[0]
 
 
 def test_all_repository_rules_pass_kql_harness() -> None:

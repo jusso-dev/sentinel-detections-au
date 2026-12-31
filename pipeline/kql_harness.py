@@ -3122,7 +3122,9 @@ def render_datatable_kql(table_name: str, rows: list[dict[str, Any]], rule_query
         for k, v in r.items():
             if k not in seen:
                 seen.add(k)
-                is_time = k in ("TimeGenerated", "Timestamp")
+                is_time = k in ("TimeGenerated", "Timestamp") or (
+                    table_name == "ThreatIntelIndicators" and k == "ValidUntil"
+                )
                 columns.append((k, "datetime" if is_time else _infer_kql_type(v)))
 
     schema_decl = ", ".join(f"{name}:{ktype}" for name, ktype in columns)
