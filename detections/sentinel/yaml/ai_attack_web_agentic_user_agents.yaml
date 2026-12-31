@@ -39,27 +39,30 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ TimeGenerated, LogSource = \"IIS\", ClientIP = cIP, TargetHost = Computer, Uri = csUriStem, UserAgent\
   \ = csUserAgent),\n    (AGWAccessLogs\n    | where TimeGenerated > ago(1h)\n    | project TimeGenerated,\
   \ LogSource = \"Application Gateway\", ClientIP = ClientIp, TargetHost = Host,\n        Uri = coalesce(OriginalRequestUriWithArgs,\
-  \ RequestUri), UserAgent),\n    (AzureDiagnostics\n    | where TimeGenerated > ago(1h)\n    | where\
-  \ Category in~ (\"ApplicationGatewayAccessLog\", \"ApplicationGatewayFirewallLog\", \"FrontDoorAccessLog\"\
-  , \"FrontdoorAccessLog\",\n        \"FrontDoorWebApplicationFirewallLog\", \"FrontdoorWebApplicationFirewallLog\"\
-  )\n    | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetHost\
-  \ = coalesce(host_s, Resource),\n        Uri = coalesce(requestUri_s, tostring(column_ifexists(\"originalRequestUriWithArgs_s\"\
-  , \"\"))),\n        UserAgent = tostring(column_ifexists(\"userAgent_s\", \"\"))),\n    (CommonSecurityLog\n\
-  \    | where TimeGenerated > ago(1h)\n    | where isnotempty(RequestURL) or isnotempty(RequestClientApplication)\n\
-  \    | project TimeGenerated, LogSource = \"CommonSecurityLog\", ClientIP = SourceIP, TargetHost = DestinationHostName,\n\
-  \        Uri = RequestURL, UserAgent = RequestClientApplication)\n| where UserAgent has_any (AgenticUserAgents)\
-  \ or Uri has_any (AgenticProbes)\n| where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)\n\
-  | summarize Hits = count(), UniqueUris = dcount(Uri), SampleUriSet = make_set(Uri, 15), UserAgentSet\
-  \ = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)\n    by LogSource, ClientIP, TargetHost, Window\
-  \ = bin(TimeGenerated, 1h)\n| extend IpKey = tolower(ClientIP)\n| lookup kind=leftouter Indicators on\
-  \ IpKey\n| project TimeGenerated = LastSeen, LogSource, ClientIP, TargetHost, Hits, UniqueUris,\n  \
-  \  SampleUris = strcat_array(SampleUriSet, \", \"), UserAgents = strcat_array(UserAgentSet, \", \"),\
-  \ ThreatIntelMatch\n"
-version: 1.0.1
+  \ RequestUri), UserAgent),\n    (AGWFirewallLogs\n    | where TimeGenerated > ago(1h)\n    | project\
+  \ TimeGenerated, LogSource = \"ApplicationGatewayFirewallLog\", ClientIP = ClientIp,\n        TargetHost\
+  \ = Hostname, Uri = RequestUri, UserAgent = \"\"),\n    (AzureDiagnostics\n    | where TimeGenerated\
+  \ > ago(1h)\n    | where Category in~ (\"ApplicationGatewayAccessLog\", \"ApplicationGatewayFirewallLog\"\
+  , \"FrontDoorAccessLog\", \"FrontdoorAccessLog\",\n        \"FrontDoorWebApplicationFirewallLog\", \"\
+  FrontdoorWebApplicationFirewallLog\")\n    | project TimeGenerated, LogSource = Category, ClientIP =\
+  \ coalesce(clientIP_s, clientIp_s), TargetHost = coalesce(host_s, Resource),\n        Uri = coalesce(requestUri_s,\
+  \ tostring(column_ifexists(\"originalRequestUriWithArgs_s\", \"\"))),\n        UserAgent = tostring(column_ifexists(\"\
+  userAgent_s\", \"\"))),\n    (CommonSecurityLog\n    | where TimeGenerated > ago(1h)\n    | where isnotempty(RequestURL)\
+  \ or isnotempty(RequestClientApplication)\n    | project TimeGenerated, LogSource = \"CommonSecurityLog\"\
+  , ClientIP = SourceIP, TargetHost = DestinationHostName,\n        Uri = RequestURL, UserAgent = RequestClientApplication)\n\
+  | where UserAgent has_any (AgenticUserAgents) or Uri has_any (AgenticProbes)\n| where isnotempty(ClientIP)\
+  \ and ClientIP !in (ApprovedScanners)\n| summarize Hits = count(), UniqueUris = dcount(Uri), SampleUriSet\
+  \ = make_set(Uri, 15), UserAgentSet = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)\n    by\
+  \ LogSource, ClientIP, TargetHost, Window = bin(TimeGenerated, 1h)\n| extend IpKey = tolower(ClientIP)\n\
+  | lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastSeen, LogSource, ClientIP,\
+  \ TargetHost, Hits, UniqueUris,\n    SampleUris = strcat_array(SampleUriSet, \", \"), UserAgents = strcat_array(UserAgentSet,\
+  \ \", \"), ThreatIntelMatch\n"
+version: 1.1.0
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:
   - AGWAccessLogs
+  - AGWFirewallLogs
   - AzureDiagnostics
 entityMappings:
 - entityType: IP

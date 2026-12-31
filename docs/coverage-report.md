@@ -15,7 +15,7 @@ hunting queries via `python -m pipeline.coverage`.
 | ASD/ACSC advisories tracked | 10 |
 | Advisories mapped to detections | 9 |
 | Canonical detection rules (Sentinel and/or Defender XDR) | 397 |
-| Threat hunting queries | 15 |
+| Threat hunting queries | 16 |
 | Unique MITRE ATT&CK Enterprise techniques covered | 205 |
 | Unique ASD ISM controls referenced | 10 |
 
@@ -29,10 +29,10 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 
 | ISM Control | ISM Guideline Area | Topic (summary) | Rules / Queries |
 | --- | --- | --- | ---: |
-| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 412 |
+| `ISM-0580` | Guidelines for Security Assurance | Security monitoring policy | 413 |
 | `ISM-0843` | Guidelines for System Hardening | Application control on workstations | 62 |
 | `ISM-1228` | Guidelines for Security Assurance | Timely analysis of cyber security events to identify incidents | 194 |
-| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 412 |
+| `ISM-1405` | Guidelines for Security Assurance | Centralised event logging facility | 413 |
 | `ISM-1504` | Guidelines for System Access | Multi-factor authentication to online services that handle sensitive data | 48 |
 | `ISM-1511` | Guidelines for System Management | Backups performed and retained to meet business continuity needs | 11 |
 | `ISM-1623` | Guidelines for System Hardening | Central logging of PowerShell module, script block and transcription events | 10 |
@@ -275,7 +275,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Conditional Access Block Followed by Success From Another IP Address or Client](../detections/rules/soc_identity_ca_block_then_success.yaml) (`T1556.009, T1078.004`)
 - **Detection:** [Device Enrolment Client Used From an Unmanaged Device for Other Resources](../detections/rules/soc_identity_ca_bypass_client_ids.yaml) (`T1528, T1550.001, T1556.009`)
 - **Detection:** [Conditional Access Changed by a New Administrator or From a New IP Address](../detections/rules/soc_identity_ca_change_new_actor_or_ip.yaml) (`T1556.009`)
-- **Detection:** [Conditional Access Policy Changed or Deleted](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
+- **Detection:** [Conditional Access Policy Changed](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Disabled, Deleted or Switched to Report-Only](../detections/rules/soc_identity_ca_policy_disabled.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Weakened by New Exclusions or Removed Controls](../detections/rules/soc_identity_ca_policy_weakened.yaml) (`T1556.009`)
 - **Detection:** [Cross-Tenant Access, Synchronisation or Multitenant Organisation Trust Changed](../detections/rules/soc_identity_cross_tenant_access_changed.yaml) (`T1484.002, T1199, T1556`)
@@ -449,6 +449,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Hunting:** [AI Threats Machine-Speed Web Request Bursts and ARTEX User Agents](../hunting/ai-threats/ai_hunt_web_request_bursts.yaml) (`T1595.002, T1595.003`)
 - **Hunting:** [AI Threats Web Server Process Running Bursts of Shell Commands](../hunting/ai-threats/ai_hunt_web_server_shell_bursts.yaml) (`T1190, T1059, T1505.003`)
 - **Hunting:** [AI Threats Script Files Written by Web or Database Server Processes](../hunting/ai-threats/ai_hunt_web_shell_file_writes.yaml) (`T1505.003`)
+- **Hunting:** [External OAuth Application Graph Read Spike in the Data Lake](../hunting/data-lake/soc_hunt_oauth_read_spike.yaml) (`T1114.002, T1530`)
 - **Hunting:** [Living off the Land BITSAdmin Transfer Activity](../hunting/lotl/lotl_hunt_bitsadmin_transfers.yaml) (`T1197, T1105`)
 - **Hunting:** [Living off the Land Curl or Wget Payload Staging to Temp Paths](../hunting/lotl/lotl_hunt_curl_wget_suspicious_staging.yaml) (`T1105`)
 - **Hunting:** [Living off the Land Mshta Remote or Inline Script Execution](../hunting/lotl/lotl_hunt_mshta_remote_execution.yaml) (`T1218.005`)
@@ -952,7 +953,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Conditional Access Block Followed by Success From Another IP Address or Client](../detections/rules/soc_identity_ca_block_then_success.yaml) (`T1556.009, T1078.004`)
 - **Detection:** [Device Enrolment Client Used From an Unmanaged Device for Other Resources](../detections/rules/soc_identity_ca_bypass_client_ids.yaml) (`T1528, T1550.001, T1556.009`)
 - **Detection:** [Conditional Access Changed by a New Administrator or From a New IP Address](../detections/rules/soc_identity_ca_change_new_actor_or_ip.yaml) (`T1556.009`)
-- **Detection:** [Conditional Access Policy Changed or Deleted](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
+- **Detection:** [Conditional Access Policy Changed](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Disabled, Deleted or Switched to Report-Only](../detections/rules/soc_identity_ca_policy_disabled.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Weakened by New Exclusions or Removed Controls](../detections/rules/soc_identity_ca_policy_weakened.yaml) (`T1556.009`)
 - **Detection:** [Cross-Tenant Access, Synchronisation or Multitenant Organisation Trust Changed](../detections/rules/soc_identity_cross_tenant_access_changed.yaml) (`T1484.002, T1199, T1556`)
@@ -1126,6 +1127,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Hunting:** [AI Threats Machine-Speed Web Request Bursts and ARTEX User Agents](../hunting/ai-threats/ai_hunt_web_request_bursts.yaml) (`T1595.002, T1595.003`)
 - **Hunting:** [AI Threats Web Server Process Running Bursts of Shell Commands](../hunting/ai-threats/ai_hunt_web_server_shell_bursts.yaml) (`T1190, T1059, T1505.003`)
 - **Hunting:** [AI Threats Script Files Written by Web or Database Server Processes](../hunting/ai-threats/ai_hunt_web_shell_file_writes.yaml) (`T1505.003`)
+- **Hunting:** [External OAuth Application Graph Read Spike in the Data Lake](../hunting/data-lake/soc_hunt_oauth_read_spike.yaml) (`T1114.002, T1530`)
 - **Hunting:** [Living off the Land BITSAdmin Transfer Activity](../hunting/lotl/lotl_hunt_bitsadmin_transfers.yaml) (`T1197, T1105`)
 - **Hunting:** [Living off the Land Curl or Wget Payload Staging to Temp Paths](../hunting/lotl/lotl_hunt_curl_wget_suspicious_staging.yaml) (`T1105`)
 - **Hunting:** [Living off the Land Mshta Remote or Inline Script Execution](../hunting/lotl/lotl_hunt_mshta_remote_execution.yaml) (`T1218.005`)
@@ -1154,7 +1156,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Conditional Access Block Followed by Success From Another IP Address or Client](../detections/rules/soc_identity_ca_block_then_success.yaml) (`T1556.009, T1078.004`)
 - **Detection:** [Device Enrolment Client Used From an Unmanaged Device for Other Resources](../detections/rules/soc_identity_ca_bypass_client_ids.yaml) (`T1528, T1550.001, T1556.009`)
 - **Detection:** [Conditional Access Changed by a New Administrator or From a New IP Address](../detections/rules/soc_identity_ca_change_new_actor_or_ip.yaml) (`T1556.009`)
-- **Detection:** [Conditional Access Policy Changed or Deleted](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
+- **Detection:** [Conditional Access Policy Changed](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Disabled, Deleted or Switched to Report-Only](../detections/rules/soc_identity_ca_policy_disabled.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Weakened by New Exclusions or Removed Controls](../detections/rules/soc_identity_ca_policy_weakened.yaml) (`T1556.009`)
 - **Detection:** [Device Code Sign-In From a New Network or Replayed From Another Network](../detections/rules/soc_identity_device_code_new_network_or_replay.yaml) (`T1528, T1550.001`)
@@ -1245,7 +1247,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 - **Detection:** [Bulk Password Resets by One Administrator](../detections/rules/soc_identity_bulk_password_reset.yaml) (`T1531, T1098`)
 - **Detection:** [Bulk Deletion or Disabling of Entra ID Users, Groups, Roles or Applications](../detections/rules/soc_identity_bulk_user_deletion.yaml) (`T1531`)
 - **Detection:** [Conditional Access Changed by a New Administrator or From a New IP Address](../detections/rules/soc_identity_ca_change_new_actor_or_ip.yaml) (`T1556.009`)
-- **Detection:** [Conditional Access Policy Changed or Deleted](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
+- **Detection:** [Conditional Access Policy Changed](../detections/rules/soc_identity_ca_policy_changed.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Disabled, Deleted or Switched to Report-Only](../detections/rules/soc_identity_ca_policy_disabled.yaml) (`T1556.009`)
 - **Detection:** [Conditional Access Policy Weakened by New Exclusions or Removed Controls](../detections/rules/soc_identity_ca_policy_weakened.yaml) (`T1556.009`)
 - **Detection:** [Cross-Tenant Access, Synchronisation or Multitenant Organisation Trust Changed](../detections/rules/soc_identity_cross_tenant_access_changed.yaml) (`T1484.002, T1199, T1556`)
@@ -1408,7 +1410,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1110.003` | Password Spraying | credential-access | 5 |
 | `T1110.004` | Credential Stuffing | credential-access | 3 |
 | `T1112` | Modify Registry | defense-impairment, persistence | 5 |
-| `T1114.002` | Remote Email Collection | collection | 6 |
+| `T1114.002` | Remote Email Collection | collection | 7 |
 | `T1114.003` | Email Forwarding Rule | collection | 2 |
 | `T1119` | Automated Collection | collection | 1 |
 | `T1133` | External Remote Services | initial-access, persistence | 10 |
@@ -1461,7 +1463,7 @@ to visualise technique coverage and inspect linked ISM controls per technique.
 | `T1525` | Implant Internal Image | persistence | 1 |
 | `T1526` | Cloud Service Discovery | discovery | 3 |
 | `T1528` | Steal Application Access Token | credential-access | 8 |
-| `T1530` | Data from Cloud Storage | collection | 12 |
+| `T1530` | Data from Cloud Storage | collection | 13 |
 | `T1531` | Account Access Removal | impact | 2 |
 | `T1534` | Internal Spearphishing | lateral-movement | 3 |
 | `T1537` | Transfer Data to Cloud Account | exfiltration | 4 |

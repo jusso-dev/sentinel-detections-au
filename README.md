@@ -55,3 +55,5 @@ This is an independent community project. It is not produced, endorsed or suppor
 ## Licence
 
 Code and content are released under the [MIT License](LICENSE).
+
+[Defender portal cutover and Repositories pilot](deploy/portal-readiness.md)
