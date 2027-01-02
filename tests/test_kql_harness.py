@@ -731,3 +731,63 @@ def test_render_datatable_escapes_control_characters() -> None:
     assert '"\\r\\n\\t%%2096"' in kql
     rows = [{"Uac": "\r\n\t%%2096"}]
     assert evaluate_kql(kql.replace("T | take 1", "T | where Uac has '2096'"), {}) == rows
+
+
+def test_run_harness_flags_missing_entity_mapping_and_custom_detail_columns(
+    tmp_path: Path,
+) -> None:
+    rules_dir = tmp_path / "detections" / "rules"
+    samples_dir = tmp_path / "tests" / "sample_data"
+    rules_dir.mkdir(parents=True)
+    samples_dir.mkdir(parents=True)
+
+    rule = {
+        "id": "11111111-2222-4333-8444-555555555555",
+        "name": "Missing Output Column Test Rule",
+        "targets": ["sentinel"],
+        "trigger_threshold": 0,
+        "entity_mappings": [
+            {
+                "entity_type": "Host",
+                "field_mappings": [{"identifier": "HostName", "column_name": "MissingHost"}],
+            }
+        ],
+        "custom_details": {"ExtraInfo": "MissingDetail"},
+        "query": (
+            'DeviceProcessEvents | where FileName =~ "cmd.exe" | project Timestamp, DeviceName'
+        ),
+    }
+    sample = {
+        "rule": "sample_missing_col",
+        "table": "DeviceProcessEvents",
+        "positive_cases": [
+            {
+                "name": "match",
+                "rows": [
+                    {
+                        "Timestamp": "2026-12-01T00:00:00Z",
+                        "DeviceName": "ws-01",
+                        "FileName": "cmd.exe",
+                    }
+                ],
+            }
+        ],
+        "negative_cases": [
+            {
+                "name": "benign",
+                "rows": [
+                    {
+                        "Timestamp": "2026-12-01T00:00:00Z",
+                        "DeviceName": "ws-01",
+                        "FileName": "notepad.exe",
+                    }
+                ],
+            }
+        ],
+    }
+    (rules_dir / "sample_missing_col.yaml").write_text(yaml.safe_dump(rule), encoding="utf-8")
+    (samples_dir / "sample_missing_col.yaml").write_text(yaml.safe_dump(sample), encoding="utf-8")
+
+    errors = run_harness(tmp_path)
+    assert any("MissingHost" in err for err in errors)
+    assert any("MissingDetail" in err for err in errors)

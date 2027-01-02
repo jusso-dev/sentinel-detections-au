@@ -38,8 +38,7 @@ def pack_name(slug: str) -> str:
 def native_candidate(rule: dict) -> dict | None:
     """Require event evidence in the final projection of the current XDR render format."""
     query = rule["queryCondition"]["queryText"]
-    # The last union branch can end with "ReportId)".
-    columns = {name.rstrip(")") for name in _output_columns(query)}
+    columns = set(_output_columns(query))
     required = {"Timestamp", "ReportId"}
     if re.search(r"\bDevice\w*Events\b", query):
         required.add("DeviceId")

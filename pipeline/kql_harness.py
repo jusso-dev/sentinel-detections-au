@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo
 import yaml
 
 from pipeline.checks.kql import _split_top_level, strip_kql_comments_and_strings, validate_kql
+from pipeline.render import _output_columns, _xdr_entity_mappings
 
 # Timespan literal suffixes, in seconds.
 # https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/timespan
@@ -3165,6 +3166,51 @@ def _case_tables(case: dict[str, Any], table_name: str) -> dict[str, list[dict[s
     return {name: _expand_rows(rows) for name, rows in tables.items()}
 
 
+def _check_result_columns(
+    rule: dict[str, Any],
+    hits: list[dict[str, Any]],
+    slug: str,
+    case_name: str,
+) -> list[str]:
+    """Verify positive KQL output rows contain declared entity, detail and XDR columns."""
+    errors: list[str] = []
+    if not hits:
+        return errors
+    actual = set(hits[0].keys())
+    for mapping in rule.get("entity_mappings") or []:
+        for field in mapping.get("field_mappings") or []:
+            col = field["column_name"]
+            if col not in actual:
+                errors.append(
+                    f"{slug} [positive: {case_name}]: entity mapping column '{col}' missing from "
+                    "query output"
+                )
+    for detail, col in (rule.get("custom_details") or {}).items():
+        if col not in actual:
+            errors.append(
+                f"{slug} [positive: {case_name}]: custom detail '{detail}' column '{col}' missing "
+                "from query output"
+            )
+    if "defender_xdr" in (rule.get("targets") or []):
+        xdr_mappings = _xdr_entity_mappings(rule["query"], rule.get("entity_mappings"))
+        for group, entries in xdr_mappings.items():
+            for entry in entries:
+                for col in entry.values():
+                    if col not in actual:
+                        errors.append(
+                            f"{slug} [positive: {case_name}]: Defender XDR {group} mapping column "
+                            f"'{col}' missing from query output"
+                        )
+    parsed = set(_output_columns(rule["query"]))
+    extra = sorted(parsed - actual)
+    if extra:
+        errors.append(
+            f"{slug} [positive: {case_name}]: static output columns {extra} not present in query "
+            "output"
+        )
+    return errors
+
+
 def run_harness(repo_root: Path) -> list[str]:
     """Run every detection rule against its positive and negative sample datasets."""
     errors: list[str] = []
@@ -3213,6 +3259,8 @@ def run_harness(repo_root: Path) -> list[str]:
                 errors.append(
                     f"{slug} [positive: {case_name}]: expected > {threshold} hits, got {len(hits)}"
                 )
+            else:
+                errors.extend(_check_result_columns(rule, hits, slug, case_name))
 
         for case in neg_cases:
             case_name = case["name"]

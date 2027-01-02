@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 
 from pipeline.checks.attack import SENTINEL_TO_ATTACK_TACTICS, load_attack_matrix
+from pipeline.checks.kql import _split_top_level, strip_kql_comments_and_strings
 from pipeline.checks.schemas import load_schema, load_yaml_file, validate_against_schema
 
 ARM_TRIGGER_OPERATORS = {
@@ -102,13 +103,192 @@ XDR_ENTITY_KEYS = {
 }
 
 
+_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_LET_BINDING_RE = re.compile(r"^let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$", re.S)
+_PIPE_OP_RE = re.compile(r"^([A-Za-z][A-Za-z0-9-]*)\b(.*)$", re.S)
+_WRAPPER_CALL_RE = re.compile(r"^(?:materialize|view)\s*\((.*)\)$", re.S)
+_ARG_EXTREME_RE = re.compile(r"^(?:arg_max|arg_min)\s*\((.*)\)$", re.S)
+_BIN_CALL_RE = re.compile(r"^(?:bin|bin_at)\s*\((.*)\)$", re.S)
+_JOIN_OPTION_RE = re.compile(r"^(?:(?:kind|hint\.[A-Za-z0-9_]+)\s*=\s*\S+\s+)+", re.S)
+
+
+def _strip_outer_parens(expr: str) -> str:
+    """Remove redundant balanced outer parentheses from a KQL expression."""
+    text = expr.strip()
+    while text.startswith("(") and text.endswith(")"):
+        depth = 0
+        matched = True
+        for idx, ch in enumerate(text):
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+            if depth == 0 and idx < len(text) - 1:
+                matched = False
+                break
+        if not matched or depth != 0:
+            break
+        text = text[1:-1].strip()
+    return text
+
+
+def _split_top_level_keyword(text: str, keywords: tuple[str, ...]) -> tuple[str, str]:
+    """Split text at the first top-level occurrence of any keyword."""
+    depth = 0
+    i = 0
+    n = len(text)
+    pattern = re.compile(rf"\b(?:{'|'.join(keywords)})\b")
+    while i < n:
+        ch = text[i]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            match = pattern.match(text, i)
+            if match:
+                return text[:i].strip(), text[match.end() :].strip()
+        i += 1
+    return text.strip(), ""
+
+
+def _extract_column_items(
+    text: str,
+    *,
+    allow_arg_extreme: bool = False,
+    allow_bin: bool = False,
+    input_columns: list[str] | None = None,
+) -> list[str]:
+    """Extract output column names from a comma-separated KQL clause."""
+    cols: list[str] = []
+    for raw in _split_top_level(text, ","):
+        part = raw.strip()
+        if not part:
+            continue
+        if "=" in part:
+            # Split at the first top-level '=' so expressions like iff(a == b, ...) are safe.
+            lhs, _, _ = part.partition("=")
+            lhs = lhs.strip()
+            if _IDENT_RE.fullmatch(lhs):
+                cols.append(lhs)
+                continue
+        if allow_arg_extreme:
+            arg_match = _ARG_EXTREME_RE.fullmatch(part)
+            if arg_match:
+                for arg in _split_top_level(arg_match.group(1), ","):
+                    token = arg.strip()
+                    if token == "*" and input_columns:
+                        cols.extend(input_columns)
+                    elif _IDENT_RE.fullmatch(token):
+                        cols.append(token)
+                continue
+        if allow_bin:
+            bin_match = _BIN_CALL_RE.fullmatch(part)
+            if bin_match:
+                first_arg = _split_top_level(bin_match.group(1), ",")[0].strip()
+                if _IDENT_RE.fullmatch(first_arg):
+                    cols.append(first_arg)
+                continue
+        if _IDENT_RE.fullmatch(part):
+            cols.append(part)
+    return list(dict.fromkeys(cols))
+
+
 def _output_columns(query: str) -> list[str]:
-    """Return the columns named by the last `project` operator of a query."""
-    body = re.split(r"\|\s*project\s+", query)[-1]
-    # Stop at the next operator, so a `where` or `order by` after the projection is not
-    # read as part of the last column name.
-    body = re.split(r"\|", body, maxsplit=1)[0]
-    return [part.split("=", 1)[0].strip() for part in body.split(",")]
+    """Resolve output column names of a KQL query's final tabular statement."""
+    sanitized, _ = strip_kql_comments_and_strings(query)
+    statements = [s.strip() for s in _split_top_level(sanitized, ";") if s.strip()]
+    lets: dict[str, str] = {}
+    tabular_statements: list[str] = []
+    for stmt in statements:
+        let_match = _LET_BINDING_RE.match(stmt)
+        if let_match:
+            lets[let_match.group(1)] = let_match.group(2).strip()
+        elif not re.match(r"^(?:set|declare|alias|restrict)\b", stmt):
+            tabular_statements.append(stmt)
+    if not tabular_statements:
+        return []
+
+    def resolve(expr: str, visiting: frozenset[str] = frozenset()) -> list[str]:
+        text = _strip_outer_parens(expr)
+        wrap_match = _WRAPPER_CALL_RE.fullmatch(text)
+        if wrap_match:
+            text = _strip_outer_parens(wrap_match.group(1))
+        segments = [s.strip() for s in _split_top_level(text, "|") if s.strip()]
+        if not segments:
+            return []
+
+        head = segments[0]
+        cols: list[str] = []
+        union_match = re.match(r"^union\b(.*)$", head, re.S)
+        if union_match:
+            body = re.sub(
+                r"^(?:(?:kind|withsource|isfuzzy)\s*=\s*\S+\s*,?\s*)+",
+                "",
+                union_match.group(1).strip(),
+            ).strip()
+            for branch in _split_top_level(body, ","):
+                for col in resolve(branch, visiting):
+                    if col not in cols:
+                        cols.append(col)
+        elif _IDENT_RE.fullmatch(head) and head in lets and head not in visiting:
+            cols = resolve(lets[head], visiting | {head})
+
+        for seg in segments[1:]:
+            op_match = _PIPE_OP_RE.match(seg)
+            if not op_match:
+                continue
+            op = op_match.group(1).lower()
+            rest = op_match.group(2).strip()
+            if op == "project":
+                cols = _extract_column_items(rest)
+            elif op == "summarize":
+                aggs, group_by = _split_top_level_keyword(rest, ("by",))
+                out = _extract_column_items(group_by, allow_bin=True)
+                for col in _extract_column_items(
+                    aggs, allow_arg_extreme=True, input_columns=cols
+                ):
+                    if col not in out:
+                        out.append(col)
+                cols = out
+            elif op == "extend":
+                for col in _extract_column_items(rest):
+                    if col not in cols:
+                        cols.append(col)
+            elif op == "distinct":
+                if rest != "*":
+                    cols = _extract_column_items(rest)
+            elif op == "project-away":
+                patterns = [p.strip() for p in _split_top_level(rest, ",") if p.strip()]
+                cols = [
+                    c
+                    for c in cols
+                    if not any(
+                        c.startswith(p[:-1]) if p.endswith("*") else c == p for p in patterns
+                    )
+                ]
+            elif op == "project-keep":
+                patterns = [p.strip() for p in _split_top_level(rest, ",") if p.strip()]
+                cols = [
+                    c
+                    for c in cols
+                    if any(c.startswith(p[:-1]) if p.endswith("*") else c == p for p in patterns)
+                ]
+            elif op == "project-rename":
+                for part in _split_top_level(rest, ","):
+                    if "=" in part:
+                        new_name, old_name = (x.strip() for x in part.split("=", 1))
+                        cols = [new_name if c == old_name else c for c in cols]
+            elif op in ("join", "lookup"):
+                rhs_expr, _ = _split_top_level_keyword(
+                    _JOIN_OPTION_RE.sub("", rest).strip(), ("on", "where")
+                )
+                for col in resolve(rhs_expr, visiting):
+                    if col not in cols:
+                        cols.append(col)
+        return cols
+
+    return resolve(tabular_statements[-1])
 
 
 def _xdr_entity_mappings(
@@ -117,8 +297,9 @@ def _xdr_entity_mappings(
     """Map returned columns to Microsoft Graph alert entities.
 
     Sentinel-only entity types, such as AzureResource and SecurityGroup, have no Graph
-    equivalent and are left out. A Sentinel Mailbox mapped by its primary address becomes a
-    Graph mailbox when the query returns that column.
+    equivalent and are left out. When a rule declares Sentinel IP, Account, File, FileHash
+    or Mailbox entity mappings whose columns are returned by the query, fill in matching
+    Graph entity entries that standard column names did not already cover.
     """
     columns = set(_output_columns(query))
     mappings: dict[str, list[dict[str, str]]] = {}
@@ -126,17 +307,70 @@ def _xdr_entity_mappings(
         found = {field: column for field, column in fields.items() if column in columns}
         if found and (kind not in XDR_ENTITY_KEYS or XDR_ENTITY_KEYS[kind] & set(found)):
             mappings.setdefault(kind, []).append(found)
+
+    account_id_map = {
+        "AadUserId": "aadUserIdColumn",
+        "Sid": "sidColumn",
+        "Name": "nameColumn",
+        "NTDomain": "ntDomainColumn",
+    }
+    fallback_file: dict[str, str] = {}
     for mapping in entity_mappings or []:
-        if mapping["entity_type"] != "Mailbox":
-            continue
-        for field in mapping["field_mappings"]:
-            found = {"primaryAddressColumn": field["column_name"]}
-            if (
-                field["identifier"] == "MailboxPrimaryAddress"
-                and field["column_name"] in columns
-                and found not in mappings.get("mailboxes", [])
-            ):
-                mappings.setdefault("mailboxes", []).append(found)
+        etype = mapping["entity_type"]
+        fields_list = mapping["field_mappings"]
+        if etype == "Mailbox":
+            for field in fields_list:
+                found = {"primaryAddressColumn": field["column_name"]}
+                if (
+                    field["identifier"] == "MailboxPrimaryAddress"
+                    and field["column_name"] in columns
+                    and found not in mappings.get("mailboxes", [])
+                ):
+                    mappings.setdefault("mailboxes", []).append(found)
+        elif etype == "IP" and "ips" not in mappings:
+            for field in fields_list:
+                col = field["column_name"]
+                if field["identifier"] == "Address" and col in columns:
+                    mappings.setdefault("ips", []).append({"addressColumn": col})
+        elif etype == "URL" and "urls" not in mappings:
+            for field in fields_list:
+                col = field["column_name"]
+                if field["identifier"] == "Url" and col in columns:
+                    mappings.setdefault("urls", []).append({"addressColumn": col})
+        elif etype == "Account" and "accounts" not in mappings:
+            acct: dict[str, str] = {}
+            for field in fields_list:
+                col = field["column_name"]
+                if col not in columns:
+                    continue
+                graph_key = account_id_map.get(field["identifier"])
+                if graph_key:
+                    acct[graph_key] = col
+                elif field["identifier"] == "FullName":
+                    acct["upnColumn" if "upn" in col.lower() else "nameColumn"] = col
+            if acct:
+                mappings.setdefault("accounts", []).append(acct)
+        elif etype == "File":
+            for field in fields_list:
+                col = field["column_name"]
+                if field["identifier"] == "Name" and col in columns:
+                    fallback_file["nameColumn"] = col
+        elif etype == "FileHash":
+            for field in fields_list:
+                col = field["column_name"]
+                if field["identifier"] == "Value" and col in columns:
+                    low = col.lower()
+                    if "sha256" in low:
+                        fallback_file["sha256Column"] = col
+                    elif "sha1" in low:
+                        fallback_file["sha1Column"] = col
+
+    if fallback_file:
+        if "files" not in mappings:
+            mappings["files"] = [fallback_file]
+        elif len(mappings["files"]) == 1:
+            for key, col in fallback_file.items():
+                mappings["files"][0].setdefault(key, col)
     return mappings
 
 

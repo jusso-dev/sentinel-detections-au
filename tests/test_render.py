@@ -226,3 +226,116 @@ def test_output_columns_ignore_operators_after_project() -> None:
     mappings = [{"entity_type": "Mailbox", "field_mappings": [mailbox]}]
     entities = render._xdr_entity_mappings(query, mappings)
     assert entities["mailboxes"] == [{"primaryAddressColumn": "MailboxOwner"}]
+
+
+def test_output_columns_handles_strings_functions_unions_and_summarize() -> None:
+    # Pipes and commas inside string literals and function calls must not split or truncate columns.
+    mcp_query = (
+        "DeviceProcessEvents\n"
+        "| summarize SampleCmds = make_set(ProcessCommandLine, 5), arg_max(Timestamp, ReportId) "
+        "by DeviceId, DeviceName\n"
+        "| project Timestamp, DeviceId, DeviceName, "
+        'SampleCommands = strcat_array(SampleCmds, " | "), '
+        'Details = strcat(DeviceName, " -> ", RemoteIP), ReportId'
+    )
+    assert render._output_columns(mcp_query) == [
+        "Timestamp",
+        "DeviceId",
+        "DeviceName",
+        "SampleCommands",
+        "Details",
+        "ReportId",
+    ]
+
+    # Parenthesised union branches followed by extend must drop closing parens and include extend.
+    union_query = (
+        "union\n"
+        "  (DeviceFileEvents | project Timestamp, DeviceId, SHA256, ReportId),\n"
+        "  (DeviceProcessEvents | project Timestamp, DeviceId, SHA256, ReportId)\n"
+        '| extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")'
+    )
+    assert render._output_columns(union_query) == [
+        "Timestamp",
+        "DeviceId",
+        "SHA256",
+        "ReportId",
+        "HashAlgorithm",
+    ]
+
+    # Summarize-only final statements must not leak columns dropped from earlier let projections.
+    summarize_query = (
+        "let Files = materialize(DeviceFileEvents\n"
+        "  | project Timestamp, ReportId, DeviceId, FileName, "
+        'Technique = strcat("x: ", FileName));\n'
+        "let Extra = DeviceInfo | summarize Owner = take_any(DeviceName) by DeviceId;\n"
+        "Files\n"
+        "| summarize arg_max(Timestamp, ReportId), Techniques = make_set(Technique, 5) "
+        "by DeviceId, bin(Timestamp, 1h)\n"
+        "| lookup kind=leftouter Extra on DeviceId\n"
+        "| extend Summary = strcat_array(Techniques, '; ')\n"
+        "| project-away Techniques"
+    )
+    assert render._output_columns(summarize_query) == [
+        "DeviceId",
+        "Timestamp",
+        "ReportId",
+        "Owner",
+        "Summary",
+    ]
+
+
+def test_xdr_entity_mappings_fallback_for_declared_sentinel_entities() -> None:
+    query = (
+        "DeviceFileEvents\n"
+        "| project Timestamp, ReportId, DeviceId, DeviceName, SenderIPv4, SuccessAccount, "
+        "InitiatingProcessFileName, InitiatingProcessSHA256"
+    )
+    sentinel_mappings = [
+        {
+            "entity_type": "IP",
+            "field_mappings": [{"identifier": "Address", "column_name": "SenderIPv4"}],
+        },
+        {
+            "entity_type": "Account",
+            "field_mappings": [{"identifier": "Name", "column_name": "SuccessAccount"}],
+        },
+        {
+            "entity_type": "File",
+            "field_mappings": [
+                {"identifier": "Name", "column_name": "InitiatingProcessFileName"}
+            ],
+        },
+        {
+            "entity_type": "FileHash",
+            "field_mappings": [
+                {"identifier": "Value", "column_name": "InitiatingProcessSHA256"}
+            ],
+        },
+    ]
+    entities = render._xdr_entity_mappings(query, sentinel_mappings)
+    assert entities["ips"] == [{"addressColumn": "SenderIPv4"}]
+    assert entities["accounts"] == [{"nameColumn": "SuccessAccount"}]
+    assert entities["files"] == [
+        {
+            "nameColumn": "InitiatingProcessFileName",
+            "sha256Column": "InitiatingProcessSHA256",
+        }
+    ]
+
+
+def test_output_columns_matches_runtime_columns_for_all_rules() -> None:
+    from pipeline.kql_harness import _case_tables, evaluate_kql
+
+    rules_dir = REPO_ROOT / "detections" / "rules"
+    samples_dir = REPO_ROOT / "tests" / "sample_data"
+    for rule_file in sorted(rules_dir.glob("*.yaml")):
+        rule = yaml.safe_load(rule_file.read_text(encoding="utf-8"))
+        sample = yaml.safe_load((samples_dir / rule_file.name).read_text(encoding="utf-8"))
+        case = sample["positive_cases"][0]
+        hits = evaluate_kql(
+            rule["query"],
+            _case_tables(case, sample.get("table")),
+            sample.get("now"),
+        )
+        assert hits, rule_file.name
+        assert set(render._output_columns(rule["query"])) == set(hits[0].keys()), rule_file.name
