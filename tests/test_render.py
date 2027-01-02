@@ -129,6 +129,47 @@ def test_sentinel_output_uses_attack_v18_and_time_generated() -> None:
     assert "Timestamp" not in props["query"]
 
 
+def test_attack_v18_maps_t1666_and_enforces_sentinel_t1665_ceiling() -> None:
+    for source, target in render.ATTACK_V20_TO_V18.items():
+        assert int(target[1:5]) <= render.SENTINEL_MAX_ATTACK_TECHNIQUE, (source, target)
+
+    rule_path = REPO_ROOT / "detections" / "rules" / "soc_azure_subscription_hijack.yaml"
+    rule = yaml.safe_load(rule_path.read_text(encoding="utf-8"))
+    assert "T1666" in rule["techniques"]
+    sentinel_yaml = render_sentinel_yaml(rule)
+    assert sentinel_yaml["relevantTechniques"] == ["T1484", "T1484.002", "T1485"]
+    arm_props = render_sentinel_arm(rule)["resources"][0]["properties"]
+    assert arm_props["techniques"] == ["T1484", "T1485"]
+    assert arm_props["subTechniques"] == ["T1484.002"]
+
+    unmapped_rule = _sample_rule() | {"tactics": ["Persistence"], "techniques": ["T1668"]}
+    with pytest.raises(ValueError, match="exceeds Sentinel ceiling T1665"):
+        render_sentinel_yaml(unmapped_rule)
+    with pytest.raises(ValueError, match="exceeds Sentinel ceiling T1665"):
+        render_sentinel_arm(unmapped_rule)
+
+
+def test_all_rendered_artefacts_stay_within_sentinel_attack_ceiling() -> None:
+    ceiling = render.SENTINEL_MAX_ATTACK_TECHNIQUE
+    for path in sorted((REPO_ROOT / "detections" / "sentinel" / "yaml").glob("*.yaml")):
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for tech in doc["relevantTechniques"]:
+            assert int(tech[1:5]) <= ceiling, (path.name, tech)
+    for path in sorted((REPO_ROOT / "detections" / "sentinel" / "arm").glob("*.json")):
+        props = json.loads(path.read_text(encoding="utf-8"))["resources"][0]["properties"]
+        for tech in props["techniques"] + props.get("subTechniques", []):
+            assert int(tech[1:5]) <= ceiling, (path.name, tech)
+    for path in sorted((REPO_ROOT / "detections" / "defender-xdr").glob("*.json")):
+        tactics = json.loads(path.read_text(encoding="utf-8"))["detectionAction"][
+            "alertTemplate"
+        ]["tactics"]
+        for entry in tactics:
+            for item in entry["techniques"]:
+                assert int(item["technique"][1:5]) <= ceiling, (path.name, item["technique"])
+                for sub in item.get("subTechniques", []):
+                    assert int(sub[1:5]) <= ceiling, (path.name, sub)
+
+
 def test_to_sentinel_query_preserves_strings_comments_and_dot_properties() -> None:
     query = (
         "// Preserve Timestamp in comments\n"

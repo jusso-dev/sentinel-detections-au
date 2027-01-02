@@ -41,9 +41,11 @@ XDR_FREQUENCIES = set(XDR_PERIOD_TO_FREQUENCY.values())
 
 # Canonical rules use the ATT&CK v20 matrix. Microsoft Sentinel is aligned to v18, which
 # predates these ids, so rendered artefacts carry the closest v18 technique. Sentinel also
-# rejects ids above T1665, so T1667 and T1672 map to the nearest accepted technique.
+# rejects ids above T1665, so T1666 and T1667 map to the nearest accepted technique.
 # https://learn.microsoft.com/en-us/azure/sentinel/mitre-coverage
+SENTINEL_MAX_ATTACK_TECHNIQUE = 1665
 ATTACK_V20_TO_V18 = {
+    "T1666": "T1484",
     "T1667": "T1499",
     "T1684": "T1656",
     "T1684.001": "T1656",
@@ -216,8 +218,22 @@ def _xdr_tactics(rule: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _to_attack_v18(techniques: list[str]) -> list[str]:
-    """Translate ATT&CK v20-only ids to v18, dropping any duplicates that creates."""
-    return list(dict.fromkeys(ATTACK_V20_TO_V18.get(tech, tech) for tech in techniques))
+    """Translate ATT&CK v20-only ids to v18, enforcing Sentinel's T1665 ceiling."""
+    mapped: list[str] = []
+    for tech in techniques:
+        target = ATTACK_V20_TO_V18.get(tech, tech)
+        if (
+            len(target) >= 5
+            and target[0] == "T"
+            and target[1:5].isdigit()
+            and int(target[1:5]) > SENTINEL_MAX_ATTACK_TECHNIQUE
+        ):
+            raise ValueError(
+                f"ATT&CK technique '{tech}' exceeds Sentinel ceiling "
+                f"T{SENTINEL_MAX_ATTACK_TECHNIQUE} and has no mapping in ATTACK_V20_TO_V18"
+            )
+        mapped.append(target)
+    return list(dict.fromkeys(mapped))
 
 
 def _to_sentinel_query(query: str) -> str:

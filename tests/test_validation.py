@@ -408,3 +408,22 @@ def test_validate_repository_catches_advisory_status_and_one_way_links(tmp_path:
         "linked_detections path 'detections/rules/nonexistent.yaml' does not exist" in e
         for e in errors2
     )
+
+
+def test_validate_repository_catches_unmapped_attack_ceiling_and_xdr_frequency(
+    tmp_path: Path,
+) -> None:
+    root = _seed_mini_repo(tmp_path)
+    rule_path = root / "detections" / "rules" / "sample_rule.yaml"
+    rule = yaml.safe_load(rule_path.read_text(encoding="utf-8"))
+    rule["tactics"] = ["Persistence"]
+    rule["techniques"] = ["T1668"]
+    rule["query_frequency"] = "PT5M"
+    rule["query_period"] = "PT1H"
+    rule_path.write_text(yaml.safe_dump(rule, sort_keys=False), encoding="utf-8")
+
+    errors = validate_repository(root)
+    assert any(
+        "ATT&CK technique 'T1668' exceeds Sentinel/XDR ceiling T1665" in e for e in errors
+    )
+    assert any("Defender XDR schedule frequency (PT5M)" in e for e in errors)

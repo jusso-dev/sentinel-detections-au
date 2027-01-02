@@ -21,7 +21,13 @@ from pipeline.checks.attack import load_attack_matrix, validate_attack_reference
 from pipeline.checks.kql import _output_columns, strip_kql_comments_and_strings, validate_kql
 from pipeline.checks.schemas import load_schema, load_yaml_file, validate_against_schema
 from pipeline.checks.style import check_repo_style
-from pipeline.render import _to_sentinel_query
+from pipeline.render import (
+    ATTACK_V20_TO_V18,
+    SENTINEL_MAX_ATTACK_TECHNIQUE,
+    XDR_FREQUENCIES,
+    XDR_PERIOD_TO_FREQUENCY,
+    _to_sentinel_query,
+)
 
 _ISO_DURATION_RE = re.compile(r"^P(?:(\d+)D|T(\d+)([HM]))$")
 _SENTINEL_MIN_MINUTES = 5
@@ -100,6 +106,30 @@ def _validate_detection_semantics(data: dict[str, Any], context: str) -> list[st
                     errors.append(
                         f"{context}: Sentinel query_period ({period_str}) must be between "
                         "PT5M and P14D"
+                    )
+        if "defender_xdr" in targets:
+            xdr_cfg = data.get("defender_xdr") or {}
+            xdr_freq = XDR_PERIOD_TO_FREQUENCY.get(xdr_cfg.get("period", ""), freq_str)
+            if xdr_freq not in XDR_FREQUENCIES:
+                errors.append(
+                    f"{context}: Defender XDR schedule frequency ({xdr_freq}) must be one of "
+                    f"{', '.join(sorted(XDR_FREQUENCIES))}"
+                )
+
+    if targets & {"sentinel", "defender_xdr"}:
+        for tech in data.get("techniques") or []:
+            if isinstance(tech, str):
+                mapped = ATTACK_V20_TO_V18.get(tech, tech)
+                if (
+                    len(mapped) >= 5
+                    and mapped[0] == "T"
+                    and mapped[1:5].isdigit()
+                    and int(mapped[1:5]) > SENTINEL_MAX_ATTACK_TECHNIQUE
+                ):
+                    errors.append(
+                        f"{context}: ATT&CK technique '{tech}' exceeds Sentinel/XDR ceiling "
+                        f"T{SENTINEL_MAX_ATTACK_TECHNIQUE} and must be mapped in "
+                        "ATTACK_V20_TO_V18"
                     )
 
     for mapping in data.get("entity_mappings") or []:
