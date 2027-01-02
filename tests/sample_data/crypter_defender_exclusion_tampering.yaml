@@ -11,6 +11,27 @@ positive_cases:
         FileName: "powershell.exe"
         ProcessCommandLine: "powershell.exe -Command Add-MpPreference -ExclusionPath C:\\Users\\Public"
         ReportId: 15001
+  - name: Renamed reg.exe adding a Defender process exclusion key
+    rows:
+      - Timestamp: "2026-10-15T15:01:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000015"
+        DeviceName: "ws-au-15.example.local"
+        AccountName: "SYSTEM"
+        InitiatingProcessFileName: "cmd.exe"
+        FileName: "updater.exe"
+        ProcessVersionInfoOriginalFileName: "reg.exe"
+        ProcessCommandLine: "updater.exe add \"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Processes\" /v loader.exe /t REG_DWORD /d 0 /f"
+        ReportId: 15003
+  - name: PowerShell adding an IP address exclusion
+    rows:
+      - Timestamp: "2026-10-15T15:02:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000015"
+        DeviceName: "ws-au-15.example.local"
+        AccountName: "SYSTEM"
+        InitiatingProcessFileName: "cmd.exe"
+        FileName: "pwsh.exe"
+        ProcessCommandLine: "pwsh.exe -Command Add-MpPreference -ExclusionIpAddress 198.51.100.10"
+        ReportId: 15004
 negative_cases:
   - name: PowerShell checking Defender status read-only
     rows:
@@ -22,3 +43,23 @@ negative_cases:
         FileName: "powershell.exe"
         ProcessCommandLine: "powershell.exe Get-MpComputerStatus"
         ReportId: 15002
+  - name: PowerShell re-enabling real-time monitoring
+    rows:
+      - Timestamp: "2026-10-15T15:06:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000015"
+        DeviceName: "ws-au-15.example.local"
+        AccountName: "admin"
+        InitiatingProcessFileName: "explorer.exe"
+        FileName: "powershell.exe"
+        ProcessCommandLine: "powershell.exe Set-MpPreference -DisableRealtimeMonitoring $false"
+        ReportId: 15005
+  - name: Read-only registry query against Defender exclusions
+    rows:
+      - Timestamp: "2026-10-15T15:07:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000015"
+        DeviceName: "ws-au-15.example.local"
+        AccountName: "admin"
+        InitiatingProcessFileName: "cmd.exe"
+        FileName: "reg.exe"
+        ProcessCommandLine: "reg.exe query \"HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Paths\""
+        ReportId: 15006

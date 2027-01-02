@@ -1,8 +1,10 @@
 id: 2eae27a1-298a-57ed-b342-9186bcda40d0
 name: Mshta Running Remote or Inline Script
-description: Detects mshta.exe loading a web address or running inline script.
+description: >-
+  Detects mshta.exe (including renamed copies) loading a web address or running inline script
+  via javascript:, vbscript: or about: handlers.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -60,8 +62,8 @@ defender_xdr:
     account did before and after this event.
 query: |
   DeviceProcessEvents
-  | where FileName =~ "mshta.exe"
-  | where ProcessCommandLine has_any ("http:", "https:", "javascript:", "vbscript:")
+  | where FileName =~ "mshta.exe" or ProcessVersionInfoOriginalFileName =~ "mshta.exe"
+  | where ProcessCommandLine has_any ("http:", "https:", "javascript:", "vbscript:", "about:")
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:

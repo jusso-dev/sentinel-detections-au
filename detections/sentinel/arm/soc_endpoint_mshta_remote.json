@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Mshta Running Remote or Inline Script",
-        "description": "Detects mshta.exe loading a web address or running inline script. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+        "description": "Detects mshta.exe (including renamed copies) loading a web address or running inline script via javascript:, vbscript: or about: handlers. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
         "severity": "High",
         "enabled": true,
-        "query": "DeviceProcessEvents\n| where FileName =~ \"mshta.exe\"\n| where ProcessCommandLine has_any (\"http:\", \"https:\", \"javascript:\", \"vbscript:\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where FileName =~ \"mshta.exe\" or ProcessVersionInfoOriginalFileName =~ \"mshta.exe\"\n| where ProcessCommandLine has_any (\"http:\", \"https:\", \"javascript:\", \"vbscript:\", \"about:\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

@@ -2,13 +2,14 @@ id: 015c5be2-316b-508b-a815-10fa35cf7011
 name: Microsoft Defender Antivirus Protection Turned Off by Command
 description: >-
   Detects commands that disable Microsoft Defender Antivirus features or remove its signatures,
-  including any Set-MpPreference -Disable switch set to true, such as archive or network
-  protection scanning. Changes made in the registry, exclusions and blocked tamper attempts are
-  covered by Microsoft Defender Disabled Through the Registry, the Microsoft Defender Antivirus
-  Exclusion rules and Tampering With Microsoft Defender Attempted. If you push these settings with
-  Configuration Manager or Intune scripts, add those agents to ApprovedParents.
+  including any Set-MpPreference -Disable switch set to true, disabling MAPS cloud protection or
+  sample submission, or removing definitions with MpCmdRun (including renamed copies). Changes
+  made in the registry, exclusions and blocked tamper attempts are covered by Microsoft Defender
+  Disabled Through the Registry, the Microsoft Defender Antivirus Exclusion rules and Tampering
+  With Microsoft Defender Attempted. If you push these settings with Configuration Manager or
+  Intune scripts, add those agents to ApprovedParents.
 author: sentinel-detections-au
-version: 1.1.1
+version: 1.1.2
 severity: High
 status: production
 targets:
@@ -67,9 +68,11 @@ defender_xdr:
 query: |
   let ApprovedParents = dynamic([]);  // for example ccmexec.exe or intunemanagementextension.exe, if they push these settings
   DeviceProcessEvents
-  | where (ProcessCommandLine has "Set-MpPreference" and ProcessCommandLine has_any ("DisableRealtimeMonitoring", "DisableBehaviorMonitoring", "DisableIOAVProtection", "DisableScriptScanning", "DisableBlockAtFirstSeen", "MAPSReporting", "SubmitSamplesConsent"))
-      or (ProcessCommandLine has "Set-MpPreference" and ProcessCommandLine matches regex @"(?i)-Disable\w+\s+(\$true|1)\b")
-      or (FileName =~ "MpCmdRun.exe" and ProcessCommandLine has "RemoveDefinitions")
+  | where (ProcessCommandLine has "Set-MpPreference"
+          and (ProcessCommandLine matches regex @"(?i)-Disable\w+[\s:]+['""]?(\$true|1)\b"
+              or ProcessCommandLine matches regex @"(?i)-MAPSReporting[\s:]+['""]?(Disabled|0)\b"
+              or ProcessCommandLine matches regex @"(?i)-SubmitSamplesConsent[\s:]+['""]?(NeverSend|2)\b"))
+      or ((FileName =~ "MpCmdRun.exe" or ProcessVersionInfoOriginalFileName =~ "MpCmdRun.exe") and ProcessCommandLine has "RemoveDefinitions")
       or ProcessCommandLine has_all ("Uninstall-WindowsFeature", "Windows-Defender")
   | where InitiatingProcessFileName !in~ (ApprovedParents)
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
@@ -78,4 +81,5 @@ false_positives:
   - Migration to another antivirus product.
 references:
   - https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table
+  - https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference
   - https://attack.mitre.org/techniques/T1685/

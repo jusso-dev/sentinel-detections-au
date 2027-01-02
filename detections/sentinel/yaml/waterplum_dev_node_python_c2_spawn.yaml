@@ -16,25 +16,19 @@ tactics:
 relevantTechniques:
 - T1059.007
 - T1059.006
-query: 'DeviceProcessEvents
-
-  | where InitiatingProcessFileName in~ ("node.exe", "node", "npm", "npx", "python.exe", "python3")
-
-  | where FileName in~ ("powershell.exe", "pwsh.exe", "cmd.exe", "sh", "bash", "curl", "wget")
-
-  | where ProcessCommandLine has_any ("-enc", "-encodedcommand", "base64", "eval(", "curl ", "wget ",
-  "http://", "https://")
-
-  | where ProcessCommandLine has_any ("| sh", "| bash", "iex", "invoke-expression", "-enc", "-encodedcommand",
-  "base64")
-
-  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
-
-  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName,
-  FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
-
-  '
-version: 1.0.2
+query: "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\", \"npm\", \"\
+  npm.cmd\", \"npx\", \"npx.cmd\", \"python\", \"python.exe\", \"python3\")\n| where FileName in~ (\"\
+  powershell.exe\", \"pwsh.exe\", \"pwsh\", \"cmd.exe\", \"sh\", \"bash\", \"zsh\", \"curl\", \"wget\"\
+  )\n    or ProcessVersionInfoOriginalFileName in~ (\"powershell.exe\", \"pwsh.exe\", \"pwsh.dll\", \"\
+  cmd.exe\")\n| where ProcessCommandLine has_any (\"base64\", \"eval(\", \"curl\", \"wget\", \"http://\"\
+  , \"https://\")\n    or ProcessCommandLine matches regex @\"(?i)\\s[-/]e(?:c|n(?:c(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)?)?\\\
+  s\"\n| where ProcessCommandLine has_any (\"iex\", \"invoke-expression\", \"base64\")\n    or ProcessCommandLine\
+  \ matches regex @\"(?i)\\|\\s*(?:/\\S*/)?(?:sh|bash|zsh)\\b\"\n    or ProcessCommandLine matches regex\
+  \ @\"(?i)\\s[-/]e(?:c|n(?:c(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)?)?\\\
+  s\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId,\
+  \ DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath,\
+  \ SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+version: 1.0.3
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

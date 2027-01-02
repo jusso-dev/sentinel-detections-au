@@ -2,10 +2,10 @@
   "@odata.type": "#microsoft.graph.security.detectionRule",
   "id": "6d4e0e1b-8b6a-4f3d-9c2a-1a0b3c4d5e15",
   "displayName": "Microsoft Defender Antivirus Exclusion Added via Command Line",
-  "description": "Detects PowerShell Add-MpPreference commands or registry modifications adding exclusions to Microsoft Defender Antivirus, commonly performed by crypted malware loaders to evade scans. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623. Advisories: acsc-2026-09-08-digital-camouflage-crypters-malware.",
+  "description": "Detects PowerShell Add-MpPreference or Set-MpPreference commands and registry modifications adding exclusions or disabling real-time monitoring in Microsoft Defender Antivirus (including from renamed binaries), commonly performed by crypted malware loaders to evade scans. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623. Advisories: acsc-2026-09-08-digital-camouflage-crypters-malware.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "DeviceProcessEvents\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"reg.exe\")\n| where ProcessCommandLine has_any (\"Add-MpPreference\", \"Set-MpPreference\", \"Windows Defender\\\\Exclusions\")\n| where ProcessCommandLine has_any (\"ExclusionPath\", \"ExclusionProcess\", \"ExclusionExtension\", \"DisableRealtimeMonitoring\", \"Exclusions\\\\Paths\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
+    "queryText": "DeviceProcessEvents\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"cmd.exe\", \"reg.exe\")\n    or ProcessVersionInfoOriginalFileName in~ (\"powershell.exe\", \"pwsh.exe\", \"pwsh.dll\", \"cmd.exe\", \"reg.exe\")\n| where (ProcessCommandLine has_any (\"Add-MpPreference\", \"Set-MpPreference\")\n        and (ProcessCommandLine has_any (\"ExclusionPath\", \"ExclusionProcess\", \"ExclusionExtension\", \"ExclusionIpAddress\")\n            or ProcessCommandLine matches regex @\"(?i)-DisableRealtimeMonitoring[\\s:]+['\"\"]?(\\$true|1)\\b\"))\n    or (ProcessCommandLine has @\"Windows Defender\\Exclusions\"\n        and ProcessCommandLine has_any (\"add\", \"import\", \"New-ItemProperty\", \"Set-ItemProperty\")\n        and ProcessCommandLine has_any (@\"Exclusions\\Paths\", @\"Exclusions\\Processes\", @\"Exclusions\\Extensions\", @\"Exclusions\\IpAddresses\", @\"Exclusions\\TemporaryPaths\"))\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -13,7 +13,7 @@
   "detectionAction": {
     "alertTemplate": {
       "title": "Microsoft Defender Antivirus Exclusion Added via Command Line",
-      "description": "Detects PowerShell Add-MpPreference commands or registry modifications adding exclusions to Microsoft Defender Antivirus, commonly performed by crypted malware loaders to evade scans. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623. Advisories: acsc-2026-09-08-digital-camouflage-crypters-malware.",
+      "description": "Detects PowerShell Add-MpPreference or Set-MpPreference commands and registry modifications adding exclusions or disabling real-time monitoring in Microsoft Defender Antivirus (including from renamed binaries), commonly performed by crypted malware loaders to evade scans. ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623. Advisories: acsc-2026-09-08-digital-camouflage-crypters-malware.",
       "severity": "high",
       "recommendedActions": "Verify whether Microsoft Defender Antivirus Tamper Protection is enabled, remove any unauthorised exclusions, and scan excluded paths for crypted payloads (ISM controls: ISM-0580, ISM-0843, ISM-1405, ISM-1623; Advisories: acsc-2026-09-08-digital-camouflage-crypters-malware).",
       "tactics": [

@@ -17,20 +17,20 @@ relevantTechniques:
 - T1505.003
 query: 'DeviceFileEvents
 
-  | where ActionType in ("FileCreated", "FileModified")
+  | where ActionType in ("FileCreated", "FileModified", "FileRenamed")
 
   | where FolderPath has_any ("/var/www/", "/srv/www/", "\\inetpub\\wwwroot\\", "/usr/share/nginx/html/")
 
   | where FileName endswith ".php" or FileName endswith ".phtml" or FileName endswith ".phar"
 
-  | where InitiatingProcessFileName startswith "php" or InitiatingProcessFileName in~ ("httpd", "apache2",
-  "nginx", "w3wp.exe")
+  | where InitiatingProcessFileName matches regex @"(?i)^php([-._0-9]|$)" or InitiatingProcessFileName
+  in~ ("httpd", "apache2", "nginx", "w3wp.exe")
 
   | project TimeGenerated, DeviceId, DeviceName, InitiatingProcessFileName, FolderPath, FileName, SHA256,
   ReportId
 
   '
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

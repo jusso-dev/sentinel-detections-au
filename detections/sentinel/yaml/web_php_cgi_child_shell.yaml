@@ -17,20 +17,13 @@ tactics:
 relevantTechniques:
 - T1190
 - T1059.004
-query: 'DeviceProcessEvents
-
-  | where InitiatingProcessFileName startswith "php"
-
-  | where FileName in~ ("sh", "bash", "dash", "cmd.exe", "powershell.exe", "curl", "wget", "python3",
-  "perl")
-
-  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
-
-  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName,
-  FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
-
-  '
-version: 1.0.2
+query: "DeviceProcessEvents\n| where InitiatingProcessFileName matches regex @\"(?i)^php([-._0-9]|$)\"\
+  \n| where FileName in~ (\"sh\", \"bash\", \"dash\", \"zsh\", \"cmd.exe\", \"powershell.exe\", \"pwsh.exe\"\
+  , \"pwsh\", \"curl\", \"wget\", \"python\", \"python3\", \"python.exe\", \"perl\")\n    or ProcessVersionInfoOriginalFileName\
+  \ in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"pwsh.dll\")\n| extend HashAlgorithm = iff(isnotempty(SHA256),\
+  \ \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid,\
+  \ InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+version: 1.0.3
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

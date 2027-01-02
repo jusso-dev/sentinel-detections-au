@@ -1,8 +1,10 @@
 id: d287e66c-b2a8-54dd-92f4-20646478bb15
 name: Regsvr32 Loading a Remote or Scriptlet File
-description: Detects regsvr32.exe loading a scriptlet or a remote file, known as Squiblydoo.
+description: >-
+  Detects regsvr32.exe (including renamed copies) loading a scriptlet or a remote file via
+  scrobj, known as Squiblydoo.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -60,8 +62,8 @@ defender_xdr:
     account did before and after this event.
 query: |
   DeviceProcessEvents
-  | where FileName =~ "regsvr32.exe"
-  | where ProcessCommandLine has_any ("scrobj.dll", "http:", "https:") or ProcessCommandLine has ".sct"
+  | where FileName =~ "regsvr32.exe" or ProcessVersionInfoOriginalFileName =~ "regsvr32.exe"
+  | where ProcessCommandLine has_any ("scrobj.dll", "scrobj", "http:", "https:") or ProcessCommandLine has ".sct"
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:

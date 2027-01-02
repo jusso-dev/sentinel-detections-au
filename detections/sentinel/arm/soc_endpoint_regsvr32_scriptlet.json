@@ -18,10 +18,10 @@
       "apiVersion": "2023-11-01",
       "properties": {
         "displayName": "Regsvr32 Loading a Remote or Scriptlet File",
-        "description": "Detects regsvr32.exe loading a scriptlet or a remote file, known as Squiblydoo. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+        "description": "Detects regsvr32.exe (including renamed copies) loading a scriptlet or a remote file via scrobj, known as Squiblydoo. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
         "severity": "High",
         "enabled": true,
-        "query": "DeviceProcessEvents\n| where FileName =~ \"regsvr32.exe\"\n| where ProcessCommandLine has_any (\"scrobj.dll\", \"http:\", \"https:\") or ProcessCommandLine has \".sct\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
+        "query": "DeviceProcessEvents\n| where FileName =~ \"regsvr32.exe\" or ProcessVersionInfoOriginalFileName =~ \"regsvr32.exe\"\n| where ProcessCommandLine has_any (\"scrobj.dll\", \"scrobj\", \"http:\", \"https:\") or ProcessCommandLine has \".sct\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId",
         "queryFrequency": "PT1H",
         "queryPeriod": "PT1H",
         "triggerOperator": "GreaterThan",

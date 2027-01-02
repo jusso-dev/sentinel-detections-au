@@ -2,10 +2,10 @@
   "@odata.type": "#microsoft.graph.security.detectionRule",
   "id": "2eae27a1-298a-57ed-b342-9186bcda40d0",
   "displayName": "Mshta Running Remote or Inline Script",
-  "description": "Detects mshta.exe loading a web address or running inline script. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "description": "Detects mshta.exe (including renamed copies) loading a web address or running inline script via javascript:, vbscript: or about: handlers. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "DeviceProcessEvents\n| where FileName =~ \"mshta.exe\"\n| where ProcessCommandLine has_any (\"http:\", \"https:\", \"javascript:\", \"vbscript:\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
+    "queryText": "DeviceProcessEvents\n| where FileName =~ \"mshta.exe\" or ProcessVersionInfoOriginalFileName =~ \"mshta.exe\"\n| where ProcessCommandLine has_any (\"http:\", \"https:\", \"javascript:\", \"vbscript:\", \"about:\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -13,7 +13,7 @@
   "detectionAction": {
     "alertTemplate": {
       "title": "Mshta Running Remote or Inline Script",
-      "description": "Detects mshta.exe loading a web address or running inline script. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "description": "Detects mshta.exe (including renamed copies) loading a web address or running inline script via javascript:, vbscript: or about: handlers. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
       "severity": "high",
       "recommendedActions": "Isolate the device, collect an investigation package, and review what the account did before and after this event (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
       "tactics": [

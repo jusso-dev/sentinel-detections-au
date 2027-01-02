@@ -1,7 +1,7 @@
 id: 2eae27a1-298a-57ed-b342-9186bcda40d0
 name: Mshta Running Remote or Inline Script
-description: 'Detects mshta.exe loading a web address or running inline script. ISM controls: ISM-0580,
-  ISM-1405, ISM-0843.'
+description: 'Detects mshta.exe (including renamed copies) loading a web address or running inline script
+  via javascript:, vbscript: or about: handlers. ISM controls: ISM-0580, ISM-1405, ISM-0843.'
 severity: High
 status: Available
 kind: Scheduled
@@ -16,9 +16,9 @@ relevantTechniques:
 - T1218.005
 query: 'DeviceProcessEvents
 
-  | where FileName =~ "mshta.exe"
+  | where FileName =~ "mshta.exe" or ProcessVersionInfoOriginalFileName =~ "mshta.exe"
 
-  | where ProcessCommandLine has_any ("http:", "https:", "javascript:", "vbscript:")
+  | where ProcessCommandLine has_any ("http:", "https:", "javascript:", "vbscript:", "about:")
 
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
 
@@ -26,7 +26,7 @@ query: 'DeviceProcessEvents
   FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 
   '
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

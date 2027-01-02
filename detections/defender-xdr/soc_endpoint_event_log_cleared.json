@@ -2,10 +2,10 @@
   "@odata.type": "#microsoft.graph.security.detectionRule",
   "id": "31ddb14b-66be-50f8-aaaa-32ada3ce5f88",
   "displayName": "Windows Event Log Cleared or Disabled by Command",
-  "description": "Detects commands that clear or disable Windows event logs with wevtutil, the PowerShell event log cmdlets, or the .NET EventLogSession ClearLog method. USN change journal and PowerShell history deletion are covered by USN Change Journal or PowerShell History Deleted to Hide Activity, and Security log clearing seen in Windows Security events by Windows Security Log Cleared or Audit Policy Subcategory Disabled. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+  "description": "Detects commands that clear or disable Windows event logs with wevtutil (including renamed copies), the PowerShell event log cmdlets, or the .NET EventLogSession ClearLog method. USN change journal and PowerShell history deletion are covered by USN Change Journal or PowerShell History Deleted to Hide Activity, and Security log clearing seen in Windows Security events by Windows Security Log Cleared or Audit Policy Subcategory Disabled. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "DeviceProcessEvents\n| where (FileName =~ \"wevtutil.exe\" and ProcessCommandLine has_any (\"cl\", \"clear-log\", \"/e:false\", \"/enabled:false\"))\n    or ProcessCommandLine has_any (\"Clear-EventLog\", \"Remove-EventLog\", \"Limit-EventLog\", \"ClearLog\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
+    "queryText": "DeviceProcessEvents\n| where ((FileName =~ \"wevtutil.exe\" or ProcessVersionInfoOriginalFileName =~ \"wevtutil.exe\")\n        and (ProcessCommandLine matches regex @\"(?i)^\\s*(?:\"\"[^\"\"]+\"\"|\\S+)\\s+(?:cl|clear-log)\\b\"\n            or ProcessCommandLine has_any (\"/e:false\", \"/enabled:false\")))\n    or ProcessCommandLine has_any (\"Clear-EventLog\", \"Remove-EventLog\", \"Limit-EventLog\")\n    or ProcessCommandLine matches regex @\"(?i)\\.\\s*ClearLog\\s*\\(\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"
@@ -13,7 +13,7 @@
   "detectionAction": {
     "alertTemplate": {
       "title": "Windows Event Log Cleared or Disabled by Command",
-      "description": "Detects commands that clear or disable Windows event logs with wevtutil, the PowerShell event log cmdlets, or the .NET EventLogSession ClearLog method. USN change journal and PowerShell history deletion are covered by USN Change Journal or PowerShell History Deleted to Hide Activity, and Security log clearing seen in Windows Security events by Windows Security Log Cleared or Audit Policy Subcategory Disabled. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
+      "description": "Detects commands that clear or disable Windows event logs with wevtutil (including renamed copies), the PowerShell event log cmdlets, or the .NET EventLogSession ClearLog method. USN change journal and PowerShell history deletion are covered by USN Change Journal or PowerShell History Deleted to Hide Activity, and Security log clearing seen in Windows Security events by Windows Security Log Cleared or Audit Policy Subcategory Disabled. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
       "severity": "high",
       "recommendedActions": "Isolate the device, collect an investigation package, and review what the account did before and after this event (ISM controls: ISM-0580, ISM-1405, ISM-0843).",
       "tactics": [
