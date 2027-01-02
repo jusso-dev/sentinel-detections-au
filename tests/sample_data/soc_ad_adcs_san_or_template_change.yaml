@@ -18,6 +18,14 @@ positive_cases:
           Computer: CA01.contoso.example
           SubjectUserName: jcitizen
           TemplateInternalName: WebServer
+  - name: Requester-supplied SAN stored only in EventData XML
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:15:00Z'
+          EventID: 4886
+          Computer: CA01.contoso.example
+          SubjectUserName: jcitizen
+          EventData: "<EventData><Data Name=\"Requester\">CONTOSO\\jcitizen</Data><Data Name=\"Attributes\">CertificateTemplate:SubCA\nsan:upn=administrator@contoso.example</Data></EventData>"
 negative_cases:
   - name: Ordinary certificate request using the template subject
     tables:
@@ -27,6 +35,15 @@ negative_cases:
           Computer: CA01.contoso.example
           Requester: CONTOSO\WS042$
           Attributes: "CertificateTemplate:Machine\nccm:ws042.contoso.example"
+          SubjectUserName: WS042$
+  - name: Request attributes mentioning San Jose city name without a SAN attribute
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T03:10:00Z'
+          EventID: 4887
+          Computer: CA01.contoso.example
+          Requester: CONTOSO\WS042$
+          Attributes: "CertificateTemplate:WebServer\nSubject:CN=web01,L=San Jose"
           SubjectUserName: WS042$
   - name: Same activity ingested before the last run (already alerted)
     tables:

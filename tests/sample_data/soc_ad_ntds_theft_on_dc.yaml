@@ -15,6 +15,34 @@ positive_cases:
           NewProcessName: C:\Windows\System32\ntdsutil.exe
           CommandLine: ntdsutil "ac i ntds" "ifm" "create full c:\temp\x" q q
           ParentProcessName: C:\Windows\System32\cmd.exe
+  - name: WMI shadow copy creation on a domain controller with mixed computer casing
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC01.contoso.example
+        - TimeGenerated: '2026-12-01T03:12:00Z'
+          EventID: 4688
+          Computer: dc01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          NewProcessName: C:\Windows\System32\wbem\WMIC.exe
+          CommandLine: wmic shadowcopy call create Volume='C:\'
+          ParentProcessName: C:\Windows\System32\cmd.exe
+  - name: PowerShell Copy-Item extracting ntds.dit on a domain controller
+    tables:
+      SecurityEvent:
+        - TimeGenerated: '2026-12-01T01:00:00Z'
+          EventID: 4768
+          Computer: DC01.contoso.example
+        - TimeGenerated: '2026-12-01T03:13:00Z'
+          EventID: 4688
+          Computer: DC01.contoso.example
+          SubjectUserName: jcitizen
+          SubjectDomainName: CONTOSO
+          NewProcessName: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+          CommandLine: powershell -c "Copy-Item \\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy1\Windows\NTDS\ntds.dit C:\Temp\n.bin"
+          ParentProcessName: C:\Windows\System32\cmd.exe
 negative_cases:
   - name: Ntdsutil metadata cleanup on a domain controller
     tables:

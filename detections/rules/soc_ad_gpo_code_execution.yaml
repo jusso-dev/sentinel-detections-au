@@ -7,7 +7,7 @@ description: >-
   joined computer at once. Needs the Audit Directory Service Changes subcategory on domain
   controllers.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: experimental
 targets:
@@ -56,18 +56,29 @@ query: |
       "AADCED64-746C-4633-A97C-D61349046527",  // scheduled tasks (computer)
       "CAB54552-DEEA-4691-817E-ED4A4D1AFC72",  // scheduled tasks (tool extension)
       "42B5FAAE-6536-11D2-AE5A-0000F87571E3",  // scripts
-      "C6DC5466-785A-11D2-84D0-00C04FB169F7"   // software installation
+      "40B6664F-4972-11D1-A7CA-0000F87571E3",  // computer scripts tool extension
+      "40B66650-4972-11D1-A7CA-0000F87571E3",  // user scripts tool extension
+      "C6DC5466-785A-11D2-84D0-00C04FB169F7",  // software installation
+      "91FBB303-0CD5-4055-BF42-E512A681B325",  // GPP services
+      "17D89FEC-5C44-4972-B12D-241CAEF74509",  // GPP local users and groups
+      "7150F9BF-48AD-4DA4-A49C-29EF4A8369BA"   // GPP files
   ]);
   let PolicyEdits = SecurityEvent
       | where TimeGenerated > ago(14d)
-      | where EventID == 5136 and EventData has "groupPolicyContainer" and EventData has "%%14674"
-      | extend Attribute = extract(@'Name="AttributeLDAPDisplayName">([^<]*)<', 1, EventData), NewValue = extract(@'Name="AttributeValue">([^<]*)<', 1, EventData), PolicyDN = extract(@'Name="ObjectDN">([^<]*)<', 1, EventData), Ingested = ingestion_time();
+      | where EventID == 5136
+      | extend TargetClass = extract(@'Name="ObjectClass">([^<]*)<', 1, EventData),
+          OpType = extract(@'Name="OperationType">([^<]*)<', 1, EventData),
+          Attribute = extract(@'Name="AttributeLDAPDisplayName">([^<]*)<', 1, EventData),
+          NewValue = extract(@'Name="AttributeValue">([^<]*)<', 1, EventData),
+          PolicyDN = extract(@'Name="ObjectDN">([^<]*)<', 1, EventData),
+          Ingested = ingestion_time()
+      | where TargetClass =~ "groupPolicyContainer" and OpType == "%%14674";
   // Alert once: edits ingested in an earlier run are history by the next run.
   let KnownEditors = PolicyEdits | where Ingested <= ago(1h) | distinct SubjectUserName;
   PolicyEdits
   | where TimeGenerated > ago(75m) and Ingested > ago(1h)
   | extend RunsCode = Attribute in~ ("gPCMachineExtensionNames", "gPCUserExtensionNames") and NewValue has_any (CodeExtensions),
-      NewEditor = SubjectUserName !in (KnownEditors)
+      NewEditor = SubjectUserName !in~ (KnownEditors)
   | where RunsCode or NewEditor
   | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), RunsCode = max(toint(RunsCode)), NewEditor = max(toint(NewEditor)), Policies = make_set(PolicyDN, 20), Attributes = make_set(Attribute, 10)
       by SubjectUserName, SubjectDomainName, DomainController = Computer

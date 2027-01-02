@@ -22,14 +22,19 @@ relevantTechniques:
 query: "let DomainControllers = SecurityEvent\n    | where TimeGenerated > ago(1d)\n    | where EventID\
   \ == 4768\n    | distinct Computer;\nSecurityEvent\n| where TimeGenerated > ago(25m)\n// Alert once:\
   \ only events ingested since the last 15-minute run.\n| where ingestion_time() > ago(15m)\n| where EventID\
-  \ == 4688 and Computer in (DomainControllers)\n| where (NewProcessName endswith @\"\\ntdsutil.exe\"\
-  \ and CommandLine has_any (\"ifm\", \"create full\", \"ac i ntds\", \"activate instance ntds\"))\n \
-  \   or (NewProcessName endswith @\"\\vssadmin.exe\" and CommandLine has_all (\"create\", \"shadow\"\
-  ))\n    or (NewProcessName endswith @\"\\diskshadow.exe\")\n    or (NewProcessName endswith @\"\\esentutl.exe\"\
+  \ == 4688 and Computer in~ (DomainControllers)\n| where (NewProcessName endswith @\"\\ntdsutil.exe\"\
+  \ and CommandLine has_any (\"ifm\", \"create full\", \"create sysvol full\", \"ac i ntds\", \"ac in\
+  \ ntds\", \"activate instance ntds\"))\n    or (CommandLine has \"ifm\" and CommandLine has_any (\"\
+  ac i ntds\", \"ac in ntds\", \"activate instance ntds\", \"create full\", \"create sysvol full\"))\n\
+  \    or ((NewProcessName endswith @\"\\vssadmin.exe\" or CommandLine has_any (\"vssadmin\", \"/for=\"\
+  )) and CommandLine has_all (\"create\", \"shadow\"))\n    or (CommandLine has \"shadowcopy\" and CommandLine\
+  \ has \"create\")\n    or (CommandLine has \"Win32_ShadowCopy\" and CommandLine has \"Create\")\n  \
+  \  or (NewProcessName endswith @\"\\diskshadow.exe\")\n    or (NewProcessName endswith @\"\\esentutl.exe\"\
   \ and CommandLine has \"ntds.dit\")\n    or (CommandLine has \"ntds.dit\" and CommandLine has_any (\"\
-  copy\", \"HarddiskVolumeShadowCopy\", \"robocopy\"))\n| project TimeGenerated, Actor = SubjectUserName,\
-  \ SubjectDomainName, Computer, NewProcessName, CommandLine, ParentProcessName\n"
-version: 1.0.1
+  copy\", \"xcopy\", \"robocopy\", \"Copy-Item\", \"cpi\", \"HarddiskVolumeShadowCopy\", \"esentutl\"\
+  , \"makecab\", \"Compress-Archive\", \"7z\", \"tar\", \"mklink\"))\n| project TimeGenerated, Actor =\
+  \ SubjectUserName, SubjectDomainName, Computer, NewProcessName, CommandLine, ParentProcessName\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

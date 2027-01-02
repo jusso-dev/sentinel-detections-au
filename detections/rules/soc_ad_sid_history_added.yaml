@@ -8,7 +8,7 @@ description: >-
   migration. Needs the Audit User Account Management and Computer Account Management
   subcategories on domain controllers.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: experimental
 targets:
@@ -59,10 +59,12 @@ query: |
   | where TimeGenerated > ago(75m)
   // Alert once: only events ingested since the last hourly run.
   | where ingestion_time() > ago(1h)
+  | extend SidHistoryValue = coalesce(SidHistory, extract(@'Name="SidHistory">([^<]*)<', 1, EventData), extract(@'Name="SourceSid">([^<]*)<', 1, EventData)),
+      TargetAcct = coalesce(TargetUserName, extract(@'Name="TargetUserName">([^<]*)<', 1, EventData))
   | where EventID in (4765, 4766)
-      or (EventID in (4738, 4742) and SidHistory contains "S-1-")
-  | extend PrivilegedSid = SidHistory matches regex @"-(500|512|516|518|519|520)\b"
-  | project TimeGenerated, SubjectUserName, SubjectDomainName, TargetAccountName = TargetUserName, SidHistory, PrivilegedSid, EventID, DomainController = Computer
+      or (EventID in (4738, 4742) and SidHistoryValue contains "S-1-")
+  | extend PrivilegedSid = SidHistoryValue matches regex @"-(498|500|512|516|518|519|520|521|526|527)\b"
+  | project TimeGenerated, SubjectUserName, SubjectDomainName, TargetAccountName = TargetAcct, SidHistory = SidHistoryValue, PrivilegedSid, EventID, DomainController = Computer
 false_positives:
   - Planned domain migrations with tools such as the Active Directory Migration Tool.
 references:

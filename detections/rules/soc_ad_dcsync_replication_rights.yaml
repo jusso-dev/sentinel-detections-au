@@ -9,7 +9,7 @@ description: >-
   the rule DCSync: Replication RPC Call From an Unapproved Account or Address covers their misuse.
   Add any other approved replication accounts to ApprovedAccounts.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: experimental
 targets:
@@ -64,9 +64,13 @@ query: |
   | where TimeGenerated > ago(75m)
   // Alert once: only events ingested since the last hourly run.
   | where ingestion_time() > ago(1h)
-  | where EventID == 4662 and ObjectServer =~ "DS"
-  | where Properties has_any (ReplicationRights)
-  | where SubjectUserName !startswith "MSOL_" and SubjectUserName !in~ (ApprovedAccounts)
+  | where EventID == 4662
+      and coalesce(ObjectServer, extract(@'Name="ObjectServer">([^<]*)<', 1, EventData)) =~ "DS"
+  | where coalesce(Properties, EventData) has_any (ReplicationRights)
+  | extend SubjectUserName = coalesce(SubjectUserName, extract(@'Name="SubjectUserName">([^<]*)<', 1, EventData)),
+      SubjectDomainName = coalesce(SubjectDomainName, extract(@'Name="SubjectDomainName">([^<]*)<', 1, EventData)),
+      SubjectUserSid = coalesce(SubjectUserSid, extract(@'Name="SubjectUserSid">([^<]*)<', 1, EventData))
+  | where isnotempty(SubjectUserName) and SubjectUserName !startswith "MSOL_" and SubjectUserName !in~ (ApprovedAccounts)
   | extend SourceHost = toupper(trim_end(@"\$", SubjectUserName))
   | where not(SubjectUserName endswith "$" and SourceHost in (DomainControllers))
   | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Operations = count(), LogonIds = make_set(SubjectLogonId, 10)

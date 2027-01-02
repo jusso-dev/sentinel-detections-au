@@ -13,7 +13,7 @@ description: >-
   is turned on. Related rule: DCSync: Directory Replication Rights Used by an Account That Is Not a
   Domain Controller.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: experimental
 targets:
@@ -59,13 +59,17 @@ query: |
   SecurityEvent
   | where TimeGenerated > ago(14d)
   | where EventID == 5712
-  | where InterfaceUuid has DrsInterface or EventData has DrsInterface
-  | extend OpNum = extract(@'(?i)Name="op_?num">\s*(\d+)', 1, EventData)
-  | where isempty(OpNum) or OpNum == "3"
-  | extend SourceIP = coalesce(RemoteIpAddress, extract(@'Name="RemoteIpAddress">([^<]*)<', 1, EventData), "unknown (SMB transport)")
+  | where coalesce(tostring(column_ifexists("InterfaceUuid", "")), EventData) has DrsInterface
+  | extend OpNum = trim(" ", extract(@'(?i)Name="op_?num">([^<]*)<', 1, EventData))
+  | where isempty(OpNum) or OpNum in~ ("3", "0x3")
+  | extend ActorName = coalesce(SubjectUserName, extract(@'Name="SubjectUserName">([^<]*)<', 1, EventData)),
+      ActorDomain = coalesce(SubjectDomainName, extract(@'Name="SubjectDomainName">([^<]*)<', 1, EventData)),
+      SourceAddr = replace_regex(coalesce(tostring(column_ifexists("RemoteIpAddress", "")), extract(@'Name="RemoteIpAddress">([^<]*)<', 1, EventData), "unknown (SMB transport)"), @"(?i)^::ffff:", "")
   | extend Ingested = ingestion_time()
-  | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), FirstIngested = min(Ingested), LastIngested = max(Ingested), Calls = countif(Ingested > ago(1h)), DomainControllers = make_set(Computer, 20)
-      by SubjectUserName, SubjectDomainName, SourceIP
+  | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), FirstIngested = min(Ingested), LastIngested = max(Ingested),
+      Calls = countif(Ingested > ago(1h)), SubjectUserName = take_any(ActorName), SubjectDomainName = take_any(ActorDomain),
+      SourceIP = take_any(SourceAddr), DomainControllers = make_set(Computer, 20)
+      by AccountKey = tolower(ActorName), DomainKey = tolower(ActorDomain), SourceKey = tolower(SourceAddr)
   // Alert once: only calls ingested since the last hourly run.
   | where LastIngested > ago(1h) and SubjectUserName !in~ (ApprovedAccounts)
   | extend Reason = case(

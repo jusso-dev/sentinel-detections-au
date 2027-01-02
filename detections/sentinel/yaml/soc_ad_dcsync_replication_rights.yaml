@@ -26,13 +26,17 @@ query: "let ReplicationRights = dynamic([\n    \"1131f6ad-9c07-11d1-f79f-00c04fc
   \ = SecurityEvent\n    | where TimeGenerated > ago(1d)\n    | where EventID == 4768\n    | distinct\
   \ DcName = toupper(tostring(split(Computer, \".\")[0]));\nSecurityEvent\n| where TimeGenerated > ago(75m)\n\
   // Alert once: only events ingested since the last hourly run.\n| where ingestion_time() > ago(1h)\n\
-  | where EventID == 4662 and ObjectServer =~ \"DS\"\n| where Properties has_any (ReplicationRights)\n\
-  | where SubjectUserName !startswith \"MSOL_\" and SubjectUserName !in~ (ApprovedAccounts)\n| extend\
-  \ SourceHost = toupper(trim_end(@\"\\$\", SubjectUserName))\n| where not(SubjectUserName endswith \"\
-  $\" and SourceHost in (DomainControllers))\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated),\
-  \ Operations = count(), LogonIds = make_set(SubjectLogonId, 10)\n    by SubjectUserName, SubjectDomainName,\
-  \ SubjectUserSid, DomainController = Computer\n"
-version: 1.0.1
+  | where EventID == 4662\n    and coalesce(ObjectServer, extract(@'Name=\"ObjectServer\">([^<]*)<', 1,\
+  \ EventData)) =~ \"DS\"\n| where coalesce(Properties, EventData) has_any (ReplicationRights)\n| extend\
+  \ SubjectUserName = coalesce(SubjectUserName, extract(@'Name=\"SubjectUserName\">([^<]*)<', 1, EventData)),\n\
+  \    SubjectDomainName = coalesce(SubjectDomainName, extract(@'Name=\"SubjectDomainName\">([^<]*)<',\
+  \ 1, EventData)),\n    SubjectUserSid = coalesce(SubjectUserSid, extract(@'Name=\"SubjectUserSid\">([^<]*)<',\
+  \ 1, EventData))\n| where isnotempty(SubjectUserName) and SubjectUserName !startswith \"MSOL_\" and\
+  \ SubjectUserName !in~ (ApprovedAccounts)\n| extend SourceHost = toupper(trim_end(@\"\\$\", SubjectUserName))\n\
+  | where not(SubjectUserName endswith \"$\" and SourceHost in (DomainControllers))\n| summarize StartTime\
+  \ = min(TimeGenerated), EndTime = max(TimeGenerated), Operations = count(), LogonIds = make_set(SubjectLogonId,\
+  \ 10)\n    by SubjectUserName, SubjectDomainName, SubjectUserSid, DomainController = Computer\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

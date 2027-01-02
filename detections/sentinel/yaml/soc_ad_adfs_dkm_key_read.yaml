@@ -21,13 +21,19 @@ relevantTechniques:
 - T1552.004
 - T1606
 - T1606.002
-query: "SecurityEvent\n| where TimeGenerated > ago(14d)\n| where EventID == 4662 and ObjectServer =~ \"\
-  DS\"\n| where Properties has \"8d3bca50-1d7e-11d0-a081-00aa006c33ed\"  // thumbnailPhoto, where AD FS\
-  \ keeps the DKM key\n| summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()),\
-  \ Reads = count(), Objects = make_set(ObjectName, 10), DomainControllers = make_set(Computer, 10)\n\
-  \    by SubjectUserName, SubjectDomainName\n// Alert once: the account's first read was ingested since\
-  \ the last hourly run.\n| where FirstIngested > ago(1h)\n| extend FirstObject = tostring(Objects[0])\n"
-version: 1.0.1
+query: "SecurityEvent\n| where TimeGenerated > ago(14d)\n| where EventID == 4662\n    and coalesce(ObjectServer,\
+  \ extract(@'Name=\"ObjectServer\">([^<]*)<', 1, EventData)) =~ \"DS\"\n| where coalesce(Properties,\
+  \ EventData) has \"8d3bca50-1d7e-11d0-a081-00aa006c33ed\"  // thumbnailPhoto, where AD FS keeps the\
+  \ DKM key\n| extend ActorName = coalesce(SubjectUserName, extract(@'Name=\"SubjectUserName\">([^<]*)<',\
+  \ 1, EventData)),\n    ActorDomain = coalesce(SubjectDomainName, extract(@'Name=\"SubjectDomainName\"\
+  >([^<]*)<', 1, EventData))\n| where isnotempty(ActorName)\n| summarize FirstSeen = min(TimeGenerated),\
+  \ FirstIngested = min(ingestion_time()), Reads = count(),\n    SubjectUserName = take_any(ActorName),\
+  \ SubjectDomainName = take_any(ActorDomain),\n    Objects = make_set(coalesce(ObjectName, extract(@'Name=\"\
+  ObjectName\">([^<]*)<', 1, EventData)), 10),\n    DomainControllers = make_set(Computer, 10)\n    by\
+  \ AccountKey = tolower(ActorName), DomainKey = tolower(ActorDomain)\n// Alert once: the account's first\
+  \ read was ingested since the last hourly run.\n| where FirstIngested > ago(1h)\n| extend FirstObject\
+  \ = tostring(Objects[0])\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

@@ -9,7 +9,7 @@ description: >-
   controllers. Related rules: AD CS: Requester-Supplied Subject Alternative Name or Certificate
   Template Change, and Shadow Credentials: Key Credential Written to an Account by Another Account.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: Medium
 status: experimental
 targets:
@@ -51,12 +51,16 @@ query: |
   SecurityEvent
   | where TimeGenerated > ago(14d)
   | where EventID == 4768
-  | where EventData has_any ('Name="PreAuthType">15<', 'Name="PreAuthType">16<', 'Name="PreAuthType">17<')
-  | extend LogonAccount = extract(@'Name="TargetUserName">([^<]*)<', 1, EventData), TicketStatus = extract(@'Name="Status">([^<]*)<', 1, EventData), CertIssuer = extract(@'Name="CertIssuerName">([^<]*)<', 1, EventData),
-      CertThumbprint = extract(@'Name="CertThumbprint">([^<]*)<', 1, EventData), SourceIP = replace_string(extract(@'Name="IpAddress">([^<]*)<', 1, EventData), "::ffff:", "")
-  | where TicketStatus == "0x0"
-  | summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Logons = count(), Issuers = make_set(CertIssuer, 5), Thumbprints = make_set(CertThumbprint, 5), SourceIPs = make_set(SourceIP, 10)
-      by LogonAccount
+  | where extract(@'Name="PreAuthType">([^<]*)<', 1, EventData) in ("14", "15", "16", "17")
+  | extend AccountRaw = coalesce(extract(@'Name="TargetUserName">([^<]*)<', 1, EventData), TargetUserName),
+      TicketStatus = extract(@'Name="Status">([^<]*)<', 1, EventData),
+      CertIssuer = extract(@'Name="CertIssuerName">([^<]*)<', 1, EventData),
+      CertThumbprint = extract(@'Name="CertThumbprint">([^<]*)<', 1, EventData),
+      SourceAddr = replace_regex(coalesce(extract(@'Name="IpAddress">([^<]*)<', 1, EventData), IpAddress), @"(?i)^::ffff:", "")
+  | where TicketStatus =~ "0x0" and isnotempty(AccountRaw)
+  | summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Logons = count(),
+      LogonAccount = take_any(AccountRaw), Issuers = make_set(CertIssuer, 5), Thumbprints = make_set(CertThumbprint, 5), SourceIPs = make_set(SourceAddr, 10)
+      by AccountKey = tolower(AccountRaw)
   // Alert once: the account's first certificate logon was ingested since the last hourly run.
   | where FirstIngested > ago(1h)
   | extend SourceIP = tostring(SourceIPs[0]), IsMachineAccount = LogonAccount endswith "$"

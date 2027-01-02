@@ -18,17 +18,19 @@ tactics:
 relevantTechniques:
 - T1558
 - T1558.004
-query: "SecurityEvent\n| where TimeGenerated > ago(14d)\n| where EventID == 4768\n| where EventData has\
-  \ 'Name=\"PreAuthType\">0<'\n| extend RoastedAccount = extract(@'Name=\"TargetUserName\">([^<]*)<',\
-  \ 1, EventData), TicketStatus = extract(@'Name=\"Status\">([^<]*)<', 1, EventData), Encryption = extract(@'Name=\"\
-  TicketEncryptionType\">([^<]*)<', 1, EventData),\n    SourceIP = replace_string(extract(@'Name=\"IpAddress\"\
-  >([^<]*)<', 1, EventData), \"::ffff:\", \"\")\n| where TicketStatus == \"0x0\" and RoastedAccount !endswith\
-  \ \"$\"\n| summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Requests\
-  \ = count(), EncryptionTypes = make_set(Encryption, 5), DomainControllers = make_set(Computer, 10)\n\
-  \    by RoastedAccount, SourceIP\n// Alert once: the pair's first request was ingested since the last\
-  \ hourly run.\n| where FirstIngested > ago(1h)\n| extend Rc4Requested = tostring(EncryptionTypes) has\
-  \ \"0x17\"\n"
-version: 1.0.1
+query: "SecurityEvent\n| where TimeGenerated > ago(14d)\n| where EventID == 4768\n| where extract(@'Name=\"\
+  PreAuthType\">([^<]*)<', 1, EventData) == \"0\"\n| extend RoastedName = coalesce(extract(@'Name=\"TargetUserName\"\
+  >([^<]*)<', 1, EventData), TargetUserName),\n    TicketStatus = extract(@'Name=\"Status\">([^<]*)<',\
+  \ 1, EventData),\n    Encryption = extract(@'Name=\"TicketEncryptionType\">([^<]*)<', 1, EventData),\n\
+  \    SourceAddr = replace_regex(coalesce(extract(@'Name=\"IpAddress\">([^<]*)<', 1, EventData), IpAddress),\
+  \ @\"(?i)^::ffff:\", \"\")\n| where TicketStatus =~ \"0x0\" and isnotempty(RoastedName) and RoastedName\
+  \ !endswith \"$\"\n| summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()),\
+  \ Requests = count(),\n    RoastedAccount = take_any(RoastedName), SourceIP = take_any(SourceAddr),\n\
+  \    EncryptionTypes = make_set(Encryption, 5), DomainControllers = make_set(Computer, 10)\n    by AccountKey\
+  \ = tolower(RoastedName), SourceKey = tolower(SourceAddr)\n// Alert once: the pair's first request was\
+  \ ingested since the last hourly run.\n| where FirstIngested > ago(1h)\n| extend Rc4Requested = tostring(EncryptionTypes)\
+  \ has_any (\"0x17\", \"0x18\")\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

@@ -21,11 +21,14 @@ relevantTechniques:
 - T1134
 - T1134.005
 query: "SecurityEvent\n| where TimeGenerated > ago(75m)\n// Alert once: only events ingested since the\
-  \ last hourly run.\n| where ingestion_time() > ago(1h)\n| where EventID in (4765, 4766)\n    or (EventID\
-  \ in (4738, 4742) and SidHistory contains \"S-1-\")\n| extend PrivilegedSid = SidHistory matches regex\
-  \ @\"-(500|512|516|518|519|520)\\b\"\n| project TimeGenerated, SubjectUserName, SubjectDomainName, TargetAccountName\
-  \ = TargetUserName, SidHistory, PrivilegedSid, EventID, DomainController = Computer\n"
-version: 1.0.1
+  \ last hourly run.\n| where ingestion_time() > ago(1h)\n| extend SidHistoryValue = coalesce(SidHistory,\
+  \ extract(@'Name=\"SidHistory\">([^<]*)<', 1, EventData), extract(@'Name=\"SourceSid\">([^<]*)<', 1,\
+  \ EventData)),\n    TargetAcct = coalesce(TargetUserName, extract(@'Name=\"TargetUserName\">([^<]*)<',\
+  \ 1, EventData))\n| where EventID in (4765, 4766)\n    or (EventID in (4738, 4742) and SidHistoryValue\
+  \ contains \"S-1-\")\n| extend PrivilegedSid = SidHistoryValue matches regex @\"-(498|500|512|516|518|519|520|521|526|527)\\\
+  b\"\n| project TimeGenerated, SubjectUserName, SubjectDomainName, TargetAccountName = TargetAcct, SidHistory\
+  \ = SidHistoryValue, PrivilegedSid, EventID, DomainController = Computer\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

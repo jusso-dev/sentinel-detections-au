@@ -20,20 +20,24 @@ relevantTechniques:
 - T1558.003
 query: "let ApprovedSources = dynamic([]);  // vulnerability scanner addresses\nSecurityEvent\n| where\
   \ TimeGenerated > ago(75m)\n| where EventID == 4769\n| extend TicketService = extract(@'Name=\"ServiceName\"\
-  >([^<]*)<', 1, EventData), RequestedBy = extract(@'Name=\"TargetUserName\">([^<]*)<', 1, EventData),\n\
-  \    Encryption = extract(@'Name=\"TicketEncryptionType\">([^<]*)<', 1, EventData), TicketStatus = extract(@'Name=\"\
-  Status\">([^<]*)<', 1, EventData),\n    SourceIP = replace_string(extract(@'Name=\"IpAddress\">([^<]*)<',\
-  \ 1, EventData), \"::ffff:\", \"\")\n| where TicketStatus == \"0x0\" and TicketService !endswith \"\
-  $\" and TicketService !~ \"krbtgt\" and RequestedBy !contains \"$@\"\n| where SourceIP !in (ApprovedSources)\n\
-  | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), LastIngested = max(ingestion_time()),\
-  \ Services = dcount(TicketService),\n    Rc4Services = dcountif(TicketService, Encryption in~ (\"0x17\"\
-  , \"0x18\")), ServiceAccounts = make_set(TicketService, 50)\n    by RequestedBy, SourceIP, bin(TimeGenerated,\
-  \ 10m)\n| where Rc4Services >= 3 or Services >= 15\n// Alert once: a burst must include tickets ingested\
-  \ since the last hourly run.\n| where LastIngested > ago(1h)\n| summarize StartTime = min(StartTime),\
-  \ EndTime = max(EndTime), Services = max(Services), Rc4Services = max(Rc4Services), ServiceAccounts\
-  \ = make_set(ServiceAccounts, 50)\n    by RequestedBy, SourceIP\n| extend AccountName = tostring(split(RequestedBy,\
-  \ \"@\")[0])\n"
-version: 1.0.1
+  >([^<]*)<', 1, EventData),\n    RequestedByRaw = coalesce(extract(@'Name=\"TargetUserName\">([^<]*)<',\
+  \ 1, EventData), TargetUserName),\n    Encryption = extract(@'Name=\"TicketEncryptionType\">([^<]*)<',\
+  \ 1, EventData),\n    TicketStatus = extract(@'Name=\"Status\">([^<]*)<', 1, EventData),\n    SourceAddr\
+  \ = replace_regex(coalesce(extract(@'Name=\"IpAddress\">([^<]*)<', 1, EventData), IpAddress), @\"(?i)^::ffff:\"\
+  , \"\")\n| where TicketStatus =~ \"0x0\" and isnotempty(TicketService) and isnotempty(RequestedByRaw)\n\
+  \    and TicketService !endswith \"$\" and TicketService !~ \"krbtgt\" and not(TicketService startswith\
+  \ \"krbtgt/\")\n    and RequestedByRaw !contains \"$@\" and RequestedByRaw !endswith \"$\"\n| where\
+  \ SourceAddr !in~ (ApprovedSources)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated),\
+  \ LastIngested = max(ingestion_time()), Services = dcount(tolower(TicketService)),\n    Rc4Services\
+  \ = dcountif(tolower(TicketService), Encryption in~ (\"0x17\", \"0x18\")), ServiceAccounts = make_set(TicketService,\
+  \ 50),\n    RequestedBy = take_any(RequestedByRaw), SourceIP = take_any(SourceAddr)\n    by RequesterKey\
+  \ = tolower(RequestedByRaw), SourceKey = tolower(SourceAddr), bin(TimeGenerated, 10m)\n| where Rc4Services\
+  \ >= 3 or Services >= 15\n// Alert once: a burst must include tickets ingested since the last hourly\
+  \ run.\n| where LastIngested > ago(1h)\n| summarize StartTime = min(StartTime), EndTime = max(EndTime),\
+  \ Services = max(Services), Rc4Services = max(Rc4Services), ServiceAccounts = make_set(ServiceAccounts,\
+  \ 50),\n    RequestedBy = take_any(RequestedBy), SourceIP = take_any(SourceIP)\n    by RequesterKey,\
+  \ SourceKey\n| extend AccountName = tostring(split(RequestedBy, \"@\")[0])\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

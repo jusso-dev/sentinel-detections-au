@@ -10,7 +10,7 @@ description: >-
   does not appear in these attributes, so pair this rule with First Certificate-Based Kerberos
   Logon for an Account.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: experimental
 targets:
@@ -57,10 +57,11 @@ query: |
   // Alert once: only events ingested since the last hourly run.
   | where ingestion_time() > ago(1h)
   | where EventID in (4886, 4887, 4899, 4900)
-  | extend RequestAttributes = coalesce(Attributes, extract(@'Name="Attributes">([^<]*)<', 1, EventData)), RequestedBy = coalesce(Requester, extract(@'Name="Requester">([^<]*)<', 1, EventData), SubjectUserName),
-      Template = coalesce(TemplateInternalName, extract(@'Name="TemplateInternalName">([^<]*)<', 1, EventData))
+  | extend RequestAttributes = coalesce(tostring(column_ifexists("Attributes", "")), extract(@'Name="Attributes">([^<]*)<', 1, EventData)),
+      RequestedBy = coalesce(tostring(column_ifexists("Requester", "")), extract(@'Name="Requester">([^<]*)<', 1, EventData), SubjectUserName),
+      Template = coalesce(tostring(column_ifexists("TemplateInternalName", "")), extract(@'Name="TemplateInternalName">([^<]*)<', 1, EventData))
   | extend Finding = case(
-      EventID in (4886, 4887) and RequestAttributes has "SAN", "Request supplied its own subject alternative name",
+      EventID in (4886, 4887) and RequestAttributes matches regex @"(?i)(?:^|[\r\n]|&#10;|&#13;)\s*san\s*:", "Request supplied its own subject alternative name",
       EventID == 4899, "Certificate template changed",
       EventID == 4900, "Certificate template permissions changed",
       "")

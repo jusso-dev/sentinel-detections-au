@@ -22,18 +22,19 @@ relevantTechniques:
 - T1649
 query: "SecurityEvent\n| where TimeGenerated > ago(75m)\n// Alert once: only events ingested since the\
   \ last hourly run.\n| where ingestion_time() > ago(1h)\n| where EventID in (4886, 4887, 4899, 4900)\n\
-  | extend RequestAttributes = coalesce(Attributes, extract(@'Name=\"Attributes\">([^<]*)<', 1, EventData)),\
-  \ RequestedBy = coalesce(Requester, extract(@'Name=\"Requester\">([^<]*)<', 1, EventData), SubjectUserName),\n\
-  \    Template = coalesce(TemplateInternalName, extract(@'Name=\"TemplateInternalName\">([^<]*)<', 1,\
-  \ EventData))\n| extend Finding = case(\n    EventID in (4886, 4887) and RequestAttributes has \"SAN\"\
-  , \"Request supplied its own subject alternative name\",\n    EventID == 4899, \"Certificate template\
-  \ changed\",\n    EventID == 4900, \"Certificate template permissions changed\",\n    \"\")\n| where\
-  \ isnotempty(Finding)\n| summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Events\
-  \ = count(), Issued = countif(EventID == 4887), RequestAttributes = make_set(RequestAttributes, 10)\n\
-  \    by Finding, RequestedBy, Template, CertificateAuthority = Computer\n| extend AccountName = tostring(split(RequestedBy,\
-  \ \"\\\\\")[-1]),\n    AccountDomain = iff(array_length(split(RequestedBy, \"\\\\\")) > 1, tostring(split(RequestedBy,\
-  \ \"\\\\\")[0]), \"\")\n"
-version: 1.0.1
+  | extend RequestAttributes = coalesce(tostring(column_ifexists(\"Attributes\", \"\")), extract(@'Name=\"\
+  Attributes\">([^<]*)<', 1, EventData)),\n    RequestedBy = coalesce(tostring(column_ifexists(\"Requester\"\
+  , \"\")), extract(@'Name=\"Requester\">([^<]*)<', 1, EventData), SubjectUserName),\n    Template = coalesce(tostring(column_ifexists(\"\
+  TemplateInternalName\", \"\")), extract(@'Name=\"TemplateInternalName\">([^<]*)<', 1, EventData))\n\
+  | extend Finding = case(\n    EventID in (4886, 4887) and RequestAttributes matches regex @\"(?i)(?:^|[\\\
+  r\\n]|&#10;|&#13;)\\s*san\\s*:\", \"Request supplied its own subject alternative name\",\n    EventID\
+  \ == 4899, \"Certificate template changed\",\n    EventID == 4900, \"Certificate template permissions\
+  \ changed\",\n    \"\")\n| where isnotempty(Finding)\n| summarize StartTime = min(TimeGenerated), EndTime\
+  \ = max(TimeGenerated), Events = count(), Issued = countif(EventID == 4887), RequestAttributes = make_set(RequestAttributes,\
+  \ 10)\n    by Finding, RequestedBy, Template, CertificateAuthority = Computer\n| extend AccountName\
+  \ = tostring(split(RequestedBy, \"\\\\\")[-1]),\n    AccountDomain = iff(array_length(split(RequestedBy,\
+  \ \"\\\\\")) > 1, tostring(split(RequestedBy, \"\\\\\")[0]), \"\")\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:

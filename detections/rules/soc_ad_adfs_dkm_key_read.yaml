@@ -9,7 +9,7 @@ description: >-
   Directory Service Access subcategory and a read auditing entry (SACL) on the AD FS DKM
   container.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: experimental
 targets:
@@ -49,10 +49,17 @@ event_grouping: AlertPerResult
 query: |
   SecurityEvent
   | where TimeGenerated > ago(14d)
-  | where EventID == 4662 and ObjectServer =~ "DS"
-  | where Properties has "8d3bca50-1d7e-11d0-a081-00aa006c33ed"  // thumbnailPhoto, where AD FS keeps the DKM key
-  | summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Reads = count(), Objects = make_set(ObjectName, 10), DomainControllers = make_set(Computer, 10)
-      by SubjectUserName, SubjectDomainName
+  | where EventID == 4662
+      and coalesce(ObjectServer, extract(@'Name="ObjectServer">([^<]*)<', 1, EventData)) =~ "DS"
+  | where coalesce(Properties, EventData) has "8d3bca50-1d7e-11d0-a081-00aa006c33ed"  // thumbnailPhoto, where AD FS keeps the DKM key
+  | extend ActorName = coalesce(SubjectUserName, extract(@'Name="SubjectUserName">([^<]*)<', 1, EventData)),
+      ActorDomain = coalesce(SubjectDomainName, extract(@'Name="SubjectDomainName">([^<]*)<', 1, EventData))
+  | where isnotempty(ActorName)
+  | summarize FirstSeen = min(TimeGenerated), FirstIngested = min(ingestion_time()), Reads = count(),
+      SubjectUserName = take_any(ActorName), SubjectDomainName = take_any(ActorDomain),
+      Objects = make_set(coalesce(ObjectName, extract(@'Name="ObjectName">([^<]*)<', 1, EventData)), 10),
+      DomainControllers = make_set(Computer, 10)
+      by AccountKey = tolower(ActorName), DomainKey = tolower(ActorDomain)
   // Alert once: the account's first read was ingested since the last hourly run.
   | where FirstIngested > ago(1h)
   | extend FirstObject = tostring(Objects[0])

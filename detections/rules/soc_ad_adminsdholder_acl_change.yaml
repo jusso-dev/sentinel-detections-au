@@ -7,7 +7,7 @@ description: >-
   descriptor contains the DS-Replication-Get-Changes-All right. Needs the Audit Directory Service
   Changes subcategory and the default auditing entries on these objects.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: experimental
 targets:
@@ -56,10 +56,17 @@ query: |
   // Alert once: only events ingested since the last hourly run.
   | where ingestion_time() > ago(1h)
   | where EventID == 5136
-  | where EventData has "nTSecurityDescriptor" and EventData has "%%14674"  // value added
-  | extend TargetDN = extract(@'Name="ObjectDN">([^<]*)<', 1, EventData), TargetClass = extract(@'Name="ObjectClass">([^<]*)<', 1, EventData), NewDescriptor = extract(@'Name="AttributeValue">([^<]*)<', 1, EventData)
+  | extend AttrName = extract(@'Name="AttributeLDAPDisplayName">([^<]*)<', 1, EventData),
+      OpType = extract(@'Name="OperationType">([^<]*)<', 1, EventData),
+      TargetDN = extract(@'Name="ObjectDN">([^<]*)<', 1, EventData),
+      TargetClass = extract(@'Name="ObjectClass">([^<]*)<', 1, EventData),
+      NewDescriptor = extract(@'Name="AttributeValue">([^<]*)<', 1, EventData)
+  | where AttrName =~ "nTSecurityDescriptor" and OpType == "%%14674"  // value added
   | where TargetDN startswith "CN=AdminSDHolder," or TargetClass =~ "domainDNS"
-  | extend GrantsReplication = NewDescriptor has "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2"
+  | extend GrantsReplication = NewDescriptor has_any (
+      "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2",  // DS-Replication-Get-Changes-All
+      "1131f6aa-9c07-11d1-f79f-00c04fc2dcd2",  // DS-Replication-Get-Changes
+      "89e95b76-444d-4c62-991a-0facbeda640c")  // DS-Replication-Get-Changes-In-Filtered-Set
   | project TimeGenerated, SubjectUserName, SubjectDomainName, SubjectLogonId, TargetDN, GrantsReplication, NewDescriptor = substring(NewDescriptor, 0, 2000), DomainController = Computer
 false_positives:
   - Exchange or identity product installations that update domain root permissions.

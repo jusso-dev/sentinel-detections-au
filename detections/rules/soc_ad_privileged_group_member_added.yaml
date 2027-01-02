@@ -8,7 +8,7 @@ description: >-
   Domain controllers are identified as the computers that issue Kerberos tickets (event 4768).
   Needs the Audit Security Group Management subcategory on domain controllers.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: experimental
 targets:
@@ -64,9 +64,9 @@ query: |
   // Alert once: only events ingested since the last hourly run.
   | where ingestion_time() > ago(1h)
   | where EventID in (4728, 4732, 4756)
-  | where TargetSid matches regex @"^S-1-5-21-.+-(512|516|518|519|520|526|527)$"
+  | where TargetSid matches regex @"^S-1-5-21-.+-(498|512|516|518|519|520|521|526|527)$"
       or TargetUserName =~ "DnsAdmins"
-      or (TargetSid in ("S-1-5-32-544", "S-1-5-32-548", "S-1-5-32-549", "S-1-5-32-550", "S-1-5-32-551") and Computer in (DomainControllers))
+      or (TargetSid in ("S-1-5-32-544", "S-1-5-32-548", "S-1-5-32-549", "S-1-5-32-550", "S-1-5-32-551") and Computer in~ (DomainControllers))
   | extend AddedMember = iff(isempty(MemberName) or MemberName == "-", MemberSid, MemberName)
   | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), AddedMembers = strcat_array(make_set(AddedMember, 25), "; ")
       by SubjectUserName, SubjectDomainName, GroupName = TargetUserName, GroupSid = TargetSid, DomainController = Computer

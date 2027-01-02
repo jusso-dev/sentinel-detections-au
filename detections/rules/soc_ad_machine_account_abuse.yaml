@@ -8,7 +8,7 @@ description: >-
   Needs the Audit Computer Account Management and Audit User Account Management subcategories on
   domain controllers.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: Medium
 status: experimental
 targets:
@@ -57,13 +57,13 @@ query: |
   // Alert once: creators seen in an earlier run are known by the next run.
   let KnownCreators = Creations | where Ingested <= ago(1h) | distinct SubjectUserName;
   let NewCreators = Creations
-      | where TimeGenerated > ago(75m) and Ingested > ago(1h) and SubjectUserName !in (KnownCreators)
+      | where TimeGenerated > ago(75m) and Ingested > ago(1h) and SubjectUserName !in~ (KnownCreators)
       | project TimeGenerated, SubjectUserName, Computer, ComputerAccount = TargetUserName, Finding = "Computer account created by a user who does not normally create them";
   let Renames = SecurityEvent
       | where TimeGenerated > ago(75m)
       | where EventID == 4781 and ingestion_time() > ago(1h)
       | extend OldName = extract(@'Name="OldTargetUserName">([^<]*)<', 1, EventData), NewName = extract(@'Name="NewTargetUserName">([^<]*)<', 1, EventData)
-      | where OldName endswith "$" and NewName !endswith "$"
+      | where OldName endswith "$" and isnotempty(NewName) and NewName !endswith "$"
       | project TimeGenerated, SubjectUserName, Computer, ComputerAccount = strcat(OldName, " -> ", NewName), Finding = "Computer account renamed without $ (noPac)";
   union NewCreators, Renames
   | summarize StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), ComputerAccounts = strcat_array(make_set(ComputerAccount, 25), "; ")

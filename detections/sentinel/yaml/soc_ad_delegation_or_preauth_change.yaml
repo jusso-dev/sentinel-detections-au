@@ -26,21 +26,23 @@ relevantTechniques:
 - T1134.001
 query: "let AttributeWrites = SecurityEvent\n    | where TimeGenerated > ago(75m)\n    // Alert once:\
   \ only events ingested since the last hourly run.\n    | where ingestion_time() > ago(1h)\n    | where\
-  \ EventID == 5136 and EventData has \"%%14674\"  // value added\n    | where EventData has_any (\"msDS-AllowedToActOnBehalfOfOtherIdentity\"\
-  , \"msDS-AllowedToDelegateTo\")\n    | project TimeGenerated, SubjectUserName, Computer, Target = extract(@'Name=\"\
-  ObjectDN\">([^<]*)<', 1, EventData),\n        Change = strcat(\"Delegation attribute written: \", extract(@'Name=\"\
-  AttributeLDAPDisplayName\">([^<]*)<', 1, EventData));\nlet FlagChanges = SecurityEvent\n    | where\
-  \ TimeGenerated > ago(75m)\n    | where ingestion_time() > ago(1h)\n    | where EventID in (4738, 4742)\n\
-  \    | extend Flags = coalesce(UserAccountControl, extract(@'Name=\"UserAccountControl\">([^<]*)<',\
-  \ 1, EventData))\n    | extend Change = case(\n        Flags has \"2093\", \"Trusted for unconstrained\
-  \ delegation\",          // %%2093 'Trusted For Delegation' enabled\n        Flags has \"2098\", \"\
-  Trusted to authenticate for delegation\",        // %%2098 protocol transition enabled\n        Flags\
-  \ has \"2096\", \"Kerberos pre-authentication disabled\",          // %%2096 'Don't Require Preauth'\
-  \ enabled\n        \"\")\n    | where isnotempty(Change)\n    | project TimeGenerated, SubjectUserName,\
-  \ Computer, Target = TargetUserName, Change;\nunion AttributeWrites, FlagChanges\n| summarize StartTime\
-  \ = min(TimeGenerated), EndTime = max(TimeGenerated), Targets = make_set(Target, 25)\n    by SubjectUserName,\
-  \ Change, DomainController = Computer\n| extend FirstTarget = tostring(Targets[0])\n"
-version: 1.0.1
+  \ EventID == 5136\n    | extend AttrName = extract(@'Name=\"AttributeLDAPDisplayName\">([^<]*)<', 1,\
+  \ EventData),\n        OpType = extract(@'Name=\"OperationType\">([^<]*)<', 1, EventData)\n    | where\
+  \ OpType == \"%%14674\" and AttrName in~ (\"msDS-AllowedToActOnBehalfOfOtherIdentity\", \"msDS-AllowedToDelegateTo\"\
+  )\n    | project TimeGenerated, SubjectUserName, Computer, Target = extract(@'Name=\"ObjectDN\">([^<]*)<',\
+  \ 1, EventData),\n        Change = strcat(\"Delegation attribute written: \", AttrName);\nlet FlagChanges\
+  \ = SecurityEvent\n    | where TimeGenerated > ago(75m)\n    | where ingestion_time() > ago(1h)\n  \
+  \  | where EventID in (4738, 4742)\n    | extend Flags = coalesce(UserAccountControl, extract(@'Name=\"\
+  UserAccountControl\">([^<]*)<', 1, EventData)),\n        TargetAcct = coalesce(TargetUserName, extract(@'Name=\"\
+  TargetUserName\">([^<]*)<', 1, EventData))\n    | extend Change = case(\n        Flags has \"2093\"\
+  , \"Trusted for unconstrained delegation\",          // %%2093 'Trusted For Delegation' enabled\n  \
+  \      Flags has \"2098\", \"Trusted to authenticate for delegation\",        // %%2098 protocol transition\
+  \ enabled\n        Flags has \"2096\", \"Kerberos pre-authentication disabled\",          // %%2096\
+  \ 'Don't Require Preauth' enabled\n        \"\")\n    | where isnotempty(Change)\n    | project TimeGenerated,\
+  \ SubjectUserName, Computer, Target = TargetAcct, Change;\nunion AttributeWrites, FlagChanges\n| summarize\
+  \ StartTime = min(TimeGenerated), EndTime = max(TimeGenerated), Targets = make_set(Target, 25)\n   \
+  \ by SubjectUserName, Change, DomainController = Computer\n| extend FirstTarget = tostring(Targets[0])\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: WindowsSecurityEvents
   dataTypes:
