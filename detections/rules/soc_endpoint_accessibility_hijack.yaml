@@ -3,7 +3,7 @@ name: Accessibility Tool Replaced With a Debugger
 description: Detects a debugger set on a sign-in screen accessibility tool, which opens a system
   shell before logon.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -54,9 +54,8 @@ defender_xdr:
 query: |
   DeviceRegistryEvents
   | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
-  | where RegistryKey contains "\\Image File Execution Options\\"
-  | where RegistryKey has_any ("sethc.exe", "utilman.exe", "osk.exe", "narrator.exe", "magnify.exe", "displayswitch.exe", "atbroker.exe")
-  | where RegistryValueName =~ "Debugger"
+  | where RegistryKey matches regex @"(?i)\\Image File Execution Options\\(?:sethc|utilman|osk|narrator|magnify|displayswitch|atbroker)\.exe$"
+  | where RegistryValueName =~ "Debugger" and isnotempty(RegistryValueData)
   | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
 false_positives:
   - None expected.

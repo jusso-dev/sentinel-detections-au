@@ -3,7 +3,7 @@ name: Office Application Started a Script Interpreter or Shell
 description: Detects a Microsoft Office application starting a shell, script interpreter or proxy
   binary, the usual sign of a malicious document.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -64,8 +64,9 @@ defender_xdr:
     from other mailboxes.
 query: |
   DeviceProcessEvents
-  | where InitiatingProcessFileName in~ ("winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe", "msaccess.exe", "mspub.exe", "visio.exe")
-  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "msbuild.exe", "wmic.exe", "schtasks.exe")
+  | where InitiatingProcessFileName in~ ("winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe", "msaccess.exe", "mspub.exe", "visio.exe", "eqnedt32.exe")
+  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "pwsh", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "msbuild.exe", "wmic.exe", "schtasks.exe")
+      or ProcessVersionInfoOriginalFileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "pwsh.dll", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "msbuild.exe", "wmic.exe", "schtasks.exe")
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:

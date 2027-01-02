@@ -5,7 +5,7 @@ description: >-
   reconnaissance binaries, indicative of web shell execution following exploitation of
   internet-facing applications or appliances.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -75,8 +75,10 @@ defender_xdr:
       column: DeviceId
 query: |
   DeviceProcessEvents
-  | where InitiatingProcessFileName in~ ("w3wp.exe", "httpd", "apache2", "nginx", "tomcat9.exe", "java.exe")
-  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "sh", "bash", "whoami.exe", "whoami", "certutil.exe", "curl", "wget")
+  | where InitiatingProcessFileName in~ ("w3wp.exe", "httpd", "apache2", "nginx", "lighttpd", "caddy", "openresty", "java.exe")
+      or InitiatingProcessFileName matches regex @"(?i)^tomcat\d*\.exe$"
+  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "pwsh", "sh", "bash", "dash", "zsh", "whoami.exe", "whoami", "certutil.exe", "curl", "curl.exe", "wget", "wget.exe")
+      or ProcessVersionInfoOriginalFileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "pwsh.dll", "whoami.exe", "certutil.exe", "curl.exe")
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:

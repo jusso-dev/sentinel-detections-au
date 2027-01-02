@@ -17,6 +17,38 @@ positive_cases:
         RegistryKey: HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection
         RegistryValueName: DisableRealtimeMonitoring
         RegistryValueData: '1'
+  - name: TamperProtection disabled with 8-digit hex value
+    rows:
+      - Timestamp: '2026-12-01T03:05:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: reg.exe
+        InitiatingProcessCommandLine: reg add "HKLM\SOFTWARE\Microsoft\Windows Defender\Features" /v TamperProtection /t REG_DWORD /d 4 /f
+        FolderPath: C:\Windows\System32\reg.exe
+        ReportId: 4002
+        ActionType: RegistryValueSet
+        RegistryKey: HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Defender\Features
+        RegistryValueName: TamperProtection
+        RegistryValueData: 0x00000004
+  - name: Script scanning disabled via Defender policy
+    rows:
+      - Timestamp: '2026-12-01T03:10:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: reg.exe
+        InitiatingProcessCommandLine: reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection" /v DisableScriptScanning /t REG_DWORD /d 1 /f
+        FolderPath: C:\Windows\System32\reg.exe
+        ReportId: 4003
+        ActionType: RegistryValueSet
+        RegistryKey: HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection
+        RegistryValueName: DisableScriptScanning
+        RegistryValueData: 0X00000001
 negative_cases:
   - name: Real-time monitoring enabled
     rows:
@@ -34,3 +66,19 @@ negative_cases:
         RegistryKey: HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection
         RegistryValueName: DisableRealtimeMonitoring
         RegistryValueData: '0'
+  - name: TamperProtection enabled
+    rows:
+      - Timestamp: '2026-12-01T03:15:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: MsMpEng.exe
+        InitiatingProcessCommandLine: MsMpEng.exe
+        FolderPath: C:\ProgramData\Microsoft\Windows Defender\Platform\MsMpEng.exe
+        ReportId: 4004
+        ActionType: RegistryValueSet
+        RegistryKey: HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Defender\Features
+        RegistryValueName: TamperProtection
+        RegistryValueData: 0x00000005

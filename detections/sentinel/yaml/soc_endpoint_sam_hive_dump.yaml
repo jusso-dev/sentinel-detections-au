@@ -20,9 +20,7 @@ query: 'DeviceProcessEvents
 
   | where tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName)) == "reg.exe"
 
-  | where ProcessCommandLine has_any ("save", "export")
-
-  | where ProcessCommandLine matches regex "(?i)(hklm|hkey_local_machine)\\\\(sam|security|system)(\\s|\"|$)"
+  | where ProcessCommandLine matches regex @"(?i)^\s*(?:""[^""]+""|\S+)\s+(?:save|export)\s+[''""]?(?:hklm|hkey_local_machine)\\(?:sam|security|system)\\?(?:\s|[''""]|$)"
 
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
 
@@ -30,7 +28,7 @@ query: 'DeviceProcessEvents
   FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 
   '
-version: 1.1.1
+version: 1.1.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

@@ -3,7 +3,7 @@ name: User Account Control Bypass Through a Registry Hijack
 description: Detects the registry changes used by the fodhelper, computerdefaults and event viewer
   bypasses.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -52,7 +52,8 @@ defender_xdr:
 query: |
   DeviceRegistryEvents
   | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
-  | where RegistryKey contains "\\ms-settings\\shell\\open\\command" or RegistryKey contains "\\mscfile\\shell\\open\\command" or RegistryKey contains "\\Classes\\exefile\\shell\\open\\command" or RegistryKey contains "\\Folder\\shell\\open\\command"
+  | where RegistryKey matches regex @"(?i)^(?:HKEY_CURRENT_USER|HKEY_USERS|HKCU|HKU)\\"
+  | where RegistryKey matches regex @"(?i)(?:\\Software\\Classes|_Classes)\\(?:ms-settings\\(?:shell\\open\\command|CurVer)|mscfile\\shell\\open\\command|exefile\\shell\\open\\command|Folder\\shell\\open\\command)$"
   | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
 false_positives:
   - None expected.

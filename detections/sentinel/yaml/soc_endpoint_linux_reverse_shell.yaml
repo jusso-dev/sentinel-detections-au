@@ -15,14 +15,16 @@ tactics:
 relevantTechniques:
 - T1059.004
 - T1059.006
-query: "DeviceProcessEvents\n| where ProcessCommandLine has \"/dev/tcp/\"\n    or (FileName in~ (\"nc\"\
-  , \"ncat\", \"netcat\", \"nc.traditional\") and ProcessCommandLine has_any (\"-e\", \"-c\", \"/bin/sh\"\
-  , \"/bin/bash\"))\n    or (ProcessCommandLine has_all (\"socket\", \"subprocess\") and ProcessCommandLine\
-  \ has_any (\"dup2\", \"pty.spawn\"))\n    or ProcessCommandLine has_all (\"socat\", \"exec\", \"tcp\"\
-  )\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId,\
-  \ DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath,\
-  \ SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
-version: 1.0.1
+query: "DeviceProcessEvents\n| where ProcessCommandLine has_any (\"/dev/tcp/\", \"/dev/udp/\")\n    or\
+  \ (FileName in~ (\"nc\", \"ncat\", \"netcat\", \"nc.traditional\", \"nc.openbsd\")\n        and (ProcessCommandLine\
+  \ matches regex @\"(?i)(?:^|\\s)(?:-(?:e|c)\\s+\\S|--(?:sh-)?exec(?:=|\\s+))\"\n            or ProcessCommandLine\
+  \ has_any (\"/bin/sh\", \"/bin/bash\", \"/bin/zsh\", \"/bin/dash\", \"/bin/ash\")))\n    or (ProcessCommandLine\
+  \ has_all (\"socket\", \"subprocess\") and ProcessCommandLine has_any (\"dup2\", \"pty.spawn\"))\n \
+  \   or (ProcessCommandLine has \"socat\" and ProcessCommandLine has \"tcp\" and ProcessCommandLine matches\
+  \ regex @\"(?i)\\b(?:exec|system):\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\",\
+  \ \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName,\
+  \ FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

@@ -20,14 +20,16 @@ relevantTechniques:
 - T1490
 query: "let ApprovedParents = dynamic([]);  // backup agents that manage recovery settings\nDeviceProcessEvents\n\
   | extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))\n| where (Tool startswith\
-  \ \"bcdedit\" and ((ProcessCommandLine has \"recoveryenabled\" and ProcessCommandLine has_any (\"no\"\
-  , \"off\", \"false\", \"0\")) or ProcessCommandLine has_any (\"ignoreallfailures\", \"safeboot\")))\n\
-  \    or (Tool startswith \"wbadmin\" and ProcessCommandLine has \"delete\")\n    or (Tool startswith\
-  \ \"reagentc\" and ProcessCommandLine has \"disable\")\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n\
+  \ \"bcdedit\" and (\n        ProcessCommandLine matches regex @\"(?i)\\brecoveryenabled\\s+(?:no|off|false|0)\\\
+  b\"\n        or (ProcessCommandLine has \"bootstatuspolicy\" and ProcessCommandLine has \"ignoreallfailures\"\
+  )\n        or (ProcessCommandLine has \"safeboot\" and not(ProcessCommandLine has \"deletevalue\"))\n\
+  \    ))\n    or (Tool startswith \"wbadmin\" and ProcessCommandLine matches regex @\"(?i)\\bdelete\\\
+  s+(?:catalog|systemstatebackup|backup)\\b\")\n    or (Tool startswith \"reagentc\" and ProcessCommandLine\
+  \ matches regex @\"(?i)(?:^|\\s)[/-]disable\\b\")\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n\
   | extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId,\
   \ DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath,\
   \ SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
-version: 1.1.1
+version: 1.1.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

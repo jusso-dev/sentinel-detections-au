@@ -3,7 +3,7 @@ name: Microsoft Defender Disabled Through the Registry
 description: Detects registry policy values that disable Microsoft Defender Antivirus or its tamper
   protection.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -53,9 +53,9 @@ defender_xdr:
 query: |
   DeviceRegistryEvents
   | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
-  | where RegistryKey contains "\\Microsoft\\Windows Defender"
-  | where (RegistryValueName in~ ("DisableAntiSpyware", "DisableAntiVirus", "DisableRealtimeMonitoring", "DisableBehaviorMonitoring", "DisableOnAccessProtection", "DisableScanOnRealtimeEnable", "DisableIOAVProtection") and RegistryValueData in ("1", "0x1", "0x00000001"))
-      or (RegistryValueName =~ "TamperProtection" and RegistryValueData in ("0", "4", "0x0", "0x4"))
+  | where RegistryKey contains @"\Microsoft\Windows Defender"
+  | where (RegistryValueName in~ ("DisableAntiSpyware", "DisableAntiVirus", "DisableRealtimeMonitoring", "DisableBehaviorMonitoring", "DisableOnAccessProtection", "DisableScanOnRealtimeEnable", "DisableIOAVProtection", "DisableScriptScanning", "DisableIntrusionPreventionSystem") and RegistryValueData in~ ("1", "0x1", "0x00000001"))
+      or (RegistryValueName =~ "TamperProtection" and RegistryValueData in~ ("0", "4", "0x0", "0x4", "0x00000000", "0x00000004"))
   | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
 false_positives:
   - Migration to another antivirus product.

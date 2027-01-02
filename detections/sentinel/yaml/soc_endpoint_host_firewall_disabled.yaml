@@ -14,13 +14,14 @@ tactics:
 - DefenseEvasion
 relevantTechniques:
 - T1562.004
-query: "DeviceProcessEvents\n| where ProcessCommandLine has_all (\"advfirewall\", \"state\", \"off\")\n\
-  \    or ProcessCommandLine has_all (\"firewall\", \"set\", \"opmode\", \"disable\")\n    or (ProcessCommandLine\
-  \ has_all (\"Set-NetFirewallProfile\", \"Enabled\") and ProcessCommandLine has_any (\"False\", \"0\"\
-  ))\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId,\
-  \ DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath,\
-  \ SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
-version: 1.0.1
+query: "DeviceProcessEvents\n| where (ProcessCommandLine has \"advfirewall\" and ProcessCommandLine matches\
+  \ regex @\"(?i)\\badvfirewall\\s+set\\b.*\\bstate\\s+off\\b\")\n    or (ProcessCommandLine has \"opmode\"\
+  \ and ProcessCommandLine matches regex @\"(?i)\\bfirewall\\s+set\\s+opmode\\b.*\\b(?:mode\\s*=\\s*)?disable\\\
+  b\")\n    or (ProcessCommandLine has \"Set-NetFirewallProfile\" and ProcessCommandLine matches regex\
+  \ @\"(?i)-Enabled[\\s:]+['\"\"]?\\$?(?:false|0)\\b\")\n| extend HashAlgorithm = iff(isnotempty(SHA256),\
+  \ \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid,\
+  \ InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

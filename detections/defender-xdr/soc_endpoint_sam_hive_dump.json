@@ -5,7 +5,7 @@
   "description": "Detects the SAM, SECURITY or SYSTEM registry hive being saved or exported to a file, from which local password hashes and LSA secrets can be extracted offline. Renamed copies of reg.exe are matched by their original file name. ISM controls: ISM-0580, ISM-1405, ISM-0843, ISM-1228.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "DeviceProcessEvents\n| where tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName)) == \"reg.exe\"\n| where ProcessCommandLine has_any (\"save\", \"export\")\n| where ProcessCommandLine matches regex \"(?i)(hklm|hkey_local_machine)\\\\\\\\(sam|security|system)(\\\\s|\\\"|$)\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
+    "queryText": "DeviceProcessEvents\n| where tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName)) == \"reg.exe\"\n| where ProcessCommandLine matches regex @\"(?i)^\\s*(?:\"\"[^\"\"]+\"\"|\\S+)\\s+(?:save|export)\\s+['\"\"]?(?:hklm|hkey_local_machine)\\\\(?:sam|security|system)\\\\?(?:\\s|['\"\"]|$)\"\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"

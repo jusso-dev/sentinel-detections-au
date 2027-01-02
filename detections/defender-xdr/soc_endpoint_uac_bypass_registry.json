@@ -5,7 +5,7 @@
   "description": "Detects the registry changes used by the fodhelper, computerdefaults and event viewer bypasses. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where RegistryKey contains \"\\\\ms-settings\\\\shell\\\\open\\\\command\" or RegistryKey contains \"\\\\mscfile\\\\shell\\\\open\\\\command\" or RegistryKey contains \"\\\\Classes\\\\exefile\\\\shell\\\\open\\\\command\" or RegistryKey contains \"\\\\Folder\\\\shell\\\\open\\\\command\"\n| project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId"
+    "queryText": "DeviceRegistryEvents\n| where ActionType in (\"RegistryValueSet\", \"RegistryKeyCreated\")\n| where RegistryKey matches regex @\"(?i)^(?:HKEY_CURRENT_USER|HKEY_USERS|HKCU|HKU)\\\\\"\n| where RegistryKey matches regex @\"(?i)(?:\\\\Software\\\\Classes|_Classes)\\\\(?:ms-settings\\\\(?:shell\\\\open\\\\command|CurVer)|mscfile\\\\shell\\\\open\\\\command|exefile\\\\shell\\\\open\\\\command|Folder\\\\shell\\\\open\\\\command)$\"\n| project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"

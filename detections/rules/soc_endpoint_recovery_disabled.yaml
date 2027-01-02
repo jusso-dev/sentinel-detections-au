@@ -8,7 +8,7 @@ description: >-
   ApprovedParents. Shadow copy deletion is covered by Volume Shadow Copy Deletion via Native
   Utilities.
 author: sentinel-detections-au
-version: 1.1.1
+version: 1.1.2
 severity: High
 status: production
 targets:
@@ -68,9 +68,13 @@ query: |
   let ApprovedParents = dynamic([]);  // backup agents that manage recovery settings
   DeviceProcessEvents
   | extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))
-  | where (Tool startswith "bcdedit" and ((ProcessCommandLine has "recoveryenabled" and ProcessCommandLine has_any ("no", "off", "false", "0")) or ProcessCommandLine has_any ("ignoreallfailures", "safeboot")))
-      or (Tool startswith "wbadmin" and ProcessCommandLine has "delete")
-      or (Tool startswith "reagentc" and ProcessCommandLine has "disable")
+  | where (Tool startswith "bcdedit" and (
+          ProcessCommandLine matches regex @"(?i)\brecoveryenabled\s+(?:no|off|false|0)\b"
+          or (ProcessCommandLine has "bootstatuspolicy" and ProcessCommandLine has "ignoreallfailures")
+          or (ProcessCommandLine has "safeboot" and not(ProcessCommandLine has "deletevalue"))
+      ))
+      or (Tool startswith "wbadmin" and ProcessCommandLine matches regex @"(?i)\bdelete\s+(?:catalog|systemstatebackup|backup)\b")
+      or (Tool startswith "reagentc" and ProcessCommandLine matches regex @"(?i)(?:^|\s)[/-]disable\b")
   | where InitiatingProcessFileName !in~ (ApprovedParents)
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId

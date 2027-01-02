@@ -18,20 +18,16 @@ tactics:
 relevantTechniques:
 - T1190
 - T1505.003
-query: 'DeviceProcessEvents
-
-  | where InitiatingProcessFileName in~ ("w3wp.exe", "httpd", "apache2", "nginx", "tomcat9.exe", "java.exe")
-
-  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "sh", "bash", "whoami.exe", "whoami",
-  "certutil.exe", "curl", "wget")
-
-  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
-
-  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName,
-  FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
-
-  '
-version: 1.0.1
+query: "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"w3wp.exe\", \"httpd\", \"apache2\"\
+  , \"nginx\", \"lighttpd\", \"caddy\", \"openresty\", \"java.exe\")\n    or InitiatingProcessFileName\
+  \ matches regex @\"(?i)^tomcat\\d*\\.exe$\"\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\",\
+  \ \"pwsh.exe\", \"pwsh\", \"sh\", \"bash\", \"dash\", \"zsh\", \"whoami.exe\", \"whoami\", \"certutil.exe\"\
+  , \"curl\", \"curl.exe\", \"wget\", \"wget.exe\")\n    or ProcessVersionInfoOriginalFileName in~ (\"\
+  cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"pwsh.dll\", \"whoami.exe\", \"certutil.exe\", \"curl.exe\"\
+  )\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId,\
+  \ DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath,\
+  \ SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

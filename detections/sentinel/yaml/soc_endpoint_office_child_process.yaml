@@ -16,21 +16,17 @@ tactics:
 relevantTechniques:
 - T1204.002
 - T1566.001
-query: 'DeviceProcessEvents
-
-  | where InitiatingProcessFileName in~ ("winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe",
-  "msaccess.exe", "mspub.exe", "visio.exe")
-
-  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe",
-  "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "msbuild.exe", "wmic.exe", "schtasks.exe")
-
-  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
-
-  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName,
-  FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
-
-  '
-version: 1.0.1
+query: "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"winword.exe\", \"excel.exe\", \"\
+  powerpnt.exe\", \"outlook.exe\", \"onenote.exe\", \"msaccess.exe\", \"mspub.exe\", \"visio.exe\", \"\
+  eqnedt32.exe\")\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"pwsh\", \"wscript.exe\"\
+  , \"cscript.exe\", \"mshta.exe\", \"rundll32.exe\", \"regsvr32.exe\", \"certutil.exe\", \"bitsadmin.exe\"\
+  , \"msbuild.exe\", \"wmic.exe\", \"schtasks.exe\")\n    or ProcessVersionInfoOriginalFileName in~ (\"\
+  cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"pwsh.dll\", \"wscript.exe\", \"cscript.exe\", \"mshta.exe\"\
+  , \"rundll32.exe\", \"regsvr32.exe\", \"certutil.exe\", \"bitsadmin.exe\", \"msbuild.exe\", \"wmic.exe\"\
+  , \"schtasks.exe\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated,\
+  \ DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName,\
+  \ FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

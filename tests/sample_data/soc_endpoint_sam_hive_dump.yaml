@@ -30,6 +30,34 @@ positive_cases:
         FileName: r.exe
         ProcessVersionInfoOriginalFileName: reg.exe
         ProcessCommandLine: r.exe save HKLM\SECURITY C:\Users\Public\sec.dat
+  - name: Quoted full path reg.exe exports SYSTEM hive with quotes
+    rows:
+      - Timestamp: '2026-12-01T03:05:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: cmd.exe
+        InitiatingProcessCommandLine: cmd.exe
+        FolderPath: C:\Windows\System32\reg.exe
+        ReportId: 4003
+        FileName: reg.exe
+        ProcessCommandLine: '"C:\Windows\System32\reg.exe" export "HKEY_LOCAL_MACHINE\SYSTEM" C:\temp\sys.reg'
+  - name: SAM hive saved with trailing backslash
+    rows:
+      - Timestamp: '2026-12-01T03:10:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: cmd.exe
+        InitiatingProcessCommandLine: cmd.exe
+        FolderPath: C:\Windows\System32\reg.exe
+        ReportId: 4004
+        FileName: reg.exe
+        ProcessCommandLine: reg save 'HKLM\SAM\' C:\temp\sam.hiv
 negative_cases:
   - name: Software key exported
     rows:
@@ -45,3 +73,31 @@ negative_cases:
         ReportId: 4001
         FileName: reg.exe
         ProcessCommandLine: reg export hklm\software\vendor C:\temp\v.reg
+  - name: Benign reg query mentioning save under HKLM SYSTEM
+    rows:
+      - Timestamp: '2026-12-01T03:15:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: cmd.exe
+        InitiatingProcessCommandLine: cmd.exe
+        FolderPath: C:\Windows\System32\reg.exe
+        ReportId: 4005
+        FileName: reg.exe
+        ProcessCommandLine: reg query HKLM\SYSTEM /f save
+  - name: Subkey under HKLM SYSTEM exported
+    rows:
+      - Timestamp: '2026-12-01T03:20:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: cmd.exe
+        InitiatingProcessCommandLine: cmd.exe
+        FolderPath: C:\Windows\System32\reg.exe
+        ReportId: 4006
+        FileName: reg.exe
+        ProcessCommandLine: reg export HKLM\SYSTEM\CurrentControlSet\Services\MyApp C:\temp\app.reg

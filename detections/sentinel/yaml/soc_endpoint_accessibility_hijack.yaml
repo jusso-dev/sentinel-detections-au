@@ -20,19 +20,16 @@ query: 'DeviceRegistryEvents
 
   | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
 
-  | where RegistryKey contains "\\Image File Execution Options\\"
+  | where RegistryKey matches regex @"(?i)\\Image File Execution Options\\(?:sethc|utilman|osk|narrator|magnify|displayswitch|atbroker)\.exe$"
 
-  | where RegistryKey has_any ("sethc.exe", "utilman.exe", "osk.exe", "narrator.exe", "magnify.exe", "displayswitch.exe",
-  "atbroker.exe")
-
-  | where RegistryValueName =~ "Debugger"
+  | where RegistryValueName =~ "Debugger" and isnotempty(RegistryValueData)
 
   | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain
   = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType,
   RegistryKey, RegistryValueName, RegistryValueData, ReportId
 
   '
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

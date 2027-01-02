@@ -5,7 +5,7 @@
   "description": "Detects the Windows host firewall being turned off by command. ISM controls: ISM-0580, ISM-1405, ISM-0843.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "DeviceProcessEvents\n| where ProcessCommandLine has_all (\"advfirewall\", \"state\", \"off\")\n    or ProcessCommandLine has_all (\"firewall\", \"set\", \"opmode\", \"disable\")\n    or (ProcessCommandLine has_all (\"Set-NetFirewallProfile\", \"Enabled\") and ProcessCommandLine has_any (\"False\", \"0\"))\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
+    "queryText": "DeviceProcessEvents\n| where (ProcessCommandLine has \"advfirewall\" and ProcessCommandLine matches regex @\"(?i)\\badvfirewall\\s+set\\b.*\\bstate\\s+off\\b\")\n    or (ProcessCommandLine has \"opmode\" and ProcessCommandLine matches regex @\"(?i)\\bfirewall\\s+set\\s+opmode\\b.*\\b(?:mode\\s*=\\s*)?disable\\b\")\n    or (ProcessCommandLine has \"Set-NetFirewallProfile\" and ProcessCommandLine matches regex @\"(?i)-Enabled[\\s:]+['\"\"]?\\$?(?:false|0)\\b\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"

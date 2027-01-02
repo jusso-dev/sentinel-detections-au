@@ -15,6 +15,34 @@ positive_cases:
         ReportId: 4001
         FileName: netsh.exe
         ProcessCommandLine: netsh advfirewall set allprofiles state off
+  - name: Firewall profile disabled via Set-NetFirewallProfile colon syntax
+    rows:
+      - Timestamp: '2026-12-01T03:05:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: cmd.exe
+        InitiatingProcessCommandLine: cmd.exe
+        FolderPath: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+        ReportId: 4002
+        FileName: powershell.exe
+        ProcessCommandLine: powershell.exe -Command "Set-NetFirewallProfile -Profile Public -Enabled:$false"
+  - name: Legacy netsh firewall opmode disabled
+    rows:
+      - Timestamp: '2026-12-01T03:10:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: cmd.exe
+        InitiatingProcessCommandLine: cmd.exe
+        FolderPath: C:\Windows\System32\netsh.exe
+        ReportId: 4003
+        FileName: netsh.exe
+        ProcessCommandLine: netsh firewall set opmode mode=DISABLE
 negative_cases:
   - name: Rules listed
     rows:
@@ -30,3 +58,31 @@ negative_cases:
         ReportId: 4001
         FileName: netsh.exe
         ProcessCommandLine: netsh advfirewall show allprofiles
+  - name: Firewall enabled while turning off allowed-packet logging
+    rows:
+      - Timestamp: '2026-12-01T03:15:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: cmd.exe
+        InitiatingProcessCommandLine: cmd.exe
+        FolderPath: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+        ReportId: 4004
+        FileName: powershell.exe
+        ProcessCommandLine: powershell.exe -Command "Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True -LogAllowed False"
+  - name: Firewall rule added with state and off in rule name
+    rows:
+      - Timestamp: '2026-12-01T03:20:00Z'
+        DeviceId: 00000000-0000-0000-0000-0000000000d1
+        DeviceName: ws-au-01.example.local
+        AccountName: jcitizen
+        AccountSid: S-1-5-21-1-1-1-1105
+        InitiatingProcessAccountName: jcitizen
+        InitiatingProcessFileName: cmd.exe
+        InitiatingProcessCommandLine: cmd.exe
+        FolderPath: C:\Windows\System32\netsh.exe
+        ReportId: 4005
+        FileName: netsh.exe
+        ProcessCommandLine: netsh advfirewall firewall add rule name="Block off-net state" dir=in action=block

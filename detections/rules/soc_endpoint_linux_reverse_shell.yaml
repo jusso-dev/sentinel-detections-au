@@ -2,7 +2,7 @@ id: ae82460e-c571-5cc8-b960-c51c9b831c63
 name: Linux or macOS Reverse Shell
 description: Detects command lines that connect a shell to a remote host.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -61,10 +61,12 @@ defender_xdr:
     look for a web shell.
 query: |
   DeviceProcessEvents
-  | where ProcessCommandLine has "/dev/tcp/"
-      or (FileName in~ ("nc", "ncat", "netcat", "nc.traditional") and ProcessCommandLine has_any ("-e", "-c", "/bin/sh", "/bin/bash"))
+  | where ProcessCommandLine has_any ("/dev/tcp/", "/dev/udp/")
+      or (FileName in~ ("nc", "ncat", "netcat", "nc.traditional", "nc.openbsd")
+          and (ProcessCommandLine matches regex @"(?i)(?:^|\s)(?:-(?:e|c)\s+\S|--(?:sh-)?exec(?:=|\s+))"
+              or ProcessCommandLine has_any ("/bin/sh", "/bin/bash", "/bin/zsh", "/bin/dash", "/bin/ash")))
       or (ProcessCommandLine has_all ("socket", "subprocess") and ProcessCommandLine has_any ("dup2", "pty.spawn"))
-      or ProcessCommandLine has_all ("socat", "exec", "tcp")
+      or (ProcessCommandLine has "socat" and ProcessCommandLine has "tcp" and ProcessCommandLine matches regex @"(?i)\b(?:exec|system):")
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:

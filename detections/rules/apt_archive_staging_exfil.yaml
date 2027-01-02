@@ -4,7 +4,7 @@ description: >-
   Detects creation of password-protected or split archives via 7-Zip, WinRAR or tar inside
   temporary or staging folders, a common pre-exfiltration step in state-linked intrusions.
 author: sentinel-detections-au
-version: 1.0.2
+version: 1.0.3
 severity: Medium
 status: production
 targets:
@@ -70,10 +70,13 @@ defender_xdr:
       column: DeviceId
 query: |
   DeviceProcessEvents
-  | where FileName in~ ("7z.exe", "7za.exe", "rar.exe", "winrar.exe", "7z")
+  | where FileName in~ ("7z.exe", "7za.exe", "7zr.exe", "7z", "7zz", "7zzs", "rar.exe", "rar", "winrar.exe")
+      or ProcessVersionInfoOriginalFileName in~ ("7z.exe", "7za.exe", "7zr.exe", "rar.exe", "winrar.exe")
+  // Require archive creation or update (a, u, m) so extracting a password-protected archive in a temp folder does not alert.
+  | where ProcessCommandLine matches regex @"(?i)^\s*(?:""[^""]+""|\S+)\s+(?:a|u|m)\s"
   // The password and volume size are attached to the switch, as in -pSecret, so "has" cannot find them.
-  | where ProcessCommandLine matches regex "(?i)[\\s\"]-(hp|p|v[0-9])"
-  | where ProcessCommandLine has_any ("\\temp\\", "\\programdata\\", "\\public\\", "/tmp/", "/dev/shm/")
+  | where ProcessCommandLine matches regex @"(?i)[\s""]-(hp|p|v[0-9])"
+  | where ProcessCommandLine has_any (@"\temp\", @"\programdata\", @"\public\", "/tmp/", "/dev/shm/")
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:
