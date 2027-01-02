@@ -54,9 +54,10 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))\n| extend\
   \ ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend\
   \ Props = replace_regex(tostring(TargetResources), @'[\\\\\"]', \"\")\n| extend NewValues = replace_regex(strcat_array(extract_all(@'\"\
-  newValue\":\"((?:[^\"\\\\]|\\\\.)*)\"', tostring(TargetResources)), \" \"), @'[\\\\\" ]', \"\")\n| extend\
-  \ OldValues = replace_regex(strcat_array(extract_all(@'\"oldValue\":\"((?:[^\"\\\\]|\\\\.)*)\"', tostring(TargetResources)),\
-  \ \" \"), @'[\\\\\" ]', \"\")\n| extend PartnerTenantId = coalesce(extract(@\"(?i)tenantId:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\"\
+  newValue\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"', tostring(TargetResources)), \" \"), @'[\\\\\"\\s]+',\
+  \ \"\")\n| extend OldValues = replace_regex(strcat_array(extract_all(@'\"oldValue\"\\s*:\\s*\"((?:[^\"\
+  \\\\]|\\\\.)*)\"', tostring(TargetResources)), \" \"), @'[\\\\\"\\s]+', \"\")\n| extend PartnerTenantId\
+  \ = coalesce(extract(@\"(?i)tenantId:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\"\
   , 1, Props), tostring(TargetResources[0].id))\n| extend RiskReasons = array_concat(\n    iff(OperationName\
   \ has \"identity sync\" and TurnedOn(NewValues, OldValues, \"isSyncAllowed:true\"), dynamic([\"Inbound\
   \ user sync allowed\"]), dynamic([])),\n    iff(TurnedOn(NewValues, OldValues, \"isMfaAccepted:true\"\

@@ -19,15 +19,16 @@ tactics:
 relevantTechniques:
 - T1498
 query: "union isfuzzy=true\n    (AzureDiagnostics\n    | where TimeGenerated > ago(1h)\n    | where Category\
-  \ == \"DDoSProtectionNotifications\"\n    | extend NotificationType = tostring(column_ifexists(\"type_s\"\
+  \ =~ \"DDoSProtectionNotifications\"\n    | extend NotificationType = tostring(column_ifexists(\"type_s\"\
   , \"\")), NotifiedIp = tostring(column_ifexists(\"publicIpAddress_s\", \"\"))\n    | where NotificationType\
-  \ =~ \"MitigationStarted\" or Message has_any (\"under DDoS attack\", \"mitigation started\")\n    |\
+  \ !in~ (\"MitigationStopped\", \"Mitigation stopped\")\n    | where NotificationType in~ (\"MitigationStarted\"\
+  , \"Mitigation started\") or Message has_any (\"under DDoS attack\", \"mitigation started\")\n    |\
   \ project TimeGenerated, Source = \"Notification\", ResourceId = _ResourceId, Resource, PublicIp = NotifiedIp,\n\
   \        Signal = NotificationType, Message),\n    (AzureMetrics\n    | where TimeGenerated > ago(1h)\n\
-  \    | where ResourceProvider =~ \"MICROSOFT.NETWORK\"\n    | where MetricName in (\"IfUnderDDoSAttack\"\
+  \    | where ResourceProvider =~ \"MICROSOFT.NETWORK\"\n    | where MetricName in~ (\"IfUnderDDoSAttack\"\
   , \"PacketsDroppedDDoS\", \"BytesDroppedDDoS\")\n    | summarize TimeGenerated = max(TimeGenerated),\
   \ MaxValue = max(Maximum), TotalValue = sum(Total) by ResourceId, Resource, MetricName\n    | where\
-  \ (MetricName == \"IfUnderDDoSAttack\" and MaxValue >= 1) or (MetricName in (\"PacketsDroppedDDoS\"\
+  \ (MetricName =~ \"IfUnderDDoSAttack\" and MaxValue >= 1) or (MetricName in~ (\"PacketsDroppedDDoS\"\
   , \"BytesDroppedDDoS\") and TotalValue > 0)\n    | project TimeGenerated, Source = \"Metric\", ResourceId,\
   \ Resource, PublicIp = \"\", Signal = MetricName,\n        Message = strcat(MetricName, \" maximum \"\
   , tostring(MaxValue), \", total \", tostring(TotalValue)))\n| extend ResourceId = tolower(ResourceId)\n\

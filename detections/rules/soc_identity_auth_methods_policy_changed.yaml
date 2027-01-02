@@ -72,12 +72,17 @@ query: |
   | project IpKey, ThreatIntelMatch;
   AuditLogs
   | where TimeGenerated > ago(1h)
-  | where OperationName in~ ("Authentication Methods Policy Update", "Authentication Methods Policy Reset", "Update authentication methods policy", "Update authorization policy", "Update external user policy")
+  | where OperationName in~ (
+      "Authentication Methods Policy Update", "Authentication Methods Policy Reset",
+      "Update authentication methods policy", "Update authorization policy", "Update external user policy",
+      "Authentication Strength Policy Create", "Authentication Strength Policy Update", "Authentication Strength Policy Delete",
+      "Authentication Strength Combination Configuration Create", "Authentication Strength Combination Configuration Update", "Authentication Strength Combination Configuration Delete")
       or (OperationName =~ "Update policy" and tostring(TargetResources) has_any ("Security Defaults", "securityDefaults"))
   | where Result =~ "success"
   | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), Target = tostring(TargetResources[0].displayName)
   | extend Changes = replace_regex(tostring(TargetResources[0].modifiedProperties), @'\\', "")
-  | extend HighRisk = tostring(TargetResources) has_any ("Security Defaults", "securityDefaults") or Changes contains '"state":"enabled"'
+  | extend CompactChanges = replace_regex(Changes, @'\s+', "")
+  | extend HighRisk = tostring(TargetResources) has_any ("Security Defaults", "securityDefaults") or OperationName has "Authentication Strength" or CompactChanges contains '"state":"enabled"' or CompactChanges contains '"state":"disabled"'
   | extend ChangeSummary = substring(Changes, 0, 1500)
   | extend IpKey = tolower(IPAddress)
   | lookup kind=leftouter Indicators on IpKey

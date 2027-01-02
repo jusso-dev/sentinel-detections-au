@@ -76,6 +76,7 @@ query: |
   DeviceProcessEvents
   | extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))
   | where (ProcessCommandLine has "comsvcs" and ProcessCommandLine matches regex @"(?i)minidump|#\s*[+-]?\d+")
+      or (Tool =~ "rundll32.exe" and ProcessCommandLine has_all ("minidump", "full"))
       or (Tool startswith "procdump" and ProcessCommandLine has "lsass")
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId

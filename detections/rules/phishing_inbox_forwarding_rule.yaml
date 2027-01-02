@@ -75,14 +75,16 @@ query: |
   let AlwaysAlertFolders = dynamic(["RSS", "Conversation History", "Deleted Items"]);
   let Keywords = dynamic(["invoice", "payment", "bank", "remittance", "payroll", "wire", "eft", "password", "phish", "hacked", "spam", "suspicious", "helpdesk", "mfa", "docusign", "security alert"]);
   CloudAppEvents
-  | where ActionType in ("New-InboxRule", "Set-InboxRule", "Enable-InboxRule", "Set-Mailbox")
+  | where ActionType in~ ("New-InboxRule", "Set-InboxRule", "Enable-InboxRule", "Set-Mailbox")
   | where tostring(RawEventData.ResultStatus) !in~ ("False", "Failed")
   | mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Settings = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))
   | extend RuleName = tostring(Settings.Name), MoveTo = tostring(Settings.MoveToFolder),
+      ForwardingAddressValue = tostring(Settings.ForwardingAddress),
       ForwardTo = strcat_delim(";", tostring(Settings.ForwardTo), tostring(Settings.RedirectTo), tostring(Settings.ForwardAsAttachmentTo), tostring(Settings.ForwardingSmtpAddress), tostring(Settings.ForwardingAddress)),
-      Filters = strcat_delim(";", tostring(Settings.SubjectContainsWords), tostring(Settings.BodyContainsWords), tostring(Settings.SubjectOrBodyContainsWords), tostring(Settings.From))
+      Filters = strcat_delim(";", tostring(Settings.SubjectContainsWords), tostring(Settings.BodyContainsWords), tostring(Settings.SubjectOrBodyContainsWords), tostring(Settings.From), tostring(Settings.FromAddressContainsWords), tostring(Settings.HeaderContainsWords), tostring(Settings.RecipientAddressContainsWords))
   | extend Deletes = tostring(Settings.DeleteMessage) =~ "True", MarksRead = tostring(Settings.MarkAsRead) =~ "True",
-      Hides = MoveTo has_any (HidingFolders), Forwards = ForwardTo contains "@" or ForwardTo contains "smtp",
+      Hides = MoveTo has_any (HidingFolders),
+      Forwards = ForwardTo contains "@" or ForwardTo contains "smtp" or (isnotempty(ForwardingAddressValue) and ForwardingAddressValue !in~ ("$null", "null")),
       OddName = isnotempty(RuleName) and (RuleName matches regex @"^[\W_\d]*$" or strlen(RuleName) <= 2), KeywordFilter = Filters has_any (Keywords)
   | extend Score = toint(Deletes) + toint(MarksRead) + toint(Hides) + toint(Forwards) + toint(OddName) + toint(KeywordFilter)
   | where Forwards or MoveTo has_any (AlwaysAlertFolders) or Score >= 2

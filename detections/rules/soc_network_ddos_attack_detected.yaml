@@ -48,17 +48,18 @@ query: |
   union isfuzzy=true
       (AzureDiagnostics
       | where TimeGenerated > ago(1h)
-      | where Category == "DDoSProtectionNotifications"
+      | where Category =~ "DDoSProtectionNotifications"
       | extend NotificationType = tostring(column_ifexists("type_s", "")), NotifiedIp = tostring(column_ifexists("publicIpAddress_s", ""))
-      | where NotificationType =~ "MitigationStarted" or Message has_any ("under DDoS attack", "mitigation started")
+      | where NotificationType !in~ ("MitigationStopped", "Mitigation stopped")
+      | where NotificationType in~ ("MitigationStarted", "Mitigation started") or Message has_any ("under DDoS attack", "mitigation started")
       | project TimeGenerated, Source = "Notification", ResourceId = _ResourceId, Resource, PublicIp = NotifiedIp,
           Signal = NotificationType, Message),
       (AzureMetrics
       | where TimeGenerated > ago(1h)
       | where ResourceProvider =~ "MICROSOFT.NETWORK"
-      | where MetricName in ("IfUnderDDoSAttack", "PacketsDroppedDDoS", "BytesDroppedDDoS")
+      | where MetricName in~ ("IfUnderDDoSAttack", "PacketsDroppedDDoS", "BytesDroppedDDoS")
       | summarize TimeGenerated = max(TimeGenerated), MaxValue = max(Maximum), TotalValue = sum(Total) by ResourceId, Resource, MetricName
-      | where (MetricName == "IfUnderDDoSAttack" and MaxValue >= 1) or (MetricName in ("PacketsDroppedDDoS", "BytesDroppedDDoS") and TotalValue > 0)
+      | where (MetricName =~ "IfUnderDDoSAttack" and MaxValue >= 1) or (MetricName in~ ("PacketsDroppedDDoS", "BytesDroppedDDoS") and TotalValue > 0)
       | project TimeGenerated, Source = "Metric", ResourceId, Resource, PublicIp = "", Signal = MetricName,
           Message = strcat(MetricName, " maximum ", tostring(MaxValue), ", total ", tostring(TotalValue)))
   | extend ResourceId = tolower(ResourceId)

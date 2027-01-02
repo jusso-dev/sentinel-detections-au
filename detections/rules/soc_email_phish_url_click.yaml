@@ -65,9 +65,10 @@ defender_xdr:
 query: |
   let SimulationDomains = dynamic([]);  // phishing simulation domains
   UrlClickEvents
-  | where IsClickedThrough == true or (ActionType == "ClickAllowed" and ThreatTypes has_any ("Phish", "Malware"))
-  | extend UrlDomain = tostring(parse_url(Url).Host)
-  | where not(UrlDomain has_any (SimulationDomains))
+  | where IsClickedThrough == true or (ActionType =~ "ClickAllowed" and ThreatTypes has_any ("Phish", "Malware"))
+  | extend UrlDomain = tolower(trim_end(@"\.", tostring(parse_url(Url).Host)))
+  | extend ParentDomain = strcat_array(array_slice(split(UrlDomain, "."), 1, -1), ".")
+  | where not(UrlDomain in~ (SimulationDomains) or (isnotempty(ParentDomain) and ParentDomain in~ (SimulationDomains)))
   | summarize Clicks = count(), ClickedThrough = max(toint(IsClickedThrough)), arg_max(Timestamp, ReportId, Url, ActionType, ThreatTypes, NetworkMessageId)
       by AccountUpn, IPAddress, UrlDomain, Workload
   | project Timestamp, ReportId, AccountUpn, IPAddress, Url, UrlDomain, Workload, ActionType, ThreatTypes, ClickedThrough, Clicks, NetworkMessageId

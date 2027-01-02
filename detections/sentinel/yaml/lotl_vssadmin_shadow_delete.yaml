@@ -24,11 +24,12 @@ query: "let ApprovedParents = dynamic([]);  // backup agents that manage shadow 
   \ \"vssadmin\" and (ProcessCommandLine has_all (\"delete\", \"shadows\") or ProcessCommandLine has_all\
   \ (\"resize\", \"shadowstorage\")))\n    or (Tool startswith \"wmic\" and ProcessCommandLine has_all\
   \ (\"shadowcopy\", \"delete\"))\n    or (Tool startswith \"diskshadow\" and ProcessCommandLine has_all\
-  \ (\"delete\", \"shadows\"))\n    or (Tool in (\"powershell.exe\", \"pwsh.dll\", \"pwsh.exe\") and ProcessCommandLine\
-  \ has \"Win32_ShadowCopy\" and ProcessCommandLine has_any (\"Delete\", \"Remove-WmiObject\", \"Remove-CimInstance\"\
-  ))\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| extend HashAlgorithm = iff(isnotempty(SHA256),\
-  \ \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid,\
-  \ InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+  \ (\"delete\", \"shadows\"))\n    or (Tool in (\"powershell.exe\", \"pwsh.dll\", \"pwsh.exe\", \"pwsh\"\
+  ) and ProcessCommandLine has \"Win32_ShadowCopy\" and ProcessCommandLine has_any (\"Delete\", \"Remove-WmiObject\"\
+  , \"Remove-CimInstance\", \"rwmi\"))\n| where InitiatingProcessFileName !in~ (ApprovedParents)\n| extend\
+  \ HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName,\
+  \ AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm,\
+  \ ProcessCommandLine, ReportId\n"
 version: 1.1.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection

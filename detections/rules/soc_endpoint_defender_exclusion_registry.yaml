@@ -52,8 +52,10 @@ defender_xdr:
     remove unauthorised exclusions, and scan the excluded path or process.
 query: |
   DeviceRegistryEvents
-  | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
+  | where ActionType =~ "RegistryValueSet"
   | where RegistryKey contains "\\Microsoft\\Windows Defender\\Exclusions\\"
+      or RegistryKey contains "\\Windows Defender Exploit Guard\\ASR\\ASROnlyExclusions"
+      or RegistryKey contains "\\Windows Defender Exploit Guard\\ASR\\ASROnlyPerRuleExclusions"
   | where isnotempty(RegistryValueName)
   | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName, RegistryValueData, ReportId
 false_positives:

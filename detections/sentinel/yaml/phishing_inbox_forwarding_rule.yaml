@@ -27,22 +27,25 @@ query: "let HidingFolders = dynamic([\"RSS\", \"Conversation History\", \"Archiv
   , \"Deleted Items\", \"Sync Issues\"]);\nlet AlwaysAlertFolders = dynamic([\"RSS\", \"Conversation History\"\
   , \"Deleted Items\"]);\nlet Keywords = dynamic([\"invoice\", \"payment\", \"bank\", \"remittance\",\
   \ \"payroll\", \"wire\", \"eft\", \"password\", \"phish\", \"hacked\", \"spam\", \"suspicious\", \"\
-  helpdesk\", \"mfa\", \"docusign\", \"security alert\"]);\nCloudAppEvents\n| where ActionType in (\"\
+  helpdesk\", \"mfa\", \"docusign\", \"security alert\"]);\nCloudAppEvents\n| where ActionType in~ (\"\
   New-InboxRule\", \"Set-InboxRule\", \"Enable-InboxRule\", \"Set-Mailbox\")\n| where tostring(RawEventData.ResultStatus)\
   \ !in~ (\"False\", \"Failed\")\n| mv-apply Param = todynamic(RawEventData.Parameters) on (summarize\
   \ Settings = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))\n| extend RuleName = tostring(Settings.Name),\
-  \ MoveTo = tostring(Settings.MoveToFolder),\n    ForwardTo = strcat_delim(\";\", tostring(Settings.ForwardTo),\
-  \ tostring(Settings.RedirectTo), tostring(Settings.ForwardAsAttachmentTo), tostring(Settings.ForwardingSmtpAddress),\
-  \ tostring(Settings.ForwardingAddress)),\n    Filters = strcat_delim(\";\", tostring(Settings.SubjectContainsWords),\
-  \ tostring(Settings.BodyContainsWords), tostring(Settings.SubjectOrBodyContainsWords), tostring(Settings.From))\n\
-  | extend Deletes = tostring(Settings.DeleteMessage) =~ \"True\", MarksRead = tostring(Settings.MarkAsRead)\
-  \ =~ \"True\",\n    Hides = MoveTo has_any (HidingFolders), Forwards = ForwardTo contains \"@\" or ForwardTo\
-  \ contains \"smtp\",\n    OddName = isnotempty(RuleName) and (RuleName matches regex @\"^[\\W_\\d]*$\"\
-  \ or strlen(RuleName) <= 2), KeywordFilter = Filters has_any (Keywords)\n| extend Score = toint(Deletes)\
-  \ + toint(MarksRead) + toint(Hides) + toint(Forwards) + toint(OddName) + toint(KeywordFilter)\n| where\
-  \ Forwards or MoveTo has_any (AlwaysAlertFolders) or Score >= 2\n| project TimeGenerated, ReportId,\
-  \ AccountObjectId, AccountDisplayName, UserId = tostring(RawEventData.UserId), ActionType, IPAddress,\
-  \ CountryCode, RuleName, MoveTo, ForwardTo, Filters, Deletes, MarksRead, Score, Parameters = tostring(RawEventData.Parameters)\n"
+  \ MoveTo = tostring(Settings.MoveToFolder),\n    ForwardingAddressValue = tostring(Settings.ForwardingAddress),\n\
+  \    ForwardTo = strcat_delim(\";\", tostring(Settings.ForwardTo), tostring(Settings.RedirectTo), tostring(Settings.ForwardAsAttachmentTo),\
+  \ tostring(Settings.ForwardingSmtpAddress), tostring(Settings.ForwardingAddress)),\n    Filters = strcat_delim(\"\
+  ;\", tostring(Settings.SubjectContainsWords), tostring(Settings.BodyContainsWords), tostring(Settings.SubjectOrBodyContainsWords),\
+  \ tostring(Settings.From), tostring(Settings.FromAddressContainsWords), tostring(Settings.HeaderContainsWords),\
+  \ tostring(Settings.RecipientAddressContainsWords))\n| extend Deletes = tostring(Settings.DeleteMessage)\
+  \ =~ \"True\", MarksRead = tostring(Settings.MarkAsRead) =~ \"True\",\n    Hides = MoveTo has_any (HidingFolders),\n\
+  \    Forwards = ForwardTo contains \"@\" or ForwardTo contains \"smtp\" or (isnotempty(ForwardingAddressValue)\
+  \ and ForwardingAddressValue !in~ (\"$null\", \"null\")),\n    OddName = isnotempty(RuleName) and (RuleName\
+  \ matches regex @\"^[\\W_\\d]*$\" or strlen(RuleName) <= 2), KeywordFilter = Filters has_any (Keywords)\n\
+  | extend Score = toint(Deletes) + toint(MarksRead) + toint(Hides) + toint(Forwards) + toint(OddName)\
+  \ + toint(KeywordFilter)\n| where Forwards or MoveTo has_any (AlwaysAlertFolders) or Score >= 2\n| project\
+  \ TimeGenerated, ReportId, AccountObjectId, AccountDisplayName, UserId = tostring(RawEventData.UserId),\
+  \ ActionType, IPAddress, CountryCode, RuleName, MoveTo, ForwardTo, Filters, Deletes, MarksRead, Score,\
+  \ Parameters = tostring(RawEventData.Parameters)\n"
 version: 1.1.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection

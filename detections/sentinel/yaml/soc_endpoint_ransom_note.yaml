@@ -15,12 +15,17 @@ tactics:
 - Impact
 relevantTechniques:
 - T1486
-query: 'DeviceFileEvents
+query: 'let ExcludedPaths = dynamic(["\\node_modules\\", "/node_modules/", "\\site-packages\\", "/site-packages/",
+  "\\.nuget\\", "/.nuget/", "\\.cargo\\", "/.cargo/", "\\Windows\\WinSxS\\"]);
 
-  | where ActionType == "FileCreated"
+  DeviceFileEvents
 
-  | where FileName matches regex "(?i)(readme|recover|restore|decrypt|how[_ -]?to|ransom|unlock|your[_
-  -]?files|instruction).*\\.(txt|hta|html?|rtf)$"
+  | where ActionType in~ ("FileCreated", "FileRenamed")
+
+  | where not(FolderPath has_any (ExcludedPaths))
+
+  | where FileName matches regex @"(?i)(read[_ -]?me|recover|restore|decrypt|how[_ -]?to|ransom|unlock|your[_
+  -]?files|instruction).*\.(txt|hta|html?|rtf)$"
 
   | summarize Folders = dcount(FolderPath), arg_max(TimeGenerated, ReportId, InitiatingProcessAccountName,
   InitiatingProcessCommandLine) by DeviceId, DeviceName, FileName, InitiatingProcessFileName

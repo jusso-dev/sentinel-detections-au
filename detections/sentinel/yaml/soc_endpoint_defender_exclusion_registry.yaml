@@ -15,19 +15,13 @@ tactics:
 relevantTechniques:
 - T1562.001
 - T1112
-query: 'DeviceRegistryEvents
-
-  | where ActionType in ("RegistryValueSet", "RegistryKeyCreated")
-
-  | where RegistryKey contains "\\Microsoft\\Windows Defender\\Exclusions\\"
-
-  | where isnotempty(RegistryValueName)
-
-  | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain
-  = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType,
-  RegistryKey, RegistryValueName, RegistryValueData, ReportId
-
-  '
+query: "DeviceRegistryEvents\n| where ActionType =~ \"RegistryValueSet\"\n| where RegistryKey contains\
+  \ \"\\\\Microsoft\\\\Windows Defender\\\\Exclusions\\\\\"\n    or RegistryKey contains \"\\\\Windows\
+  \ Defender Exploit Guard\\\\ASR\\\\ASROnlyExclusions\"\n    or RegistryKey contains \"\\\\Windows Defender\
+  \ Exploit Guard\\\\ASR\\\\ASROnlyPerRuleExclusions\"\n| where isnotempty(RegistryValueName)\n| project\
+  \ TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,\
+  \ InitiatingProcessFileName, InitiatingProcessCommandLine, ActionType, RegistryKey, RegistryValueName,\
+  \ RegistryValueData, ReportId\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection

@@ -90,8 +90,8 @@ query: |
   | extend ActorId = coalesce(tostring(InitiatedBy.user.id), tostring(InitiatedBy.app.servicePrincipalId))
   | extend ActorIP = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
   | extend Props = replace_regex(tostring(TargetResources), @'[\\"]', "")
-  | extend NewValues = replace_regex(strcat_array(extract_all(@'"newValue":"((?:[^"\\]|\\.)*)"', tostring(TargetResources)), " "), @'[\\" ]', "")
-  | extend OldValues = replace_regex(strcat_array(extract_all(@'"oldValue":"((?:[^"\\]|\\.)*)"', tostring(TargetResources)), " "), @'[\\" ]', "")
+  | extend NewValues = replace_regex(strcat_array(extract_all(@'"newValue"\s*:\s*"((?:[^"\\]|\\.)*)"', tostring(TargetResources)), " "), @'[\\"\s]+', "")
+  | extend OldValues = replace_regex(strcat_array(extract_all(@'"oldValue"\s*:\s*"((?:[^"\\]|\\.)*)"', tostring(TargetResources)), " "), @'[\\"\s]+', "")
   | extend PartnerTenantId = coalesce(extract(@"(?i)tenantId:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", 1, Props), tostring(TargetResources[0].id))
   | extend RiskReasons = array_concat(
       iff(OperationName has "identity sync" and TurnedOn(NewValues, OldValues, "isSyncAllowed:true"), dynamic(["Inbound user sync allowed"]), dynamic([])),

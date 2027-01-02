@@ -296,3 +296,86 @@ def test_aks_cluster_admin_binding_reads_response_object_on_patch() -> None:
     assert len(hits) == 1
     assert hits[0]["RoleName"] == "cluster-admin"
     assert hits[0]["SubjectList"] == "attacker@contoso.example"
+
+
+def test_phish_url_click_simulation_domain_allowlist_cannot_be_bypassed() -> None:
+    query = RULES["soc_email_phish_url_click"]["query"].replace(
+        "let SimulationDomains = dynamic([]);",
+        'let SimulationDomains = dynamic(["sim.example.com"]);',
+    )
+    base_row = {
+        "Timestamp": "2026-12-01T03:00:00Z",
+        "AccountUpn": "jcitizen@example.com.au",
+        "ActionType": "ClickAllowed",
+        "Workload": "Email",
+        "ThreatTypes": "Phish",
+        "IsClickedThrough": False,
+        "IPAddress": "192.0.2.51",
+        "NetworkMessageId": "00000000-0000-0000-0000-0000000000e1",
+        "ReportId": "u-1",
+    }
+    rows = [
+        base_row | {"Url": "https://sim.example.com/train", "ReportId": "u-1"},
+        base_row | {"Url": "https://click.sim.example.com./train", "ReportId": "u-2"},
+        base_row | {"Url": "https://sim.example.com.evil.example/login", "ReportId": "u-3"},
+        base_row | {"Url": "https://evil-sim.example.com/login", "ReportId": "u-4"},
+    ]
+    hits = evaluate_kql(query, {"UrlClickEvents": rows})
+    assert {row["UrlDomain"] for row in hits} == {
+        "sim.example.com.evil.example",
+        "evil-sim.example.com",
+    }
+
+
+def test_auth_methods_and_cross_tenant_pretty_json_classification() -> None:
+    auth_sample = yaml.safe_load(
+        (REPO_ROOT / "tests/sample_data/soc_identity_auth_methods_policy_changed.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    for fragment in ("authentication strength", "Pretty-printed"):
+        case = next(
+            c for c in auth_sample["positive_cases"] if fragment in c["name"]
+        )
+        hits = evaluate_kql(
+            RULES["soc_identity_auth_methods_policy_changed"]["query"],
+            {"AuditLogs": case["rows"]},
+            now=auth_sample["now"],
+        )
+        assert len(hits) == 1
+        assert hits[0]["HighRisk"] is True
+
+    xt_sample = yaml.safe_load(
+        (REPO_ROOT / "tests/sample_data/soc_identity_cross_tenant_access_changed.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    xt_case = next(
+        c for c in xt_sample["positive_cases"] if "Pretty-printed" in c["name"]
+    )
+    xt_hits = evaluate_kql(
+        RULES["soc_identity_cross_tenant_access_changed"]["query"],
+        {"AuditLogs": xt_case["rows"]},
+        now=xt_sample["now"],
+    )
+    assert len(xt_hits) == 1
+    assert xt_hits[0]["RiskReason"] == "Inbound MFA or device claims trusted"
+
+
+def test_azure_firewall_ti_url_scheme_and_case_insensitive_allowed() -> None:
+    sample = yaml.safe_load(
+        (REPO_ROOT / "tests/sample_data/soc_network_azure_firewall_threat_intel.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    case = next(
+        c for c in sample["positive_cases"] if "scheme-less" in c["name"]
+    )
+    hits = evaluate_kql(
+        RULES["soc_network_azure_firewall_threat_intel"]["query"],
+        case["tables"],
+        now=sample["now"],
+    )
+    assert len(hits) == 1
+    assert hits[0]["Allowed"] is True
+    assert hits[0]["PrimaryUrl"] == ""

@@ -31,18 +31,23 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
   \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
   , \")\n| project IpKey, ThreatIntelMatch;\nAuditLogs\n| where TimeGenerated > ago(1h)\n| where OperationName\
-  \ in~ (\"Authentication Methods Policy Update\", \"Authentication Methods Policy Reset\", \"Update authentication\
-  \ methods policy\", \"Update authorization policy\", \"Update external user policy\")\n    or (OperationName\
-  \ =~ \"Update policy\" and tostring(TargetResources) has_any (\"Security Defaults\", \"securityDefaults\"\
-  ))\n| where Result =~ \"success\"\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName),\
-  \ InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName),\
-  \ IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), Target\
-  \ = tostring(TargetResources[0].displayName)\n| extend Changes = replace_regex(tostring(TargetResources[0].modifiedProperties),\
-  \ @'\\\\', \"\")\n| extend HighRisk = tostring(TargetResources) has_any (\"Security Defaults\", \"securityDefaults\"\
-  ) or Changes contains '\"state\":\"enabled\"'\n| extend ChangeSummary = substring(Changes, 0, 1500)\n\
-  | extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated,\
-  \ OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Target, HighRisk, ChangeSummary,\
-  \ TargetResources, ThreatIntelMatch\n"
+  \ in~ (\n    \"Authentication Methods Policy Update\", \"Authentication Methods Policy Reset\",\n  \
+  \  \"Update authentication methods policy\", \"Update authorization policy\", \"Update external user\
+  \ policy\",\n    \"Authentication Strength Policy Create\", \"Authentication Strength Policy Update\"\
+  , \"Authentication Strength Policy Delete\",\n    \"Authentication Strength Combination Configuration\
+  \ Create\", \"Authentication Strength Combination Configuration Update\", \"Authentication Strength\
+  \ Combination Configuration Delete\")\n    or (OperationName =~ \"Update policy\" and tostring(TargetResources)\
+  \ has_any (\"Security Defaults\", \"securityDefaults\"))\n| where Result =~ \"success\"\n| extend InitiatingUser\
+  \ = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id),\
+  \ InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress),\
+  \ tostring(InitiatedBy.app.ipAddress)), Target = tostring(TargetResources[0].displayName)\n| extend\
+  \ Changes = replace_regex(tostring(TargetResources[0].modifiedProperties), @'\\\\', \"\")\n| extend\
+  \ CompactChanges = replace_regex(Changes, @'\\s+', \"\")\n| extend HighRisk = tostring(TargetResources)\
+  \ has_any (\"Security Defaults\", \"securityDefaults\") or OperationName has \"Authentication Strength\"\
+  \ or CompactChanges contains '\"state\":\"enabled\"' or CompactChanges contains '\"state\":\"disabled\"\
+  '\n| extend ChangeSummary = substring(Changes, 0, 1500)\n| extend IpKey = tolower(IPAddress)\n| lookup\
+  \ kind=leftouter Indicators on IpKey\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId,\
+  \ InitiatingApp, IPAddress, Target, HighRisk, ChangeSummary, TargetResources, ThreatIntelMatch\n"
 version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory

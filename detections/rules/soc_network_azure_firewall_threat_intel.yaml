@@ -75,8 +75,8 @@ query: |
   | extend FqdnKey = tolower(Fqdn), UrlKey = tolower(TargetUrl)
   | lookup kind=leftouter (Indicators | project FqdnKey = ObsKey, FqdnTi = TiIds) on FqdnKey
   | lookup kind=leftouter (Indicators | project UrlKey = ObsKey, UrlTi = TiIds) on UrlKey
-  | summarize Hits = count(), Descriptions = make_set(ThreatDescription, 10), Fqdns = make_set_if(Fqdn, IsDomain, 10), Urls = make_set_if(TargetUrl, isnotempty(TargetUrl), 10), TiFqdns = make_set_if(Fqdn, IsDomain and isnotempty(FqdnTi), 10), TiUrls = make_set_if(TargetUrl, isnotempty(UrlTi), 10), TiFqdnMatches = make_set_if(strcat(Fqdn, " (", FqdnTi, ")"), isnotempty(FqdnTi), 10), TiUrlMatches = make_set_if(strcat(TargetUrl, " (", UrlTi, ")"), isnotempty(UrlTi), 10), Actions = make_set(Action, 3), Firewall = take_any(_ResourceId), arg_max(TimeGenerated, Action) by SourceIp, DestinationIp, DestinationPort
-  | extend Allowed = set_has_element(Actions, "Alert") or set_has_element(Actions, "Allow")
+  | summarize Hits = count(), Descriptions = make_set(ThreatDescription, 10), Fqdns = make_set_if(Fqdn, IsDomain, 10), Urls = make_set_if(TargetUrl, isnotempty(TargetUrl), 10), TiFqdns = make_set_if(Fqdn, IsDomain and isnotempty(FqdnTi), 10), TiUrls = make_set_if(TargetUrl, isnotempty(UrlTi), 10), TiFqdnMatches = make_set_if(strcat(Fqdn, " (", FqdnTi, ")"), isnotempty(FqdnTi), 10), TiUrlMatches = make_set_if(strcat(TargetUrl, " (", UrlTi, ")"), isnotempty(UrlTi), 10), Actions = make_set(Action, 3), AllowedCount = countif(Action in~ ("Alert", "Allow")), Firewall = take_any(_ResourceId), arg_max(TimeGenerated, Action) by SourceIp, DestinationIp, DestinationPort
+  | extend Allowed = AllowedCount > 0
   // Source and destination are group keys, so each is matched once per result.
   | extend SrcKey = tolower(SourceIp), DstKey = tolower(DestinationIp)
   | lookup kind=leftouter (Indicators | project SrcKey = ObsKey, SrcTi = TiIds) on SrcKey
@@ -84,7 +84,7 @@ query: |
   | extend SrcMatch = iff(isnotempty(SrcTi), pack_array(strcat(SourceIp, " (", SrcTi, ")")), dynamic([])), DstMatch = iff(isnotempty(DstTi), pack_array(strcat(DestinationIp, " (", DstTi, ")")), dynamic([]))
   | extend ThreatIntelMatch = strcat_array(array_concat(SrcMatch, DstMatch, TiFqdnMatches, TiUrlMatches), "; ")
   | extend PrimaryDomain = iff(array_length(TiFqdns) > 0, tostring(TiFqdns[0]), tostring(Fqdns[0])), CandidateUrl = iff(array_length(TiUrls) > 0, tostring(TiUrls[0]), tostring(Urls[0]))
-  | extend PrimaryUrl = iff(CandidateUrl startswith "http", CandidateUrl, "")
+  | extend PrimaryUrl = iff(CandidateUrl matches regex @"^https?://", CandidateUrl, "")
   | project TimeGenerated, Firewall, SourceIp, DestinationIp, DestinationPort, Action, Allowed, Actions, Hits, Descriptions, Fqdns, PrimaryDomain, PrimaryUrl, ThreatIntelMatch
 false_positives:
   - Inbound internet scanning that reaches a published service.

@@ -21,8 +21,10 @@ relevantTechniques:
 - T1204.001
 - T1566.002
 query: "let SimulationDomains = dynamic([]);  // phishing simulation domains\nUrlClickEvents\n| where\
-  \ IsClickedThrough == true or (ActionType == \"ClickAllowed\" and ThreatTypes has_any (\"Phish\", \"\
-  Malware\"))\n| extend UrlDomain = tostring(parse_url(Url).Host)\n| where not(UrlDomain has_any (SimulationDomains))\n\
+  \ IsClickedThrough == true or (ActionType =~ \"ClickAllowed\" and ThreatTypes has_any (\"Phish\", \"\
+  Malware\"))\n| extend UrlDomain = tolower(trim_end(@\"\\.\", tostring(parse_url(Url).Host)))\n| extend\
+  \ ParentDomain = strcat_array(array_slice(split(UrlDomain, \".\"), 1, -1), \".\")\n| where not(UrlDomain\
+  \ in~ (SimulationDomains) or (isnotempty(ParentDomain) and ParentDomain in~ (SimulationDomains)))\n\
   | summarize Clicks = count(), ClickedThrough = max(toint(IsClickedThrough)), arg_max(TimeGenerated,\
   \ ReportId, Url, ActionType, ThreatTypes, NetworkMessageId)\n    by AccountUpn, IPAddress, UrlDomain,\
   \ Workload\n| project TimeGenerated, ReportId, AccountUpn, IPAddress, Url, UrlDomain, Workload, ActionType,\
