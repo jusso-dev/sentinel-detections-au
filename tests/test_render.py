@@ -129,6 +129,39 @@ def test_sentinel_output_uses_attack_v18_and_time_generated() -> None:
     assert "Timestamp" not in props["query"]
 
 
+def test_to_sentinel_query_preserves_strings_comments_and_dot_properties() -> None:
+    query = (
+        "// Preserve Timestamp in comments\n"
+        "AuditLogs\n"
+        "| where Timestamp > ago(1h)\n"
+        "| where Timestamp between (ago(2h) .. Timestamp)\n"
+        '| where OperationName == "Update StsRefreshTokenValidFrom Timestamp"\n'
+        "| where OperationName != 'Update Timestamp'\n"
+        '| where Details matches regex @"Timestamp\\d+"\n'
+        "| where Raw !contains ```Timestamp```\n"
+        "| extend InnerTs = AdditionalFields.Timestamp\n"
+        "| project Timestamp, InnerTs"
+    )
+    rendered = render._to_sentinel_query(query)
+    assert "// Preserve Timestamp in comments" in rendered
+    assert "| where TimeGenerated > ago(1h)" in rendered
+    assert "| where TimeGenerated between (ago(2h) .. TimeGenerated)" in rendered
+    assert '"Update StsRefreshTokenValidFrom Timestamp"' in rendered
+    assert "'Update Timestamp'" in rendered
+    assert '@"Timestamp\\d+"' in rendered
+    assert "```Timestamp```" in rendered
+    assert "AdditionalFields.Timestamp" in rendered
+    assert "| project TimeGenerated, InnerTs" in rendered
+
+
+def test_admin_changed_user_auth_keeps_sts_refresh_operation_name() -> None:
+    rule_path = REPO_ROOT / "detections" / "rules" / "soc_identity_admin_changed_user_auth.yaml"
+    rule = yaml.safe_load(rule_path.read_text(encoding="utf-8"))
+    expected = '"Update StsRefreshTokenValidFrom Timestamp"'
+    assert expected in render_sentinel_yaml(rule)["query"]
+    assert expected in render_sentinel_arm(rule)["resources"][0]["properties"]["query"]
+
+
 def test_render_all_and_drift_check(tmp_path: Path) -> None:
     # Copy schemas into temp root
     schemas_dst = tmp_path / "schemas"

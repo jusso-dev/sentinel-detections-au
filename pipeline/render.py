@@ -410,8 +410,85 @@ def _to_attack_v18(techniques: list[str]) -> list[str]:
 
 
 def _to_sentinel_query(query: str) -> str:
-    """Use TimeGenerated, the documented Azure Monitor time column, instead of Timestamp."""
-    return re.sub(r"\bTimestamp\b", "TimeGenerated", query.strip())
+    """Use TimeGenerated, the documented Azure Monitor time column, instead of Timestamp.
+
+    Preserves string literals, line comments and dynamic property access (`.Timestamp`) so
+    values such as Entra ID operation names are never altered.
+    """
+    text = query.strip()
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    last_token = ""
+    while i < n:
+        ch = text[i]
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            end = text.find("\n", i)
+            end = n if end == -1 else end
+            out.append(text[i:end])
+            i = end
+            continue
+        if text[i : i + 3] == "```":
+            end = text.find("```", i + 3)
+            end = n if end == -1 else end + 3
+            out.append(text[i:end])
+            last_token = '"""'
+            i = end
+            continue
+        if ch == "@" and i + 1 < n and text[i + 1] in ("'", '"'):
+            quote = text[i + 1]
+            start = i
+            i += 2
+            while i < n:
+                if text[i] == quote:
+                    if i + 1 < n and text[i + 1] == quote:
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            out.append(text[start:i])
+            last_token = quote
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            start = i
+            i += 1
+            while i < n:
+                if text[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if text[i] == quote:
+                    i += 1
+                    break
+                if text[i] == "\n":
+                    break
+                i += 1
+            out.append(text[start:i])
+            last_token = quote
+            continue
+        if text[i : i + 2] == "..":
+            out.append("..")
+            last_token = ".."
+            i += 2
+            continue
+        if ch.isalpha() or ch == "_":
+            start = i
+            i += 1
+            while i < n and (text[i].isalnum() or text[i] == "_"):
+                i += 1
+            ident = text[start:i]
+            if ident == "Timestamp" and last_token != ".":
+                out.append("TimeGenerated")
+            else:
+                out.append(ident)
+            last_token = ident
+            continue
+        out.append(ch)
+        if not ch.isspace():
+            last_token = ch
+        i += 1
+    return "".join(out)
 
 
 def _split_techniques(techniques: list[str]) -> tuple[list[str], list[str]]:

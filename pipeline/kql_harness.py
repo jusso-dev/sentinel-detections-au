@@ -38,7 +38,7 @@ from zoneinfo import ZoneInfo
 import yaml
 
 from pipeline.checks.kql import _split_top_level, strip_kql_comments_and_strings, validate_kql
-from pipeline.render import _output_columns, _xdr_entity_mappings
+from pipeline.render import _output_columns, _to_sentinel_query, _xdr_entity_mappings
 
 # Timespan literal suffixes, in seconds.
 # https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/timespan
@@ -3166,16 +3166,37 @@ def _case_tables(case: dict[str, Any], table_name: str) -> dict[str, list[dict[s
     return {name: _expand_rows(rows) for name, rows in tables.items()}
 
 
+def _sentinel_case_tables(
+    tables: dict[str, list[dict[str, Any]]],
+) -> dict[str, list[dict[str, Any]]]:
+    """Map Defender XDR Timestamp columns to Azure Monitor TimeGenerated for Sentinel runs."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for name, rows in tables.items():
+        mapped: list[dict[str, Any]] = []
+        for row in rows:
+            if "Timestamp" in row and "TimeGenerated" not in row:
+                mapped.append(
+                    {("TimeGenerated" if k == "Timestamp" else k): v for k, v in row.items()}
+                )
+            else:
+                mapped.append(dict(row))
+        out[name] = mapped
+    return out
+
+
 def _check_result_columns(
     rule: dict[str, Any],
     hits: list[dict[str, Any]],
     slug: str,
     case_name: str,
+    query: str | None = None,
+    check_xdr: bool = True,
 ) -> list[str]:
     """Verify positive KQL output rows contain declared entity, detail and XDR columns."""
     errors: list[str] = []
     if not hits:
         return errors
+    active_query = rule["query"] if query is None else query
     actual = set(hits[0].keys())
     for mapping in rule.get("entity_mappings") or []:
         for field in mapping.get("field_mappings") or []:
@@ -3191,8 +3212,8 @@ def _check_result_columns(
                 f"{slug} [positive: {case_name}]: custom detail '{detail}' column '{col}' missing "
                 "from query output"
             )
-    if "defender_xdr" in (rule.get("targets") or []):
-        xdr_mappings = _xdr_entity_mappings(rule["query"], rule.get("entity_mappings"))
+    if check_xdr and "defender_xdr" in (rule.get("targets") or []):
+        xdr_mappings = _xdr_entity_mappings(active_query, rule.get("entity_mappings"))
         for group, entries in xdr_mappings.items():
             for entry in entries:
                 for col in entry.values():
@@ -3201,7 +3222,7 @@ def _check_result_columns(
                             f"{slug} [positive: {case_name}]: Defender XDR {group} mapping column "
                             f"'{col}' missing from query output"
                         )
-    parsed = set(_output_columns(rule["query"]))
+    parsed = set(_output_columns(active_query))
     extra = sorted(parsed - actual)
     if extra:
         errors.append(
@@ -3235,6 +3256,12 @@ def run_harness(repo_root: Path) -> list[str]:
         now = sample.get("now")
         threshold = int(rule.get("trigger_threshold", 0))
         query = rule["query"]
+        sentinel_query: str | None = None
+        if "sentinel" in (rule.get("targets") or []):
+            rendered_sentinel = _to_sentinel_query(query)
+            if rendered_sentinel != query.strip():
+                sentinel_query = rendered_sentinel
+                errors.extend(validate_kql(sentinel_query, f"{slug} [sentinel]"))
 
         pos_cases = sample.get("positive_cases") or []
         neg_cases = sample.get("negative_cases") or []
@@ -3262,6 +3289,33 @@ def run_harness(repo_root: Path) -> list[str]:
             else:
                 errors.extend(_check_result_columns(rule, hits, slug, case_name))
 
+            if sentinel_query is not None:
+                try:
+                    sentinel_hits = evaluate_kql(
+                        sentinel_query, _sentinel_case_tables(case_tables), now
+                    )
+                except Exception as exc:
+                    errors.append(
+                        f"{slug} [sentinel positive: {case_name}]: execution error: {exc}"
+                    )
+                    continue
+                if len(sentinel_hits) <= threshold:
+                    errors.append(
+                        f"{slug} [sentinel positive: {case_name}]: expected > {threshold} hits, "
+                        f"got {len(sentinel_hits)}"
+                    )
+                else:
+                    errors.extend(
+                        _check_result_columns(
+                            rule,
+                            sentinel_hits,
+                            slug,
+                            f"{case_name} (sentinel)",
+                            query=sentinel_query,
+                            check_xdr=False,
+                        )
+                    )
+
         for case in neg_cases:
             case_name = case["name"]
             case_tables = _case_tables(case, table_name)
@@ -3278,6 +3332,22 @@ def run_harness(repo_root: Path) -> list[str]:
                 errors.append(
                     f"{slug} [negative: {case_name}]: expected <= {threshold} hits, got {len(hits)}"
                 )
+
+            if sentinel_query is not None:
+                try:
+                    sentinel_hits = evaluate_kql(
+                        sentinel_query, _sentinel_case_tables(case_tables), now
+                    )
+                except Exception as exc:
+                    errors.append(
+                        f"{slug} [sentinel negative: {case_name}]: execution error: {exc}"
+                    )
+                    continue
+                if len(sentinel_hits) > threshold:
+                    errors.append(
+                        f"{slug} [sentinel negative: {case_name}]: expected <= {threshold} hits, "
+                        f"got {len(sentinel_hits)}"
+                    )
 
     return errors
 

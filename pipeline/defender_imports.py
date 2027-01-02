@@ -11,6 +11,7 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from pipeline.checks.kql import strip_kql_comments_and_strings
 from pipeline.render import _output_columns
 
 BATCH_SIZE = 50
@@ -40,7 +41,8 @@ def native_candidate(rule: dict) -> dict | None:
     query = rule["queryCondition"]["queryText"]
     columns = set(_output_columns(query))
     required = {"Timestamp", "ReportId"}
-    if re.search(r"\bDevice\w*Events\b", query):
+    sanitized, _ = strip_kql_comments_and_strings(query)
+    if re.search(r"\bDevice\w*Events\b", sanitized):
         required.add("DeviceId")
     if not required <= columns:
         return None

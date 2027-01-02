@@ -202,12 +202,12 @@ def validate_kql(
 
     # Defender XDR custom detections require Timestamp and an entity/report column in output.
     if targets and "defender_xdr" in targets:
-        if "Timestamp" not in query:
+        if not re.search(r"\bTimestamp\b", sanitized):
             errors.append(
                 f"{context}: Defender XDR custom detection query must reference 'Timestamp'"
             )
         xdr_id_cols = ("DeviceId", "ReportId", "AccountObjectId", "AccountSid", "NetworkMessageId")
-        if not any(col in query for col in xdr_id_cols):
+        if not any(re.search(rf"\b{col}\b", sanitized) for col in xdr_id_cols):
             errors.append(
                 f"{context}: Defender XDR custom detection query should include an entity or "
                 f"report identifier ({', '.join(xdr_id_cols)})"

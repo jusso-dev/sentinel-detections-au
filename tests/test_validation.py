@@ -65,6 +65,17 @@ def test_kql_requires_timestamp_for_defender_xdr() -> None:
     assert any("Timestamp" in err for err in errors)
 
 
+def test_kql_xdr_checks_ignore_comments_and_strings() -> None:
+    query = (
+        "// Timestamp DeviceId\n"
+        'SecurityEvent | where EventData has "Timestamp" and EventData has "DeviceId" '
+        "| project TimeGenerated, Computer"
+    )
+    errors = validate_kql(query, "xdr.yaml", targets=["defender_xdr"])
+    assert any("Timestamp" in err for err in errors)
+    assert any("entity or report identifier" in err for err in errors)
+
+
 def test_attack_matrix_validation() -> None:
     matrix = load_attack_matrix(REPO_ROOT / "mappings" / "mitre-attack-enterprise.json")
     assert validate_attack_references(["T1059.001"], ["Execution"], matrix, "rule.yaml") == []

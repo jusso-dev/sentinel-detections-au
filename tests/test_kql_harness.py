@@ -791,3 +791,64 @@ def test_run_harness_flags_missing_entity_mapping_and_custom_detail_columns(
     errors = run_harness(tmp_path)
     assert any("MissingHost" in err for err in errors)
     assert any("MissingDetail" in err for err in errors)
+
+
+def test_run_harness_evaluates_rendered_sentinel_query(tmp_path: Path) -> None:
+    rules_dir = tmp_path / "detections" / "rules"
+    samples_dir = tmp_path / "tests" / "sample_data"
+    rules_dir.mkdir(parents=True)
+    samples_dir.mkdir(parents=True)
+
+    rule = {
+        "id": "11111111-2222-3333-4444-555555555556",
+        "name": "Dual Target Timestamp Rule",
+        "targets": ["sentinel", "defender_xdr"],
+        "trigger_threshold": 0,
+        "entity_mappings": [
+            {
+                "entity_type": "Host",
+                "field_mappings": [{"identifier": "HostName", "column_name": "DeviceName"}],
+            }
+        ],
+        "query": (
+            'DeviceProcessEvents | where Timestamp > ago(1h) and FileName =~ "cmd.exe" '
+            "| project Timestamp, DeviceId, DeviceName, ReportId"
+        ),
+    }
+    sample = {
+        "rule": "sample_dual_target",
+        "table": "DeviceProcessEvents",
+        "now": "2026-12-01T00:30:00Z",
+        "positive_cases": [
+            {
+                "name": "match",
+                "rows": [
+                    {
+                        "Timestamp": "2026-12-01T00:15:00Z",
+                        "DeviceId": "dev-1",
+                        "DeviceName": "ws-01",
+                        "FileName": "cmd.exe",
+                        "ReportId": 1,
+                    }
+                ],
+            }
+        ],
+        "negative_cases": [
+            {
+                "name": "benign",
+                "rows": [
+                    {
+                        "Timestamp": "2026-12-01T00:15:00Z",
+                        "DeviceId": "dev-1",
+                        "DeviceName": "ws-01",
+                        "FileName": "notepad.exe",
+                        "ReportId": 2,
+                    }
+                ],
+            }
+        ],
+    }
+    (rules_dir / "sample_dual_target.yaml").write_text(yaml.safe_dump(rule), encoding="utf-8")
+    (samples_dir / "sample_dual_target.yaml").write_text(yaml.safe_dump(sample), encoding="utf-8")
+
+    assert run_harness(tmp_path) == []
