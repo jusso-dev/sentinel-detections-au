@@ -16,7 +16,7 @@ description: >-
   If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
   added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.2
+version: 1.0.3
 severity: High
 status: production
 targets:
@@ -106,7 +106,7 @@ query: |
   | join kind=leftanti CoveredElsewhere on CorrelationId
   | join kind=leftouter Baseline on Actor
   | where isnotnull(KnownIPs) and set_has_element(KnownIPs, ActorIP)
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = ActorIP, Target = tostring(TargetResources[0].displayName)
   | extend IpKey = tolower(IPAddress)
   | lookup kind=leftouter Indicators on IpKey
   | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources, ThreatIntelMatch

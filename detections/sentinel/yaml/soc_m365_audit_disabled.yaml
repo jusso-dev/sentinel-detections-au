@@ -16,13 +16,16 @@ tactics:
 - DefenseEvasion
 relevantTechniques:
 - T1562.008
-query: "CloudAppEvents\n| extend Details = tostring(RawEventData)\n| where (ActionType == \"Set-AdminAuditLogConfig\"\
-  \ and Details has_all (\"UnifiedAuditLogIngestionEnabled\", \"False\"))\n    or (ActionType == \"Set-Mailbox\"\
-  \ and Details has_all (\"AuditEnabled\", \"False\"))\n    or (ActionType == \"Set-OrganizationConfig\"\
-  \ and Details has_all (\"AuditDisabled\", \"True\"))\n    or (ActionType == \"Set-MailboxAuditBypassAssociation\"\
-  \ and Details has_all (\"AuditBypassEnabled\", \"True\"))\n| project TimeGenerated, ReportId, AccountObjectId,\
+query: "CloudAppEvents\n| where ActionType in~ (\"Set-AdminAuditLogConfig\", \"Set-Mailbox\", \"Set-OrganizationConfig\"\
+  , \"Set-MailboxAuditBypassAssociation\")\n| where tostring(RawEventData.ResultStatus) !in~ (\"False\"\
+  , \"Failed\")\n| mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Settings = make_bag(bag_pack(tostring(Param.Name),\
+  \ tostring(Param.Value))))\n| where (ActionType =~ \"Set-AdminAuditLogConfig\" and tostring(Settings.UnifiedAuditLogIngestionEnabled)\
+  \ =~ \"False\")\n    or (ActionType =~ \"Set-Mailbox\" and tostring(Settings.AuditEnabled) =~ \"False\"\
+  )\n    or (ActionType =~ \"Set-OrganizationConfig\" and tostring(Settings.AuditDisabled) =~ \"True\"\
+  )\n    or (ActionType =~ \"Set-MailboxAuditBypassAssociation\" and tostring(Settings.AuditBypassEnabled)\
+  \ =~ \"True\")\n| extend Details = tostring(RawEventData)\n| project TimeGenerated, ReportId, AccountObjectId,\
   \ AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details\n"
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

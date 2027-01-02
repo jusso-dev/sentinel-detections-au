@@ -7,7 +7,7 @@ description: >-
   who loosens them can take data out or open a channel for fake help desk chats. Confirm the change
   is approved and check for sharing links or external chats created after it.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
@@ -52,7 +52,8 @@ defender_xdr:
   recommended_actions: Confirm the change is approved and check for links created after it.
 query: |
   CloudAppEvents
-  | where ActionType in ("SharingPolicyChanged", "Set-SPOTenant", "TenantSettingChanged", "TeamsTenantSettingChanged", "Set-CsTenantFederationConfiguration", "Set-CsExternalAccessPolicy", "Set-CsTeamsClientConfiguration", "Set-CsTeamsAppPermissionPolicy")
+  | where ActionType in~ ("SharingPolicyChanged", "Set-SPOTenant", "TenantSettingChanged", "TeamsTenantSettingChanged", "Set-CsTenantFederationConfiguration", "Set-CsExternalAccessPolicy", "Set-CsTeamsClientConfiguration", "Set-CsTeamsAppPermissionPolicy")
+  | where tostring(RawEventData.ResultStatus) !in~ ("False", "Failed")
   | extend Setting = tostring(RawEventData.ModifiedProperties[0].Name), OldValue = tostring(RawEventData.ModifiedProperties[0].OldValue), NewValue = tostring(RawEventData.ModifiedProperties[0].NewValue)
   | extend Setting = coalesce(Setting, tostring(RawEventData.Name)), OldValue = coalesce(OldValue, tostring(RawEventData.OldValue)), NewValue = coalesce(NewValue, tostring(RawEventData.NewValue))
   | extend Details = tostring(RawEventData)

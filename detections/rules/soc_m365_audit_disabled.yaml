@@ -6,7 +6,7 @@ description: >-
   access and rule changes leave no record. Turn auditing back on at once and investigate the
   administrator account.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: High
 status: production
 targets:
@@ -48,11 +48,14 @@ defender_xdr:
     made the change.
 query: |
   CloudAppEvents
+  | where ActionType in~ ("Set-AdminAuditLogConfig", "Set-Mailbox", "Set-OrganizationConfig", "Set-MailboxAuditBypassAssociation")
+  | where tostring(RawEventData.ResultStatus) !in~ ("False", "Failed")
+  | mv-apply Param = todynamic(RawEventData.Parameters) on (summarize Settings = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))
+  | where (ActionType =~ "Set-AdminAuditLogConfig" and tostring(Settings.UnifiedAuditLogIngestionEnabled) =~ "False")
+      or (ActionType =~ "Set-Mailbox" and tostring(Settings.AuditEnabled) =~ "False")
+      or (ActionType =~ "Set-OrganizationConfig" and tostring(Settings.AuditDisabled) =~ "True")
+      or (ActionType =~ "Set-MailboxAuditBypassAssociation" and tostring(Settings.AuditBypassEnabled) =~ "True")
   | extend Details = tostring(RawEventData)
-  | where (ActionType == "Set-AdminAuditLogConfig" and Details has_all ("UnifiedAuditLogIngestionEnabled", "False"))
-      or (ActionType == "Set-Mailbox" and Details has_all ("AuditEnabled", "False"))
-      or (ActionType == "Set-OrganizationConfig" and Details has_all ("AuditDisabled", "True"))
-      or (ActionType == "Set-MailboxAuditBypassAssociation" and Details has_all ("AuditBypassEnabled", "True"))
   | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
 false_positives:
   - None expected.

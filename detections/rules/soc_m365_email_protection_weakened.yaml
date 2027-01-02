@@ -3,7 +3,7 @@ name: Email Threat Protection Policy Removed or Disabled
 description: Detects anti-phishing, Safe Links, Safe Attachments, malware or spam filter policies
   being removed or disabled.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: production
 targets:
@@ -41,7 +41,19 @@ defender_xdr:
     it.
 query: |
   CloudAppEvents
-  | where ActionType in ("Disable-AntiPhishRule", "Remove-AntiPhishRule", "Remove-AntiPhishPolicy", "Disable-SafeLinksRule", "Remove-SafeLinksRule", "Remove-SafeLinksPolicy", "Disable-SafeAttachmentRule", "Remove-SafeAttachmentRule", "Remove-SafeAttachmentPolicy", "Disable-MalwareFilterRule", "Remove-MalwareFilterRule", "Disable-HostedContentFilterRule", "Remove-HostedContentFilterRule", "Set-DkimSigningConfig")
+  | where ActionType in~ (
+      "Disable-AntiPhishRule", "Remove-AntiPhishRule", "Remove-AntiPhishPolicy",
+      "Disable-SafeLinksRule", "Remove-SafeLinksRule", "Remove-SafeLinksPolicy",
+      "Disable-SafeAttachmentRule", "Remove-SafeAttachmentRule", "Remove-SafeAttachmentPolicy",
+      "Disable-MalwareFilterRule", "Remove-MalwareFilterRule", "Remove-MalwareFilterPolicy",
+      "Disable-HostedContentFilterRule", "Remove-HostedContentFilterRule", "Remove-HostedContentFilterPolicy",
+      "Disable-HostedOutboundSpamFilterRule", "Remove-HostedOutboundSpamFilterRule", "Remove-HostedOutboundSpamFilterPolicy",
+      "Set-DkimSigningConfig")
+  | where tostring(RawEventData.ResultStatus) !in~ ("False", "Failed")
+  | extend Params = todynamic(RawEventData.Parameters)
+  | extend Params = iff(array_length(Params) > 0, Params, dynamic([{"Name": "_", "Value": ""}]))
+  | mv-apply Param = Params on (summarize Settings = make_bag(bag_pack(tostring(Param.Name), tostring(Param.Value))))
+  | where ActionType !~ "Set-DkimSigningConfig" or tostring(Settings.Enabled) =~ "False"
   | extend Details = tostring(RawEventData)
   | project Timestamp, ReportId, AccountObjectId, AccountDisplayName, Application, ActionType, IPAddress, CountryCode, ObjectName, Details
 false_positives:

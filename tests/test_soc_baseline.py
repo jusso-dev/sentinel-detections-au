@@ -88,3 +88,145 @@ def test_evaluate_kql_dynamic_list_regex_and_private_address() -> None:
     row = {"Location": "RO", "Name": "a.ISO", "IP": "198.51.100.1", "Message": "port 22 open"}
     rows = [row, row | {"Location": "AU"}, row | {"Name": "a.doc"}, row | {"IP": "10.0.0.1"}]
     assert evaluate_kql(query, {"T": rows}) == [{"Name": "a.ISO", "Port": "22"}]
+
+
+@pytest.mark.parametrize(
+    ("slug", "operation", "target_resources"),
+    [
+        (
+            "identity_ai_high_risk_oauth_consent",
+            "Add app role assignment to service principal",
+            [
+                {
+                    "displayName": "Rogue-AI-App",
+                    "modifiedProperties": [
+                        {"displayName": "AppRole.Value", "newValue": "Application.ReadWrite.All"}
+                    ],
+                }
+            ],
+        ),
+        (
+            "identity_ai_service_app_credential_add",
+            "Update application",
+            [
+                {
+                    "displayName": "Enterprise-AI-App",
+                    "modifiedProperties": [{"displayName": "FederatedIdentityCredentials"}],
+                }
+            ],
+        ),
+        (
+            "soc_identity_domain_federation_changed",
+            "Set federation settings on domain",
+            [{"displayName": "example.com.au", "modifiedProperties": []}],
+        ),
+        (
+            "soc_identity_elevated_access_azure",
+            "User has elevated their access to User Access Administrator for their Azure Resources",
+            [{"displayName": "Tenant", "modifiedProperties": []}],
+        ),
+        (
+            "soc_identity_high_privilege_app_role",
+            "Add app role assignment to service principal",
+            [
+                {
+                    "displayName": "Microsoft Graph",
+                    "modifiedProperties": [
+                        {
+                            "displayName": "AppRole.Value",
+                            "newValue": '"DelegatedPermissionGrant.ReadWrite.All"',
+                        }
+                    ],
+                }
+            ],
+        ),
+        (
+            "soc_identity_mfa_disabled_for_user",
+            "Admin deleted security info",
+            [
+                {
+                    "displayName": "jcitizen@example.com.au",
+                    "userPrincipalName": "jcitizen@example.com.au",
+                    "modifiedProperties": [],
+                }
+            ],
+        ),
+        (
+            "soc_identity_pim_alert_disabled",
+            "Disable PIM alert",
+            [{"displayName": "Roles are being assigned outside of PIM", "modifiedProperties": []}],
+        ),
+        (
+            "soc_identity_pim_permanent_assignment",
+            "Add member to role in PIM completed (permanent)",
+            [{"displayName": "Global Administrator", "modifiedProperties": []}],
+        ),
+        (
+            "soc_identity_privileged_role_outside_pim",
+            "Add scoped member to role",
+            [
+                {
+                    "displayName": "newadmin@example.com.au",
+                    "userPrincipalName": "newadmin@example.com.au",
+                    "modifiedProperties": [
+                        {"displayName": "Role.DisplayName", "newValue": '"User Administrator"'}
+                    ],
+                }
+            ],
+        ),
+    ],
+)
+def test_entra_audit_production_rules_enrich_app_initiated_ip(
+    slug: str,
+    operation: str,
+    target_resources: list[dict],
+) -> None:
+    tables = {
+        "AuditLogs": [
+            {
+                "TimeGenerated": "2026-12-01T03:00:00Z",
+                "OperationName": operation,
+                "Result": "success",
+                "Identity": "Automation-SPN",
+                "InitiatedBy": {
+                    "app": {"displayName": "Automation-SPN", "ipAddress": "203.0.113.20"}
+                },
+                "TargetResources": target_resources,
+            }
+        ],
+        "ThreatIntelIndicators": [
+            {
+                "TimeGenerated": "2026-11-30T03:30:00Z",
+                "Id": "indicator--1",
+                "ObservableKey": "ipv4-addr:value",
+                "ObservableValue": "203.0.113.20",
+                "IsActive": True,
+                "Revoked": False,
+                "IsDeleted": False,
+                "ValidUntil": "2027-06-30T00:00:00Z",
+            }
+        ],
+    }
+    hits = evaluate_kql(RULES[slug]["query"], tables, now="2026-12-01T03:30:00Z")
+    assert len(hits) == 1
+    assert hits[0]["IPAddress"] == "203.0.113.20"
+    assert hits[0]["ThreatIntelMatch"] == "indicator--1"
+
+
+def test_ca_policy_changed_enriches_app_initiated_ip() -> None:
+    sample = yaml.safe_load(
+        (REPO_ROOT / "tests/sample_data/soc_identity_ca_policy_changed.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    case = next(
+        c for c in sample["positive_cases"] if "service principal" in c["name"].lower()
+    )
+    hits = evaluate_kql(
+        RULES["soc_identity_ca_policy_changed"]["query"],
+        case["tables"],
+        now=sample["now"],
+    )
+    assert len(hits) == 1
+    assert hits[0]["IPAddress"] == "203.0.113.20"
+    assert hits[0]["ThreatIntelMatch"] == "indicator--1"

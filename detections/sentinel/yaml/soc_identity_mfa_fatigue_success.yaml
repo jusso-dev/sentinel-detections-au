@@ -28,21 +28,23 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
   \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
   \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
-  , \")\n| project IpKey, ThreatIntelMatch;\nSigninLogs\n| where TimeGenerated > ago(2h)\n| where ResultType\
-  \ in (\"500121\", \"50074\", \"50076\", \"0\")\n| extend IpKey = tolower(IPAddress), IngestedAt = ingestion_time()\n\
-  | lookup kind=leftouter Indicators on IpKey\n| summarize Denied = countif(ResultType == \"500121\"),\
-  \ MfaPrompts = countif(ResultType in (\"500121\", \"50074\", \"50076\")),\n    LastSuccess = maxif(TimeGenerated,\
-  \ ResultType == \"0\"), LastSuccessIngested = maxif(IngestedAt, ResultType == \"0\"), FirstDenied =\
-  \ minif(TimeGenerated, ResultType == \"500121\"),\n    UserId = take_any(UserId), SuccessIPs = make_set_if(IPAddress,\
-  \ ResultType == \"0\", 5),\n    IPAddresses = make_set(IPAddress, 10), Countries = make_set(Location,\
-  \ 5), Apps = make_set(AppDisplayName, 5),\n    TIMatches = make_set_if(strcat(IPAddress, \" (\", ThreatIntelMatch,\
-  \ \")\"), isnotempty(ThreatIntelMatch), 5) by UserPrincipalName\n| where Denied >= 4 and LastSuccess\
-  \ > FirstDenied\n// Alert only when the successful sign-in arrived since the previous hourly run.\n\
-  | where LastSuccessIngested > ago(1h)\n| extend SuccessIP = tostring(SuccessIPs[0]), IPList = strcat_array(IPAddresses,\
+  , \")\n| project IpKey, ThreatIntelMatch;\nlet Events = materialize(SigninLogs\n| where TimeGenerated\
+  \ > ago(2h)\n| where ResultType in (\"500121\", \"50074\", \"50076\", \"0\")\n| extend IpKey = tolower(IPAddress),\
+  \ IngestedAt = ingestion_time()\n| lookup kind=leftouter Indicators on IpKey);\nlet Successes = Events\n\
+  | where ResultType == \"0\"\n| summarize LastSuccess = max(TimeGenerated), LastSuccessIngested = max(IngestedAt),\
+  \ SuccessIPs = make_set(IPAddress, 5) by UserPrincipalName\n// Alert only when the successful sign-in\
+  \ arrived since the previous hourly run.\n| where LastSuccessIngested > ago(1h);\nEvents\n| join kind=inner\
+  \ Successes on UserPrincipalName\n| where TimeGenerated <= LastSuccess\n| summarize Denied = countif(ResultType\
+  \ == \"500121\"), MfaPrompts = countif(ResultType in (\"500121\", \"50074\", \"50076\")),\n    FirstDenied\
+  \ = minif(TimeGenerated, ResultType == \"500121\"),\n    LastSuccess = take_any(LastSuccess), UserId\
+  \ = take_any(UserId), SuccessIPs = take_any(SuccessIPs),\n    IPAddresses = make_set(IPAddress, 10),\
+  \ Countries = make_set(Location, 5), Apps = make_set(AppDisplayName, 5),\n    TIMatches = make_set_if(strcat(IPAddress,\
+  \ \" (\", ThreatIntelMatch, \")\"), isnotempty(ThreatIntelMatch), 5) by UserPrincipalName\n| where Denied\
+  \ >= 4 and LastSuccess > FirstDenied\n| extend SuccessIP = tostring(SuccessIPs[0]), IPList = strcat_array(IPAddresses,\
   \ \", \"), CountryList = strcat_array(Countries, \", \"), AppList = strcat_array(Apps, \", \"), ThreatIntelMatch\
   \ = strcat_array(TIMatches, \", \")\n| project TimeGenerated = LastSuccess, UserPrincipalName, UserId,\
   \ SuccessIP, Denied, MfaPrompts, FirstDenied, IPList, CountryList, AppList, ThreatIntelMatch\n"
-version: 1.1.1
+version: 1.1.2
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:

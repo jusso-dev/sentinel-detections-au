@@ -5,7 +5,7 @@ description: Detects an administrator disabling multi-factor authentication or d
   If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
   added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -64,7 +64,7 @@ query: |
   | where TimeGenerated > ago(1h)
   | where OperationName in~ ("Disable Strong Authentication", "Admin deleted security info", "Delete all available strong authentication devices")
   | where Result =~ "success"
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), Target = tostring(TargetResources[0].displayName)
   | extend TargetUser = tostring(TargetResources[0].userPrincipalName), TargetUserId = tostring(TargetResources[0].id), IpKey = tolower(IPAddress)
   | lookup kind=leftouter Indicators on IpKey
   | project TimeGenerated, OperationName, InitiatingUser, InitiatingUserId, InitiatingApp, IPAddress, Target, TargetUser, TargetUserId, TargetResources, ThreatIntelMatch

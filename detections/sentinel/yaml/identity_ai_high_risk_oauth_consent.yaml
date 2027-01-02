@@ -40,18 +40,20 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where TimeGenerated > ago(1h)
 
-  | where OperationName in ("Consent to application", "Add delegated permission grant", "Add app role
+  | where OperationName in~ ("Consent to application", "Add delegated permission grant", "Add app role
   assignment to service principal")
 
-  | where Result == "success"
+  | where Result =~ "success"
 
   | extend ModifiedProps = tostring(TargetResources)
 
-  | where ModifiedProps has_any ("Mail.Read", "Files.Read.All", "Sites.Read.All", "Directory.ReadWrite.All",
-  "RoleManagement.ReadWrite.Directory")
+  | where ModifiedProps has_any ("Mail.Read", "Mail.ReadWrite", "Mail.Send", "Files.Read.All", "Files.ReadWrite.All",
+  "Sites.Read.All", "Sites.ReadWrite.All", "Sites.FullControl.All", "Directory.ReadWrite.All", "RoleManagement.ReadWrite.Directory",
+  "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All", "UserAuthenticationMethod.ReadWrite.All",
+  "full_access_as_app", "Exchange.ManageAsApp")
 
   | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id),
-  IPAddress = tostring(InitiatedBy.user.ipAddress)
+  IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
 
   | extend TargetAppName = tostring(TargetResources[0].displayName)
 
@@ -63,7 +65,7 @@ query: 'let Indicators = ThreatIntelIndicators
   ModifiedProps, ThreatIntelMatch
 
   '
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:

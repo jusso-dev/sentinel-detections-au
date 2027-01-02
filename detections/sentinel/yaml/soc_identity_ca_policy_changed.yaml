@@ -64,11 +64,10 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ tostring(InitiatedBy.app.ipAddress))\n| summarize KnownIPs = make_set(ActorIP, 200) by Actor;\nUpdates\n\
   | join kind=leftanti CoveredElsewhere on CorrelationId\n| join kind=leftouter Baseline on Actor\n| where\
   \ isnotnull(KnownIPs) and set_has_element(KnownIPs, ActorIP)\n| extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName),\
-  \ InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress),\
-  \ Target = tostring(TargetResources[0].displayName)\n| extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter\
-  \ Indicators on IpKey\n| project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress,\
-  \ Target, TargetResources, ThreatIntelMatch\n"
-version: 1.0.2
+  \ InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = ActorIP, Target = tostring(TargetResources[0].displayName)\n\
+  | extend IpKey = tolower(IPAddress)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated,\
+  \ OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources, ThreatIntelMatch\n"
+version: 1.0.3
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:

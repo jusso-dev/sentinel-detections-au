@@ -42,8 +42,8 @@ query: 'let Indicators = ThreatIntelIndicators
   | where Result =~ "success"
 
   | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id),
-  InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress),
-  Target = tostring(TargetResources[0].displayName)
+  InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress),
+  tostring(InitiatedBy.app.ipAddress)), Target = tostring(TargetResources[0].displayName)
 
   | extend IpKey = tolower(IPAddress)
 
@@ -53,7 +53,7 @@ query: 'let Indicators = ThreatIntelIndicators
   Target, TargetResources, ThreatIntelMatch
 
   '
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:

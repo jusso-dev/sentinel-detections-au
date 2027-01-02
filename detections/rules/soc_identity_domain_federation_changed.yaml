@@ -5,7 +5,7 @@ description: Detects changes to domain federation or authentication type. A rogu
   If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
   added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -55,7 +55,7 @@ query: |
   | where TimeGenerated > ago(1h)
   | where OperationName in~ ("Set federation settings on domain", "Set domain authentication", "Add unverified domain", "Verify domain")
   | where Result =~ "success"
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), Target = tostring(TargetResources[0].displayName)
   | extend IpKey = tolower(IPAddress)
   | lookup kind=leftouter Indicators on IpKey
   | project TimeGenerated, OperationName, InitiatingUser, InitiatingApp, IPAddress, Target, TargetResources, ThreatIntelMatch

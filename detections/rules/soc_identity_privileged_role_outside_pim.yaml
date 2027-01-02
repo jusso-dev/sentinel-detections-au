@@ -5,7 +5,7 @@ description: Detects a highly privileged Microsoft Entra ID role assigned direct
   If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
   added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -61,9 +61,9 @@ query: |
   | project IpKey, ThreatIntelMatch;
   AuditLogs
   | where TimeGenerated > ago(1h)
-  | where OperationName in~ ("Add member to role")
+  | where OperationName in~ ("Add member to role", "Add scoped member to role")
   | where Result =~ "success"
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].displayName)
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress)), Target = tostring(TargetResources[0].displayName)
   | where Identity !in~ ("MS-PIM", "MS-PIM-Fairfax") and InitiatingApp !in~ ("MS-PIM", "MS-PIM-Fairfax")
   | where tostring(TargetResources) has_any ("Global Administrator", "Privileged Role Administrator", "Privileged Authentication Administrator", "Security Administrator", "Exchange Administrator", "SharePoint Administrator", "Application Administrator", "Cloud Application Administrator", "Conditional Access Administrator", "User Administrator", "Hybrid Identity Administrator", "Intune Administrator")
   | extend TargetUser = tostring(TargetResources[0].userPrincipalName), TargetUserId = tostring(TargetResources[0].id), IpKey = tolower(IPAddress)

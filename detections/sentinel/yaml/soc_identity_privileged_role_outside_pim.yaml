@@ -38,13 +38,13 @@ query: 'let Indicators = ThreatIntelIndicators
 
   | where TimeGenerated > ago(1h)
 
-  | where OperationName in~ ("Add member to role")
+  | where OperationName in~ ("Add member to role", "Add scoped member to role")
 
   | where Result =~ "success"
 
   | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id),
-  InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = tostring(InitiatedBy.user.ipAddress),
-  Target = tostring(TargetResources[0].displayName)
+  InitiatingApp = tostring(InitiatedBy.app.displayName), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress),
+  tostring(InitiatedBy.app.ipAddress)), Target = tostring(TargetResources[0].displayName)
 
   | where Identity !in~ ("MS-PIM", "MS-PIM-Fairfax") and InitiatingApp !in~ ("MS-PIM", "MS-PIM-Fairfax")
 
@@ -62,7 +62,7 @@ query: 'let Indicators = ThreatIntelIndicators
   Target, TargetUser, TargetUserId, TargetResources, ThreatIntelMatch
 
   '
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: AzureActiveDirectory
   dataTypes:

@@ -6,7 +6,7 @@ description: >-
   If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is
   added to ThreatIntelMatch; the rule fires either way.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -64,11 +64,11 @@ query: |
   | project IpKey, ThreatIntelMatch;
   AuditLogs
   | where TimeGenerated > ago(1h)
-  | where OperationName in ("Consent to application", "Add delegated permission grant", "Add app role assignment to service principal")
-  | where Result == "success"
+  | where OperationName in~ ("Consent to application", "Add delegated permission grant", "Add app role assignment to service principal")
+  | where Result =~ "success"
   | extend ModifiedProps = tostring(TargetResources)
-  | where ModifiedProps has_any ("Mail.Read", "Files.Read.All", "Sites.Read.All", "Directory.ReadWrite.All", "RoleManagement.ReadWrite.Directory")
-  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), IPAddress = tostring(InitiatedBy.user.ipAddress)
+  | where ModifiedProps has_any ("Mail.Read", "Mail.ReadWrite", "Mail.Send", "Files.Read.All", "Files.ReadWrite.All", "Sites.Read.All", "Sites.ReadWrite.All", "Sites.FullControl.All", "Directory.ReadWrite.All", "RoleManagement.ReadWrite.Directory", "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All", "UserAuthenticationMethod.ReadWrite.All", "full_access_as_app", "Exchange.ManageAsApp")
+  | extend InitiatingUser = tostring(InitiatedBy.user.userPrincipalName), InitiatingUserId = tostring(InitiatedBy.user.id), IPAddress = coalesce(tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))
   | extend TargetAppName = tostring(TargetResources[0].displayName)
   | extend IpKey = tolower(IPAddress)
   | lookup kind=leftouter Indicators on IpKey

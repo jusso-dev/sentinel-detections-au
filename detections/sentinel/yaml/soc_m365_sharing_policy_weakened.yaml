@@ -21,9 +21,11 @@ relevantTechniques:
 - T1567
 query: 'CloudAppEvents
 
-  | where ActionType in ("SharingPolicyChanged", "Set-SPOTenant", "TenantSettingChanged", "TeamsTenantSettingChanged",
+  | where ActionType in~ ("SharingPolicyChanged", "Set-SPOTenant", "TenantSettingChanged", "TeamsTenantSettingChanged",
   "Set-CsTenantFederationConfiguration", "Set-CsExternalAccessPolicy", "Set-CsTeamsClientConfiguration",
   "Set-CsTeamsAppPermissionPolicy")
+
+  | where tostring(RawEventData.ResultStatus) !in~ ("False", "Failed")
 
   | extend Setting = tostring(RawEventData.ModifiedProperties[0].Name), OldValue = tostring(RawEventData.ModifiedProperties[0].OldValue),
   NewValue = tostring(RawEventData.ModifiedProperties[0].NewValue)
@@ -37,7 +39,7 @@ query: 'CloudAppEvents
   CountryCode, ObjectName, Setting, OldValue, NewValue, Details
 
   '
-version: 1.1.0
+version: 1.1.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

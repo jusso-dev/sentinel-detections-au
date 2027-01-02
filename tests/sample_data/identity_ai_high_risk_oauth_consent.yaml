@@ -27,6 +27,45 @@ positive_cases:
           Revoked: false
           IsDeleted: false
           ValidUntil: "2027-06-30T00:00:00Z"
+  - name: Delegated Mail.ReadWrite consent granted
+    rows:
+      - TimeGenerated: "2026-10-15T12:02:00Z"
+        OperationName: "Consent to application"
+        Result: "success"
+        InitiatedBy:
+          user:
+            userPrincipalName: "alice@example.com.au"
+            id: "00000000-0000-0000-0000-0000000000a1"
+            ipAddress: "198.51.100.12"
+        TargetResources:
+          - displayName: "AI-Mail-Writer"
+            modifiedProperties:
+              - displayName: "ConsentAction.Permissions"
+                newValue: "Mail.ReadWrite"
+  - name: Service principal grants Application.ReadWrite.All from address in threat intelligence
+    tables:
+      AuditLogs:
+        - TimeGenerated: "2026-10-15T12:03:00Z"
+          OperationName: "Add app role assignment to service principal"
+          Result: "success"
+          InitiatedBy:
+            app:
+              displayName: "Automation-SPN"
+              ipAddress: "203.0.113.10"
+          TargetResources:
+            - displayName: "Rogue-AI-App"
+              modifiedProperties:
+                - displayName: "AppRole.Value"
+                  newValue: "Application.ReadWrite.All"
+      ThreatIntelIndicators:
+        - TimeGenerated: "2026-10-14T12:00:00Z"
+          Id: "indicator--1"
+          ObservableKey: "ipv4-addr:value"
+          ObservableValue: "203.0.113.10"
+          IsActive: true
+          Revoked: false
+          IsDeleted: false
+          ValidUntil: "2027-06-30T00:00:00Z"
 negative_cases:
   - name: Low-privilege User.Read consent granted
     rows:
@@ -41,3 +80,16 @@ negative_cases:
             modifiedProperties:
               - displayName: "ConsentAction.Permissions"
                 newValue: "openid profile User.Read"
+  - name: Failed high-risk OAuth consent attempt
+    rows:
+      - TimeGenerated: "2026-10-15T12:06:00Z"
+        OperationName: "Consent to application"
+        Result: "failure"
+        InitiatedBy:
+          user:
+            userPrincipalName: "alice@example.com.au"
+        TargetResources:
+          - displayName: "Blocked-AI-App"
+            modifiedProperties:
+              - displayName: "ConsentAction.Permissions"
+                newValue: "Mail.ReadWrite"

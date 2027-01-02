@@ -33,6 +33,40 @@ positive_cases:
               Value: 'True'
         ReportId: x-2
         ActionType: Set-MailboxAuditBypassAssociation
+  - name: Mailbox auditing disabled
+    rows:
+      - Timestamp: '2026-12-01T03:05:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: exec@example.com.au
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: exec@example.com.au
+            - Name: AuditEnabled
+              Value: 'False'
+        ReportId: x-3
+        ActionType: Set-Mailbox
+  - name: Organisation-wide mailbox auditing disabled
+    rows:
+      - Timestamp: '2026-12-01T03:10:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: ''
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: AuditDisabled
+              Value: 'True'
+        ReportId: x-4
+        ActionType: Set-OrganizationConfig
 negative_cases:
   - name: Unified audit log enabled
     rows:
@@ -48,4 +82,40 @@ negative_cases:
             - Name: UnifiedAuditLogIngestionEnabled
               Value: 'True'
         ReportId: x-1
+        ActionType: Set-AdminAuditLogConfig
+  - name: Mailbox updated with AuditEnabled True and another parameter False
+    rows:
+      - Timestamp: '2026-12-01T03:15:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: exec@example.com.au
+        RawEventData:
+          ResultStatus: 'True'
+          Parameters:
+            - Name: Identity
+              Value: exec@example.com.au
+            - Name: AuditEnabled
+              Value: 'True'
+            - Name: HiddenFromAddressListsEnabled
+              Value: 'False'
+        ReportId: x-5
+        ActionType: Set-Mailbox
+  - name: Failed attempt to disable unified audit log
+    rows:
+      - Timestamp: '2026-12-01T03:20:00Z'
+        AccountObjectId: 00000000-0000-0000-0000-0000000000c1
+        AccountDisplayName: Jane Citizen
+        Application: Microsoft Exchange Online
+        IPAddress: 203.0.113.88
+        CountryCode: AU
+        ObjectName: ''
+        RawEventData:
+          ResultStatus: 'False'
+          Parameters:
+            - Name: UnifiedAuditLogIngestionEnabled
+              Value: 'False'
+        ReportId: x-6
         ActionType: Set-AdminAuditLogConfig
