@@ -57,12 +57,12 @@ query: |
       | summarize LlmConnections = count(), LlmEndpointSet = make_set(RemoteUrl, 10) by DeviceId, DeviceName, Window = bin(Timestamp, 15m);
   let ToolActiveHosts = DeviceProcessEvents
       | where FileName in~ ("nmap", "nmap.exe", "sqlmap", "nuclei", "ffuf", "gobuster", "nikto", "hydra", "msfconsole", "netexec", "crackmapexec", "certipy", "impacket", "whoami.exe", "nltest.exe", "dsquery.exe", "adfind.exe")
-      | summarize ToolRuns = count(), ToolSet = make_set(FileName, 15), LastSeen = max(Timestamp) by DeviceId, Window = bin(Timestamp, 15m);
+      | summarize ToolRuns = count(), ToolSet = make_set(FileName, 15), arg_max(Timestamp, ReportId) by DeviceId, Window = bin(Timestamp, 15m);
   LlmActiveHosts
   | join kind=inner ToolActiveHosts on DeviceId, Window
   | where LlmConnections >= 5 and ToolRuns >= 3
   | where DeviceName !in~ (ApprovedDevices)
-  | project Timestamp = LastSeen, DeviceId, DeviceName, LlmConnections, LlmEndpoints = strcat_array(LlmEndpointSet, ", "), ToolRuns, Tools = strcat_array(ToolSet, ", ")
+  | project Timestamp, DeviceId, DeviceName, ReportId, LlmConnections, LlmEndpoints = strcat_array(LlmEndpointSet, ", "), ToolRuns, Tools = strcat_array(ToolSet, ", ")
 false_positives:
   - Security engineers using an AI assistant during authorised testing.
   - Administrators who use an AI assistant while running directory discovery commands such as nltest or whoami.

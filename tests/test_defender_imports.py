@@ -25,9 +25,6 @@ def test_defender_import_archive(tmp_path):
         assert archive.read("bicepconfig.json") == (ROOT / "bicepconfig.json").read_bytes()
         assert archive.read("README.md")
         assert {r["rule"] for r in rows if r["native_review"] == "Review event columns"} == {
-            "ai_attack_mcp_llm_api_with_recon_tools",
-            "ai_attack_mcp_multi_tool_orchestration",
-            "ai_attack_mcp_shell_feedback_loop",
             "soc_endpoint_multi_stage_alerts",
         }
 

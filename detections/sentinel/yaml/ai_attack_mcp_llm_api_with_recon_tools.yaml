@@ -29,10 +29,10 @@ query: "// Approved AppSec or red-team devices, by DeviceName. Empty by default.
   \ 15m);\nlet ToolActiveHosts = DeviceProcessEvents\n    | where FileName in~ (\"nmap\", \"nmap.exe\"\
   , \"sqlmap\", \"nuclei\", \"ffuf\", \"gobuster\", \"nikto\", \"hydra\", \"msfconsole\", \"netexec\"\
   , \"crackmapexec\", \"certipy\", \"impacket\", \"whoami.exe\", \"nltest.exe\", \"dsquery.exe\", \"adfind.exe\"\
-  )\n    | summarize ToolRuns = count(), ToolSet = make_set(FileName, 15), LastSeen = max(TimeGenerated)\
+  )\n    | summarize ToolRuns = count(), ToolSet = make_set(FileName, 15), arg_max(TimeGenerated, ReportId)\
   \ by DeviceId, Window = bin(TimeGenerated, 15m);\nLlmActiveHosts\n| join kind=inner ToolActiveHosts\
   \ on DeviceId, Window\n| where LlmConnections >= 5 and ToolRuns >= 3\n| where DeviceName !in~ (ApprovedDevices)\n\
-  | project TimeGenerated = LastSeen, DeviceId, DeviceName, LlmConnections, LlmEndpoints = strcat_array(LlmEndpointSet,\
+  | project TimeGenerated, DeviceId, DeviceName, ReportId, LlmConnections, LlmEndpoints = strcat_array(LlmEndpointSet,\
   \ \", \"), ToolRuns, Tools = strcat_array(ToolSet, \", \")\n"
 version: 1.0.0
 requiredDataConnectors:

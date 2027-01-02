@@ -69,10 +69,10 @@ query: |
   | where InitiatingProcessFileName in~ ("python", "python3", "python.exe", "node", "node.exe", "uv", "uvicorn", "bash", "sh", "zsh", "pwsh.exe", "powershell.exe", "cmd.exe")
   | where FileName in~ (OffensiveBinaries) or ProcessCommandLine has_any (OffensiveBinaries)
   | where DeviceName !in~ (ApprovedDevices)
-  | summarize DistinctTools = dcount(FileName), Executions = count(), ToolSet = make_set(FileName, 20), SampleCmds = make_set(ProcessCommandLine, 10), FirstSeen = min(Timestamp), LastSeen = max(Timestamp)
+  | summarize DistinctTools = dcount(FileName), Executions = count(), ToolSet = make_set(FileName, 20), SampleCmds = make_set(ProcessCommandLine, 10), FirstSeen = min(Timestamp), arg_max(Timestamp, ReportId)
       by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(Timestamp, 5m)
   | where DistinctTools >= 3 or Executions >= 12
-  | project Timestamp = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, FirstSeen, DistinctTools, Executions, Tools = strcat_array(ToolSet, ", "), SampleCommands = strcat_array(SampleCmds, " | ")
+  | project Timestamp, DeviceId, DeviceName, ReportId, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, FirstSeen, DistinctTools, Executions, Tools = strcat_array(ToolSet, ", "), SampleCommands = strcat_array(SampleCmds, " | ")
 false_positives:
   - Authorised penetration testing or red-team work from approved devices.
   - CI pipelines or vulnerability management scripts that call several scanners in sequence.

@@ -25,11 +25,11 @@ query: "// Approved build agents and automation devices, by DeviceName. Empty by
   \ = dynamic([]);\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"python\", \"python3\"\
   , \"python.exe\", \"node\", \"node.exe\", \"pwsh.exe\")\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\"\
   , \"pwsh.exe\", \"bash\", \"sh\", \"zsh\")\n| where DeviceName !in~ (ApprovedDevices)\n| summarize ShellBurstCount\
-  \ = count(), SampleCmds = make_set(ProcessCommandLine, 15), LastSeen = max(TimeGenerated)\n    by DeviceId,\
-  \ DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(TimeGenerated,\
-  \ 2m)\n| where ShellBurstCount >= 15\n| project TimeGenerated = LastSeen, DeviceId, DeviceName, AccountName,\
-  \ AccountDomain, InitiatingProcessFileName, InitiatingProcessId, ShellBurstCount, SampleCommands = strcat_array(SampleCmds,\
-  \ \" | \")\n"
+  \ = count(), SampleCmds = make_set(ProcessCommandLine, 15), arg_max(TimeGenerated, ReportId)\n    by\
+  \ DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId,\
+  \ Window = bin(TimeGenerated, 2m)\n| where ShellBurstCount >= 15\n| project TimeGenerated, DeviceId,\
+  \ DeviceName, ReportId, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId,\
+  \ ShellBurstCount, SampleCommands = strcat_array(SampleCmds, \" | \")\n"
 version: 1.0.0
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection

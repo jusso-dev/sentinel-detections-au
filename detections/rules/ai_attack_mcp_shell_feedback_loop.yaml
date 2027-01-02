@@ -58,10 +58,10 @@ query: |
   | where InitiatingProcessFileName in~ ("python", "python3", "python.exe", "node", "node.exe", "pwsh.exe")
   | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "bash", "sh", "zsh")
   | where DeviceName !in~ (ApprovedDevices)
-  | summarize ShellBurstCount = count(), SampleCmds = make_set(ProcessCommandLine, 15), LastSeen = max(Timestamp)
+  | summarize ShellBurstCount = count(), SampleCmds = make_set(ProcessCommandLine, 15), arg_max(Timestamp, ReportId)
       by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(Timestamp, 2m)
   | where ShellBurstCount >= 15
-  | project Timestamp = LastSeen, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, ShellBurstCount, SampleCommands = strcat_array(SampleCmds, " | ")
+  | project Timestamp, DeviceId, DeviceName, ReportId, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, ShellBurstCount, SampleCommands = strcat_array(SampleCmds, " | ")
 false_positives:
   - Build tools, test runners and package managers that start many shells.
   - Developer AI coding assistants working on approved projects.
