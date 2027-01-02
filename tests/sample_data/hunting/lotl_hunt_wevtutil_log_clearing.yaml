@@ -1,0 +1,31 @@
+hunting: hunting/lotl/lotl_hunt_wevtutil_log_clearing.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: Wevtutil clearing the Windows Security event log
+    rows:
+      - Timestamp: "2026-11-21T07:00:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000909"
+        DeviceName: "srv-au-09.example.local"
+        AccountName: "admin"
+        InitiatingProcessFileName: "cmd.exe"
+        FileName: "wevtutil.exe"
+        ProcessCommandLine: "wevtutil.exe cl Security"
+  - name: PowerShell clearing an event log with Clear-EventLog
+    rows:
+      - Timestamp: "2026-11-21T07:05:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000909"
+        DeviceName: "srv-au-09.example.local"
+        AccountName: "admin"
+        InitiatingProcessFileName: "cmd.exe"
+        FileName: "powershell.exe"
+        ProcessCommandLine: "powershell.exe -Command Clear-EventLog -LogName Security"
+negative_cases:
+  - name: Wevtutil querying recent Security events without clearing
+    rows:
+      - Timestamp: "2026-11-21T07:10:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000909"
+        DeviceName: "srv-au-09.example.local"
+        AccountName: "admin"
+        InitiatingProcessFileName: "cmd.exe"
+        FileName: "wevtutil.exe"
+        ProcessCommandLine: "wevtutil.exe qe Security /c:5 /f:text"

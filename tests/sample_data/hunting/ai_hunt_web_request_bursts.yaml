@@ -1,0 +1,39 @@
+hunting: hunting/ai-threats/ai_hunt_web_request_bursts.yaml
+positive_cases:
+  - name: ARTEX default user agent probing IIS web server
+    tables:
+      W3CIISLog:
+        - TimeGenerated: "2026-11-21T07:00:10Z"
+          cIP: "203.0.113.60"
+          csUriStem: "/api/v1/schema"
+          scStatus: 200
+          csUserAgent: "artex-scanner/1.0"
+          Computer: "web-au-01.example.local"
+      AppServiceHTTPLogs: []
+      AGWAccessLogs: []
+  - name: Rapid 100-path 404 burst through Application Gateway in one minute
+    tables:
+      W3CIISLog: []
+      AppServiceHTTPLogs: []
+      AGWAccessLogs:
+        - _repeat: 100
+          TimeGenerated: "2026-11-21T07:05:10Z"
+          ClientIp: "203.0.113.61"
+          OriginalRequestUriWithArgs: "/probe/path-{i}?test=1"
+          RequestUri: "/probe/path-{i}"
+          HttpStatus: 404
+          UserAgent: "python-requests/2.32"
+          Host: "app.contoso.example"
+negative_cases:
+  - name: Normal browser traffic to App Service
+    tables:
+      W3CIISLog: []
+      AppServiceHTTPLogs:
+        - _repeat: 5
+          TimeGenerated: "2026-11-21T07:10:10Z"
+          CIp: "198.51.100.60"
+          CsUriStem: "/dashboard/page-{i}"
+          ScStatus: 200
+          UserAgent: "Mozilla/5.0"
+          CsHost: "portal.contoso.example"
+      AGWAccessLogs: []

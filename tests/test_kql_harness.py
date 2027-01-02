@@ -852,3 +852,132 @@ def test_run_harness_evaluates_rendered_sentinel_query(tmp_path: Path) -> None:
     (samples_dir / "sample_dual_target.yaml").write_text(yaml.safe_dump(sample), encoding="utf-8")
 
     assert run_harness(tmp_path) == []
+
+
+def test_run_harness_validates_hunting_queries_and_sample_hygiene(tmp_path: Path) -> None:
+    rules_dir = tmp_path / "detections" / "rules"
+    hunting_dir = tmp_path / "hunting" / "lotl"
+    samples_dir = tmp_path / "tests" / "sample_data"
+    hunting_samples = samples_dir / "hunting"
+    rules_dir.mkdir(parents=True)
+    hunting_dir.mkdir(parents=True)
+    hunting_samples.mkdir(parents=True)
+
+    rule = {
+        "id": "11111111-2222-3333-4444-555555555557",
+        "name": "Baseline Rule For Hunting Test",
+        "targets": ["sentinel"],
+        "trigger_threshold": 0,
+        "query": (
+            'DeviceProcessEvents | where FileName =~ "cmd.exe" | project Timestamp, DeviceName'
+        ),
+    }
+    rule_sample = {
+        "rule": "detections/rules/baseline_rule.yaml",
+        "table": "DeviceProcessEvents",
+        "positive_cases": [
+            {
+                "name": "match",
+                "rows": [
+                    {
+                        "Timestamp": "2026-12-01T00:00:00Z",
+                        "DeviceName": "ws-01",
+                        "FileName": "cmd.exe",
+                    }
+                ],
+            }
+        ],
+        "negative_cases": [
+            {
+                "name": "benign",
+                "rows": [
+                    {
+                        "Timestamp": "2026-12-01T00:00:00Z",
+                        "DeviceName": "ws-01",
+                        "FileName": "notepad.exe",
+                    }
+                ],
+            }
+        ],
+    }
+    (rules_dir / "baseline_rule.yaml").write_text(yaml.safe_dump(rule), encoding="utf-8")
+    (samples_dir / "baseline_rule.yaml").write_text(yaml.safe_dump(rule_sample), encoding="utf-8")
+
+    hunt = {
+        "id": "11111111-2222-3333-4444-555555555558",
+        "name": "Sample Remote SC Hunting Query",
+        "query": (
+            'DeviceProcessEvents | where FileName =~ "sc.exe" '
+            '| where ProcessCommandLine has "binpath=" or ProcessCommandLine contains "\\\\\\\\" '
+            "| project Timestamp, DeviceName, ProcessCommandLine"
+        ),
+    }
+    hunt_sample = {
+        "hunting": "hunting/lotl/sample_hunt.yaml",
+        "table": "DeviceProcessEvents",
+        "positive_cases": [
+            {
+                "name": "remote unc config",
+                "rows": [
+                    {
+                        "Timestamp": "2026-12-01T00:00:00Z",
+                        "DeviceName": "ws-01",
+                        "FileName": "sc.exe",
+                        "ProcessCommandLine": "sc.exe \\\\srv-02 config WinRM start= auto",
+                    }
+                ],
+            }
+        ],
+        "negative_cases": [
+            {
+                "name": "local query",
+                "rows": [
+                    {
+                        "Timestamp": "2026-12-01T00:00:00Z",
+                        "DeviceName": "ws-01",
+                        "FileName": "sc.exe",
+                        "ProcessCommandLine": "sc.exe query WinRM",
+                    }
+                ],
+            }
+        ],
+    }
+    hunt_file = hunting_dir / "sample_hunt.yaml"
+    hunt_sample_file = hunting_samples / "sample_hunt.yaml"
+    hunt_file.write_text(yaml.safe_dump(hunt), encoding="utf-8")
+    hunt_sample_file.write_text(yaml.safe_dump(hunt_sample), encoding="utf-8")
+
+    assert run_harness(tmp_path) == []
+
+    # Orphan hunting sample data file is flagged
+    orphan = hunting_samples / "stale_hunt.yaml"
+    orphan.write_text(yaml.safe_dump(hunt_sample), encoding="utf-8")
+    orphan_errors = run_harness(tmp_path)
+    assert any("orphan hunting sample data file" in err for err in orphan_errors)
+    orphan.unlink()
+
+    # Mismatched hunting path and failing negative case are flagged
+    bad_sample = {
+        **hunt_sample,
+        "hunting": "hunting/lotl/wrong_name.yaml",
+        "negative_cases": hunt_sample["positive_cases"],
+    }
+    hunt_sample_file.write_text(yaml.safe_dump(bad_sample), encoding="utf-8")
+    bad_errors = run_harness(tmp_path)
+    assert any("declares hunting 'hunting/lotl/wrong_name.yaml'" in err for err in bad_errors)
+    assert any("expected 0 hits" in err for err in bad_errors)
+
+    # Missing hunting sample data file is flagged
+    hunt_sample_file.unlink()
+    missing_errors = run_harness(tmp_path)
+    assert any(
+        "missing sample data file tests/sample_data/hunting/sample_hunt.yaml" in err
+        for err in missing_errors
+    )
+
+    # Duplicate hunting slug across subdirectories is flagged
+    other_dir = tmp_path / "hunting" / "other"
+    other_dir.mkdir(parents=True)
+    (other_dir / "sample_hunt.yaml").write_text(yaml.safe_dump(hunt), encoding="utf-8")
+    dup_errors = run_harness(tmp_path)
+    assert any("duplicate hunting query slug" in err for err in dup_errors)

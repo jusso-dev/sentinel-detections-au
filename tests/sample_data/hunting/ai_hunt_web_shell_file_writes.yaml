@@ -1,0 +1,42 @@
+hunting: hunting/ai-threats/ai_hunt_web_shell_file_writes.yaml
+table: DeviceFileEvents
+positive_cases:
+  - name: Database engine writes a single ASPX script file
+    rows:
+      - Timestamp: "2026-11-21T05:01:00Z"
+        ActionType: "FileCreated"
+        DeviceId: "00000000-0000-0000-0000-000000000701"
+        DeviceName: "sql-au-01.example.local"
+        InitiatingProcessFileName: "sqlservr.exe"
+        FolderPath: "C:\\inetpub\\wwwroot"
+        FileName: "shell.aspx"
+  - name: NGINX writes three PHP script files within 10 minutes
+    rows:
+      - _repeat: 3
+        Timestamp: "2026-11-21T05:02:00Z"
+        ActionType: "FileCreated"
+        DeviceId: "00000000-0000-0000-0000-000000000702"
+        DeviceName: "web-au-02.example.local"
+        InitiatingProcessFileName: "nginx"
+        FolderPath: "/var/www/html"
+        FileName: "dropper{i}.php"
+negative_cases:
+  - name: NGINX writes only two PHP files within 10 minutes
+    rows:
+      - _repeat: 2
+        Timestamp: "2026-11-21T05:02:00Z"
+        ActionType: "FileCreated"
+        DeviceId: "00000000-0000-0000-0000-000000000703"
+        DeviceName: "web-au-03.example.local"
+        InitiatingProcessFileName: "nginx"
+        FolderPath: "/var/www/html"
+        FileName: "cache{i}.php"
+  - name: Database engine writes a non-script log file
+    rows:
+      - Timestamp: "2026-11-21T05:05:00Z"
+        ActionType: "FileModified"
+        DeviceId: "00000000-0000-0000-0000-000000000701"
+        DeviceName: "sql-au-01.example.local"
+        InitiatingProcessFileName: "sqlservr.exe"
+        FolderPath: "C:\\ProgramData\\SQL"
+        FileName: "error.log"

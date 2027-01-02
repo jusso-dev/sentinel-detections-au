@@ -76,7 +76,7 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     SRC["Canonical Rule (detections/rules/*.yaml)"]
-    DATA["Sample Data (tests/sample_data/*.yaml)"]
+    DATA["Sample Data (tests/sample_data/)"]
     HUNT["Hunting Queries (hunting/**/*.yaml)"]
     ADV["Advisory Records (advisories/*.yaml)"]
     MTX["MITRE ATT&CK Enterprise Matrix (mappings/mitre-attack-enterprise.json)"]
@@ -95,6 +95,7 @@ flowchart TD
     REPORT["ISM Coverage Report (docs/coverage-report.md)"]
 
     SRC --> HARNESS
+    HUNT --> HARNESS
     DATA --> HARNESS
     SRC --> RENDER
     RENDER --> SYAML

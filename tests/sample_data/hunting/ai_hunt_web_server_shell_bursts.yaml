@@ -1,0 +1,31 @@
+hunting: hunting/ai-threats/ai_hunt_web_server_shell_bursts.yaml
+table: DeviceProcessEvents
+positive_cases:
+  - name: IIS worker process spawns 10 distinct shell commands within five minutes
+    rows:
+      - _repeat: 10
+        Timestamp: "2026-11-21T06:01:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000601"
+        DeviceName: "web-au-01.example.local"
+        InitiatingProcessFileName: "w3wp.exe"
+        FileName: "cmd.exe"
+        ProcessCommandLine: "cmd.exe /c echo recon-{i}"
+negative_cases:
+  - name: PHP worker runs only three diagnostic shell commands
+    rows:
+      - _repeat: 3
+        Timestamp: "2026-11-21T06:01:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000602"
+        DeviceName: "web-au-02.example.local"
+        InitiatingProcessFileName: "php-fpm"
+        FileName: "sh"
+        ProcessCommandLine: "sh -c id-{i}"
+  - name: Interactive user shell spawns 10 commands without a web server parent
+    rows:
+      - _repeat: 10
+        Timestamp: "2026-11-21T06:01:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000603"
+        DeviceName: "ws-au-03.example.local"
+        InitiatingProcessFileName: "explorer.exe"
+        FileName: "cmd.exe"
+        ProcessCommandLine: "cmd.exe /c echo user-{i}"

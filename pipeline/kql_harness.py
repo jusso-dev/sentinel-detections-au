@@ -3232,8 +3232,120 @@ def _check_result_columns(
     return errors
 
 
+def _iter_hunting_files(repo_root: Path) -> list[Path]:
+    """Return all YAML hunting query files under hunting/ sorted by path."""
+    hunting_dir = repo_root / "hunting"
+    if not hunting_dir.exists():
+        return []
+    files = list(hunting_dir.rglob("*.yaml")) + list(hunting_dir.rglob("*.yml"))
+    return sorted(f for f in files if f.is_file())
+
+
+def _run_hunting_harness(repo_root: Path, samples_dir: Path) -> list[str]:
+    """Run every threat hunting query under hunting/ against its sample dataset."""
+    errors: list[str] = []
+    hunt_files = _iter_hunting_files(repo_root)
+    if not hunt_files:
+        return errors
+
+    hunting_samples_dir = samples_dir / "hunting"
+    seen_slugs: dict[str, Path] = {}
+    expected_samples: set[Path] = set()
+
+    for hunt_file in hunt_files:
+        slug = hunt_file.stem
+        rel_hunt = hunt_file.relative_to(repo_root).as_posix()
+        if slug in seen_slugs:
+            other_rel = seen_slugs[slug].relative_to(repo_root).as_posix()
+            errors.append(
+                f"hunting/{slug}: duplicate hunting query slug shared by {other_rel} and {rel_hunt}"
+            )
+            continue
+        seen_slugs[slug] = hunt_file
+
+        hunt = yaml.safe_load(hunt_file.read_text(encoding="utf-8"))
+        sample_file = hunting_samples_dir / f"{slug}.yaml"
+        expected_samples.add(sample_file)
+        if not sample_file.exists():
+            errors.append(
+                f"hunting/{slug}: missing sample data file tests/sample_data/hunting/{slug}.yaml"
+            )
+            continue
+
+        sample = yaml.safe_load(sample_file.read_text(encoding="utf-8"))
+        declared_hunt = sample.get("hunting")
+        if declared_hunt is not None and declared_hunt != rel_hunt:
+            errors.append(
+                f"hunting/{slug}: sample data declares hunting '{declared_hunt}', "
+                f"expected '{rel_hunt}'"
+            )
+
+        table_name = sample.get("table")
+        now = sample.get("now")
+        query = hunt["query"]
+        parsed_cols = set(_output_columns(query))
+
+        pos_cases = sample.get("positive_cases") or []
+        neg_cases = sample.get("negative_cases") or []
+        if not pos_cases:
+            errors.append(f"hunting/{slug}: must define at least one positive test case")
+        if not neg_cases:
+            errors.append(f"hunting/{slug}: must define at least one negative test case")
+
+        for case in pos_cases:
+            case_name = case["name"]
+            case_tables = _case_tables(case, table_name)
+            dt_kql = query
+            for name, rows in case_tables.items():
+                dt_kql = render_datatable_kql(name, rows, dt_kql)
+            errors.extend(validate_kql(dt_kql, f"hunting/{slug} [datatable positive: {case_name}]"))
+            try:
+                hits = evaluate_kql(query, case_tables, now)
+            except Exception as exc:
+                errors.append(f"hunting/{slug} [positive: {case_name}]: execution error: {exc}")
+                continue
+            if len(hits) == 0:
+                errors.append(
+                    f"hunting/{slug} [positive: {case_name}]: expected > 0 hits, got 0"
+                )
+            elif parsed_cols:
+                extra = sorted(parsed_cols - set(hits[0].keys()))
+                if extra:
+                    errors.append(
+                        f"hunting/{slug} [positive: {case_name}]: static output columns {extra} "
+                        "not present in query output"
+                    )
+
+        for case in neg_cases:
+            case_name = case["name"]
+            case_tables = _case_tables(case, table_name)
+            dt_kql = query
+            for name, rows in case_tables.items():
+                dt_kql = render_datatable_kql(name, rows, dt_kql)
+            errors.extend(validate_kql(dt_kql, f"hunting/{slug} [datatable negative: {case_name}]"))
+            try:
+                hits = evaluate_kql(query, case_tables, now)
+            except Exception as exc:
+                errors.append(f"hunting/{slug} [negative: {case_name}]: execution error: {exc}")
+                continue
+            if len(hits) > 0:
+                errors.append(
+                    f"hunting/{slug} [negative: {case_name}]: expected 0 hits, got {len(hits)}"
+                )
+
+    if hunting_samples_dir.exists():
+        for existing in sorted(
+            list(hunting_samples_dir.glob("*.yaml")) + list(hunting_samples_dir.glob("*.yml"))
+        ):
+            if existing not in expected_samples:
+                rel = existing.relative_to(repo_root).as_posix()
+                errors.append(f"{rel}: orphan hunting sample data file with no matching query")
+
+    return errors
+
+
 def run_harness(repo_root: Path) -> list[str]:
-    """Run every detection rule against its positive and negative sample datasets."""
+    """Run every detection rule and hunting query against its sample datasets."""
     errors: list[str] = []
     rules_dir = repo_root / "detections" / "rules"
     samples_dir = repo_root / "tests" / "sample_data"
@@ -3349,6 +3461,7 @@ def run_harness(repo_root: Path) -> list[str]:
                         f"got {len(sentinel_hits)}"
                     )
 
+    errors.extend(_run_hunting_harness(repo_root, samples_dir))
     return errors
 
 
@@ -3356,14 +3469,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run KQL detection test harness against fixtures.")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="Repository root.")
     args = parser.parse_args(argv)
-    errors = run_harness(args.root.resolve())
+    root = args.root.resolve()
+    errors = run_harness(root)
     if errors:
         print(f"KQL test harness failed with {len(errors)} error(s):", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    rules_count = len(list((args.root.resolve() / "detections" / "rules").glob("*.yaml")))
-    print(f"KQL test harness passed for all {rules_count} detection rules.")
+    rules_count = len(list((root / "detections" / "rules").glob("*.yaml")))
+    hunts_count = len(_iter_hunting_files(root))
+    if hunts_count:
+        print(
+            f"KQL test harness passed for all {rules_count} detection rules "
+            f"and {hunts_count} hunting queries."
+        )
+    else:
+        print(f"KQL test harness passed for all {rules_count} detection rules.")
     return 0
 
 
