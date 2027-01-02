@@ -10,7 +10,7 @@ description: >-
   and 8.3.7) and whether the port is reachable from outside the device. Tuning: exclude isolated
   CI build containers with no inbound network access.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -58,11 +58,13 @@ defender_xdr:
     the device for CVE-2026-140097 exploitation such as shells spawned by node.
 query: |
   DeviceProcessEvents
-  | where FileName in~ ("node.exe", "node", "bun.exe", "bun", "deno.exe", "deno", "pnpm.exe", "npm.cmd")
+  | where FileName in~ ("node.exe", "node", "bun.exe", "bun", "deno.exe", "deno", "pnpm.exe", "pnpm", "npm.cmd", "npm", "npx.cmd", "npx", "yarn.cmd", "yarn")
+      or ProcessVersionInfoOriginalFileName =~ "node.exe"
   | where ProcessCommandLine has "vite"
-  | where ProcessCommandLine has_any ("--host", "0.0.0.0", "HOST=0.0.0.0")
-      or ProcessCommandLine matches regex @"(\s-H\s|\s\[?::\]?(\s|$))"
-  | where not(ProcessCommandLine has_any ("--host localhost", "--host 127.0.0.1", "vite build", "vite preview"))
+  | where ProcessCommandLine has_any ("--host", "0.0.0.0", "HOST=0.0.0.0", "HOST=::")
+      or ProcessCommandLine matches regex @"(?i)(?:\s-H(?:\s|$|0\.0\.0\.0|\[?::\]?)|\s\[?::\]?(?:\s|$))"
+  | where not(ProcessCommandLine matches regex @"(?i)(?:--host(?:\s+|=)|-H\s*)(?:localhost|127\.0\.0\.1|\[?::1\]?)(?:\s|$)"
+      or ProcessCommandLine has_any ("vite build", "vite preview"))
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, ReportId
 false_positives:
   - Developers who deliberately share a dev server with a phone or colleague on the local network.

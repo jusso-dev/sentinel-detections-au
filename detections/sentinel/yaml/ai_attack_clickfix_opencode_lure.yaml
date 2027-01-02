@@ -27,12 +27,15 @@ relevantTechniques:
 query: "// Campaign infrastructure and artefact names published by Microsoft Threat Intelligence.\nlet\
   \ CampaignTerms = dynamic([\"wln.ink\", \"pt.macbookboost.pro\", \"pt.macosboost.pro\", \"c.doghodl.com\"\
   ,\n    \"Castro02980/pdf-viewer-extension\", \"PDFViewerMaintenance\", \"PDFViewerExt\", \"run-ai.ps1\"\
-  ]);\nDeviceProcessEvents\n| where ProcessCommandLine has_any (CampaignTerms)\n    or (FileName in~ (\"\
-  powershell.exe\", \"pwsh.exe\")\n        and ProcessCommandLine has \"Unblock-File\"\n        and (ProcessCommandLine\
-  \ has \"i.ps1\"\n            or (InitiatingProcessFileName =~ \"explorer.exe\" and ProcessCommandLine\
-  \ has_any (\".ps1\", \"Temp\"))))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain,\
-  \ InitiatingProcessFileName, FileName, ProcessCommandLine, InitiatingProcessCommandLine, ReportId\n"
-version: 1.0.0
+  ]);\nDeviceProcessEvents\n| where ProcessCommandLine has_any (CampaignTerms)\n    or ((FileName in~\
+  \ (\"powershell.exe\", \"pwsh.exe\", \"pwsh\")\n            or ProcessVersionInfoOriginalFileName in~\
+  \ (\"powershell.exe\", \"pwsh.exe\", \"pwsh.dll\"))\n        and ProcessCommandLine has \"Unblock-File\"\
+  \n        and (ProcessCommandLine has \"i.ps1\"\n            or ((InitiatingProcessFileName =~ \"explorer.exe\"\
+  \n                    or InitiatingProcessVersionInfoOriginalFileName =~ \"explorer.exe\")\n       \
+  \         and ProcessCommandLine has_any (\".ps1\", \"Temp\"))))\n| project TimeGenerated, DeviceId,\
+  \ DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, FileName, ProcessCommandLine, InitiatingProcessCommandLine,\
+  \ ReportId\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

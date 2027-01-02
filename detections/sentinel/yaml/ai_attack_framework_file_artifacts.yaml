@@ -27,11 +27,11 @@ query: "// Approved red-team devices, by DeviceName. Empty by default.\nlet Appr
   , \"/opt/strix/\", \"/tmp/shannon/\", \"hexstrike\", \"pentagi\", \"cyberstrike\", \"cyberstrikeai\"\
   , \"pentestgpt\")\n    or FileName startswith \"artex-\"\n    or FileName in~ (\"hexstrike_server.py\"\
   , \"hexstrike_mcp.py\", \"pentestgpt.py\", \"strix_agent.py\", \"shannon_core.py\")\n| where DeviceName\
-  \ !in~ (ApprovedDevices)\n| extend HashAlgorithm = \"SHA256\"\n| project TimeGenerated, DeviceId, DeviceName,\
-  \ ActionType, FileName, FolderPath, SHA256, HashAlgorithm, AccountName = InitiatingProcessAccountName,\
-  \ AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine,\
-  \ ReportId\n"
-version: 1.0.0
+  \ !in~ (ApprovedDevices)\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project\
+  \ TimeGenerated, DeviceId, DeviceName, ActionType, FileName, FolderPath, SHA256, HashAlgorithm, AccountName\
+  \ = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, InitiatingProcessFileName,\
+  \ InitiatingProcessCommandLine, ReportId\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

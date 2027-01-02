@@ -8,7 +8,7 @@ description: >-
   turn one into an attack tool. Add approved AppSec and red-team developer devices to
   ApprovedDevices. Related hunt: 'AI Threats Local AI Agents With Risky Settings'.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -59,17 +59,21 @@ custom_details:
 query: |
   // Approved AppSec or red-team developer devices, by DeviceName. Empty by default.
   let ApprovedDevices = dynamic([]);
-  let CodingAgents = dynamic(["claude", "claude.exe", "codex", "codex.exe", "cursor", "cursor.exe", "aider", "cline", "opencode"]);
+  let CodingAgents = dynamic(["claude", "claude.exe", "codex", "codex.exe", "cursor", "cursor.exe", "aider", "aider.exe", "cline", "cline.exe", "opencode", "opencode.exe"]);
   let OffensiveTools = dynamic([
-      "nmap", "nmap.exe", "masscan", "sqlmap", "nuclei", "nikto", "gobuster", "ffuf", "feroxbuster", "hydra",
-      "john", "hashcat", "msfconsole", "impacket", "bloodhound", "sharphound", "rubeus", "certipy", "netexec",
-      "crackmapexec", "chisel", "sliver-client", "wafw00f",
-      "arjun", "dirsearch"]);
+      "nmap", "nmap.exe", "masscan", "masscan.exe", "sqlmap", "sqlmap.exe", "nuclei", "nuclei.exe",
+      "nikto", "gobuster", "gobuster.exe", "ffuf", "ffuf.exe", "feroxbuster", "feroxbuster.exe",
+      "hydra", "hydra.exe", "john", "john.exe", "hashcat", "hashcat.exe", "msfconsole", "impacket",
+      "bloodhound", "sharphound", "sharphound.exe", "rubeus", "rubeus.exe", "certipy", "certipy.exe",
+      "netexec", "netexec.exe", "crackmapexec", "crackmapexec.exe", "chisel", "chisel.exe",
+      "sliver-client", "sliver-client.exe", "wafw00f", "arjun", "dirsearch"]);
   // "john" is matched on the file name only, because it is a common user name in command-line paths.
   let OffensiveCmdTerms = set_difference(OffensiveTools, dynamic(["john"]));
   DeviceProcessEvents
   | where InitiatingProcessFileName in~ (CodingAgents) or InitiatingProcessCommandLine has_any (CodingAgents)
-  | where FileName in~ (OffensiveTools) or ProcessCommandLine has_any (OffensiveCmdTerms)
+  | where FileName in~ (OffensiveTools)
+      or ProcessVersionInfoOriginalFileName in~ (OffensiveTools)
+      or ProcessCommandLine has_any (OffensiveCmdTerms)
   | where DeviceName !in~ (ApprovedDevices)
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, ProcessCommandLine, ReportId
 false_positives:

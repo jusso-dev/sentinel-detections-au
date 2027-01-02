@@ -24,23 +24,29 @@ relevantTechniques:
 - T1059.007
 - T1046
 query: "// Approved red-team or security testing devices, by DeviceName. Empty by default.\nlet ApprovedDevices\
-  \ = dynamic([]);\nlet OffensiveBinaries = dynamic([\n    \"nmap\", \"nmap.exe\", \"masscan\", \"sqlmap\"\
-  , \"nikto\", \"gobuster\", \"ffuf\",\n    \"feroxbuster\", \"nuclei\", \"httpx\", \"subfinder\", \"\
-  amass\", \"wfuzz\", \"hydra\",\n    \"msfconsole\", \"msfvenom\", \"crackmapexec\", \"netexec\", \"\
-  certipy\", \"impacket\",\n    \"curl\", \"curl.exe\", \"nc\", \"ncat\", \"socat\", \"bloodhound\", \"\
-  enum4linux\",\n    \"wafw00f\", \"arjun\", \"dirsearch\", \"interactsh-client\", \"trufflehog\", \"\
-  gitleaks\", \"sliver-client\"]);\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"python\"\
-  , \"python3\", \"python.exe\", \"node\", \"node.exe\", \"uv\", \"uvicorn\", \"bash\", \"sh\", \"zsh\"\
-  , \"pwsh.exe\", \"powershell.exe\", \"cmd.exe\")\n| where FileName in~ (OffensiveBinaries) or ProcessCommandLine\
-  \ has_any (OffensiveBinaries)\n| where DeviceName !in~ (ApprovedDevices)\n| summarize DistinctTools\
-  \ = dcount(FileName), Executions = count(), ToolSet = make_set(FileName, 20), SampleCmds = make_set(ProcessCommandLine,\
-  \ 10), FirstSeen = min(TimeGenerated), arg_max(TimeGenerated, ReportId)\n    by DeviceId, DeviceName,\
-  \ AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(TimeGenerated,\
-  \ 5m)\n| where DistinctTools >= 3 or Executions >= 12\n| project TimeGenerated, DeviceId, DeviceName,\
-  \ ReportId, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, FirstSeen, DistinctTools,\
-  \ Executions, Tools = strcat_array(ToolSet, \", \"), SampleCommands = strcat_array(SampleCmds, \" |\
-  \ \")\n"
-version: 1.0.0
+  \ = dynamic([]);\nlet OffensiveBinaries = dynamic([\n    \"nmap\", \"nmap.exe\", \"masscan\", \"masscan.exe\"\
+  , \"sqlmap\", \"sqlmap.exe\", \"nikto\",\n    \"gobuster\", \"gobuster.exe\", \"ffuf\", \"ffuf.exe\"\
+  , \"feroxbuster\", \"feroxbuster.exe\",\n    \"nuclei\", \"nuclei.exe\", \"httpx\", \"httpx.exe\", \"\
+  subfinder\", \"subfinder.exe\", \"amass\", \"wfuzz\",\n    \"hydra\", \"hydra.exe\", \"msfconsole\"\
+  , \"msfvenom\", \"crackmapexec\", \"crackmapexec.exe\",\n    \"netexec\", \"netexec.exe\", \"certipy\"\
+  , \"certipy.exe\", \"impacket\", \"curl\", \"curl.exe\",\n    \"nc\", \"nc.exe\", \"ncat\", \"ncat.exe\"\
+  , \"socat\", \"socat.exe\", \"bloodhound\", \"enum4linux\",\n    \"wafw00f\", \"arjun\", \"dirsearch\"\
+  , \"interactsh-client\", \"trufflehog\", \"trufflehog.exe\",\n    \"gitleaks\", \"gitleaks.exe\", \"\
+  sliver-client\", \"sliver-client.exe\"]);\nDeviceProcessEvents\n| where InitiatingProcessFileName in~\
+  \ (\"python\", \"python3\", \"python.exe\", \"node\", \"node.exe\", \"bun\", \"bun.exe\", \"deno\",\
+  \ \"deno.exe\", \"uv\", \"uv.exe\", \"uvicorn\", \"uvicorn.exe\", \"bash\", \"sh\", \"zsh\", \"pwsh.exe\"\
+  , \"pwsh\", \"powershell.exe\", \"cmd.exe\")\n    or InitiatingProcessVersionInfoOriginalFileName in~\
+  \ (\"python.exe\", \"node.exe\", \"pwsh.exe\", \"pwsh.dll\", \"powershell.exe\", \"cmd.exe\")\n| where\
+  \ FileName in~ (OffensiveBinaries)\n    or ProcessVersionInfoOriginalFileName in~ (OffensiveBinaries)\n\
+  \    or ProcessCommandLine has_any (OffensiveBinaries)\n| where DeviceName !in~ (ApprovedDevices)\n\
+  | summarize DistinctTools = dcount(FileName), Executions = count(), ToolSet = make_set(FileName, 20),\
+  \ SampleCmds = make_set(ProcessCommandLine, 10), FirstSeen = min(TimeGenerated), arg_max(TimeGenerated,\
+  \ ReportId)\n    by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId,\
+  \ Window = bin(TimeGenerated, 5m)\n| where DistinctTools >= 3 or Executions >= 12\n| project TimeGenerated,\
+  \ DeviceId, DeviceName, ReportId, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId,\
+  \ FirstSeen, DistinctTools, Executions, Tools = strcat_array(ToolSet, \", \"), SampleCommands = strcat_array(SampleCmds,\
+  \ \" | \")\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

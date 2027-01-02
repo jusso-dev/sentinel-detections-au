@@ -12,7 +12,7 @@ description: >-
   'Web Application Attack From One Address'. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. Tuning: list authorised external scanner and red team
   addresses in ApprovedScanners.
 author: sentinel-detections-au
-version: 1.1.0
+version: 1.1.1
 severity: Medium
 status: experimental
 targets:
@@ -91,7 +91,7 @@ query: |
       | where Category in~ ("ApplicationGatewayAccessLog", "ApplicationGatewayFirewallLog", "FrontDoorAccessLog", "FrontdoorAccessLog",
           "FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
       | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetHost = coalesce(host_s, Resource),
-          Uri = coalesce(requestUri_s, tostring(column_ifexists("originalRequestUriWithArgs_s", ""))),
+          Uri = coalesce(tostring(column_ifexists("originalRequestUriWithArgs_s", "")), requestUri_s),
           UserAgent = tostring(column_ifexists("userAgent_s", ""))),
       (CommonSecurityLog
       | where TimeGenerated > ago(1h)
@@ -99,7 +99,7 @@ query: |
       | project TimeGenerated, LogSource = "CommonSecurityLog", ClientIP = SourceIP, TargetHost = DestinationHostName,
           Uri = RequestURL, UserAgent = RequestClientApplication)
   | where UserAgent has_any (AgenticUserAgents) or Uri has_any (AgenticProbes)
-  | where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)
+  | where isnotempty(ClientIP) and ClientIP !in~ (ApprovedScanners)
   | summarize Hits = count(), UniqueUris = dcount(Uri), SampleUriSet = make_set(Uri, 15), UserAgentSet = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)
       by LogSource, ClientIP, TargetHost, Window = bin(TimeGenerated, 1h)
   | extend IpKey = tolower(ClientIP)

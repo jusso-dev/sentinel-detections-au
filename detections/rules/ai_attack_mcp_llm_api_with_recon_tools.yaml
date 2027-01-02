@@ -8,7 +8,7 @@ description: >-
   approved AppSec and red-team devices to ApprovedDevices. Related rule: 'AI Agent Runtime
   Orchestrating Several Offensive Tools at Machine Speed'.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -52,11 +52,18 @@ query: |
   // Approved AppSec or red-team devices, by DeviceName. Empty by default.
   let ApprovedDevices = dynamic([]);
   let LlmDomains = dynamic(["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com", "openrouter.ai", "api.deepseek.com", "api.groq.com", "api.together.xyz"]);
+  let ReconTools = dynamic(["nmap", "nmap.exe", "sqlmap", "sqlmap.exe", "nuclei", "nuclei.exe", "ffuf", "ffuf.exe",
+      "gobuster", "gobuster.exe", "nikto", "hydra", "hydra.exe", "msfconsole", "netexec", "netexec.exe",
+      "crackmapexec", "crackmapexec.exe", "certipy", "certipy.exe", "impacket", "whoami", "whoami.exe",
+      "nltest.exe", "dsquery.exe", "adfind.exe"]);
   let LlmActiveHosts = DeviceNetworkEvents
-      | where RemoteUrl has_any (LlmDomains)
+      | extend RemoteHost = iff(isnotempty(RemoteUrl), tolower(trim_end(@"\.", tostring(parse_url(iff(RemoteUrl contains "://", RemoteUrl, strcat("https://", RemoteUrl))).Host))), "")
+      | extend HostParts = split(RemoteHost, ".")
+      | extend ParentDomain = iff(array_length(HostParts) >= 2, strcat_array(array_slice(HostParts, 1, -1), "."), "")
+      | where RemoteHost in~ (LlmDomains) or (isnotempty(ParentDomain) and ParentDomain in~ (LlmDomains))
       | summarize LlmConnections = count(), LlmEndpointSet = make_set(RemoteUrl, 10) by DeviceId, DeviceName, Window = bin(Timestamp, 15m);
   let ToolActiveHosts = DeviceProcessEvents
-      | where FileName in~ ("nmap", "nmap.exe", "sqlmap", "nuclei", "ffuf", "gobuster", "nikto", "hydra", "msfconsole", "netexec", "crackmapexec", "certipy", "impacket", "whoami.exe", "nltest.exe", "dsquery.exe", "adfind.exe")
+      | where FileName in~ (ReconTools) or ProcessVersionInfoOriginalFileName in~ (ReconTools)
       | summarize ToolRuns = count(), ToolSet = make_set(FileName, 15), arg_max(Timestamp, ReportId) by DeviceId, Window = bin(Timestamp, 15m);
   LlmActiveHosts
   | join kind=inner ToolActiveHosts on DeviceId, Window

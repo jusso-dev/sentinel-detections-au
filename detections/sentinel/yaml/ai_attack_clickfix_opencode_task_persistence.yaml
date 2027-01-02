@@ -21,20 +21,22 @@ tactics:
 relevantTechniques:
 - T1053.005
 - T1059.001
-query: "union isfuzzy=true\n    (DeviceEvents\n    | where ActionType in (\"ScheduledTaskCreated\", \"\
+query: "union isfuzzy=true\n    (DeviceEvents\n    | where ActionType in~ (\"ScheduledTaskCreated\", \"\
   ScheduledTaskUpdated\")\n    | extend TaskDetails = tostring(AdditionalFields)\n    | where TaskDetails\
   \ has_any (\"PDFViewerMaintenance\", \"PDFViewer\", \"run-ai.ps1\", \"maintenance.ps1\", \"opencode\"\
   , \"wln.ink\")\n    | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,\
   \ AccountDomain = InitiatingProcessAccountDomain,\n        SourceTable = \"DeviceEvents\", ActionType,\
   \ ProcessName = InitiatingProcessFileName, Details = TaskDetails, ReportId),\n    (DeviceProcessEvents\n\
-  \    | where FileName in~ (\"schtasks.exe\", \"powershell.exe\", \"pwsh.exe\")\n    | where ProcessCommandLine\
-  \ has_any (\"PDFViewerMaintenance\", \"PDFViewer\", \"run-ai.ps1\")\n        or (ProcessCommandLine\
-  \ has_any (\"Register-ScheduledTask\", \"/create\")\n            and ProcessCommandLine has_any (@\"\
-  AppData\\Local\\\", \"LOCALAPPDATA\")\n            and ProcessCommandLine has_any (\"-WindowStyle Hidden\"\
-  , \"-w hidden\", \"opencode\", \".ps1\"))\n    | project TimeGenerated, DeviceId, DeviceName, AccountName,\
+  \    | where FileName in~ (\"schtasks.exe\", \"powershell.exe\", \"pwsh.exe\", \"pwsh\")\n        or\
+  \ ProcessVersionInfoOriginalFileName in~ (\"schtasks.exe\", \"powershell.exe\", \"pwsh.exe\", \"pwsh.dll\"\
+  )\n    | where ProcessCommandLine has_any (\"PDFViewerMaintenance\", \"PDFViewer\", \"run-ai.ps1\")\n\
+  \        or (ProcessCommandLine has_any (\"Register-ScheduledTask\", \"/create\", \"-create\")\n   \
+  \         and ProcessCommandLine has_any (@\"AppData\\Local\\\", \"LOCALAPPDATA\")\n            and\
+  \ ProcessCommandLine has_any (\"-WindowStyle Hidden\", \"-w hidden\", \"-win hidden\", \"-window hidden\"\
+  , \"-w 1\", \"-w h\", \"opencode\", \".ps1\"))\n    | project TimeGenerated, DeviceId, DeviceName, AccountName,\
   \ AccountDomain,\n        SourceTable = \"DeviceProcessEvents\", ActionType, ProcessName = FileName,\
   \ Details = ProcessCommandLine, ReportId)\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

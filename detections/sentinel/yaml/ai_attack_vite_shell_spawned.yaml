@@ -24,14 +24,20 @@ relevantTechniques:
 - T1059.003
 - T1059.004
 - T1059.007
-query: "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\")\n| where InitiatingProcessCommandLine\
-  \ has \"vite\"\n| where FileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"sh\", \"bash\"\
-  , \"zsh\", \"dash\",\n    \"curl.exe\", \"curl\", \"wget.exe\", \"wget\", \"certutil.exe\", \"bitsadmin.exe\"\
-  ,\n    \"mshta.exe\", \"rundll32.exe\", \"regsvr32.exe\", \"python.exe\", \"python3\", \"whoami.exe\"\
-  , \"whoami\")\n| where not(ProcessCommandLine has_any (\"git rev-parse\", \"esbuild\", \"tailwindcss\"\
-  , \"postcss\", \"tsc \"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain,\
-  \ InitiatingProcessCommandLine, FileName, ProcessCommandLine, ReportId\n"
-version: 1.0.0
+query: "DeviceProcessEvents\n| where InitiatingProcessFileName in~ (\"node.exe\", \"node\")\n    or InitiatingProcessVersionInfoOriginalFileName\
+  \ =~ \"node.exe\"\n| where InitiatingProcessCommandLine has \"vite\"\n| where FileName in~ (\"cmd.exe\"\
+  , \"powershell.exe\", \"pwsh.exe\", \"pwsh\", \"sh\", \"bash\", \"zsh\", \"dash\",\n    \"curl.exe\"\
+  , \"curl\", \"wget.exe\", \"wget\", \"certutil.exe\", \"bitsadmin.exe\",\n    \"mshta.exe\", \"rundll32.exe\"\
+  , \"regsvr32.exe\", \"python.exe\", \"python\", \"python3\", \"python3.exe\", \"whoami.exe\", \"whoami\"\
+  )\n    or ProcessVersionInfoOriginalFileName in~ (\"cmd.exe\", \"powershell.exe\", \"pwsh.exe\", \"\
+  pwsh.dll\",\n        \"curl.exe\", \"certutil.exe\", \"bitsadmin.exe\", \"mshta.exe\", \"rundll32.exe\"\
+  , \"regsvr32.exe\", \"python.exe\", \"whoami.exe\")\n| where not(ProcessCommandLine has_any (\"git rev-parse\"\
+  , \"esbuild\", \"tailwindcss\", \"postcss\", \"tsc \")\n    and not(ProcessCommandLine has_any (\"curl\"\
+  , \"wget\", \"Invoke-WebRequest\", \"iwr\", \"DownloadString\", \"-enc\", \"-EncodedCommand\", \"http://\"\
+  , \"https://\", \"| sh\", \"| bash\", \"certutil\", \"bitsadmin\")))\n| project TimeGenerated, DeviceId,\
+  \ DeviceName, AccountName, AccountDomain, InitiatingProcessCommandLine, FileName, ProcessCommandLine,\
+  \ ReportId\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

@@ -21,12 +21,15 @@ tactics:
 relevantTechniques:
 - T1190
 query: "DeviceProcessEvents\n| where FileName in~ (\"node.exe\", \"node\", \"bun.exe\", \"bun\", \"deno.exe\"\
-  , \"deno\", \"pnpm.exe\", \"npm.cmd\")\n| where ProcessCommandLine has \"vite\"\n| where ProcessCommandLine\
-  \ has_any (\"--host\", \"0.0.0.0\", \"HOST=0.0.0.0\")\n    or ProcessCommandLine matches regex @\"(\\\
-  s-H\\s|\\s\\[?::\\]?(\\s|$))\"\n| where not(ProcessCommandLine has_any (\"--host localhost\", \"--host\
-  \ 127.0.0.1\", \"vite build\", \"vite preview\"))\n| project TimeGenerated, DeviceId, DeviceName, AccountName,\
-  \ AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, ReportId\n"
-version: 1.0.0
+  , \"deno\", \"pnpm.exe\", \"pnpm\", \"npm.cmd\", \"npm\", \"npx.cmd\", \"npx\", \"yarn.cmd\", \"yarn\"\
+  )\n    or ProcessVersionInfoOriginalFileName =~ \"node.exe\"\n| where ProcessCommandLine has \"vite\"\
+  \n| where ProcessCommandLine has_any (\"--host\", \"0.0.0.0\", \"HOST=0.0.0.0\", \"HOST=::\")\n    or\
+  \ ProcessCommandLine matches regex @\"(?i)(?:\\s-H(?:\\s|$|0\\.0\\.0\\.0|\\[?::\\]?)|\\s\\[?::\\]?(?:\\\
+  s|$))\"\n| where not(ProcessCommandLine matches regex @\"(?i)(?:--host(?:\\s+|=)|-H\\s*)(?:localhost|127\\\
+  .0\\.0\\.1|\\[?::1\\]?)(?:\\s|$)\"\n    or ProcessCommandLine has_any (\"vite build\", \"vite preview\"\
+  ))\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, FileName, ProcessCommandLine,\
+  \ InitiatingProcessFileName, ReportId\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

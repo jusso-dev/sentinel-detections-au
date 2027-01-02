@@ -37,13 +37,14 @@ query: "// SHA-256 hashes of i.ps1, prompt-default.json, background.js, inject-r
   \ = InitiatingProcessAccountDomain,\n        SourceTable = \"DeviceFileEvents\", ActionType, FileName,\
   \ FolderPath, SHA256, Indicator = FolderPath, Context = InitiatingProcessCommandLine, ReportId),\n \
   \   (DeviceProcessEvents\n    | where FileName in~ (\"chrome.exe\", \"msedge.exe\", \"brave.exe\", \"\
-  opera.exe\")\n    | where ProcessCommandLine has_any (\"PDFViewerExt\", \"kklpcoclpjjfiboodbmcpogicnanoopp\"\
-  )\n        or (ProcessCommandLine contains \"--load-extension=\"\n            and ProcessCommandLine\
-  \ has_any (@\"\\AppData\\Local\\\", @\"\\Temp\\\", @\"\\ProgramData\\\"))\n    | project TimeGenerated,\
-  \ DeviceId, DeviceName, AccountName, AccountDomain,\n        SourceTable = \"DeviceProcessEvents\",\
-  \ ActionType, FileName, FolderPath, SHA256, Indicator = FileName, Context = ProcessCommandLine, ReportId)\n\
-  | extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n"
-version: 1.0.0
+  opera.exe\")\n        or ProcessVersionInfoOriginalFileName in~ (\"chrome.exe\", \"msedge.exe\", \"\
+  brave.exe\", \"opera.exe\")\n    | where ProcessCommandLine has_any (\"PDFViewerExt\", \"kklpcoclpjjfiboodbmcpogicnanoopp\"\
+  )\n        or (ProcessCommandLine matches regex @\"(?i)--load-extension(?:=|\\s+)\"\n            and\
+  \ ProcessCommandLine has_any (@\"\\AppData\\Local\\\", @\"\\Temp\\\", @\"\\ProgramData\\\"))\n    |\
+  \ project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain,\n        SourceTable = \"\
+  DeviceProcessEvents\", ActionType, FileName, FolderPath, SHA256, Indicator = FileName, Context = ProcessCommandLine,\
+  \ ReportId)\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

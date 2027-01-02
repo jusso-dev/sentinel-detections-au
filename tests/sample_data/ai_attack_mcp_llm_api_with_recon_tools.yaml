@@ -30,6 +30,37 @@ positive_cases:
           FileName: whoami.exe
           ProcessCommandLine: whoami.exe /groups
           ReportId: 4
+  - name: Linux device calls LLM API URL and runs extensionless whoami and renamed nuclei
+    tables:
+      DeviceNetworkEvents:
+        - _repeat: 5
+          Timestamp: '2026-12-01T03:16:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d2
+          DeviceName: lnx-au-01.contoso.example
+          RemoteUrl: https://api.openai.com/v1/responses
+          RemoteIP: 203.0.113.52
+          RemotePort: 443
+          ReportId: 10
+      DeviceProcessEvents:
+        - Timestamp: '2026-12-01T03:17:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d2
+          DeviceName: lnx-au-01.contoso.example
+          FileName: whoami
+          ProcessCommandLine: whoami
+          ReportId: 11
+        - Timestamp: '2026-12-01T03:18:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d2
+          DeviceName: lnx-au-01.contoso.example
+          FileName: scanner.exe
+          ProcessVersionInfoOriginalFileName: nuclei.exe
+          ProcessCommandLine: scanner.exe -u https://app.example.com
+          ReportId: 12
+        - Timestamp: '2026-12-01T03:19:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d2
+          DeviceName: lnx-au-01.contoso.example
+          FileName: ffuf.exe
+          ProcessCommandLine: ffuf.exe -u https://app.example.com/FUZZ
+          ReportId: 13
 negative_cases:
   - name: Developer uses an LLM API without running any tools
     tables:
@@ -68,3 +99,22 @@ negative_cases:
           FileName: nmap.exe
           ProcessCommandLine: nmap.exe -sV 198.51.100.{i}
           ReportId: 2
+  - name: URL path merely mentioning an LLM API domain does not count as LLM traffic
+    tables:
+      DeviceNetworkEvents:
+        - _repeat: 6
+          Timestamp: '2026-12-01T03:02:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: dev-au-01.contoso.example
+          RemoteUrl: https://docs.contoso.example/reference/api.openai.com/guide
+          RemoteIP: 203.0.113.55
+          RemotePort: 443
+          ReportId: 21
+      DeviceProcessEvents:
+        - _repeat: 3
+          Timestamp: '2026-12-01T03:04:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000d1
+          DeviceName: dev-au-01.contoso.example
+          FileName: whoami.exe
+          ProcessCommandLine: whoami.exe /all
+          ReportId: 22

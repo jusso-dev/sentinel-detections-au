@@ -42,20 +42,20 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   Application Gateway\", ClientIP = ClientIp, TargetHost = Host, Computer = \"\",\n        Path = RequestUri,\
   \ Query = RequestQuery, Status = toint(HttpStatus), UserAgent),\n    (AzureDiagnostics\n    | where\
   \ TimeGenerated > ago(1h)\n    | where Category in~ (\"ApplicationGatewayAccessLog\", \"FrontDoorAccessLog\"\
-  , \"FrontdoorAccessLog\")\n    | extend FullUri = coalesce(requestUri_s, tostring(column_ifexists(\"\
-  originalRequestUriWithArgs_s\", \"\")))\n    | project TimeGenerated, LogSource = Category, ClientIP\
-  \ = coalesce(clientIP_s, clientIp_s), TargetHost = coalesce(host_s, Resource), Computer = \"\",\n  \
-  \      Path = extract(@\"^(?:https?://[^/?]+)?([^?]*)\", 1, FullUri), Query = extract(@\"\\?(.*)$\"\
-  , 1, FullUri),\n        Status = toint(coalesce(httpStatusCode_s, tostring(toint(httpStatus_d)))), UserAgent\
-  \ = tostring(column_ifexists(\"userAgent_s\", \"\")))\n| where Path has_any (ReconArtifacts) or Query\
-  \ has_any (\"format=openapi\", \"__schema\")\n| where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)\n\
-  | summarize TotalHits = count(), DistinctTargets = dcount(Path), Success200 = countif(Status == 200),\
-  \ PathSet = make_set(Path, 20),\n    UserAgentSet = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)\n\
-  \    by ClientIP, LogSource, TargetHost, Computer, Window = bin(TimeGenerated, 15m)\n| where DistinctTargets\
-  \ >= 4\n| extend IpKey = tolower(ClientIP)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated\
-  \ = LastSeen, ClientIP, LogSource, TargetHost, Computer, TotalHits, DistinctTargets, Success200,\n \
-  \   SamplePaths = strcat_array(PathSet, \", \"), UserAgents = strcat_array(UserAgentSet, \", \"), ThreatIntelMatch\n"
-version: 1.0.1
+  , \"FrontdoorAccessLog\")\n    | extend FullUri = coalesce(tostring(column_ifexists(\"originalRequestUriWithArgs_s\"\
+  , \"\")), requestUri_s)\n    | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s,\
+  \ clientIp_s), TargetHost = coalesce(host_s, Resource), Computer = \"\",\n        Path = extract(@\"\
+  ^(?:https?://[^/?]+)?([^?]*)\", 1, FullUri), Query = extract(@\"\\?(.*)$\", 1, FullUri),\n        Status\
+  \ = toint(coalesce(httpStatusCode_s, tostring(toint(httpStatus_d)))), UserAgent = tostring(column_ifexists(\"\
+  userAgent_s\", \"\")))\n| where Path has_any (ReconArtifacts) or Query has_any (\"format=openapi\",\
+  \ \"__schema\")\n| where isnotempty(ClientIP) and ClientIP !in~ (ApprovedScanners)\n| summarize TotalHits\
+  \ = count(), DistinctTargets = dcount(Path), Success200 = countif(Status == 200), PathSet = make_set(Path,\
+  \ 20),\n    UserAgentSet = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)\n    by ClientIP, LogSource,\
+  \ TargetHost, Computer, Window = bin(TimeGenerated, 15m)\n| where DistinctTargets >= 4\n| extend IpKey\
+  \ = tolower(ClientIP)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastSeen,\
+  \ ClientIP, LogSource, TargetHost, Computer, TotalHits, DistinctTargets, Success200,\n    SamplePaths\
+  \ = strcat_array(PathSet, \", \"), UserAgents = strcat_array(UserAgentSet, \", \"), ThreatIntelMatch\n"
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

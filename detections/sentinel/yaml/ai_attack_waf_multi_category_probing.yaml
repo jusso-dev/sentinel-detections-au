@@ -35,13 +35,13 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   let ApprovedScanners = dynamic([]);\nunion isfuzzy=true\n    (AGWFirewallLogs\n    | where TimeGenerated\
   \ > ago(1h)\n    | project TimeGenerated, ClientIP = ClientIp, TargetResource = Hostname, RuleRef =\
   \ RuleId, RequestUri),\n    (AzureDiagnostics\n    | where TimeGenerated > ago(1h)\n    | where Category\
-  \ == \"ApplicationGatewayFirewallLog\"\n    | project TimeGenerated, ClientIP = coalesce(clientIp_s,\
+  \ =~ \"ApplicationGatewayFirewallLog\"\n    | project TimeGenerated, ClientIP = coalesce(clientIp_s,\
   \ clientIP_s), TargetResource = Resource,\n        RuleRef = coalesce(tostring(column_ifexists(\"ruleGroup_s\"\
   , \"\")), tostring(column_ifexists(\"ruleId_s\", \"\"))), RequestUri = requestUri_s),\n    (AzureDiagnostics\n\
   \    | where TimeGenerated > ago(1h)\n    | where Category in~ (\"FrontDoorWebApplicationFirewallLog\"\
   , \"FrontdoorWebApplicationFirewallLog\")\n    | project TimeGenerated, ClientIP = coalesce(clientIP_s,\
   \ clientIp_s), TargetResource = coalesce(host_s, Resource),\n        RuleRef = ruleName_s, RequestUri\
-  \ = requestUri_s)\n| where isnotempty(ClientIP) and isnotempty(RuleRef) and ClientIP !in (ApprovedScanners)\n\
+  \ = requestUri_s)\n| where isnotempty(ClientIP) and isnotempty(RuleRef) and ClientIP !in~ (ApprovedScanners)\n\
   // Rule set category: the first three digits of a six-digit rule id, or the number inside a REQUEST-942-...\
   \ group name.\n| extend RuleGroup = coalesce(extract(@\"(\\d{3})\\d{3}$\", 1, RuleRef), extract(@\"\
   -(\\d{3})-\", 1, RuleRef), RuleRef)\n| where RuleGroup !in (\"949\", \"959\", \"980\")\n| summarize\
@@ -51,7 +51,7 @@ query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)
   \ = tolower(ClientIP)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated = LastSeen,\
   \ ClientIP, TargetResource, AlertCount, DistinctRuleGroups,\n    RuleGroups = strcat_array(RuleGroupSet,\
   \ \", \"), SampleUris = strcat_array(UriSet, \", \"), ThreatIntelMatch\n"
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: WAF
   dataTypes:

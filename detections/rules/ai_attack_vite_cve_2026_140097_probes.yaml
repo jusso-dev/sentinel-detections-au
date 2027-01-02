@@ -12,7 +12,7 @@ description: >-
   intelligence indicator. A dev server should never sit behind a public front end, so find and fix
   the exposure as well as the scanner. Tuning: list authorised scanners in ApprovedScanners.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: experimental
 targets:
@@ -92,10 +92,10 @@ query: |
       | where Category in~ ("ApplicationGatewayAccessLog", "ApplicationGatewayFirewallLog", "FrontDoorAccessLog", "FrontdoorAccessLog",
           "FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
       | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetResource = coalesce(host_s, Resource),
-          RequestUri = coalesce(requestUri_s, tostring(column_ifexists("originalRequestUriWithArgs_s", ""))),
+          RequestUri = coalesce(tostring(column_ifexists("originalRequestUriWithArgs_s", "")), requestUri_s),
           StatusOrAction = coalesce(httpStatusCode_s, tostring(toint(httpStatus_d)), action_s), UserAgent = tostring(column_ifexists("userAgent_s", "")))
-  | where RequestUri matches regex @"(?i)__vite-(browser-external|optional-peer-dep)(:|%3a)|getBuiltinModule"
-  | where ClientIP !in (ApprovedScanners)
+  | where RequestUri matches regex @"(?i)__vite-(browser-external|optional-peer-dep)(:|%3a|%253a)|getBuiltinModule"
+  | where ClientIP !in~ (ApprovedScanners)
   | extend IndicatorIP = tolower(ClientIP)
   | lookup kind=leftouter Indicators on IndicatorIP
   | extend ThreatIntelMatch = isnotnull(ThreatIntelConfidence)

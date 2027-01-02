@@ -8,7 +8,7 @@ description: >-
   OpenCode alone fails because this task restores both within an hour, so delete the task first.
   Tuning: exclude approved software that registers per-user tasks from AppData by command line.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -64,17 +64,18 @@ defender_xdr:
 query: |
   union isfuzzy=true
       (DeviceEvents
-      | where ActionType in ("ScheduledTaskCreated", "ScheduledTaskUpdated")
+      | where ActionType in~ ("ScheduledTaskCreated", "ScheduledTaskUpdated")
       | extend TaskDetails = tostring(AdditionalFields)
       | where TaskDetails has_any ("PDFViewerMaintenance", "PDFViewer", "run-ai.ps1", "maintenance.ps1", "opencode", "wln.ink")
       | project Timestamp, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,
           SourceTable = "DeviceEvents", ActionType, ProcessName = InitiatingProcessFileName, Details = TaskDetails, ReportId),
       (DeviceProcessEvents
-      | where FileName in~ ("schtasks.exe", "powershell.exe", "pwsh.exe")
+      | where FileName in~ ("schtasks.exe", "powershell.exe", "pwsh.exe", "pwsh")
+          or ProcessVersionInfoOriginalFileName in~ ("schtasks.exe", "powershell.exe", "pwsh.exe", "pwsh.dll")
       | where ProcessCommandLine has_any ("PDFViewerMaintenance", "PDFViewer", "run-ai.ps1")
-          or (ProcessCommandLine has_any ("Register-ScheduledTask", "/create")
+          or (ProcessCommandLine has_any ("Register-ScheduledTask", "/create", "-create")
               and ProcessCommandLine has_any (@"AppData\Local\", "LOCALAPPDATA")
-              and ProcessCommandLine has_any ("-WindowStyle Hidden", "-w hidden", "opencode", ".ps1"))
+              and ProcessCommandLine has_any ("-WindowStyle Hidden", "-w hidden", "-win hidden", "-window hidden", "-w 1", "-w h", "opencode", ".ps1"))
       | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain,
           SourceTable = "DeviceProcessEvents", ActionType, ProcessName = FileName, Details = ProcessCommandLine, ReportId)
 false_positives:

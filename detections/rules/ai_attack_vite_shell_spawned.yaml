@@ -11,7 +11,7 @@ description: >-
   on a Network Interface'. Tuning: exclude Vite plugins in your projects that legitimately start a
   tool, by command line.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -65,11 +65,15 @@ defender_xdr:
 query: |
   DeviceProcessEvents
   | where InitiatingProcessFileName in~ ("node.exe", "node")
+      or InitiatingProcessVersionInfoOriginalFileName =~ "node.exe"
   | where InitiatingProcessCommandLine has "vite"
-  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "sh", "bash", "zsh", "dash",
+  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "pwsh", "sh", "bash", "zsh", "dash",
       "curl.exe", "curl", "wget.exe", "wget", "certutil.exe", "bitsadmin.exe",
-      "mshta.exe", "rundll32.exe", "regsvr32.exe", "python.exe", "python3", "whoami.exe", "whoami")
-  | where not(ProcessCommandLine has_any ("git rev-parse", "esbuild", "tailwindcss", "postcss", "tsc "))
+      "mshta.exe", "rundll32.exe", "regsvr32.exe", "python.exe", "python", "python3", "python3.exe", "whoami.exe", "whoami")
+      or ProcessVersionInfoOriginalFileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "pwsh.dll",
+          "curl.exe", "certutil.exe", "bitsadmin.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "python.exe", "whoami.exe")
+  | where not(ProcessCommandLine has_any ("git rev-parse", "esbuild", "tailwindcss", "postcss", "tsc ")
+      and not(ProcessCommandLine has_any ("curl", "wget", "Invoke-WebRequest", "iwr", "DownloadString", "-enc", "-EncodedCommand", "http://", "https://", "| sh", "| bash", "certutil", "bitsadmin")))
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessCommandLine, FileName, ProcessCommandLine, ReportId
 false_positives:
   - Vite plugins that run a shell command, for example to read version information.

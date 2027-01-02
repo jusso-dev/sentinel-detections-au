@@ -8,7 +8,7 @@ description: >-
   and baseline before raising the severity. Related rule: 'AI Agent Runtime Orchestrating Several
   Offensive Tools at Machine Speed'.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: Medium
 status: experimental
 targets:
@@ -55,8 +55,10 @@ query: |
   // Approved build agents and automation devices, by DeviceName. Empty by default.
   let ApprovedDevices = dynamic([]);
   DeviceProcessEvents
-  | where InitiatingProcessFileName in~ ("python", "python3", "python.exe", "node", "node.exe", "pwsh.exe")
-  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "bash", "sh", "zsh")
+  | where InitiatingProcessFileName in~ ("python", "python3", "python.exe", "node", "node.exe", "bun", "bun.exe", "deno", "deno.exe", "uv", "uv.exe", "pwsh.exe", "pwsh")
+      or InitiatingProcessVersionInfoOriginalFileName in~ ("python.exe", "node.exe", "pwsh.exe", "pwsh.dll")
+  | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "pwsh", "bash", "sh", "zsh", "dash")
+      or ProcessVersionInfoOriginalFileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "pwsh.dll")
   | where DeviceName !in~ (ApprovedDevices)
   | summarize ShellBurstCount = count(), SampleCmds = make_set(ProcessCommandLine, 15), arg_max(Timestamp, ReportId)
       by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(Timestamp, 2m)

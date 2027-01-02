@@ -29,17 +29,20 @@ query: "let CampaignInfrastructure = dynamic([\"wln.ink\", \"pt.macbookboost.pro
   , \"c.doghodl.com\", \"Castro02980/pdf-viewer-extension\"]);\nunion isfuzzy=true\n    (DeviceProcessEvents\n\
   \    | where FolderPath has @\"\\PDFViewer\\\"\n        or (FileName in~ (\"opencode.exe\", \"opencode\"\
   )\n            and (FolderPath has_any (@\"\\AppData\\Local\\PDFViewer\", @\"\\Temp\\\", @\"\\ProgramData\\\
-  \")\n                or InitiatingProcessFileName in~ (\"powershell.exe\", \"pwsh.exe\", \"svchost.exe\"\
-  , \"taskeng.exe\")\n                or InitiatingProcessCommandLine has_any (\"run-ai.ps1\", \"PDFViewer\"\
-  , \"-WindowStyle Hidden\")))\n    | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain,\
-  \ SourceTable = \"DeviceProcessEvents\",\n        Indicator = FolderPath, Details = strcat(InitiatingProcessFileName,\
-  \ \" -> \", FileName),\n        CommandLine = ProcessCommandLine, RemoteIP = \"\", RemoteUrl = \"\"\
-  , ReportId),\n    (DeviceNetworkEvents\n    | where RemoteUrl has_any (CampaignInfrastructure)\n   \
-  \ | project TimeGenerated, DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain\
-  \ = InitiatingProcessAccountDomain,\n        SourceTable = \"DeviceNetworkEvents\", Indicator = RemoteUrl,\n\
-  \        Details = strcat(InitiatingProcessFileName, \" -> \", RemoteIP, \":\", tostring(RemotePort)),\n\
-  \        CommandLine = InitiatingProcessCommandLine, RemoteIP, RemoteUrl, ReportId)\n"
-version: 1.0.0
+  \")\n                or InitiatingProcessFileName in~ (\"powershell.exe\", \"pwsh.exe\", \"pwsh\", \"\
+  svchost.exe\", \"taskeng.exe\")\n                or InitiatingProcessVersionInfoOriginalFileName in~\
+  \ (\"powershell.exe\", \"pwsh.exe\", \"pwsh.dll\", \"svchost.exe\", \"taskeng.exe\")\n             \
+  \   or InitiatingProcessCommandLine has_any (\"run-ai.ps1\", \"PDFViewer\", \"-WindowStyle Hidden\"\
+  , \"-w hidden\", \"-win hidden\", \"-window hidden\", \"-w 1\", \"-w h\")))\n    | project TimeGenerated,\
+  \ DeviceId, DeviceName, AccountName, AccountDomain, SourceTable = \"DeviceProcessEvents\",\n       \
+  \ Indicator = FolderPath, Details = strcat(InitiatingProcessFileName, \" -> \", FileName),\n       \
+  \ CommandLine = ProcessCommandLine, RemoteIP = \"\", RemoteUrl = \"\", ReportId),\n    (DeviceNetworkEvents\n\
+  \    | where RemoteUrl has_any (CampaignInfrastructure)\n    | project TimeGenerated, DeviceId, DeviceName,\
+  \ AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain,\n    \
+  \    SourceTable = \"DeviceNetworkEvents\", Indicator = RemoteUrl,\n        Details = strcat(InitiatingProcessFileName,\
+  \ \" -> \", RemoteIP, \":\", tostring(RemotePort)),\n        CommandLine = InitiatingProcessCommandLine,\
+  \ RemoteIP, RemoteUrl, ReportId)\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

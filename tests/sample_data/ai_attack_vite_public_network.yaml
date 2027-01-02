@@ -42,6 +42,35 @@ positive_cases:
           RemoteUrl: ''
           RemoteIPType: Public
       ThreatIntelIndicators: []
+  - name: Attacker embeds an allowlisted domain in the path or subdomain prefix
+    tables:
+      DeviceNetworkEvents:
+        - TimeGenerated: '2026-12-20T03:26:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000e1
+          DeviceName: dev-au-02.contoso.example
+          ActionType: ConnectionSuccess
+          InitiatingProcessFileName: helper.exe
+          InitiatingProcessVersionInfoOriginalFileName: node.exe
+          InitiatingProcessCommandLine: helper.exe C:\src\shop\node_modules\vite\bin\vite.js --host
+          InitiatingProcessAccountName: dev.user
+          InitiatingProcessAccountDomain: contoso
+          RemoteIP: 198.51.100.45
+          RemotePort: 443
+          RemoteUrl: https://github.com.evil.example/exfil
+          RemoteIPType: public
+        - TimeGenerated: '2026-12-20T03:27:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000e1
+          DeviceName: dev-au-02.contoso.example
+          ActionType: ConnectionSuccess
+          InitiatingProcessFileName: node
+          InitiatingProcessCommandLine: node /srv/app/node_modules/.bin/vite --host
+          InitiatingProcessAccountName: dev.user
+          InitiatingProcessAccountDomain: contoso
+          RemoteIP: 198.51.100.46
+          RemotePort: 443
+          RemoteUrl: https://evil.example/registry.npmjs.org/stage
+          RemoteIPType: Public
+      ThreatIntelIndicators: []
 negative_cases:
   - name: Vite fetches packages from npm and a private address
     tables:
@@ -70,4 +99,16 @@ negative_cases:
           RemotePort: 8080
           RemoteUrl: ''
           RemoteIPType: Private
+        - TimeGenerated: '2026-12-20T03:22:00Z'
+          DeviceId: 00000000-0000-0000-0000-0000000000e2
+          DeviceName: devbox-03
+          ActionType: ConnectionSuccess
+          InitiatingProcessFileName: node
+          InitiatingProcessCommandLine: node /srv/app/node_modules/.bin/vite --host
+          InitiatingProcessAccountName: builder
+          InitiatingProcessAccountDomain: devbox-03
+          RemoteIP: 198.51.100.11
+          RemotePort: 443
+          RemoteUrl: https://raw.githubusercontent.com/org/repo/main/index.js
+          RemoteIPType: Public
       ThreatIntelIndicators: []

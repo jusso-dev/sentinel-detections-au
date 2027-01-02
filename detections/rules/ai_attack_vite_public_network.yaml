@@ -11,7 +11,7 @@ description: >-
   Process Touched AI Agent or Cloud Credential Files'. Tuning: list corporate proxy addresses in
   ApprovedAddresses and internal package mirror domains in ApprovedDomains.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: Medium
 status: experimental
 targets:
@@ -82,9 +82,20 @@ query: |
   DeviceNetworkEvents
   | where TimeGenerated > ago(1h)
   | where InitiatingProcessFileName in~ ("node.exe", "node")
+      or InitiatingProcessVersionInfoOriginalFileName =~ "node.exe"
   | where InitiatingProcessCommandLine has "vite"
-  | where RemoteIPType == "Public"
-  | where not(RemoteUrl has_any (DeveloperEndpoints)) and not(RemoteUrl has_any (ApprovedDomains)) and RemoteIP !in (ApprovedAddresses)
+  | where RemoteIPType =~ "Public"
+  | extend RemoteHost = iff(isnotempty(RemoteUrl), tolower(trim_end(@"\.", tostring(parse_url(iff(RemoteUrl contains "://", RemoteUrl, strcat("https://", RemoteUrl))).Host))), "")
+  | extend HostParts = split(RemoteHost, ".")
+  | extend ParentDomain = iff(array_length(HostParts) >= 2, strcat_array(array_slice(HostParts, 1, -1), "."), ""),
+      BaseDomain = iff(array_length(HostParts) >= 2, strcat_array(array_slice(HostParts, -2, -1), "."), "")
+  | where not(RemoteHost in~ (DeveloperEndpoints)
+      or (isnotempty(ParentDomain) and ParentDomain in~ (DeveloperEndpoints))
+      or (isnotempty(BaseDomain) and BaseDomain in~ (DeveloperEndpoints)))
+  | where not(RemoteHost in~ (ApprovedDomains)
+      or (isnotempty(ParentDomain) and ParentDomain in~ (ApprovedDomains))
+      or (isnotempty(BaseDomain) and BaseDomain in~ (ApprovedDomains)))
+  | where RemoteIP !in~ (ApprovedAddresses)
   | summarize Connections = count(), ActionTypeSet = make_set(ActionType, 5), PortSet = make_set(tostring(RemotePort), 10),
       UrlSet = make_set(RemoteUrl, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
       by DeviceId, DeviceName, AccountName = InitiatingProcessAccountName, AccountDomain = InitiatingProcessAccountDomain, RemoteIP, InitiatingProcessCommandLine

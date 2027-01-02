@@ -19,16 +19,18 @@ tactics:
 relevantTechniques:
 - T1610
 query: "// Approved security testing VMs and DAST runners, by DeviceName. Empty by default.\nlet ApprovedDevices\
-  \ = dynamic([]);\nDeviceProcessEvents\n| where FileName in~ (\"docker\", \"docker.exe\", \"podman\"\
-  , \"podman.exe\", \"colima\", \"nerdctl\")\n| where ProcessCommandLine has_any (\"hexstrike\", \"pentagi\"\
-  , \"shannon\", \"strix\", \"cairn\", \"kalilinux\", \"kali-rolling\", \"vulnhuntr\", \"pentestgpt\"\
+  \ = dynamic([]);\nDeviceProcessEvents\n| where FileName in~ (\"docker\", \"docker.exe\", \"docker-compose\"\
+  , \"docker-compose.exe\", \"podman\", \"podman.exe\", \"podman-compose\", \"colima\", \"nerdctl\", \"\
+  nerdctl.exe\")\n    or ProcessVersionInfoOriginalFileName in~ (\"docker.exe\", \"docker-compose.exe\"\
+  , \"podman.exe\", \"nerdctl.exe\")\n| where ProcessCommandLine has_any (\"hexstrike\", \"pentagi\",\
+  \ \"shannon\", \"strix\", \"cairn\", \"kalilinux\", \"kali-rolling\", \"vulnhuntr\", \"pentestgpt\"\
   , \"cyberstrike\", \"cyberstrikeai\")\n    or (ProcessCommandLine has_any (\"run\", \"compose\")\n \
-  \       and ProcessCommandLine has_any (\"--net=host\", \"--network host\", \"--privileged\")\n    \
-  \    and ProcessCommandLine has_any (\"nmap\", \"sqlmap\", \"nuclei\", \"metasploit\", \"ffuf\"))\n\
-  | where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId, DeviceName, AccountName,\
-  \ AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine,\
+  \       and ProcessCommandLine has_any (\"--net=host\", \"--net host\", \"--network host\", \"--network=host\"\
+  , \"--privileged\")\n        and ProcessCommandLine has_any (\"nmap\", \"sqlmap\", \"nuclei\", \"metasploit\"\
+  , \"ffuf\"))\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId, DeviceName,\
+  \ AccountName, AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine,\
   \ ReportId\n"
-version: 1.0.0
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

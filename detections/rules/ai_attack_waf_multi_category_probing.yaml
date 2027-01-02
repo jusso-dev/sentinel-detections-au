@@ -13,7 +13,7 @@ description: >-
   this rule looks for the short machine-speed burst. If a threat intelligence feed writes to ThreatIntelIndicators, a matching indicator is added to ThreatIntelMatch; the rule fires either way. Tuning: list authorised external DAST scanner
   addresses in ApprovedScanners.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: experimental
 targets:
@@ -73,7 +73,7 @@ query: |
       | project TimeGenerated, ClientIP = ClientIp, TargetResource = Hostname, RuleRef = RuleId, RequestUri),
       (AzureDiagnostics
       | where TimeGenerated > ago(1h)
-      | where Category == "ApplicationGatewayFirewallLog"
+      | where Category =~ "ApplicationGatewayFirewallLog"
       | project TimeGenerated, ClientIP = coalesce(clientIp_s, clientIP_s), TargetResource = Resource,
           RuleRef = coalesce(tostring(column_ifexists("ruleGroup_s", "")), tostring(column_ifexists("ruleId_s", ""))), RequestUri = requestUri_s),
       (AzureDiagnostics
@@ -81,7 +81,7 @@ query: |
       | where Category in~ ("FrontDoorWebApplicationFirewallLog", "FrontdoorWebApplicationFirewallLog")
       | project TimeGenerated, ClientIP = coalesce(clientIP_s, clientIp_s), TargetResource = coalesce(host_s, Resource),
           RuleRef = ruleName_s, RequestUri = requestUri_s)
-  | where isnotempty(ClientIP) and isnotempty(RuleRef) and ClientIP !in (ApprovedScanners)
+  | where isnotempty(ClientIP) and isnotempty(RuleRef) and ClientIP !in~ (ApprovedScanners)
   // Rule set category: the first three digits of a six-digit rule id, or the number inside a REQUEST-942-... group name.
   | extend RuleGroup = coalesce(extract(@"(\d{3})\d{3}$", 1, RuleRef), extract(@"-(\d{3})-", 1, RuleRef), RuleRef)
   | where RuleGroup !in ("949", "959", "980")

@@ -12,7 +12,7 @@ description: >-
   list authorised external vulnerability scanners and developer staging addresses in
   ApprovedScanners.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: Medium
 status: experimental
 targets:
@@ -87,12 +87,12 @@ query: |
       (AzureDiagnostics
       | where TimeGenerated > ago(1h)
       | where Category in~ ("ApplicationGatewayAccessLog", "FrontDoorAccessLog", "FrontdoorAccessLog")
-      | extend FullUri = coalesce(requestUri_s, tostring(column_ifexists("originalRequestUriWithArgs_s", "")))
+      | extend FullUri = coalesce(tostring(column_ifexists("originalRequestUriWithArgs_s", "")), requestUri_s)
       | project TimeGenerated, LogSource = Category, ClientIP = coalesce(clientIP_s, clientIp_s), TargetHost = coalesce(host_s, Resource), Computer = "",
           Path = extract(@"^(?:https?://[^/?]+)?([^?]*)", 1, FullUri), Query = extract(@"\?(.*)$", 1, FullUri),
           Status = toint(coalesce(httpStatusCode_s, tostring(toint(httpStatus_d)))), UserAgent = tostring(column_ifexists("userAgent_s", "")))
   | where Path has_any (ReconArtifacts) or Query has_any ("format=openapi", "__schema")
-  | where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)
+  | where isnotempty(ClientIP) and ClientIP !in~ (ApprovedScanners)
   | summarize TotalHits = count(), DistinctTargets = dcount(Path), Success200 = countif(Status == 200), PathSet = make_set(Path, 20),
       UserAgentSet = make_set(UserAgent, 5), LastSeen = max(TimeGenerated)
       by ClientIP, LogSource, TargetHost, Computer, Window = bin(TimeGenerated, 15m)

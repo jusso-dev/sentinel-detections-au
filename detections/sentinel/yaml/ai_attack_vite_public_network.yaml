@@ -32,9 +32,17 @@ query: "let DeveloperEndpoints = dynamic([\"registry.npmjs.org\", \"github.com\"
   \ == true and Revoked != true and IsDeleted != true\n    | where isnull(ValidUntil) or ValidUntil >\
   \ now()\n    | summarize ThreatIntelConfidence = max(Confidence) by IndicatorIP = tolower(ObservableValue);\n\
   DeviceNetworkEvents\n| where TimeGenerated > ago(1h)\n| where InitiatingProcessFileName in~ (\"node.exe\"\
-  , \"node\")\n| where InitiatingProcessCommandLine has \"vite\"\n| where RemoteIPType == \"Public\"\n\
-  | where not(RemoteUrl has_any (DeveloperEndpoints)) and not(RemoteUrl has_any (ApprovedDomains)) and\
-  \ RemoteIP !in (ApprovedAddresses)\n| summarize Connections = count(), ActionTypeSet = make_set(ActionType,\
+  , \"node\")\n    or InitiatingProcessVersionInfoOriginalFileName =~ \"node.exe\"\n| where InitiatingProcessCommandLine\
+  \ has \"vite\"\n| where RemoteIPType =~ \"Public\"\n| extend RemoteHost = iff(isnotempty(RemoteUrl),\
+  \ tolower(trim_end(@\"\\.\", tostring(parse_url(iff(RemoteUrl contains \"://\", RemoteUrl, strcat(\"\
+  https://\", RemoteUrl))).Host))), \"\")\n| extend HostParts = split(RemoteHost, \".\")\n| extend ParentDomain\
+  \ = iff(array_length(HostParts) >= 2, strcat_array(array_slice(HostParts, 1, -1), \".\"), \"\"),\n \
+  \   BaseDomain = iff(array_length(HostParts) >= 2, strcat_array(array_slice(HostParts, -2, -1), \".\"\
+  ), \"\")\n| where not(RemoteHost in~ (DeveloperEndpoints)\n    or (isnotempty(ParentDomain) and ParentDomain\
+  \ in~ (DeveloperEndpoints))\n    or (isnotempty(BaseDomain) and BaseDomain in~ (DeveloperEndpoints)))\n\
+  | where not(RemoteHost in~ (ApprovedDomains)\n    or (isnotempty(ParentDomain) and ParentDomain in~\
+  \ (ApprovedDomains))\n    or (isnotempty(BaseDomain) and BaseDomain in~ (ApprovedDomains)))\n| where\
+  \ RemoteIP !in~ (ApprovedAddresses)\n| summarize Connections = count(), ActionTypeSet = make_set(ActionType,\
   \ 5), PortSet = make_set(tostring(RemotePort), 10),\n    UrlSet = make_set(RemoteUrl, 10), FirstSeen\
   \ = min(TimeGenerated), LastSeen = max(TimeGenerated)\n    by DeviceId, DeviceName, AccountName = InitiatingProcessAccountName,\
   \ AccountDomain = InitiatingProcessAccountDomain, RemoteIP, InitiatingProcessCommandLine\n| extend IndicatorIP\
@@ -43,7 +51,7 @@ query: "let DeveloperEndpoints = dynamic([\"registry.npmjs.org\", \"github.com\"
   \ AccountDomain, RemoteIP, InitiatingProcessCommandLine, Connections,\n    ActionTypes = strcat_array(ActionTypeSet,\
   \ \", \"), RemotePorts = strcat_array(PortSet, \", \"), SampleUrls = strcat_array(UrlSet, \", \"),\n\
   \    ThreatIntelMatch, ThreatIntelConfidence\n"
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

@@ -7,7 +7,7 @@ description: >-
   container running nmap, sqlmap, nuclei, Metasploit or ffuf. Containers keep the tools off the host
   file system. Add approved security testing VMs and DAST runners to ApprovedDevices.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -55,10 +55,11 @@ query: |
   // Approved security testing VMs and DAST runners, by DeviceName. Empty by default.
   let ApprovedDevices = dynamic([]);
   DeviceProcessEvents
-  | where FileName in~ ("docker", "docker.exe", "podman", "podman.exe", "colima", "nerdctl")
+  | where FileName in~ ("docker", "docker.exe", "docker-compose", "docker-compose.exe", "podman", "podman.exe", "podman-compose", "colima", "nerdctl", "nerdctl.exe")
+      or ProcessVersionInfoOriginalFileName in~ ("docker.exe", "docker-compose.exe", "podman.exe", "nerdctl.exe")
   | where ProcessCommandLine has_any ("hexstrike", "pentagi", "shannon", "strix", "cairn", "kalilinux", "kali-rolling", "vulnhuntr", "pentestgpt", "cyberstrike", "cyberstrikeai")
       or (ProcessCommandLine has_any ("run", "compose")
-          and ProcessCommandLine has_any ("--net=host", "--network host", "--privileged")
+          and ProcessCommandLine has_any ("--net=host", "--net host", "--network host", "--network=host", "--privileged")
           and ProcessCommandLine has_any ("nmap", "sqlmap", "nuclei", "metasploit", "ffuf"))
   | where DeviceName !in~ (ApprovedDevices)
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, FileName, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId

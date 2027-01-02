@@ -9,7 +9,7 @@ description: >-
   before raising the severity. Related rules: 'Offensive MCP Server or Bridge Listening for Tool
   Requests' and 'AI Coding Agent Starting Offensive Security Tools'.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -60,14 +60,20 @@ query: |
   // Approved red-team or security testing devices, by DeviceName. Empty by default.
   let ApprovedDevices = dynamic([]);
   let OffensiveBinaries = dynamic([
-      "nmap", "nmap.exe", "masscan", "sqlmap", "nikto", "gobuster", "ffuf",
-      "feroxbuster", "nuclei", "httpx", "subfinder", "amass", "wfuzz", "hydra",
-      "msfconsole", "msfvenom", "crackmapexec", "netexec", "certipy", "impacket",
-      "curl", "curl.exe", "nc", "ncat", "socat", "bloodhound", "enum4linux",
-      "wafw00f", "arjun", "dirsearch", "interactsh-client", "trufflehog", "gitleaks", "sliver-client"]);
+      "nmap", "nmap.exe", "masscan", "masscan.exe", "sqlmap", "sqlmap.exe", "nikto",
+      "gobuster", "gobuster.exe", "ffuf", "ffuf.exe", "feroxbuster", "feroxbuster.exe",
+      "nuclei", "nuclei.exe", "httpx", "httpx.exe", "subfinder", "subfinder.exe", "amass", "wfuzz",
+      "hydra", "hydra.exe", "msfconsole", "msfvenom", "crackmapexec", "crackmapexec.exe",
+      "netexec", "netexec.exe", "certipy", "certipy.exe", "impacket", "curl", "curl.exe",
+      "nc", "nc.exe", "ncat", "ncat.exe", "socat", "socat.exe", "bloodhound", "enum4linux",
+      "wafw00f", "arjun", "dirsearch", "interactsh-client", "trufflehog", "trufflehog.exe",
+      "gitleaks", "gitleaks.exe", "sliver-client", "sliver-client.exe"]);
   DeviceProcessEvents
-  | where InitiatingProcessFileName in~ ("python", "python3", "python.exe", "node", "node.exe", "uv", "uvicorn", "bash", "sh", "zsh", "pwsh.exe", "powershell.exe", "cmd.exe")
-  | where FileName in~ (OffensiveBinaries) or ProcessCommandLine has_any (OffensiveBinaries)
+  | where InitiatingProcessFileName in~ ("python", "python3", "python.exe", "node", "node.exe", "bun", "bun.exe", "deno", "deno.exe", "uv", "uv.exe", "uvicorn", "uvicorn.exe", "bash", "sh", "zsh", "pwsh.exe", "pwsh", "powershell.exe", "cmd.exe")
+      or InitiatingProcessVersionInfoOriginalFileName in~ ("python.exe", "node.exe", "pwsh.exe", "pwsh.dll", "powershell.exe", "cmd.exe")
+  | where FileName in~ (OffensiveBinaries)
+      or ProcessVersionInfoOriginalFileName in~ (OffensiveBinaries)
+      or ProcessCommandLine has_any (OffensiveBinaries)
   | where DeviceName !in~ (ApprovedDevices)
   | summarize DistinctTools = dcount(FileName), Executions = count(), ToolSet = make_set(FileName, 20), SampleCmds = make_set(ProcessCommandLine, 10), FirstSeen = min(Timestamp), arg_max(Timestamp, ReportId)
       by DeviceId, DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessId, Window = bin(Timestamp, 5m)

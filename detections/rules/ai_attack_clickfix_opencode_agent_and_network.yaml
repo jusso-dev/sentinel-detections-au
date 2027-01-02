@@ -12,7 +12,7 @@ description: >-
   hunt 'AI Threats Local AI Agents With Risky Settings' for other agents running without approval.
   Tuning: exclude sanctioned OpenCode deployments that run from ProgramData by folder path.
 author: sentinel-detections-au
-version: 1.0.0
+version: 1.0.1
 severity: High
 status: experimental
 targets:
@@ -81,8 +81,9 @@ query: |
       | where FolderPath has @"\PDFViewer\"
           or (FileName in~ ("opencode.exe", "opencode")
               and (FolderPath has_any (@"\AppData\Local\PDFViewer", @"\Temp\", @"\ProgramData\")
-                  or InitiatingProcessFileName in~ ("powershell.exe", "pwsh.exe", "svchost.exe", "taskeng.exe")
-                  or InitiatingProcessCommandLine has_any ("run-ai.ps1", "PDFViewer", "-WindowStyle Hidden")))
+                  or InitiatingProcessFileName in~ ("powershell.exe", "pwsh.exe", "pwsh", "svchost.exe", "taskeng.exe")
+                  or InitiatingProcessVersionInfoOriginalFileName in~ ("powershell.exe", "pwsh.exe", "pwsh.dll", "svchost.exe", "taskeng.exe")
+                  or InitiatingProcessCommandLine has_any ("run-ai.ps1", "PDFViewer", "-WindowStyle Hidden", "-w hidden", "-win hidden", "-window hidden", "-w 1", "-w h")))
       | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, SourceTable = "DeviceProcessEvents",
           Indicator = FolderPath, Details = strcat(InitiatingProcessFileName, " -> ", FileName),
           CommandLine = ProcessCommandLine, RemoteIP = "", RemoteUrl = "", ReportId),

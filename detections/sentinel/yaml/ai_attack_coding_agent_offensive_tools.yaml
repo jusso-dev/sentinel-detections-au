@@ -23,18 +23,22 @@ relevantTechniques:
 - T1087
 query: "// Approved AppSec or red-team developer devices, by DeviceName. Empty by default.\nlet ApprovedDevices\
   \ = dynamic([]);\nlet CodingAgents = dynamic([\"claude\", \"claude.exe\", \"codex\", \"codex.exe\",\
-  \ \"cursor\", \"cursor.exe\", \"aider\", \"cline\", \"opencode\"]);\nlet OffensiveTools = dynamic([\n\
-  \    \"nmap\", \"nmap.exe\", \"masscan\", \"sqlmap\", \"nuclei\", \"nikto\", \"gobuster\", \"ffuf\"\
-  , \"feroxbuster\", \"hydra\",\n    \"john\", \"hashcat\", \"msfconsole\", \"impacket\", \"bloodhound\"\
-  , \"sharphound\", \"rubeus\", \"certipy\", \"netexec\",\n    \"crackmapexec\", \"chisel\", \"sliver-client\"\
-  , \"wafw00f\",\n    \"arjun\", \"dirsearch\"]);\n// \"john\" is matched on the file name only, because\
-  \ it is a common user name in command-line paths.\nlet OffensiveCmdTerms = set_difference(OffensiveTools,\
+  \ \"cursor\", \"cursor.exe\", \"aider\", \"aider.exe\", \"cline\", \"cline.exe\", \"opencode\", \"opencode.exe\"\
+  ]);\nlet OffensiveTools = dynamic([\n    \"nmap\", \"nmap.exe\", \"masscan\", \"masscan.exe\", \"sqlmap\"\
+  , \"sqlmap.exe\", \"nuclei\", \"nuclei.exe\",\n    \"nikto\", \"gobuster\", \"gobuster.exe\", \"ffuf\"\
+  , \"ffuf.exe\", \"feroxbuster\", \"feroxbuster.exe\",\n    \"hydra\", \"hydra.exe\", \"john\", \"john.exe\"\
+  , \"hashcat\", \"hashcat.exe\", \"msfconsole\", \"impacket\",\n    \"bloodhound\", \"sharphound\", \"\
+  sharphound.exe\", \"rubeus\", \"rubeus.exe\", \"certipy\", \"certipy.exe\",\n    \"netexec\", \"netexec.exe\"\
+  , \"crackmapexec\", \"crackmapexec.exe\", \"chisel\", \"chisel.exe\",\n    \"sliver-client\", \"sliver-client.exe\"\
+  , \"wafw00f\", \"arjun\", \"dirsearch\"]);\n// \"john\" is matched on the file name only, because it\
+  \ is a common user name in command-line paths.\nlet OffensiveCmdTerms = set_difference(OffensiveTools,\
   \ dynamic([\"john\"]));\nDeviceProcessEvents\n| where InitiatingProcessFileName in~ (CodingAgents) or\
-  \ InitiatingProcessCommandLine has_any (CodingAgents)\n| where FileName in~ (OffensiveTools) or ProcessCommandLine\
-  \ has_any (OffensiveCmdTerms)\n| where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId,\
-  \ DeviceName, AccountName, AccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName,\
-  \ ProcessCommandLine, ReportId\n"
-version: 1.0.0
+  \ InitiatingProcessCommandLine has_any (CodingAgents)\n| where FileName in~ (OffensiveTools)\n    or\
+  \ ProcessVersionInfoOriginalFileName in~ (OffensiveTools)\n    or ProcessCommandLine has_any (OffensiveCmdTerms)\n\
+  | where DeviceName !in~ (ApprovedDevices)\n| project TimeGenerated, DeviceId, DeviceName, AccountName,\
+  \ AccountDomain, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, ProcessCommandLine,\
+  \ ReportId\n"
+version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
