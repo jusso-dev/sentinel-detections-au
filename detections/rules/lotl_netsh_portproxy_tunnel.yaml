@@ -5,7 +5,7 @@ description: >-
   compromised Windows hosts, a hallmark living off the land proxying technique noted in
   ASD/ACSC joint guidance.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -72,8 +72,8 @@ defender_xdr:
       column: DeviceId
 query: |
   DeviceProcessEvents
-  | where FileName =~ "netsh.exe"
-  | where ProcessCommandLine has_all ("interface", "portproxy", "add")
+  | where FileName =~ "netsh.exe" or ProcessVersionInfoOriginalFileName =~ "netsh.exe"
+  | where ProcessCommandLine has_any ("interface", "int") and ProcessCommandLine has_all ("portproxy", "add")
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:

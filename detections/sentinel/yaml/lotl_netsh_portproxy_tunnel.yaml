@@ -17,9 +17,10 @@ relevantTechniques:
 - T1090.001
 query: 'DeviceProcessEvents
 
-  | where FileName =~ "netsh.exe"
+  | where FileName =~ "netsh.exe" or ProcessVersionInfoOriginalFileName =~ "netsh.exe"
 
-  | where ProcessCommandLine has_all ("interface", "portproxy", "add")
+  | where ProcessCommandLine has_any ("interface", "int") and ProcessCommandLine has_all ("portproxy",
+  "add")
 
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
 
@@ -27,7 +28,7 @@ query: 'DeviceProcessEvents
   FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 
   '
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

@@ -31,6 +31,27 @@ positive_cases:
         FileName: "powershell.exe"
         ProcessCommandLine: "powershell.exe /EncodedCommand SQBFAFgAIAAoAE4AZQB3AC0A"
         ReportId: 1001
+  - name: PowerShell 7 on Linux or macOS using -ec alias
+    rows:
+      - Timestamp: "2026-10-15T01:01:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000002"
+        DeviceName: "mac-au-01.example.local"
+        AccountName: "jdoe"
+        InitiatingProcessFileName: "zsh"
+        FileName: "pwsh"
+        ProcessCommandLine: "pwsh -NoProfile -ec SQBFAFgAIAAoAE4AZQB3AC0A"
+        ReportId: 1004
+  - name: Renamed PowerShell binary identified via original file name
+    rows:
+      - Timestamp: "2026-10-15T01:02:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000001"
+        DeviceName: "ws-au-01.example.local"
+        AccountName: "jdoe"
+        InitiatingProcessFileName: "cmd.exe"
+        FileName: "updater.exe"
+        ProcessVersionInfoOriginalFileName: "PowerShell.EXE"
+        ProcessCommandLine: "updater.exe -e SQBFAFgAIAAoAE4AZQB3AC0A"
+        ReportId: 1005
 negative_cases:
   - name: Intune management extension running encoded command
     rows:
@@ -72,3 +93,23 @@ negative_cases:
         FileName: "powershell.exe"
         ProcessCommandLine: "powershell.exe -ep Bypass -File C:\\Tools\\report.ps1"
         ReportId: 1001
+  - name: Legitimate cmdlet -Encoding switch
+    rows:
+      - Timestamp: "2026-10-15T01:07:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000001"
+        DeviceName: "ws-au-01.example.local"
+        AccountName: "jdoe"
+        InitiatingProcessFileName: "cmd.exe"
+        FileName: "powershell.exe"
+        ProcessCommandLine: "powershell.exe -NoProfile -Command \"Get-Content C:\\Logs\\app.log -Encoding UTF8\""
+        ReportId: 1006
+  - name: Legitimate cmdlet -Enabled and -EndTime switches
+    rows:
+      - Timestamp: "2026-10-15T01:08:00Z"
+        DeviceId: "00000000-0000-0000-0000-000000000001"
+        DeviceName: "ws-au-01.example.local"
+        AccountName: "admin"
+        InitiatingProcessFileName: "explorer.exe"
+        FileName: "powershell.exe"
+        ProcessCommandLine: "powershell.exe -Command \"Set-NetFirewallRule -Name HealthCheck -Enabled True; Get-EventLog -LogName System -EntryType Information\""
+        ReportId: 1007

@@ -5,7 +5,7 @@ description: >-
   payloads or decode staged files, a living off the land technique detailed in ASD/ACSC
   joint guidance.
 author: sentinel-detections-au
-version: 1.0.1
+version: 1.0.2
 severity: High
 status: production
 targets:
@@ -72,8 +72,8 @@ defender_xdr:
       column: DeviceId
 query: |
   DeviceProcessEvents
-  | where FileName =~ "certutil.exe"
-  | where ProcessCommandLine has_any ("-urlcache", "/urlcache", "-verifyctl", "/verifyctl", "-decode", "/decode", "-decodehex")
+  | where FileName =~ "certutil.exe" or ProcessVersionInfoOriginalFileName =~ "certutil.exe"
+  | where ProcessCommandLine has_any ("-urlcache", "/urlcache", "-verifyctl", "/verifyctl", "-decode", "/decode", "-decodehex", "/decodehex")
   | where ProcessCommandLine has_any ("http://", "https://", "ftp://", ".exe", ".dll", ".ps1", ".bat", ".vbs")
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId

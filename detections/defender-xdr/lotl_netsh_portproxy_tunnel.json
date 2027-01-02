@@ -5,7 +5,7 @@
   "description": "Detects netsh.exe creating IPv4/IPv6 portproxy forwarding rules to pivot traffic through compromised Windows hosts, a hallmark living off the land proxying technique noted in ASD/ACSC joint guidance. ISM controls: ISM-0580, ISM-1405, ISM-0843. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.",
   "status": "enabled",
   "queryCondition": {
-    "queryText": "DeviceProcessEvents\n| where FileName =~ \"netsh.exe\"\n| where ProcessCommandLine has_all (\"interface\", \"portproxy\", \"add\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
+    "queryText": "DeviceProcessEvents\n| where FileName =~ \"netsh.exe\" or ProcessVersionInfoOriginalFileName =~ \"netsh.exe\"\n| where ProcessCommandLine has_any (\"interface\", \"int\") and ProcessCommandLine has_all (\"portproxy\", \"add\")\n| extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId"
   },
   "schedule": {
     "frequency": "PT1H"

@@ -1,8 +1,8 @@
 id: 6d4e0e1b-8b6a-4f3d-9c2a-1a0b3c4d5e01
 name: Encoded PowerShell Execution via Living off the Land
-description: 'Detects powershell.exe or pwsh.exe launched with encoded command flags, a common living
-  off the land execution technique highlighted in ASD/ACSC joint guidance. ISM controls: ISM-1623, ISM-0580,
-  ISM-1405. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.'
+description: 'Detects powershell.exe, pwsh.exe or pwsh (including renamed copies) launched with encoded
+  command flags, a common living off the land execution technique highlighted in ASD/ACSC joint guidance.
+  ISM controls: ISM-1623, ISM-0580, ISM-1405. Advisories: acsc-2024-02-07-identifying-and-mitigating-living-off-the-land-techniques.'
 severity: Medium
 status: Available
 kind: Scheduled
@@ -15,23 +15,15 @@ tactics:
 - Execution
 relevantTechniques:
 - T1059.001
-query: 'DeviceProcessEvents
-
-  | where FileName in~ ("powershell.exe", "pwsh.exe")
-
-  // PowerShell accepts any shortened form of -EncodedCommand, with a dash or a slash.
-
-  | where ProcessCommandLine matches regex "(?i)\\s[-/]e(c|n[a-z]*)?\\s"
-
-  | where not(InitiatingProcessFileName in~ ("ccmexec.exe", "intunemanagementextension.exe"))
-
-  | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
-
-  | project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName,
-  FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
-
-  '
-version: 1.0.2
+query: "DeviceProcessEvents\n| where FileName in~ (\"powershell.exe\", \"pwsh.exe\", \"pwsh\")\n    or\
+  \ ProcessVersionInfoOriginalFileName in~ (\"powershell.exe\", \"pwsh.exe\", \"pwsh.dll\")\n// PowerShell\
+  \ accepts -e, -ec or any prefix of -EncodedCommand, with a dash or a slash.\n| where ProcessCommandLine\
+  \ matches regex @\"(?i)\\s[-/]e(?:c|n(?:c(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)?)?\\\
+  s\"\n| where not(InitiatingProcessFileName in~ (\"ccmexec.exe\", \"intunemanagementextension.exe\"))\n\
+  | extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId,\
+  \ DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath,\
+  \ SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+version: 1.0.3
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:

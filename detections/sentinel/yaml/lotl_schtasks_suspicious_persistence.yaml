@@ -18,12 +18,12 @@ relevantTechniques:
 - T1053.005
 query: 'DeviceProcessEvents
 
-  | where FileName =~ "schtasks.exe"
+  | where FileName =~ "schtasks.exe" or ProcessVersionInfoOriginalFileName =~ "schtasks.exe"
 
   | where ProcessCommandLine has_any ("/create", "-create")
 
   | where ProcessCommandLine has_any ("powershell", "pwsh", "wscript", "cscript", "mshta", "cmd.exe",
-  "\\temp\\", "\\public\\", "\\appdata\\")
+  "cmd /c", "cmd /k", "\\temp\\", "\\public\\", "\\appdata\\")
 
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
 
@@ -31,7 +31,7 @@ query: 'DeviceProcessEvents
   FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 
   '
-version: 1.0.1
+version: 1.0.2
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection
   dataTypes:
