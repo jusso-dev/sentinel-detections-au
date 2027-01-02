@@ -80,6 +80,60 @@ positive_cases:
     ResourceId: /providers/Microsoft.Management/managementGroups/mg-root/providers/Microsoft.Authorization/roleAssignments/77777777-7777-7777-7777-777777777777
     CorrelationId: z-11
     Properties: '{"statusCode":"Created"}'
+- name: Contributor assigned to a service principal with principalType only in responseBody
+  rows:
+  - TimeGenerated: '2026-12-01T02:59:50Z'
+    Caller: admin@example.com.au
+    CallerIpAddress: 203.0.113.20
+    ResourceGroup: rg-app
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    OperationNameValue: Microsoft.Authorization/roleAssignments/write
+    ActivityStatusValue: Start
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Authorization/roleAssignments/99999999-9999-9999-9999-999999999999
+    CorrelationId: z-13
+    Properties: '{"requestbody":"{\"properties\":{\"principalId\":\"55555555-5555-5555-5555-555555555555\",\"roleDefinitionId\":\"/providers/Microsoft.Authorization/roleDefinitions/b24988ac-6180-42a0-ab88-20f7382dd24c\"}}"}'
+  - TimeGenerated: '2026-12-01T03:00:00Z'
+    Caller: admin@example.com.au
+    CallerIpAddress: ''
+    ResourceGroup: rg-app
+    SubscriptionId: 00000000-0000-0000-0000-000000000000
+    OperationNameValue: Microsoft.Authorization/roleAssignments/write
+    ActivityStatusValue: Success
+    ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app/providers/Microsoft.Authorization/roleAssignments/99999999-9999-9999-9999-999999999999
+    CorrelationId: z-13
+    Properties: '{"statusCode":"Created","responseBody":"{\"properties\":{\"principalId\":\"55555555-5555-5555-5555-555555555555\",\"principalType\":\"ServicePrincipal\",\"roleDefinitionId\":\"/providers/Microsoft.Authorization/roleDefinitions/b24988ac-6180-42a0-ab88-20f7382dd24c\",\"scope\":\"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app\"}}"}'
+- name: Owner role assigned where caller IP is only in Start record and matches threat intelligence
+  tables:
+    AzureActivity:
+    - TimeGenerated: '2026-12-01T02:59:50Z'
+      Caller: admin@example.com.au
+      CallerIpAddress: 203.0.113.20
+      ActivityStatusValue: Start
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.Authorization/roleAssignments/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: z-14
+      Properties: '{"requestbody":"8e3af657-a8ff-443c-a75c-2fe8c4bcb635"}'
+      OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+    - TimeGenerated: '2026-12-01T03:00:00Z'
+      Caller: admin@example.com.au
+      CallerIpAddress: ''
+      ActivityStatusValue: Success
+      ResourceGroup: rg-prod
+      ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-prod/providers/Microsoft.Authorization/roleAssignments/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+      SubscriptionId: 00000000-0000-0000-0000-000000000000
+      CorrelationId: z-14
+      Properties: '{"statusCode":"Created"}'
+      OperationNameValue: MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE
+    ThreatIntelIndicators:
+    - TimeGenerated: '2026-11-30T03:30:00Z'
+      Id: indicator--1
+      ObservableKey: ipv4-addr:value
+      ObservableValue: 203.0.113.20
+      IsActive: true
+      Revoked: false
+      IsDeleted: false
+      ValidUntil: '2027-01-30T03:30:00Z'
 - name: Owner role assigned, from an address in threat intelligence
   tables:
     AzureActivity:

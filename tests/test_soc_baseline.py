@@ -230,3 +230,69 @@ def test_ca_policy_changed_enriches_app_initiated_ip() -> None:
     assert len(hits) == 1
     assert hits[0]["IPAddress"] == "203.0.113.20"
     assert hits[0]["ThreatIntelMatch"] == "indicator--1"
+
+
+def test_sentinel_content_deleted_classifies_disabled_automation_rule() -> None:
+    sample = yaml.safe_load(
+        (REPO_ROOT / "tests/sample_data/soc_azure_sentinel_content_deleted.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    case = next(c for c in sample["positive_cases"] if c["name"] == "Automation rule disabled")
+    hits = evaluate_kql(
+        RULES["soc_azure_sentinel_content_deleted"]["query"],
+        {"AzureActivity": case["rows"]},
+        now=sample["now"],
+    )
+    assert len(hits) == 1
+    assert hits[0]["Change"] == "Automation rule disabled"
+
+
+def test_privileged_role_assignment_reads_response_body_and_preserves_start_ip() -> None:
+    sample = yaml.safe_load(
+        (REPO_ROOT / "tests/sample_data/soc_azure_privileged_role_assignment.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    resp_case = next(
+        c for c in sample["positive_cases"] if "responseBody" in c["name"]
+    )
+    resp_hits = evaluate_kql(
+        RULES["soc_azure_privileged_role_assignment"]["query"],
+        {"AzureActivity": resp_case["rows"]},
+        now=sample["now"],
+    )
+    assert len(resp_hits) == 1
+    assert resp_hits[0]["PrincipalType"] == "ServicePrincipal"
+    assert resp_hits[0]["CallerIpAddress"] == "203.0.113.20"
+
+    ti_case = next(
+        c for c in sample["positive_cases"] if "only in Start record" in c["name"]
+    )
+    ti_hits = evaluate_kql(
+        RULES["soc_azure_privileged_role_assignment"]["query"],
+        ti_case["tables"],
+        now=sample["now"],
+    )
+    assert len(ti_hits) == 1
+    assert ti_hits[0]["CallerIpAddress"] == "203.0.113.20"
+    assert ti_hits[0]["ThreatIntelMatch"] == "indicator--1"
+
+
+def test_aks_cluster_admin_binding_reads_response_object_on_patch() -> None:
+    sample = yaml.safe_load(
+        (REPO_ROOT / "tests/sample_data/soc_azure_aks_cluster_admin_binding.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    case = next(
+        c for c in sample["positive_cases"] if "ResponseObject" in c["name"]
+    )
+    hits = evaluate_kql(
+        RULES["soc_azure_aks_cluster_admin_binding"]["query"],
+        {"AKSAudit": case["rows"]},
+        now=sample["now"],
+    )
+    assert len(hits) == 1
+    assert hits[0]["RoleName"] == "cluster-admin"
+    assert hits[0]["SubjectList"] == "attacker@contoso.example"

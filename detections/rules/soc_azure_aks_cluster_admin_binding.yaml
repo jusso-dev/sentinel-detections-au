@@ -68,16 +68,19 @@ query: |
   | project IpKey, ThreatIntelMatch;
   AKSAudit
   | where TimeGenerated > ago(1h)
-  | where Verb in ("create", "update", "patch")
-  | where Stage == "ResponseComplete" and toint(ResponseStatus.code) between (200 .. 299)
-  | extend Resource = tostring(ObjectRef.resource), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0]), RoleName = tostring(RequestObject.roleRef.name)
-  | where Resource in ("clusterrolebindings", "rolebindings", "clusterroles", "roles")
-  | where UserName !startswith "system:" and UserName !in ("aksService", "masterclient")
-  | extend Spec = tostring(RequestObject)
+  | where Verb in~ ("create", "update", "patch")
+  | where Stage =~ "ResponseComplete" and toint(ResponseStatus.code) between (200 .. 299)
+  | extend ResponseObj = column_ifexists("ResponseObject", dynamic(null))
+  | extend Resource = tostring(ObjectRef.resource), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0]),
+      RoleName = coalesce(tostring(RequestObject.roleRef.name), tostring(ResponseObj.roleRef.name))
+  | where Resource in~ ("clusterrolebindings", "rolebindings", "clusterroles", "roles")
+  | where UserName !startswith "system:" and UserName !in~ ("aksService", "masterclient")
+  | extend Spec = strcat(tostring(RequestObject), " ", tostring(ResponseObj))
   | extend Wildcard = Spec matches regex @'"(verbs|resources|apiGroups)"\s*:\s*\[[^\]]*"\*"', BroadSubject = Spec matches regex @'"system:(anonymous|unauthenticated|authenticated)"'
-  | extend AdminRole = RoleName == "cluster-admin" or (Resource == "clusterrolebindings" and RoleName == "admin")
+  | extend AdminRole = RoleName =~ "cluster-admin" or (Resource =~ "clusterrolebindings" and (RoleName =~ "admin" or tostring(ObjectRef.name) =~ "cluster-admin"))
   | where AdminRole or Wildcard or BroadSubject
-  | extend SubjectList = strcat_array(extract_all(@'"name"\s*:\s*"([^"]+)"', tostring(RequestObject.subjects)), ", "), ObjectName = iff(isempty(tostring(ObjectRef.namespace)), tostring(ObjectRef.name), strcat(tostring(ObjectRef.namespace), "/", tostring(ObjectRef.name)))
+  | extend SubjectsJson = iff(isnotempty(tostring(RequestObject.subjects)), tostring(RequestObject.subjects), tostring(ResponseObj.subjects))
+  | extend SubjectList = strcat_array(extract_all(@'"name"\s*:\s*"([^"]+)"', SubjectsJson), ", "), ObjectName = iff(isempty(tostring(ObjectRef.namespace)), tostring(ObjectRef.name), strcat(tostring(ObjectRef.namespace), "/", tostring(ObjectRef.name)))
   | extend IpKey = tolower(SourceIP)
   | lookup kind=leftouter Indicators on IpKey
   | project TimeGenerated, UserName, SourceIP, Cluster = _ResourceId, Verb, Resource, ObjectName, RoleName, SubjectList, Wildcard, BroadSubject, UserAgent, RequestObject, ThreatIntelMatch

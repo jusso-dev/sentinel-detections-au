@@ -53,6 +53,7 @@ query: |
   let SkippedWindows = Health
   | where SentinelResourceType =~ "Analytics rule" and SentinelResourceKind =~ "Scheduled" and Status !~ "Success"
   | extend WindowStart = tostring(ExtendedProperties.QueryStartTimeUTC)
+  | where isnotempty(WindowStart)
   | summarize Attempts = count(), LastFailure = max(TimeGenerated), Reason = take_any(coalesce(Reason, Description)), ResourceName = take_any(SentinelResourceName) by ResourceId = SentinelResourceId, WindowStart
   | where Attempts >= 6 and LastFailure > ago(1h)
   | summarize LastFailure = max(LastFailure), FailureCount = count(), Reason = take_any(Reason), ResourceName = take_any(ResourceName) by ResourceId

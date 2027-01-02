@@ -21,61 +21,29 @@ tactics:
 - Persistence
 relevantTechniques:
 - T1098.006
-query: 'let Indicators = ThreatIntelIndicators
-
-  | where TimeGenerated > ago(14d)
-
-  | where ObservableKey in~ ("ipv4-addr:value", "ipv6-addr:value")
-
-  | summarize arg_max(TimeGenerated, ObservableValue, IsActive, Revoked, IsDeleted, ValidUntil) by Id
-
-  | where IsActive == true and Revoked != true and IsDeleted != true
-
-  | where isnull(ValidUntil) or ValidUntil > now()
-
-  | summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)
-
-  | extend ThreatIntelMatch = strcat_array(IndicatorIds, ", ")
-
-  | project IpKey, ThreatIntelMatch;
-
-  AKSAudit
-
-  | where TimeGenerated > ago(1h)
-
-  | where Verb in ("create", "update", "patch")
-
-  | where Stage == "ResponseComplete" and toint(ResponseStatus.code) between (200 .. 299)
-
-  | extend Resource = tostring(ObjectRef.resource), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0]),
-  RoleName = tostring(RequestObject.roleRef.name)
-
-  | where Resource in ("clusterrolebindings", "rolebindings", "clusterroles", "roles")
-
-  | where UserName !startswith "system:" and UserName !in ("aksService", "masterclient")
-
-  | extend Spec = tostring(RequestObject)
-
-  | extend Wildcard = Spec matches regex @''"(verbs|resources|apiGroups)"\s*:\s*\[[^\]]*"\*"'', BroadSubject
-  = Spec matches regex @''"system:(anonymous|unauthenticated|authenticated)"''
-
-  | extend AdminRole = RoleName == "cluster-admin" or (Resource == "clusterrolebindings" and RoleName
-  == "admin")
-
-  | where AdminRole or Wildcard or BroadSubject
-
-  | extend SubjectList = strcat_array(extract_all(@''"name"\s*:\s*"([^"]+)"'', tostring(RequestObject.subjects)),
-  ", "), ObjectName = iff(isempty(tostring(ObjectRef.namespace)), tostring(ObjectRef.name), strcat(tostring(ObjectRef.namespace),
-  "/", tostring(ObjectRef.name)))
-
-  | extend IpKey = tolower(SourceIP)
-
-  | lookup kind=leftouter Indicators on IpKey
-
-  | project TimeGenerated, UserName, SourceIP, Cluster = _ResourceId, Verb, Resource, ObjectName, RoleName,
-  SubjectList, Wildcard, BroadSubject, UserAgent, RequestObject, ThreatIntelMatch
-
-  '
+query: "let Indicators = ThreatIntelIndicators\n| where TimeGenerated > ago(14d)\n| where ObservableKey\
+  \ in~ (\"ipv4-addr:value\", \"ipv6-addr:value\")\n| summarize arg_max(TimeGenerated, ObservableValue,\
+  \ IsActive, Revoked, IsDeleted, ValidUntil) by Id\n| where IsActive == true and Revoked != true and\
+  \ IsDeleted != true\n| where isnull(ValidUntil) or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id,\
+  \ 5) by IpKey = tolower(ObservableValue)\n| extend ThreatIntelMatch = strcat_array(IndicatorIds, \"\
+  , \")\n| project IpKey, ThreatIntelMatch;\nAKSAudit\n| where TimeGenerated > ago(1h)\n| where Verb in~\
+  \ (\"create\", \"update\", \"patch\")\n| where Stage =~ \"ResponseComplete\" and toint(ResponseStatus.code)\
+  \ between (200 .. 299)\n| extend ResponseObj = column_ifexists(\"ResponseObject\", dynamic(null))\n\
+  | extend Resource = tostring(ObjectRef.resource), UserName = tostring(User.username), SourceIP = tostring(SourceIps[0]),\n\
+  \    RoleName = coalesce(tostring(RequestObject.roleRef.name), tostring(ResponseObj.roleRef.name))\n\
+  | where Resource in~ (\"clusterrolebindings\", \"rolebindings\", \"clusterroles\", \"roles\")\n| where\
+  \ UserName !startswith \"system:\" and UserName !in~ (\"aksService\", \"masterclient\")\n| extend Spec\
+  \ = strcat(tostring(RequestObject), \" \", tostring(ResponseObj))\n| extend Wildcard = Spec matches\
+  \ regex @'\"(verbs|resources|apiGroups)\"\\s*:\\s*\\[[^\\]]*\"\\*\"', BroadSubject = Spec matches regex\
+  \ @'\"system:(anonymous|unauthenticated|authenticated)\"'\n| extend AdminRole = RoleName =~ \"cluster-admin\"\
+  \ or (Resource =~ \"clusterrolebindings\" and (RoleName =~ \"admin\" or tostring(ObjectRef.name) =~\
+  \ \"cluster-admin\"))\n| where AdminRole or Wildcard or BroadSubject\n| extend SubjectsJson = iff(isnotempty(tostring(RequestObject.subjects)),\
+  \ tostring(RequestObject.subjects), tostring(ResponseObj.subjects))\n| extend SubjectList = strcat_array(extract_all(@'\"\
+  name\"\\s*:\\s*\"([^\"]+)\"', SubjectsJson), \", \"), ObjectName = iff(isempty(tostring(ObjectRef.namespace)),\
+  \ tostring(ObjectRef.name), strcat(tostring(ObjectRef.namespace), \"/\", tostring(ObjectRef.name)))\n\
+  | extend IpKey = tolower(SourceIP)\n| lookup kind=leftouter Indicators on IpKey\n| project TimeGenerated,\
+  \ UserName, SourceIP, Cluster = _ResourceId, Verb, Resource, ObjectName, RoleName, SubjectList, Wildcard,\
+  \ BroadSubject, UserAgent, RequestObject, ThreatIntelMatch\n"
 version: 1.1.1
 requiredDataConnectors:
 - connectorId: AzureKubernetes

@@ -60,8 +60,10 @@ defender_xdr:
     for worse.
 query: |
   DeviceProcessEvents
-  | where FileName in~ ("xmrig.exe", "xmrig", "minerd", "ethminer.exe", "nbminer.exe", "t-rex.exe", "phoenixminer.exe")
-      or ProcessCommandLine has_any ("stratum+tcp://", "stratum+ssl://", "--donate-level", "--coin=monero")
+  | extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))
+  | where FileName in~ ("xmrig.exe", "xmrig", "xmrig-cuda.exe", "xmrig-cuda", "minerd", "cpuminer.exe", "cpuminer", "ethminer.exe", "ethminer", "nbminer.exe", "nbminer", "t-rex.exe", "t-rex", "phoenixminer.exe", "phoenixminer", "lolminer.exe", "lolminer", "gminer.exe", "gminer", "srbminer-multi.exe", "srbminer-multi")
+      or Tool in ("xmrig.exe", "xmrig", "xmrig-cuda.exe", "xmrig-cuda", "minerd", "cpuminer.exe", "cpuminer", "ethminer.exe", "ethminer", "nbminer.exe", "nbminer", "t-rex.exe", "t-rex", "phoenixminer.exe", "phoenixminer", "lolminer.exe", "lolminer", "gminer.exe", "gminer", "srbminer-multi.exe", "srbminer-multi")
+      or ProcessCommandLine has_any ("stratum+tcp://", "stratum+ssl://", "stratum+tls://", "stratum2+tcp://", "stratum2+ssl://", "stratum2+tls://", "--donate-level", "--coin=monero", "--coin monero", "--algo=rx/0")
   | extend HashAlgorithm = iff(isnotempty(SHA256), "SHA256", "")
   | project Timestamp, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId
 false_positives:

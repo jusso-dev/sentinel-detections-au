@@ -5,7 +5,7 @@ description: Detects the Owner, User Access Administrator or Role Based Access C
   group, and other powerful roles (Contributor, Virtual Machine Contributor, Key Vault Administrator,
   Storage Account Contributor, Storage Blob Data Owner and the Azure Kubernetes Service cluster admin
   roles) being assigned at subscription scope or to a service principal or foreign group. The role,
-  principal, principal type, scope and scope level come from the request body, and HighRisk marks
+  principal, principal type, scope and scope level come from the request or response body, and HighRisk marks
   assignments at subscription scope or above or to a service principal or foreign group. The alert is
   raised once, in the hour the successful result arrives. If a threat intelligence feed writes to
   ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch; the
@@ -80,17 +80,18 @@ query: |
   | where TimeGenerated > ago(1d)
   | where OperationNameValue =~ "Microsoft.Authorization/roleAssignments/write"
   | extend Details = todynamic(Properties)
-  | extend RawBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody))
-  // The role is often only in the Start record, and the outcome only in a later one, so read them together.
+  | extend ReqBody = coalesce(tostring(Details.requestbody), tostring(Details.requestBody)),
+      RespBody = coalesce(tostring(Details.responseBody), tostring(Details.responsebody))
+  // The role is often only in the Start record, and the outcome or resolved principalType only in a later one, so read them together.
   | extend HasRole = Properties has_any (CoreRoles) or Properties has_any (ExtendedRoles), Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time(), AssignmentId = tolower(ResourceId)
-  | summarize arg_max(TimeGenerated, Caller, CallerIpAddress, SubscriptionId, ResourceGroup, ResourceId), CompletedIngestedAt = minif(IngestedAt, Succeeded), RoleProperties = take_anyif(Properties, HasRole), RawBody = take_anyif(RawBody, isnotempty(RawBody)) by CorrelationId, AssignmentId
+  | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), ResourceId = take_any(ResourceId), RoleProperties = take_anyif(Properties, HasRole), ReqBody = take_anyif(ReqBody, isnotempty(ReqBody)), RespBody = take_anyif(RespBody, isnotempty(RespBody)) by CorrelationId, AssignmentId
   // Alert once, in the hour the successful result arrives.
   | where CompletedIngestedAt > ago(1h)
-  | extend BodyJson = todynamic(RawBody)
-  | extend RoleDefinitionId = tolower(tostring(split(coalesce(tostring(BodyJson.Properties.RoleDefinitionId), tostring(BodyJson.properties.roleDefinitionId)), "/")[-1])),
-      PrincipalId = coalesce(tostring(BodyJson.Properties.PrincipalId), tostring(BodyJson.properties.principalId)),
-      PrincipalType = coalesce(tostring(BodyJson.Properties.PrincipalType), tostring(BodyJson.properties.principalType)),
-      Scope = coalesce(tostring(BodyJson.Properties.Scope), tostring(BodyJson.properties.scope), extract(@"^(.*)/providers/microsoft\.authorization/roleassignments/[^/]+$", 1, AssignmentId))
+  | extend ReqJson = todynamic(ReqBody), RespJson = todynamic(RespBody)
+  | extend RoleDefinitionId = tolower(tostring(split(coalesce(tostring(ReqJson.Properties.RoleDefinitionId), tostring(ReqJson.properties.roleDefinitionId), tostring(RespJson.Properties.RoleDefinitionId), tostring(RespJson.properties.roleDefinitionId)), "/")[-1])),
+      PrincipalId = coalesce(tostring(ReqJson.Properties.PrincipalId), tostring(ReqJson.properties.principalId), tostring(RespJson.Properties.PrincipalId), tostring(RespJson.properties.principalId)),
+      PrincipalType = coalesce(tostring(ReqJson.Properties.PrincipalType), tostring(ReqJson.properties.principalType), tostring(RespJson.Properties.PrincipalType), tostring(RespJson.properties.principalType)),
+      Scope = coalesce(tostring(ReqJson.Properties.Scope), tostring(ReqJson.properties.scope), tostring(RespJson.Properties.Scope), tostring(RespJson.properties.scope), extract(@"^(.*)/providers/microsoft\.authorization/roleassignments/[^/]+$", 1, AssignmentId))
   | extend Scope = iff(isempty(Scope) and AssignmentId startswith "/providers/microsoft.authorization/", "/", Scope)
   | extend ScopeLevel = case(Scope == "/", "TenantRoot",
       Scope has "managementGroups", "ManagementGroup",

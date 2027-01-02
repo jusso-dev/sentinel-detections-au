@@ -2,14 +2,14 @@ id: e3884075-388a-5a4c-8938-805acdaabced
 name: Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled
 description: 'Detects Microsoft Sentinel being blinded through Azure Resource Manager. It alerts when
   analytics rules, automation rules, data connectors, watchlists or Microsoft Sentinel itself are deleted,
-  when an analytics rule is written with enabled set to false, and when an automation rule is written
-  that closes incidents, which can hide alerts as soon as they are raised. Changes by the identities in
-  ApprovedCallers, such as the Microsoft Sentinel Repositories or a pipeline service principal, are ignored.
-  The Microsoft Sentinel Analytics Rule Deleted, Disabled or Changed by a Person rule sees rule changes
-  in SentinelAudit with the before and after state, so a disabled rule can raise an alert from each rule
-  when auditing is turned on. If a threat intelligence feed writes to ThreatIntelIndicators, an indicator
-  matching the caller address is added to ThreatIntelMatch; the rule fires either way. ISM controls: ISM-0580,
-  ISM-1405.'
+  when an analytics rule is written with enabled set to false, when an automation rule is disabled (triggeringLogic.isEnabled
+  set to false), and when an automation rule is written that closes incidents, which can hide alerts as
+  soon as they are raised. Changes by the identities in ApprovedCallers, such as the Microsoft Sentinel
+  Repositories or a pipeline service principal, are ignored. The Microsoft Sentinel Analytics Rule Deleted,
+  Disabled or Changed by a Person rule sees rule changes in SentinelAudit with the before and after state,
+  so a disabled rule can raise an alert from each rule when auditing is turned on. If a threat intelligence
+  feed writes to ThreatIntelIndicators, an indicator matching the caller address is added to ThreatIntelMatch;
+  the rule fires either way. ISM controls: ISM-0580, ISM-1405.'
 severity: High
 status: Available
 kind: Scheduled
@@ -45,15 +45,16 @@ query: "// Add the CI/CD identities that deploy Microsoft Sentinel content, such
   \ isnotempty(RawBody)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour\
   \ the successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n\
   | extend Operation = tolower(OperationNameValue), RuleEnabled = tostring(todynamic(RawBody).properties.enabled),\
-  \ Compact = replace_regex(RawBody, @'[\\\\\" ]', \"\")\n| extend Change = case(\n    Operation endswith\
-  \ \"/delete\", \"Deleted\",\n    Operation endswith \"alertrules/write\" and RuleEnabled =~ \"false\"\
-  , \"Analytics rule disabled\",\n    Operation endswith \"automationrules/write\" and Compact contains\
-  \ \"status:Closed\", \"Automation rule closes incidents\",\n    \"\")\n| where isnotempty(Change)\n\
-  | extend IpKey = tolower(CallerIpAddress)\n| lookup kind=leftouter Indicators on IpKey\n// Caller is\
-  \ an object ID for service principals and managed identities, and a UPN for users.\n| extend CallerObjectId\
-  \ = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\", Caller, \"\"\
-  )\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated, Change,\
-  \ OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup,\
+  \ AutoEnabled = tostring(todynamic(RawBody).properties.triggeringLogic.isEnabled), Compact = replace_regex(RawBody,\
+  \ @'[\\s\\\\\"]', \"\")\n| extend Change = case(\n    Operation endswith \"/delete\", \"Deleted\",\n\
+  \    Operation endswith \"alertrules/write\" and RuleEnabled =~ \"false\", \"Analytics rule disabled\"\
+  ,\n    Operation endswith \"automationrules/write\" and AutoEnabled =~ \"false\", \"Automation rule\
+  \ disabled\",\n    Operation endswith \"automationrules/write\" and Compact contains \"status:Closed\"\
+  , \"Automation rule closes incidents\",\n    \"\")\n| where isnotempty(Change)\n| extend IpKey = tolower(CallerIpAddress)\n\
+  | lookup kind=leftouter Indicators on IpKey\n// Caller is an object ID for service principals and managed\
+  \ identities, and a UPN for users.\n| extend CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\"\
+  , Caller, \"\")\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated,\
+  \ Change, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup,\
   \ ResourceId, CorrelationId, ThreatIntelMatch\n"
 version: 1.1.1
 requiredDataConnectors:

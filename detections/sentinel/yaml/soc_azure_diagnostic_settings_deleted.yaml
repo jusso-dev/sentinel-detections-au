@@ -29,23 +29,24 @@ query: "// Add identities that manage diagnostic settings, such as the Azure Pol
   \ or ValidUntil > now()\n| summarize IndicatorIds = make_set(Id, 5) by IpKey = tolower(ObservableValue)\n\
   | extend ThreatIntelMatch = strcat_array(IndicatorIds, \", \")\n| project IpKey, ThreatIntelMatch;\n\
   AzureActivity\n| where TimeGenerated > ago(1d)\n| where OperationNameValue in~ (\"Microsoft.Insights/diagnosticSettings/delete\"\
-  , \"microsoft.aadiam/diagnosticSettings/delete\", \"Microsoft.Insights/diagnosticSettings/write\")\n\
-  | extend Details = todynamic(Properties)\n| extend Body = replace_regex(coalesce(tostring(Details.requestbody),\
-  \ tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\\
-  \\\" ]', \"\")\n| extend Succeeded = ActivityStatusValue in~ (\"Success\", \"Succeeded\"), IngestedAt\
-  \ = ingestion_time()\n// The request body is often only in the Start record, and the outcome only in\
-  \ a later one, so read them together.\n| summarize TimeGenerated = maxif(TimeGenerated, Succeeded),\
-  \ CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue),\
-  \ Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)),\
-  \ SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body,\
-  \ isnotempty(Body)) by CorrelationId, ResourceId = tolower(ResourceId)\n// Alert once, in the hour the\
-  \ successful result arrives.\n| where CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n\
-  | extend LogSettings = extract(@\"logs:\\[([^\\]]*)\\]\", 1, Body)\n| extend Change = case(\n    OperationNameValue\
-  \ endswith \"/delete\", \"Diagnostic setting deleted\",\n    isnotempty(LogSettings) and LogSettings\
-  \ contains \"enabled:false\" and not(LogSettings contains \"enabled:true\"), \"Diagnostic setting rewritten\
-  \ with every log category off\",\n    \"\")\n| where isnotempty(Change)\n| extend IpKey = tolower(CallerIpAddress)\n\
-  | lookup kind=leftouter Indicators on IpKey\n// Caller is an object ID for service principals and managed\
-  \ identities, and a UPN for users.\n| extend CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\"\
+  , \"microsoft.aadiam/diagnosticSettings/delete\", \"Microsoft.Insights/diagnosticSettings/write\", \"\
+  microsoft.aadiam/diagnosticSettings/write\")\n| extend Details = todynamic(Properties)\n| extend Body\
+  \ = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody),\
+  \ tostring(Details.responsebody)), @'[\\s\\\\\"]', \"\")\n| extend Succeeded = ActivityStatusValue in~\
+  \ (\"Success\", \"Succeeded\"), IngestedAt = ingestion_time()\n// The request body is often only in\
+  \ the Start record, and the outcome only in a later one, so read them together.\n| summarize TimeGenerated\
+  \ = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue\
+  \ = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress =\
+  \ take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId),\
+  \ ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body, isnotempty(Body)) by CorrelationId,\
+  \ ResourceId = tolower(ResourceId)\n// Alert once, in the hour the successful result arrives.\n| where\
+  \ CompletedIngestedAt > ago(1h)\n| where Caller !in~ (ApprovedCallers)\n| extend LogSettings = extract(@\"\
+  logs:\\[([^\\]]*)\\]\", 1, Body)\n| extend Change = case(\n    OperationNameValue endswith \"/delete\"\
+  , \"Diagnostic setting deleted\",\n    isnotempty(LogSettings) and LogSettings contains \"enabled:false\"\
+  \ and not(LogSettings contains \"enabled:true\"), \"Diagnostic setting rewritten with every log category\
+  \ off\",\n    \"\")\n| where isnotempty(Change)\n| extend IpKey = tolower(CallerIpAddress)\n| lookup\
+  \ kind=leftouter Indicators on IpKey\n// Caller is an object ID for service principals and managed identities,\
+  \ and a UPN for users.\n| extend CallerObjectId = iff(Caller matches regex @\"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$\"\
   , Caller, \"\")\n| extend CallerUpn = iff(isempty(CallerObjectId), Caller, \"\")\n| project TimeGenerated,\
   \ Change, OperationNameValue, Caller, CallerUpn, CallerObjectId, CallerIpAddress, SubscriptionId, ResourceGroup,\
   \ ResourceId, CorrelationId, ThreatIntelMatch\n"

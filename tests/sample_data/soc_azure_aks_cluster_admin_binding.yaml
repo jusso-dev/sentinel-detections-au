@@ -72,6 +72,52 @@ positive_cases:
                 - '*'
         UserAgent: kubectl
         _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: JSON patch adds a subject to a cluster-admin binding with roleRef only in ResponseObject
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: patch
+        ObjectRef:
+          resource: clusterrolebindings
+          name: platform-admins
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 200
+        RequestObject:
+          subjects:
+            - kind: User
+              name: attacker@contoso.example
+        ResponseObject:
+          roleRef:
+            name: cluster-admin
+          subjects:
+            - kind: User
+              name: attacker@contoso.example
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
+  - name: JSON patch targets built-in cluster-admin binding without roleRef
+    rows:
+      - TimeGenerated: '2026-12-01T03:00:00Z'
+        Stage: ResponseComplete
+        Verb: patch
+        ObjectRef:
+          resource: clusterrolebindings
+          name: cluster-admin
+        User:
+          username: jcitizen@contoso.example
+        SourceIps:
+          - 203.0.113.70
+        ResponseStatus:
+          code: 200
+        RequestObject:
+          subjects:
+            - kind: User
+              name: attacker@contoso.example
+        UserAgent: kubectl
+        _ResourceId: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-aks/providers/Microsoft.ContainerService/managedClusters/aks-prod
   - name: Cluster administrator bound, from an address in threat intelligence
     tables:
       AKSAudit:

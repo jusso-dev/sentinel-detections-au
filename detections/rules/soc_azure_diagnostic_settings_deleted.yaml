@@ -67,9 +67,9 @@ query: |
   | project IpKey, ThreatIntelMatch;
   AzureActivity
   | where TimeGenerated > ago(1d)
-  | where OperationNameValue in~ ("Microsoft.Insights/diagnosticSettings/delete", "microsoft.aadiam/diagnosticSettings/delete", "Microsoft.Insights/diagnosticSettings/write")
+  | where OperationNameValue in~ ("Microsoft.Insights/diagnosticSettings/delete", "microsoft.aadiam/diagnosticSettings/delete", "Microsoft.Insights/diagnosticSettings/write", "microsoft.aadiam/diagnosticSettings/write")
   | extend Details = todynamic(Properties)
-  | extend Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\\" ]', "")
+  | extend Body = replace_regex(coalesce(tostring(Details.requestbody), tostring(Details.requestBody), tostring(Details.responseBody), tostring(Details.responsebody)), @'[\s\\"]', "")
   | extend Succeeded = ActivityStatusValue in~ ("Success", "Succeeded"), IngestedAt = ingestion_time()
   // The request body is often only in the Start record, and the outcome only in a later one, so read them together.
   | summarize TimeGenerated = maxif(TimeGenerated, Succeeded), CompletedIngestedAt = minif(IngestedAt, Succeeded), OperationNameValue = take_any(OperationNameValue), Caller = take_anyif(Caller, isnotempty(Caller)), CallerIpAddress = take_anyif(CallerIpAddress, isnotempty(CallerIpAddress)), SubscriptionId = take_any(SubscriptionId), ResourceGroup = take_any(ResourceGroup), Body = take_anyif(Body, isnotempty(Body)) by CorrelationId, ResourceId = tolower(ResourceId)

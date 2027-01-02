@@ -14,11 +14,19 @@ tactics:
 - Impact
 relevantTechniques:
 - T1496.001
-query: "DeviceProcessEvents\n| where FileName in~ (\"xmrig.exe\", \"xmrig\", \"minerd\", \"ethminer.exe\"\
-  , \"nbminer.exe\", \"t-rex.exe\", \"phoenixminer.exe\")\n    or ProcessCommandLine has_any (\"stratum+tcp://\"\
-  , \"stratum+ssl://\", \"--donate-level\", \"--coin=monero\")\n| extend HashAlgorithm = iff(isnotempty(SHA256),\
-  \ \"SHA256\", \"\")\n| project TimeGenerated, DeviceId, DeviceName, AccountName, AccountDomain, AccountSid,\
-  \ InitiatingProcessFileName, FileName, FolderPath, SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
+query: "DeviceProcessEvents\n| extend Tool = tolower(coalesce(ProcessVersionInfoOriginalFileName, FileName))\n\
+  | where FileName in~ (\"xmrig.exe\", \"xmrig\", \"xmrig-cuda.exe\", \"xmrig-cuda\", \"minerd\", \"cpuminer.exe\"\
+  , \"cpuminer\", \"ethminer.exe\", \"ethminer\", \"nbminer.exe\", \"nbminer\", \"t-rex.exe\", \"t-rex\"\
+  , \"phoenixminer.exe\", \"phoenixminer\", \"lolminer.exe\", \"lolminer\", \"gminer.exe\", \"gminer\"\
+  , \"srbminer-multi.exe\", \"srbminer-multi\")\n    or Tool in (\"xmrig.exe\", \"xmrig\", \"xmrig-cuda.exe\"\
+  , \"xmrig-cuda\", \"minerd\", \"cpuminer.exe\", \"cpuminer\", \"ethminer.exe\", \"ethminer\", \"nbminer.exe\"\
+  , \"nbminer\", \"t-rex.exe\", \"t-rex\", \"phoenixminer.exe\", \"phoenixminer\", \"lolminer.exe\", \"\
+  lolminer\", \"gminer.exe\", \"gminer\", \"srbminer-multi.exe\", \"srbminer-multi\")\n    or ProcessCommandLine\
+  \ has_any (\"stratum+tcp://\", \"stratum+ssl://\", \"stratum+tls://\", \"stratum2+tcp://\", \"stratum2+ssl://\"\
+  , \"stratum2+tls://\", \"--donate-level\", \"--coin=monero\", \"--coin monero\", \"--algo=rx/0\")\n\
+  | extend HashAlgorithm = iff(isnotempty(SHA256), \"SHA256\", \"\")\n| project TimeGenerated, DeviceId,\
+  \ DeviceName, AccountName, AccountDomain, AccountSid, InitiatingProcessFileName, FileName, FolderPath,\
+  \ SHA256, HashAlgorithm, ProcessCommandLine, ReportId\n"
 version: 1.0.1
 requiredDataConnectors:
 - connectorId: MicrosoftThreatProtection

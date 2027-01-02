@@ -2,7 +2,8 @@ id: e3884075-388a-5a4c-8938-805acdaabced
 name: Microsoft Sentinel Rule, Connector or Automation Deleted or Disabled
 description: Detects Microsoft Sentinel being blinded through Azure Resource Manager. It alerts when
   analytics rules, automation rules, data connectors, watchlists or Microsoft Sentinel itself are
-  deleted, when an analytics rule is written with enabled set to false, and when an automation rule is
+  deleted, when an analytics rule is written with enabled set to false, when an automation rule is
+  disabled (triggeringLogic.isEnabled set to false), and when an automation rule is
   written that closes incidents, which can hide alerts as soon as they are raised. Changes by the
   identities in ApprovedCallers, such as the Microsoft Sentinel Repositories or a pipeline service
   principal, are ignored. The Microsoft Sentinel Analytics Rule Deleted, Disabled or Changed by a Person
@@ -78,10 +79,11 @@ query: |
   // Alert once, in the hour the successful result arrives.
   | where CompletedIngestedAt > ago(1h)
   | where Caller !in~ (ApprovedCallers)
-  | extend Operation = tolower(OperationNameValue), RuleEnabled = tostring(todynamic(RawBody).properties.enabled), Compact = replace_regex(RawBody, @'[\\" ]', "")
+  | extend Operation = tolower(OperationNameValue), RuleEnabled = tostring(todynamic(RawBody).properties.enabled), AutoEnabled = tostring(todynamic(RawBody).properties.triggeringLogic.isEnabled), Compact = replace_regex(RawBody, @'[\s\\"]', "")
   | extend Change = case(
       Operation endswith "/delete", "Deleted",
       Operation endswith "alertrules/write" and RuleEnabled =~ "false", "Analytics rule disabled",
+      Operation endswith "automationrules/write" and AutoEnabled =~ "false", "Automation rule disabled",
       Operation endswith "automationrules/write" and Compact contains "status:Closed", "Automation rule closes incidents",
       "")
   | where isnotempty(Change)

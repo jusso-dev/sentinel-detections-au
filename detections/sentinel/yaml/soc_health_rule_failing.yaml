@@ -27,23 +27,23 @@ query: "let Health = SentinelHealth\n| where TimeGenerated > ago(1d)\n| where Se
   // A scheduled rule retries a failed window up to six times. Six failed attempts means the window was\
   \ skipped.\nlet SkippedWindows = Health\n| where SentinelResourceType =~ \"Analytics rule\" and SentinelResourceKind\
   \ =~ \"Scheduled\" and Status !~ \"Success\"\n| extend WindowStart = tostring(ExtendedProperties.QueryStartTimeUTC)\n\
-  | summarize Attempts = count(), LastFailure = max(TimeGenerated), Reason = take_any(coalesce(Reason,\
-  \ Description)), ResourceName = take_any(SentinelResourceName) by ResourceId = SentinelResourceId, WindowStart\n\
-  | where Attempts >= 6 and LastFailure > ago(1h)\n| summarize LastFailure = max(LastFailure), FailureCount\
-  \ = count(), Reason = take_any(Reason), ResourceName = take_any(ResourceName) by ResourceId\n| extend\
-  \ ResourceType = \"Analytics rule\", ResourceKind = \"Scheduled (window skipped)\";\nlet OtherFailures\
-  \ = Health\n| where TimeGenerated > ago(1h)\n| where (SentinelResourceType =~ \"Analytics rule\" and\
-  \ (Reason has \"disabled and was not executed\" or (SentinelResourceKind =~ \"NRT\" and Status =~ \"\
-  Failure\" and Description has_any (\"wasn't found\", \"permissions\", \"syntax error\", \"semantic error\"\
-  , \"too many system resources\"))))\n    or (SentinelResourceType =~ \"Automation rule\" and Status\
-  \ in~ (\"Failure\", \"Partial success\"))\n    or (SentinelResourceType =~ \"Playbook\" and Status =~\
-  \ \"Failure\")\n| summarize LastFailure = max(TimeGenerated), FailureCount = count(), Reason = take_any(coalesce(Reason,\
-  \ Description)), ResourceName = take_any(SentinelResourceName), ResourceType = take_any(SentinelResourceType),\
-  \ ResourceKind = take_any(SentinelResourceKind) by ResourceId = SentinelResourceId;\nunion SkippedWindows,\
-  \ OtherFailures\n| lookup kind=leftouter LastSuccess on ResourceId\n| extend Reason = substring(Reason,\
-  \ 0, 500), HoursSinceSuccess = iff(isnull(LastSuccess), real(null), round((now() - LastSuccess) / 1h,\
-  \ 1))\n| project TimeGenerated = LastFailure, LastFailure, ResourceType, ResourceKind, ResourceName,\
-  \ ResourceId, FailureCount, LastSuccess, HoursSinceSuccess, Reason\n"
+  | where isnotempty(WindowStart)\n| summarize Attempts = count(), LastFailure = max(TimeGenerated), Reason\
+  \ = take_any(coalesce(Reason, Description)), ResourceName = take_any(SentinelResourceName) by ResourceId\
+  \ = SentinelResourceId, WindowStart\n| where Attempts >= 6 and LastFailure > ago(1h)\n| summarize LastFailure\
+  \ = max(LastFailure), FailureCount = count(), Reason = take_any(Reason), ResourceName = take_any(ResourceName)\
+  \ by ResourceId\n| extend ResourceType = \"Analytics rule\", ResourceKind = \"Scheduled (window skipped)\"\
+  ;\nlet OtherFailures = Health\n| where TimeGenerated > ago(1h)\n| where (SentinelResourceType =~ \"\
+  Analytics rule\" and (Reason has \"disabled and was not executed\" or (SentinelResourceKind =~ \"NRT\"\
+  \ and Status =~ \"Failure\" and Description has_any (\"wasn't found\", \"permissions\", \"syntax error\"\
+  , \"semantic error\", \"too many system resources\"))))\n    or (SentinelResourceType =~ \"Automation\
+  \ rule\" and Status in~ (\"Failure\", \"Partial success\"))\n    or (SentinelResourceType =~ \"Playbook\"\
+  \ and Status =~ \"Failure\")\n| summarize LastFailure = max(TimeGenerated), FailureCount = count(),\
+  \ Reason = take_any(coalesce(Reason, Description)), ResourceName = take_any(SentinelResourceName), ResourceType\
+  \ = take_any(SentinelResourceType), ResourceKind = take_any(SentinelResourceKind) by ResourceId = SentinelResourceId;\n\
+  union SkippedWindows, OtherFailures\n| lookup kind=leftouter LastSuccess on ResourceId\n| extend Reason\
+  \ = substring(Reason, 0, 500), HoursSinceSuccess = iff(isnull(LastSuccess), real(null), round((now()\
+  \ - LastSuccess) / 1h, 1))\n| project TimeGenerated = LastFailure, LastFailure, ResourceType, ResourceKind,\
+  \ ResourceName, ResourceId, FailureCount, LastSuccess, HoursSinceSuccess, Reason\n"
 version: 1.1.0
 entityMappings:
 - entityType: AzureResource
